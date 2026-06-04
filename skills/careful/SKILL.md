@@ -13,10 +13,6 @@ triggers:
   - safety mode / prod mode
   - 小心一点 / 安全模式
 preamble-tier: 1
-hooks:
-  PreToolUse:
-    - matcher: Bash
-      command: bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check
 ---
 
 <!-- PREAMBLE (tier 1) -->
@@ -28,8 +24,9 @@ Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DON
 A safety guard, not a pipeline phase. Every Bash command is inspected; destructive
 patterns prompt a confirmation the user can accept. careful = ask (soft); freeze = deny (hard).
 
-## Enforcement (runs on every Bash via the frontmatter hook)
-`src/hook-cli.ts careful-check` parses the hook JSON, calls `src/safety.checkCareful(command)`:
+## Enforcement (runs on every Bash via the plugin hook in `hooks/hooks.json`)
+The plugin registers a PreToolUse(Bash) hook → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check`,
+which parses the hook JSON and calls `src/safety.checkCareful(command)`:
 - no command / non-Bash → PASS (`{}`)
 - matched destructive pattern → `{ permissionDecision: "ask", message }` (user may proceed)
 rm -rf only passes for build-artifact whitelist (node_modules/dist/.next/build/...); any real

@@ -1,0 +1,11 @@
+{
+  "name": "strictest-father-marketplace",
+  "owner": { "name": "wjq" },
+  "plugins": [
+    {
+      "name": "strictest-father",
+      "source": "./",
+      "description": "PRD-driven, gated, traceable skills pipeline (plan → autoplan → case-review → execute → review → reflect) + guards (careful/freeze/unfreeze), codex second-opinion, bdd/tdd. All-TypeScript engine, zero runtime shell."
+    }
+  ]
+}

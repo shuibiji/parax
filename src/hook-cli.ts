@@ -1,6 +1,12 @@
-// hook-cli.ts — PreToolUse hook 入口(I10)。极轻:只 import safety,不拉整引擎(每条命令都 spawn)。
-// 解析 hook JSON → 调 safety 判定 → 返回 Claude Code 期望的 decision 对象({} = 放行)。
+// hook-cli.ts — PreToolUse hook 入口(I10)。极轻:只 import safety + node 内置,不拉整引擎
+// (每条 Bash/Write/Edit 都 spawn 一次)。解析 hook JSON → 调 safety 判定 → 输出 decision({} = 放行)。
+// 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check|freeze-check`。
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { checkFreeze, checkCareful } from "./safety.ts";
+
+/** freeze 状态文件绝对路径(与 paths.DATA_ROOT 一致;此处内联避免拉 store→contracts)。 */
+const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
 
 /** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
@@ -21,3 +27,29 @@ export function carefulDecision(command: string | null): HookDecision {
     ? { permissionDecision: "ask", message: `[careful] potentially destructive command: ${command}. Confirm to proceed.` }
     : {};
 }
+
+/** 读当前 freeze 边界(状态文件不存在 → null = 未冻结)。 */
+function readBoundary(): string | null {
+  if (!existsSync(FREEZE_STATE)) return null;
+  return readFileSync(FREEZE_STATE, "utf8").trim() || null;
+}
+
+/** CLI 入口:`hook-cli.ts <careful-check|freeze-check>`,从 stdin 读 hook JSON,输出 decision。 */
+async function main(): Promise<void> {
+  const mode = process.argv[2];
+  let input: { tool_input?: { command?: string; file_path?: string } } = {};
+  try {
+    input = JSON.parse(await Bun.stdin.text());
+  } catch {
+    // payload 解析失败 → 空输入;careful 放行,freeze 走 fail-closed 判定
+  }
+  let decision: HookDecision = {};
+  if (mode === "careful-check") {
+    decision = carefulDecision(input.tool_input?.command ?? null);
+  } else if (mode === "freeze-check") {
+    decision = freezeDecision(readBoundary(), input.tool_input?.file_path ?? null, FREEZE_STATE);
+  }
+  process.stdout.write(JSON.stringify(decision));
+}
+
+if (import.meta.main) void main();

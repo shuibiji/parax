@@ -14,12 +14,6 @@ triggers:
   - restrict writes
   - 冻结目录 / 只允许改
 preamble-tier: 1
-hooks:
-  PreToolUse:
-    - matcher: Edit
-      command: bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts freeze-check
-    - matcher: Write
-      command: bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts freeze-check
 ---
 
 {{PREAMBLE}}
@@ -36,7 +30,8 @@ Target dir from the message, or ask. Resolve to an absolute path and verify it e
 Write `freeze-dir.txt` (single absolute path) under `~/.strictest-father/` (`src/store.ts`).
 Confirm boundary + the Bash-bypass limit + how to lift.
 
-## Enforcement (every Write/Edit via the frontmatter hook)
-`src/hook-cli.ts freeze-check` → `src/safety.checkFreeze(boundary, filePath, stateFile)`:
+## Enforcement (every Write/Edit via the plugin hook in `hooks/hooks.json`)
+PreToolUse(Write|Edit) → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts freeze-check`
+→ `src/safety.checkFreeze(boundary, filePath, stateFile)`:
 no state → PASS; corrupt/`/`/relative boundary → DENY (fail-closed); state file itself → PASS;
 inside boundary → PASS; outside → DENY (user cannot override).

@@ -105,3 +105,22 @@ describe("skill-review drift fixes: engine backs the skills", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("install-fix: hook-cli CLI entry (real subprocess, as hooks.json calls it)", () => {
+  test("careful-check: destructive command on stdin → ask decision", () => {
+    const { spawnSync } = require("node:child_process");
+    const r = spawnSync("bun", ["src/hook-cli.ts", "careful-check"], {
+      input: JSON.stringify({ tool_input: { command: "git push --force origin main" } }),
+      encoding: "utf8", cwd: process.cwd(),
+    });
+    expect(JSON.parse(r.stdout).permissionDecision).toBe("ask");
+  });
+  test("careful-check: benign command → empty (allow)", () => {
+    const { spawnSync } = require("node:child_process");
+    const r = spawnSync("bun", ["src/hook-cli.ts", "careful-check"], {
+      input: JSON.stringify({ tool_input: { command: "ls -la" } }),
+      encoding: "utf8", cwd: process.cwd(),
+    });
+    expect(JSON.parse(r.stdout)).toEqual({});
+  });
+});
