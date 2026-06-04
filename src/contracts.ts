@@ -1,0 +1,250 @@
+// contracts.ts — 跨阶段契约单源(CN-1)。所有 gate / traceability / case / review 都从这里 import,
+// 不在别处散落契约字面量。全部纯函数 / 常量,无 fs、无 shell(CN-2)。
+// 契约依据见设计文档 SC-1..18(2026-06-05 双声音评审后定稿)。
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-3 文件名:人读 .md 产物 type-last,槽位 sanitize,定长,无 `--`/无 trailing `-`
+// ───────────────────────────────────────────────────────────────────────
+
+/** 合法的 .md 产物类型(type-last 命名的最后一段)。 */
+export const ARTIFACT_TYPES = ["design", "scenarios", "tasks"] as const;
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+
+export interface ArtifactNameParts {
+  datetime: string; // 基本-ISO,无内部横杠,如 20260605T001500
+  pid: string;
+  user: string;
+  branch: string;
+  type: ArtifactType;
+}
+
+/**
+ * 单槽位 sanitize:内部 `-`/`/`/空白 → `_`,再剔除允许集 [A-Za-z0-9._] 之外的字符。
+ * 这样 `-` 只可能是字段分隔符,文件名按 `-` 位置可解析(SC-3)。
+ */
+function sanitizeSlot(value: string): string {
+  return value
+    .replace(/[-/\s]+/g, "_") // 横杠 / 斜杠 / 空白 → 下划线
+    .replace(/[^A-Za-z0-9._]/g, ""); // 仅保留允许集
+}
+
+/**
+ * 构造人读 .md 产物文件名(SC-3)。type-last:{datetime}-{pid}-{user}-{branch}-{type}.md
+ * - 空 user→anon、空 branch→nobranch、空 pid→nopid(无 git/进程时)。
+ * - datetime 必须非空(由系统时钟保证);type 必须是合法枚举,否则抛 RangeError。
+ * - 每槽 sanitize 后无内部 `-`,故结果天然无 `--`、无 trailing `-`、定长 5 段。
+ */
+export function buildArtifactName(parts: ArtifactNameParts): string {
+  if (!ARTIFACT_TYPES.includes(parts.type)) {
+    throw new RangeError(`buildArtifactName: illegal type "${parts.type}" (allowed: ${ARTIFACT_TYPES.join("|")})`);
+  }
+  const datetime = sanitizeSlot(parts.datetime);
+  if (datetime.length === 0) {
+    throw new RangeError("buildArtifactName: datetime must not be empty");
+  }
+  const pid = sanitizeSlot(parts.pid) || "nopid";
+  const user = sanitizeSlot(parts.user) || "anon";
+  const branch = sanitizeSlot(parts.branch) || "nobranch";
+  return `${datetime}-${pid}-${user}-${branch}-${parts.type}.md`;
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-2 SC/CN 解析:唯一锚定正则(前界非字母数字 + 后界非数字 → SC-1 不吃进 SC-10)
+// ───────────────────────────────────────────────────────────────────────
+
+/** 唯一的 SC/CN 引用正则。case 与 review 都用它(SC-2);SC-4 覆盖也用它,不另写匹配器。 */
+export const REF_REGEX = /(?<![A-Za-z0-9])(SC|CN)-\d+(?!\d)/g;
+
+/** 解析文本中的 SC/CN 引用,按首次出现顺序去重返回(如 ["SC-1","CN-1"])。 */
+export function parseRefs(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of text.matchAll(REF_REGEX)) {
+    const id = m[0];
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-4 覆盖:只认 Traces 表行(不认散文),用 SC-2 同一正则
+// ───────────────────────────────────────────────────────────────────────
+
+/** 判定一行是否 Traces 表行(形如 `| Traces | SC-1 | CN-1 |`)。 */
+function isTracesRow(line: string): boolean {
+  return /\|\s*Traces\s*\|/.test(line);
+}
+
+/**
+ * 覆盖统计(SC-4):给定设计文档声明的 SC/CN id 集 + 场景文本,
+ * 只从 Traces 表行收集引用,判定每个 id 覆盖/未覆盖。散文里的提及不计。
+ */
+export function tracesCoverage(
+  declaredIds: string[],
+  scenariosText: string,
+): { covered: string[]; uncovered: string[] } {
+  const refs = new Set<string>();
+  for (const line of scenariosText.split("\n")) {
+    if (isTracesRow(line)) {
+      for (const id of parseRefs(line)) refs.add(id);
+    }
+  }
+  const covered: string[] = [];
+  const uncovered: string[] = [];
+  for (const id of declaredIds) (refs.has(id) ? covered : uncovered).push(id);
+  return { covered, uncovered };
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-11 Premises 计数:只在 `## Premises` 段内,三种标记
+// ───────────────────────────────────────────────────────────────────────
+
+/** 抽取某个 `## ` 段的正文(从该段标题到下一个 `## ` 标题之间)。 */
+export function extractSection(text: string, header: string): string {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start === -1) return "";
+  const body: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^##\s/.test(lines[i]!)) break;
+    body.push(lines[i]!);
+  }
+  return body.join("\n");
+}
+
+/** 统计 `## Premises` 段内的前提标记(SC-11),不波及 Approach Assessment。 */
+export function countPremises(designText: string): {
+  confirmed: number;
+  revised: number;
+  rejected: number;
+  total: number;
+} {
+  const section = extractSection(designText, "## Premises");
+  let confirmed = 0,
+    revised = 0,
+    rejected = 0;
+  for (const line of section.split("\n")) {
+    if (line.includes("✅")) confirmed++;
+    else if (line.includes("⚠️")) revised++;
+    else if (line.includes("❌")) rejected++;
+  }
+  return { confirmed, revised, rejected, total: confirmed + revised + rejected };
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-10 JSONL:坏行跳过 + warn(纯解析;缺文件→[] 由 store.ts/I1 包一层)
+// ───────────────────────────────────────────────────────────────────────
+
+/**
+ * 解析 JSONL 文本内容(SC-10):空内容→空;某行 JSON 解析失败→跳过该行 + 记一条 warning(含行号),
+ * 不整体静默、不抛错。空白行忽略不计。文件缺失→空集 的规则在 store.ts(I1,需 fs)。
+ */
+export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
+  const records: unknown[] = [];
+  const warnings: string[] = [];
+  if (content.length === 0) return { records, warnings };
+  const lines = content.split("\n");
+  lines.forEach((line, idx) => {
+    if (line.trim().length === 0) return; // 空白行忽略
+    try {
+      records.push(JSON.parse(line));
+    } catch (e) {
+      warnings.push(`line ${idx + 1}: malformed JSON, skipped (${(e as Error).message})`);
+    }
+  });
+  return { records, warnings };
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-9 门禁结局:恰好 PASS/FAIL(枚举无第三值);GENERATE/不适用 不在此
+// ───────────────────────────────────────────────────────────────────────
+
+export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
+export type GateVerdict = (typeof GATE_VERDICTS)[number];
+
+/** 前置就绪 → PASS,缺失 → FAIL。门禁只回这两个值。 */
+export function gateVerdict(prereqPresent: boolean): GateVerdict {
+  return prereqPresent ? "PASS" : "FAIL";
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-1 段名集 + 每门禁必填段矩阵
+// ───────────────────────────────────────────────────────────────────────
+
+/** 设计文档全部合法段名(含 Decision Audit Trail;不含已删的 Review Audit Trail)。 */
+export const SECTION_SET: ReadonlySet<string> = new Set([
+  "## Problem & Direction",
+  "## Premises",
+  "## Evidence Trail",
+  "## Approaches Considered",
+  "## Success Criteria",
+  "## Constraints",
+  "## Dependencies",
+  "## Open Questions",
+  "## Approach Assessment",
+  "## Technical Assessment",
+  "## Test Plan",
+  "## Reviewer Concerns",
+  "## Decision Audit Trail",
+  "## Scenarios",
+  "## Implementation Notes",
+  "## Code Review",
+  "## Retrospective",
+]);
+
+/** 各门禁解锁所需的段(SC-1 必填矩阵;reflect 条件门禁分代码/非代码)。 */
+export const REQUIRED_SECTIONS: Record<string, string[]> = {
+  "case-review": ["## Approach Assessment"],
+  execute: ["## Approach Assessment", "## Scenarios"],
+  review: ["## Implementation Notes"],
+  "reflect-code": ["## Code Review"],
+  "reflect-noncode": ["## Approach Assessment"],
+};
+
+/** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
+export function hasSection(text: string, header: string): boolean {
+  const escaped = header.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped}\\s*$`, "m").test(text);
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-8 tasks:phase 值集(含 review-fix)+ 按 id 去重(后者胜)
+// ───────────────────────────────────────────────────────────────────────
+
+export const TASK_PHASES = ["tech-review", "autoplan", "review-fix"] as const;
+export type TaskPhase = (typeof TASK_PHASES)[number];
+
+export interface TaskRecord {
+  id: string;
+  [k: string]: unknown;
+}
+
+/** 按 task `id` 去重,保留后出现(更新)的记录(SC-8)。 */
+export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const r of records) byId.set(r.id, r); // 后写覆盖
+  return [...byId.values()];
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// SC-14 门禁 FAIL → 统一提示映射(不各 skill 手写)
+// ───────────────────────────────────────────────────────────────────────
+
+export type FailReason = "design-doc" | "approach-assessment" | "scenarios" | "implementation-notes";
+
+/** 缺失的前置产物 → 应先运行的 skill 提示(SC-14)。 */
+export function failPrompt(reason: FailReason): string {
+  switch (reason) {
+    case "design-doc":
+      return "无设计文档,请先 /plan";
+    case "approach-assessment":
+      return "设计文档未审,请先 /autoplan";
+    case "scenarios":
+      return "缺场景,请先 /autoplan(其 PHASE3 派发 case-review 产场景)";
+    case "implementation-notes":
+      return "缺 Implementation Notes,请先 /execute";
+  }
+}
