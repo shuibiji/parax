@@ -36,8 +36,8 @@ _Prior learnings_: load relevant entries via src/learnings.searchLearnings (quer
 ## Step 1 — Gate / entry split
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
 diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
-reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs `## Implementation
-Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /execute).
+reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs
+`## Implementation Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /execute).
 
 ## Step 2 — Load (consume 3 precisely)
 `## Implementation Notes` + git diff (`src/git.ts`, degrade if absent) + scenarios.

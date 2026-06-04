@@ -72,3 +72,36 @@ describe("review-fix round 2: git.diffNameOnly + hook-cli message", () => {
     expect(d.message).toContain("fail-closed");
   });
 })
+
+describe("skill-review drift fixes: engine backs the skills", () => {
+  test("store.remove deletes file, idempotent on missing", async () => {
+    const { writeText, remove, readText } = await import("./store.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "sf-rm-"));
+    const p = join(dir, "freeze-dir.txt");
+    writeText(p, "/x");
+    remove(p);
+    expect(readText(p)).toBe("");
+    remove(p); // no throw on missing
+    rmSync(dir, { recursive: true, force: true });
+  });
+  test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
+    const { statsLearnings, exportMarkdown } = await import("./learnings.ts");
+    const { appendJsonl } = await import("./store.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "sf-le-"));
+    const f = join(dir, "learnings.jsonl");
+    appendJsonl(f, { type: "pattern", key: "a", insight: "x", confidence: 8, source: "observed", ts: "2026-06-05" });
+    appendJsonl(f, { type: "pitfall", key: "b", insight: "y", confidence: 6, source: "observed", ts: "2026-06-05" });
+    const s = statsLearnings(f);
+    expect(s.total).toBe(2);
+    expect(s.byType.pattern).toBe(1);
+    expect(s.avgConfidence).toBe(7);
+    expect(exportMarkdown(f)).toContain("[pattern] a");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

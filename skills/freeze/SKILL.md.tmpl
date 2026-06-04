@@ -30,7 +30,7 @@ A safety guard, fail-closed. Note: writes via Bash (echo >, cp, sed -i) are not 
 
 ## Step 1 — Set the boundary
 Target dir from the message, or ask. Resolve to an absolute path and verify it exists
-(`src/cli.ts` via node:path + fs). Invalid/unresolvable → stop, write nothing.
+(node:path resolve + fs.existsSync). Invalid/unresolvable → stop, write nothing.
 
 ## Step 2 — Write the state
 Write `freeze-dir.txt` (single absolute path) under `~/.strictest-father/` (`src/store.ts`).

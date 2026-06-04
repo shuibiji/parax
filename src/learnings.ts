@@ -84,6 +84,28 @@ export function searchLearnings(
   return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
 }
 
+/** stats:条目数 + 按 type 分布 + 平均置信度(去重后)。 */
+export function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
+  const list = loadLearnings(file);
+  const byType: Record<string, number> = {};
+  let sum = 0;
+  for (const r of list) {
+    byType[r.type] = (byType[r.type] ?? 0) + 1;
+    sum += r.confidence;
+  }
+  return { total: list.length, byType, avgConfidence: list.length ? sum / list.length : 0 };
+}
+
+/** export:渲染 markdown 汇总(人读)。 */
+export function exportMarkdown(file: string): string {
+  const list = loadLearnings(file).sort((a, b) => b.confidence - a.confidence);
+  const lines = ["# Learnings", ""];
+  for (const r of list) {
+    lines.push(`- **[${r.type}] ${r.key}** (conf ${r.confidence}${r.source ? `, ${r.source}` : ""}): ${r.insight}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
 /** 闸3 prune:删有效置信度 < minConfidence 的(去重后),回写。返回 {kept, removed}。 */
 export function pruneLearnings(
   file: string,

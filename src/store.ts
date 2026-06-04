@@ -1,6 +1,6 @@
 // store.ts — 文件 I/O 层(I1)。展开 ~、jsonl 读写(复用 contracts.parseJsonlLines + F1 兜底)、
 // 文本读写、按 `##` 段覆写。这是唯一碰 fs 的薄层;契约纯函数在 contracts.ts。
-import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { parseJsonlLines } from "./contracts.ts";
@@ -30,6 +30,11 @@ export function readJsonl(path: string): unknown[] {
   const { records, warnings } = parseJsonlLines(readText(path));
   for (const w of warnings) console.warn(`[store] ${path}: ${w}`);
   return records;
+}
+
+/** 删除文件(幂等:不存在 = no-op)。unfreeze 删 freeze-dir.txt 用。 */
+export function remove(path: string): void {
+  rmSync(expandTilde(path), { force: true });
 }
 
 /** 追加一条 jsonl 记录(只增),自动 mkdir -p。 */
