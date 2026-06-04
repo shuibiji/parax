@@ -233,7 +233,7 @@ export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
 // SC-14 门禁 FAIL → 统一提示映射(不各 skill 手写)
 // ───────────────────────────────────────────────────────────────────────
 
-export type FailReason = "design-doc" | "approach-assessment" | "scenarios" | "implementation-notes";
+export type FailReason = "design-doc" | "approach-assessment" | "scenarios" | "implementation-notes" | "code-review";
 
 /** 缺失的前置产物 → 应先运行的 skill 提示(SC-14)。 */
 export function failPrompt(reason: FailReason): string {
@@ -246,5 +246,7 @@ export function failPrompt(reason: FailReason): string {
       return "缺场景,请先 /autoplan(其 PHASE3 派发 case-review 产场景)";
     case "implementation-notes":
       return "缺 Implementation Notes,请先 /execute";
+    case "code-review":
+      return "缺 Code Review,请先 /review";
   }
 }
