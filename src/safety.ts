@@ -1,0 +1,57 @@
+// safety.ts — 安全防线(I8)。freeze(边界 deny,fail-closed)+ careful(破坏性命令 ask)。两套清晰分区。
+// 纯判定函数;hook-cli.ts 负责解析 hook JSON 并把 verdict 交给 Claude Code。
+
+import { isAbsolute } from "node:path";
+
+// ── freeze:目录写边界(Write/Edit),硬拦,fail-closed ───────────────────
+/**
+ * @param boundary 冻结边界绝对路径;null/"" = 未冻结
+ * @param filePath 目标文件;null = 非文件操作
+ * @param stateFile 状态文件自身路径(始终放行,否则无法管理冻结)
+ */
+export function checkFreeze(
+  boundary: string | null,
+  filePath: string | null,
+  stateFile?: string,
+): "PASS" | "DENY" {
+  if (!boundary) return "PASS"; // 未冻结 = 零开销
+  if (boundary === "/" || !isAbsolute(boundary)) return "DENY"; // 配置损坏/非法 → fail-closed
+  if (!filePath) return "PASS"; // 非文件操作工具
+  if (stateFile && filePath === stateFile) return "PASS"; // 状态文件自身
+  return filePath.startsWith(boundary) ? "PASS" : "DENY"; // 边界内放行,边界外硬拦
+}
+
+// ── careful:破坏性命令(每条 Bash),软拦 ask,用户可继续 ─────────────────
+const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
+
+/** Bash 命令破坏性判定:命中 → ASK(软,可继续);否则 PASS。 */
+export function checkCareful(command: string | null): "PASS" | "ASK" {
+  if (!command || command.trim().length === 0) return "PASS";
+  const cmd = command;
+
+  // rm -rf / -r / --recursive
+  if (/\brm\s+(-[a-z]*r[a-z]*|--recursive)\b/i.test(cmd)) {
+    if (/(&&|\|\||;)/.test(cmd)) return "ASK"; // 含 shell 操作符,无法可靠拆目标 → 保守
+    // 拆出 rm 的目标
+    const targets = cmd
+      .replace(/.*\brm\s+(?:-[a-z]*\s+|--recursive\s+)*/i, "")
+      .split(/\s+/)
+      .filter((t) => t.length > 0 && !t.startsWith("-"));
+    for (const t of targets) {
+      if (t.includes("..")) return "ASK"; // 含 .. 不安全
+      const head = t.replace(/^\.?\//, "").split("/")[0]!;
+      if (!RM_WHITELIST.includes(head)) return "ASK"; // 非白名单目标
+    }
+    return "PASS"; // 全是构建产物白名单
+  }
+
+  // 其余破坏性模式
+  if (/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE)\b/i.test(cmd)) return "ASK";
+  if (/\bgit\s+push\b.*(--force\b|(^|\s)-f\b)/i.test(cmd) && !/--force-with-lease/.test(cmd)) return "ASK";
+  if (/\bgit\s+reset\s+--hard\b/i.test(cmd)) return "ASK";
+  if (/\bgit\s+(checkout|restore)\s+\.(\s|$)/i.test(cmd)) return "ASK";
+  if (/\bkubectl\s+delete\b/i.test(cmd)) return "ASK";
+  if (/\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(cmd)) return "ASK";
+
+  return "PASS";
+}
