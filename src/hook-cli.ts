@@ -7,9 +7,12 @@ type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"
 
 /** freeze hook(Write/Edit):边界外硬拦(fail-closed),否则放行。 */
 export function freezeDecision(boundary: string | null, filePath: string | null, stateFile?: string): HookDecision {
-  return checkFreeze(boundary, filePath, stateFile) === "DENY"
-    ? { permissionDecision: "deny", message: `[freeze] write blocked: "${filePath}" is outside the frozen boundary "${boundary}". Use /unfreeze to lift.` }
-    : {};
+  if (checkFreeze(boundary, filePath, stateFile) !== "DENY") return {};
+  // 区分"边界非法/payload 缺失(fail-closed)" 与 "真越界",避免打出误导性的 "null"。
+  const message = filePath
+    ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
+    : `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid or the hook payload is malformed. Use /unfreeze to lift.`;
+  return { permissionDecision: "deny", message };
 }
 
 /** careful hook(Bash):破坏性命令弹确认(软,可继续),否则放行。 */

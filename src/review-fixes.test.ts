@@ -58,3 +58,17 @@ describe("review-fix LOW: upsertSection no leading blank on empty doc", () => {
     expect(upsertSection("", "## A", "body")).toBe("## A\nbody\n");
   });
 });
+
+describe("review-fix round 2: git.diffNameOnly + hook-cli message", () => {
+  test("diffNameOnly with bogus base → [] (degraded, no dirty fallback)", async () => {
+    const { diffNameOnly } = await import("./git.ts");
+    expect(diffNameOnly("nonexistent-ref-xyz", process.cwd())).toEqual([]);
+  });
+  test("freezeDecision corrupt boundary → deny message without literal 'null'", async () => {
+    const { freezeDecision } = await import("./hook-cli.ts");
+    const d = freezeDecision("/", null) as any;
+    expect(d.permissionDecision).toBe("deny");
+    expect(d.message).not.toContain("null");
+    expect(d.message).toContain("fail-closed");
+  });
+})
