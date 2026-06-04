@@ -62,7 +62,9 @@ export function loadLearnings(file: string): Learning[] {
 export function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
   const decays = rec.source === "observed" || rec.source === "inferred";
   if (!decays) return rec.confidence;
-  const days = Math.floor((now.getTime() - new Date(rec.ts).getTime()) / 86_400_000);
+  const tsMs = new Date(rec.ts).getTime();
+  if (Number.isNaN(tsMs)) return rec.confidence; // 非法 ts → 不衰减(不污染排序)
+  const days = Math.max(0, Math.floor((now.getTime() - tsMs) / 86_400_000)); // 未来 ts → 不增益
   return Math.max(0, rec.confidence - Math.floor(days / 30));
 }
 

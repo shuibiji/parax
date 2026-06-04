@@ -48,7 +48,8 @@ export function upsertSection(text: string, header: string, body: string): strin
   const lines = text.split("\n");
   const start = lines.findIndex((l) => l.trim() === header);
   if (start === -1) {
-    const sep = text.length === 0 || text.endsWith("\n") ? "" : "\n";
+    if (text.length === 0) return `${header}\n${body}\n`; // 空文档不加前导空行
+    const sep = text.endsWith("\n") ? "" : "\n";
     return `${text}${sep}\n${header}\n${body}\n`;
   }
   let end = lines.length;

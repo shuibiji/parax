@@ -52,8 +52,9 @@ export function buildArtifactName(parts: ArtifactNameParts): string {
 // SC-2 SC/CN 解析:唯一锚定正则(前界非字母数字 + 后界非数字 → SC-1 不吃进 SC-10)
 // ───────────────────────────────────────────────────────────────────────
 
-/** 唯一的 SC/CN 引用正则。case 与 review 都用它(SC-2);SC-4 覆盖也用它,不另写匹配器。 */
-export const REF_REGEX = /(?<![A-Za-z0-9])(SC|CN)-\d+(?!\d)/g;
+/** 唯一的 SC/CN 引用正则。case 与 review 都用它(SC-2);SC-4 覆盖也用它,不另写匹配器。
+ *  两侧边界都挡字母/数字/下划线:SC-1 不吃进 SC-10、也不误匹配 SC-1abc / x_SC-1。 */
+export const REF_REGEX = /(?<![A-Za-z0-9_])(SC|CN)-\d+(?![A-Za-z0-9_])/g;
 
 /** 解析文本中的 SC/CN 引用,按首次出现顺序去重返回(如 ["SC-1","CN-1"])。 */
 export function parseRefs(text: string): string[] {

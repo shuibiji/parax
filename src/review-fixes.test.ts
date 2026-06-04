@@ -1,0 +1,60 @@
+// Regression tests for review findings (2026-06-05 full-codebase review, dual-voice consensus).
+// Each test reproduces a bug the review found, then asserts the fix.
+import { describe, expect, test } from "bun:test";
+import { checkFreeze, checkCareful } from "./safety.ts";
+import { parseRefs } from "./contracts.ts";
+import { effectiveConfidence, type Learning } from "./learnings.ts";
+import { upsertSection } from "./store.ts";
+
+describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
+  test("sibling dir with shared prefix is DENIED (/p/src vs /p/src-evil)", () => {
+    expect(checkFreeze("/p/src", "/p/src-evil/x.ts")).toBe("DENY");
+  });
+  test(".. traversal out of boundary is DENIED", () => {
+    expect(checkFreeze("/p/src", "/p/src/../other.ts")).toBe("DENY");
+  });
+  test("genuine inside path still PASS", () => {
+    expect(checkFreeze("/p/src", "/p/src/a/b.ts")).toBe("PASS");
+    expect(checkFreeze("/p/src", "/p/src")).toBe("PASS");
+  });
+});
+
+describe("review-fix MEDIUM: REF_REGEX suffix/underscore boundary", () => {
+  test("SC-1abc and x_SC-1 do NOT match", () => {
+    expect(parseRefs("SC-1abc here")).toEqual([]);
+    expect(parseRefs("foo_SC-1 token")).toEqual([]);
+  });
+  test("clean SC-1 still matches; SC-10 not split", () => {
+    expect(parseRefs("see SC-1 and SC-10")).toEqual(["SC-1", "SC-10"]);
+    expect(parseRefs("| Traces | SC-2 | CN-1 |")).toEqual(["SC-2", "CN-1"]);
+  });
+});
+
+describe("review-fix MEDIUM: checkCareful shell-metachar conservative ASK", () => {
+  test("rm -rf with shell var / glob / ~ → ASK even if head looks whitelisted", () => {
+    expect(checkCareful("rm -rf node_modules/*")).toBe("ASK");
+    expect(checkCareful("rm -rf $TARGET")).toBe("ASK");
+    expect(checkCareful("rm -rf ${VAR}/dist")).toBe("ASK");
+    expect(checkCareful("rm -rf ~/build")).toBe("ASK");
+  });
+  test("plain whitelist target still PASS", () => {
+    expect(checkCareful("rm -rf node_modules")).toBe("PASS");
+  });
+});
+
+describe("review-fix LOW: effectiveConfidence guards invalid/future ts", () => {
+  test("invalid ts → no decay (not NaN)", () => {
+    const r: Learning = { type: "pattern", key: "k", insight: "i", confidence: 7, source: "observed", ts: "not-a-date" };
+    expect(effectiveConfidence(r, new Date("2026-06-05"))).toBe(7);
+  });
+  test("future ts → no negative decay (capped at confidence)", () => {
+    const r: Learning = { type: "pattern", key: "k", insight: "i", confidence: 7, source: "observed", ts: "2027-01-01" };
+    expect(effectiveConfidence(r, new Date("2026-06-05"))).toBe(7);
+  });
+});
+
+describe("review-fix LOW: upsertSection no leading blank on empty doc", () => {
+  test("empty doc → no leading newline", () => {
+    expect(upsertSection("", "## A", "body")).toBe("## A\nbody\n");
+  });
+});

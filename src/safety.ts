@@ -1,7 +1,7 @@
 // safety.ts — 安全防线(I8)。freeze(边界 deny,fail-closed)+ careful(破坏性命令 ask)。两套清晰分区。
 // 纯判定函数;hook-cli.ts 负责解析 hook JSON 并把 verdict 交给 Claude Code。
 
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve, relative } from "node:path";
 
 // ── freeze:目录写边界(Write/Edit),硬拦,fail-closed ───────────────────
 /**
@@ -18,7 +18,14 @@ export function checkFreeze(
   if (boundary === "/" || !isAbsolute(boundary)) return "DENY"; // 配置损坏/非法 → fail-closed
   if (!filePath) return "PASS"; // 非文件操作工具
   if (stateFile && filePath === stateFile) return "PASS"; // 状态文件自身
-  return filePath.startsWith(boundary) ? "PASS" : "DENY"; // 边界内放行,边界外硬拦
+  // 归一化后用 relative 判定真正的"在边界内"——避免 /repo 误放行 /repo2(同前缀不同目录),
+  // 以及 .. 逃逸(resolve 把 ../ 归一化掉)。fail-closed。
+  const b = resolve(boundary);
+  const f = resolve(filePath);
+  if (f === b) return "PASS";
+  const rel = relative(b, f);
+  const inside = rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
+  return inside ? "PASS" : "DENY";
 }
 
 // ── careful:破坏性命令(每条 Bash),软拦 ask,用户可继续 ─────────────────
@@ -39,6 +46,7 @@ export function checkCareful(command: string | null): "PASS" | "ASK" {
       .filter((t) => t.length > 0 && !t.startsWith("-"));
     for (const t of targets) {
       if (t.includes("..")) return "ASK"; // 含 .. 不安全
+      if (/[$`{}*?~]/.test(t)) return "ASK"; // shell 变量/通配/家目录展开,无法可靠判定 → 保守
       const head = t.replace(/^\.?\//, "").split("/")[0]!;
       if (!RM_WHITELIST.includes(head)) return "ASK"; // 非白名单目标
     }
