@@ -1,0 +1,69 @@
+---
+name: autoplan
+version: 1.0.0
+description: |
+  Review orchestrator. Reads a verified design doc, dispatches sub-reviews
+  (plan-review always; tech-review + case-review only when code), each with
+  dual-voice adversarial challenge, then composes findings + implementation tasks.
+  The gate that turns "planned" into "reviewed, ready to build".
+  Use when asked to "review the plan", "autoplan", before building.
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+  - Agent
+  - AskUserQuestion
+triggers:
+  - review the plan
+  - autoplan
+  - 计划评审
+preamble-tier: 3
+---
+
+{{PREAMBLE}}
+
+Orchestrate review of a design doc and emit implementation tasks. Dispatches
+sub-reviews; never reviews in parallel; the user decides on every taste call.
+
+{{PRIOR_LEARNINGS}}
+
+## Step 1 — Intake + product-type (D0)
+Find the latest design doc (`src/store.ts`; none → stop, prompt `/plan`).
+Run `src/detection.ts` → `code=true/false` (keyword signal; only adjudicate ambiguity by judgment).
+- `code=true`: dispatch tech-review + case-review; execute/review unlock downstream.
+- `code=false`: skip tech-review/case-review/execute/review; may go straight to reflect.
+`code` only decides what is dispatched. plan-review runs full either way.
+
+## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
+For plan-review (always) and tech-review (code=true):
+- **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
+  codex, each apply the review's rubric → consensus table (`src/outside-voice.ts`; codex
+  down → single-voice degrade). **Each model reviews once. DISAGREE never triggers another
+  round — it is classified once and handed to the user.**
+- Bucket each finding:
+  - touches SC/CN/scope (backbone, `src/traceability.ts` decides)? → bucket B: ask the user
+    mid-flow → on approval rewrite the section in place, else record a concern.
+  - else unambiguous → bucket A: auto-rewrite in place + append a `## Decision Audit Trail`
+    row (before→after for veto).
+  - else reasonable-people-differ → taste: hold with a recommendation for the final gate.
+- User-Challenge (both voices say the user's direction should change) → ask mid-flow.
+tech-review emits JSONL tasks (`src/tasks.ts`, SC-8) only after its buckets are resolved.
+
+## Step 3 — Wrap up (D2)
+Write `## Reviewer Concerns`; aggregate tasks (`src/tasks.ts`, dedup by id).
+Append a `timeline.jsonl` review-audit record (G plan; no `## Review Audit Trail` section).
+SC/CN/scope are now user-finalized.
+
+## Step 4 — Dispatch case-review (D3; code=true only)
+With Approach Assessment landed, dispatch case-review (generate + adversarial validation).
+If `## Scenarios` already exists → it enters VALIDATE/REFRESH mode (not skipped).
+
+## Step 5 — Final approval gate (D4)
+Present to the user: (a) taste decisions with recommendations; (b) the Decision Audit Trail
+(bucket-A auto-changes) for per-row veto (revert from the before-text). User may accept /
+override / re-run affected phases. Changing backbone here re-runs case-review. All re-runs
+share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, hand to user.
+
+Closes to: execute (gate reads reviewed + scenarios).
+
+{{CAPTURE_LEARNINGS}}

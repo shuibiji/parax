@@ -1,0 +1,53 @@
+---
+name: tech-review
+version: 1.0.0
+description: |
+  Technical sub-review of a code-bearing design: architecture, code quality,
+  security, test strategy, performance. Runs only for code work. Dispatched by
+  autoplan when code=true (dual-voice) or standalone. Emits implementation tasks.
+  Use when asked to "tech review the plan", "review architecture".
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+  - AskUserQuestion
+triggers:
+  - tech review
+  - review architecture
+  - 技术评审
+preamble-tier: 3
+---
+
+<!-- PREAMBLE (tier 3) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
+<!-- /PREAMBLE -->
+
+Technical critique of a code-bearing design. Dispatched = dual voices + buckets;
+standalone = single voice, ask each finding.
+
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+
+## Step 1 — Gate (dual mode)
+Need a design doc. Sub-type (frontend/backend/script) from `src/diff-scope.ts` (file
+patterns, deterministic) — not LLM.
+
+## Step 2 — Review sections (each → assessment + Concern)
+- S1 architecture
+- S2 code quality
+- S3 security
+- S4 test strategy — **if existing behavior changes and is not covered, a regression test
+  is MANDATORY (no AskUserQuestion override).**
+- S5 performance
+Calibrate confidence (1-10) per finding. Pre-emit gate: self-check before emitting.
+
+## Step 3 — Wrap up
+Resolve buckets first (dispatched), then write `## Technical Assessment` + `## Test Plan`.
+Emit JSONL tasks (`src/tasks.ts`, SC-8 schema) — after buckets. Return Concerns + tasks to autoplan.
+Standalone + backbone edited → stamp affected sections stale (I5).
+
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

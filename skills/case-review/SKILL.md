@@ -1,0 +1,62 @@
+---
+name: case-review
+version: 1.0.0
+description: |
+  Generate Gherkin scenarios from the reviewed Success Criteria, then adversarially
+  validate them (coverage / business fidelity / open challenge). Always BDD. Renamed
+  from case. Dispatched by autoplan when code=true, or standalone.
+  Use when asked to "write test scenarios", "case design", "BDD scenarios".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - Agent
+  - AskUserQuestion
+triggers:
+  - write test scenarios
+  - case design
+  - 用例设计 / 场景生成
+preamble-tier: 2
+---
+
+<!-- PREAMBLE (tier 2) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+<!-- /PREAMBLE -->
+
+Consume the already-reviewed SCs, write Gherkin, then challenge what you wrote.
+Always BDD. Dispatched = dual-voice validation + buckets; standalone = single voice, ask each.
+
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+
+## Iron contract — never write half-broken scenarios
+Build scenarios, validate structure (`src/scenario.ts`: ### split / Given-When-Then /
+Traces row) before committing the file. Fixes overwrite the target `### block` in place;
+never append a corrected block leaving the wrong one.
+
+## Step 1 — Gate (I1: no FAIL on existing scenarios)
+Need a reviewed doc (`## Approach Assessment`, `src/gates.caseReviewGate`). Then branch on
+`## Scenarios`: absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
+scenarios whose SC changed, found via Traces). These are skill modes, not gate verdicts.
+
+## Step 2 — Generate (BDD)
+Read each SC-N → write Gherkin: `### title` + Given/When/Then + Traces row `| Traces | SC-1 | CN-1 |`.
+Apply the bdd skill's rules. Write `*-scenarios.md` (`contracts.buildArtifactName` type=scenarios)
++ a `## Scenarios` pointer in the design doc.
+
+## Step 3 — Adversarial validation
+Challenge the written scenarios (dual-voice dispatched / single standalone): ① coverage of
+SC-implied edges/error-paths ② business fidelity (does each Given/When/Then faithfully express
+its SC) ④ open challenge. (Regression is tech-review's, not here.)
+- Use-case-level finding (missing/wrong scenario) → fix in place (dispatched + unambiguous =
+  bucket-A auto; else ask).
+- SC-level finding (the SC itself has a hole) → backbone → ask the user → on approval change SC
+  then incrementally re-gen that SC's scenarios. Bounded by the global ≤3-cycle cap.
+
+Closes to: execute (gate reads scenarios).
+
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

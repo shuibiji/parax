@@ -1,0 +1,63 @@
+---
+name: execute
+version: 1.0.0
+description: |
+  Implementation phase. Read the reviewed design + tasks + scenarios; build the
+  verified design as code, always TDD, traceable to SC/CN. Loop per minimal unit
+  (one task), not the whole plan at once. Writes Implementation Notes.
+  Use when asked to "implement", "build it", "write the code".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - Agent
+triggers:
+  - implement
+  - build it
+  - 编码 / 实现
+preamble-tier: 3
+---
+
+<!-- PREAMBLE (tier 3) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
+<!-- /PREAMBLE -->
+
+Implement the verified design, always TDD. The whole design is the map; you build
+one task at a time. No methodology choice — TDD is fixed.
+
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+
+## Step 1 — Gate (FAIL prompts via gates.ts/SC-14; execute has no cold mode)
+`src/gates.executeGate(doc, code)`: needs reviewed doc (`## Approach Assessment`) and,
+when code=true, `## Scenarios`. Missing → FAIL with the mapped prompt (no doc → /plan;
+unreviewed or no scenarios → /autoplan).
+
+## Step 2 — Load (whole design = map)
+Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Verify git presence
+(`src/git.ts`; absent → graceful degrade, do not block).
+
+## Step 3 — Execute per minimal unit (loop)
+Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks
+(non-overlapping `files[]`, `src/diff-scope.ts`/`tasks.ts`) → parallel sub-agents.
+Per task:
+1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id).
+2. RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
+   write a test that reproduces the bug = regression).
+3. GREEN — minimum code to pass.
+4. REFACTOR.
+5. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
+   on resume, skip rows already Completed.
+
+## Step 4 — Write back
+Code + tests into the git repo. `## Implementation Notes` (Completed / Test Results /
+Deferred), updated per task. Touch only Implementation Notes; never SC/CN (backbone frozen here).
+
+Closes to: review (gate reads Implementation Notes).
+
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

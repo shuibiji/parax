@@ -1,0 +1,47 @@
+---
+name: codex
+version: 1.0.0
+description: |
+  Second-opinion adapter over the external Codex CLI. Three modes: review (diff
+  review with pass/fail), challenge (adversarial), consult (open Q&A). Also the
+  engine behind _Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied. that plan/review/autoplan inject.
+  Use when asked to "ask codex", "second opinion", "codex review".
+allowed-tools:
+  - Bash
+  - Read
+triggers:
+  - ask codex
+  - second opinion
+  - codex review / challenge
+preamble-tier: 2
+---
+
+<!-- PREAMBLE (tier 2) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+<!-- /PREAMBLE -->
+
+A second-opinion adapter, not a pipeline phase. Wraps the Codex CLI for an
+independent read. Present findings verbatim, do not summarize.
+
+## Step 0 — Probe (`src/codex.ts.probe`)
+Binary present + authenticated (`codex login status`, not `auth check`) + version not known-bad.
+- Standalone `/codex` and unavailable → stop, advise install (`npm i -g @openai/codex`) / `codex login`.
+- Invoked as _Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied. and unavailable → degrade to Claude subagent only; do NOT halt the caller.
+- known-bad version → warn, non-blocking.
+
+## Step 1 — Mode (default consult)
+review → independent diff review with pass/fail · challenge → try to break the code ·
+consult → open question.
+
+## Step 2 — Invoke + present
+`src/codex.ts.invoke` (codex exec, with the "do not read skill files" guard prefix). Present
+output verbatim.
+
+## Step 3 — As _Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.
+codex result + an independent Claude subagent → consensus table (`src/outside-voice.buildConsensus`):
+both agree = CONFIRMED; differ = DISAGREE → asked item by item. User sovereignty — never auto-applied.
+Each model runs once; DISAGREE does not trigger another round.

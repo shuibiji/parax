@@ -1,0 +1,61 @@
+---
+name: reflect
+version: 1.0.0
+description: |
+  Post-delivery retrospective. Compare planned vs delivered across the design
+  doc's lifecycle, capture durable learnings for future sessions. Per-initiative
+  closer (not a periodic git report). Graceful-degrade by what sections exist.
+  Use when asked to "retrospective", "reflect", "wrap up the initiative".
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+triggers:
+  - retrospective
+  - reflect
+  - 复盘 / 收尾
+preamble-tier: 2
+---
+
+<!-- PREAMBLE (tier 2) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+<!-- /PREAMBLE -->
+
+Compare planned vs delivered and sink the real learnings. Closes the pipeline.
+This is a per-initiative retro, not a periodic engineering report.
+
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+
+## Step 1 — Conditional gate (FAIL prompts via SC-14)
+`src/gates.reflectGate(doc, code)`: code=true needs `## Code Review`; code=false needs
+`## Approach Assessment`.
+
+## Step 2 — Gather (graceful-skip by what exists; gstack-retro pattern)
+Always read: Problem / Premises / Approaches / SC-CN / Approach Assessment.
+Read-if-present-else-skip silently: Technical Assessment / Decision Audit Trail /
+Implementation Notes / Code Review (with any A-waivers) / timeline review-audit.
+code=false → code-only sections are absent → auto-skipped, no error.
+
+## Step 3 — Compare (delivered depends on code)
+- code=true: delivered = Implementation Notes + Code Review + test results → which SC met
+  (tests pass?), scope drift, direction, premises in hindsight (`src/traceability.countPremises`).
+- code=false: delivered = `## Approach Assessment` → did the chosen approach hold, were premises
+  validated, did scope drift (no "tests passed" axis).
+Optionally surface A-waived blockers from Code Review into What To Improve.
+
+## Step 4 — Capture learnings (the cross-session write side)
+Distill genuine, reusable learnings → `src/learnings.ts` (validates type/key/confidence;
+dedup key+type latest). Skip "correct but generic" filler. Both code paths produce learnings
+(non-code leans investigation/operational/architecture).
+
+## Step 5 — Write back
+`## Retrospective` (4 fixed sections, content adaptive): Planned vs Delivered / What Went Well /
+What To Improve / Learnings Captured. Append learnings.jsonl.
+
+Closes the pipeline. learnings → next initiative's Prior-Learnings load.
+
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

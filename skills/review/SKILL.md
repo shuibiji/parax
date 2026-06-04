@@ -1,0 +1,67 @@
+---
+name: review
+version: 1.0.0
+description: |
+  Code review + traceability. Read Implementation Notes + git diff + scenarios;
+  check quality, security, scenario compliance, SC/CN coverage. Reviews only,
+  never edits code; blocking findings bounce back to execute as fix-tasks.
+  Use when asked to "review the code", "code review".
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+  - Agent
+  - AskUserQuestion
+triggers:
+  - review the code
+  - code review
+  - 代码评审
+preamble-tier: 3
+---
+
+<!-- PREAMBLE (tier 3) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
+<!-- /PREAMBLE -->
+
+Review the implementation. Reviews only — never edits code. Blocking findings
+become fix-tasks routed back to execute.
+
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+
+## Step 1 — Gate / entry split
+Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
+diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
+reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs `## Implementation
+Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /execute).
+
+## Step 2 — Load (consume 3 precisely)
+`## Implementation Notes` + git diff (`src/git.ts`, degrade if absent) + scenarios.
+
+## Step 3 — Judge on two lines (sub-agents may parallelize)
+- **Line A (by scenario/SC)**: traceability — every SC/CN covered? (`src/traceability.coverageReport`);
+  scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
+- **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
+  4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.; terminal phase → single voice).
+
+## Step 4 — Grade findings (reviews only, never edits code)
+- Blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
+  `source_finding`, still traces SC/scenario) → bounce to execute (TDD regression) → re-review.
+  Re-review scope: **Line A recomputed FULL** (global invariant); Line B only the changed range.
+- Non-blocking → record/defer.
+Bounce loop bounded (≤3): clear → approve; at cap with blockers → user picks A waive / B
+re-authorize one round / C change SC (backbone → back to autoplan).
+
+## Step 5 — Wrap up
+- Still-blocking → do NOT write `## Code Review`; write fix-tasks + timeline review-audit →
+  reflect gate stays shut.
+- Approved → write `## Code Review` (+ timeline review-audit). `## Code Review` = "reviewed AND
+  approved", not merely "reviewed".
+
+Closes to: reflect (gate reads Code Review).
+
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

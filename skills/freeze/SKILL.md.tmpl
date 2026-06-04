@@ -1,0 +1,42 @@
+---
+name: freeze
+version: 1.0.0
+description: |
+  Directory write-freeze. Sets a directory boundary; every later Write/Edit
+  outside it is hard-denied until /unfreeze. Fail-closed. Always active once set.
+  Use when asked to "freeze dir", "lock dir", "restrict writes", 冻结目录.
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+triggers:
+  - freeze dir / lock dir
+  - restrict writes
+  - 冻结目录 / 只允许改
+preamble-tier: 1
+hooks:
+  PreToolUse:
+    - matcher: Edit
+      command: bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts freeze-check
+    - matcher: Write
+      command: bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts freeze-check
+---
+
+{{PREAMBLE}}
+
+Set a directory write-boundary; Write/Edit outside it is hard-denied until /unfreeze.
+A safety guard, fail-closed. Note: writes via Bash (echo >, cp, sed -i) are not caught
+— stated honestly, not hidden. It can also block the pipeline's own writes (that is the point).
+
+## Step 1 — Set the boundary
+Target dir from the message, or ask. Resolve to an absolute path and verify it exists
+(`src/cli.ts` via node:path + fs). Invalid/unresolvable → stop, write nothing.
+
+## Step 2 — Write the state
+Write `freeze-dir.txt` (single absolute path) under `~/.strictest-father/` (`src/store.ts`).
+Confirm boundary + the Bash-bypass limit + how to lift.
+
+## Enforcement (every Write/Edit via the frontmatter hook)
+`src/hook-cli.ts freeze-check` → `src/safety.checkFreeze(boundary, filePath, stateFile)`:
+no state → PASS; corrupt/`/`/relative boundary → DENY (fail-closed); state file itself → PASS;
+inside boundary → PASS; outside → DENY (user cannot override).

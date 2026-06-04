@@ -1,0 +1,79 @@
+#!/usr/bin/env bun
+// build-skills.ts — I13 build(dev 工具,允许在 scripts/)。
+// 解析每个 skills/<name>/SKILL.md.tmpl 的占位符 → 写出 SKILL.md。两级组合:
+//   Level A: {{PREAMBLE}}(按 frontmatter preamble-tier 分层组合)+ 几个 body 占位符。
+//   Level B: preamble 内的分层片段(此处集中定义,不在各 tmpl 重复)。
+// 同时做 SC-6 对账(routing roster vs on-disk skills)。
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { reconcileRouting } from "../src/routing.ts";
+
+const SKILLS_DIR = join(import.meta.dir, "..", "skills");
+
+// ── Level B: preamble 分层片段(单一定义,build 期注入)──────────────────
+const TIER1 = [
+  "<!-- preamble:env -->",
+  "Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).",
+  "Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.",
+].join("\n");
+const TIER2 = [
+  TIER1,
+  "Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
+  "Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.",
+].join("\n");
+const TIER3 = [
+  TIER2,
+  "Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.",
+].join("\n");
+
+function preamble(tier: number): string {
+  const body = tier >= 3 ? TIER3 : tier >= 2 ? TIER2 : TIER1;
+  return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n<!-- /PREAMBLE -->`;
+}
+
+// ── Level A: body 占位符 ────────────────────────────────────────────────
+const BODY: Record<string, string> = {
+  "{{PRIOR_LEARNINGS}}":
+    "_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note \"Learning applied\" when one informs a step.",
+  "{{OUTSIDE_VOICE}}":
+    "_Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.",
+  "{{CAPTURE_LEARNINGS}}":
+    "_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.",
+};
+
+/** 读 frontmatter 的 preamble-tier(粗解析)。 */
+function readTier(tmpl: string): number {
+  const m = tmpl.match(/^preamble-tier:\s*(\d)/m);
+  return m ? Number(m[1]) : 1;
+}
+
+/** 解析一个 tmpl → SKILL.md 内容。 */
+export function renderTemplate(tmpl: string): string {
+  let out = tmpl.replace("{{PREAMBLE}}", preamble(readTier(tmpl)));
+  for (const [token, text] of Object.entries(BODY)) out = out.split(token).join(text);
+  return out;
+}
+
+function main(): void {
+  const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+  // SC-6 对账
+  const recon = reconcileRouting(dirs.map((d) => d.name));
+  if (!recon.ok) {
+    console.error(`SC-6 FAIL: missing=${recon.missing} extra=${recon.extra}`);
+    process.exit(1);
+  }
+  let built = 0;
+  for (const d of dirs) {
+    const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
+    const out = renderTemplate(readFileSync(tmplPath, "utf8"));
+    if (out.includes("{{")) {
+      console.error(`${d.name}: unresolved placeholder remains`);
+      process.exit(1);
+    }
+    writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
+    built++;
+  }
+  console.log(`built ${built} SKILL.md (SC-6 reconcile ok)`);
+}
+
+if (import.meta.main) main();
