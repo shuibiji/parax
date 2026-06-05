@@ -13,7 +13,7 @@ const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 // ── Level B: preamble 分层片段(单一定义,build 期注入)──────────────────
 const TIER1 = [
   "<!-- preamble:env -->",
-  "Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).",
+  "Detected env (runtime/branch/repo-mode/slug) is obtained via src/bin/ commands (e.g. sf-slug).",
   "Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.",
 ].join("\n");
 const TIER2 = [

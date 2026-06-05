@@ -80,6 +80,9 @@ describe("src/bin/sf-detect (SC-2)", () => {
     expect(code).toBe(0);
     expect(JSON.parse(out).code).toBe(true);
   });
+  test("missing file → exit 2 (distinct from gate FAIL=1)", async () => {
+    expect((await run("sf-detect.ts", ["/no/such/path.md"])).code).toBe(2);
+  });
 });
 
 describe("src/bin/sf-scenario-validate (SC-2)", () => {

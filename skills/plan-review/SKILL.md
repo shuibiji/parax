@@ -20,7 +20,7 @@ preamble-tier: 2
 
 <!-- PREAMBLE (tier 2) -->
 <!-- preamble:env -->
-Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Detected env (runtime/branch/repo-mode/slug) is obtained via src/bin/ commands (e.g. sf-slug).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
