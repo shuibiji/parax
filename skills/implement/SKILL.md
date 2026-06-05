@@ -33,10 +33,11 @@ one task at a time. No methodology choice — TDD is fixed.
 
 _Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
 
-## Step 1 — Gate (FAIL prompts via gates.ts/SC-14; implement has no cold mode)
-`src/gates.implementGate(doc, code)`: needs reviewed doc (`## Approach Assessment`) and,
-when code=true, `## Scenarios`. Missing → FAIL with the mapped prompt (no doc → /plan;
-unreviewed or no scenarios → /autoplan).
+## Step 1 — Gate (FAIL prompts via SC-14; implement has no cold mode)
+Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts implement <designDoc> [--code]`.
+Consumer contract: **exit 0** = PASS, proceed; **exit 1** = FAIL, stop and show the printed
+prompt (no doc → /plan; unreviewed or no scenarios → /autoplan); **exit 2** = the doc path could
+not be read, fix the path. Needs `## Approach Assessment` and, when code=true, `## Scenarios`.
 
 ## Step 2 — Load (whole design = map)
 Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Verify git presence

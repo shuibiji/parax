@@ -37,13 +37,14 @@ _Prior learnings_: load relevant entries via src/learnings.searchLearnings (quer
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
 diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
 reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs
-`## Implementation Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /implement).
+`## Implementation Notes` via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts review <designDoc>`
+(exit 0 = present, proceed; exit 1 = FAIL, prompt /implement; exit 2 = unreadable path).
 
 ## Step 2 — Load (consume 3 precisely)
 `## Implementation Notes` + git diff (`src/git.ts`, degrade if absent) + scenarios.
 
 ## Step 3 — Judge on two lines (sub-agents may parallelize)
-- **Line A (by scenario/SC)**: traceability — every SC/CN covered? (`src/traceability.coverageReport`);
+- **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
   scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
 - **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
   4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.; terminal phase → single voice).

@@ -36,7 +36,7 @@ _Prior learnings_: load relevant entries via src/learnings.searchLearnings (quer
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`src/store.ts`; none → stop, prompt `/plan`).
-Run `src/detection.ts` → `code=true/false` (keyword signal; only adjudicate ambiguity by judgment).
+Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
 `code` only decides what is dispatched. plan-review runs full either way.

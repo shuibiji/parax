@@ -33,7 +33,8 @@ standalone = single voice, ask each finding.
 _Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (dual mode)
-Need a design doc. Sub-type (frontend/backend/script) from `src/diff-scope.ts` (file
+Need a design doc. Sub-type (frontend/backend/script) from
+`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-diff-scope.ts <base>` → DiffScope JSON (file
 patterns, deterministic) — not LLM.
 
 ## Step 2 — Review sections (each → assessment + Concern)

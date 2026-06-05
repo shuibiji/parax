@@ -31,8 +31,9 @@ This is a per-initiative retro, not a periodic engineering report.
 _Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Conditional gate (FAIL prompts via SC-14)
-`src/gates.reflectGate(doc, code)`: code=true needs `## Code Review`; code=false needs
-`## Approach Assessment`.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
+exit 1 = FAIL, show prompt; exit 2 = unreadable path). code=true needs `## Code Review`;
+code=false needs `## Approach Assessment`.
 
 ## Step 2 — Gather (graceful-skip by what exists; gstack-retro pattern)
 Always read: Problem / Premises / Approaches / SC-CN / Approach Assessment.

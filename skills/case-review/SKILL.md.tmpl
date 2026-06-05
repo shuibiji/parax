@@ -28,12 +28,15 @@ Always BDD. Dispatched = dual-voice validation + buckets; standalone = single vo
 {{PRIOR_LEARNINGS}}
 
 ## Iron contract — never write half-broken scenarios
-Build scenarios, validate structure (`src/scenario.ts`: ### split / Given-When-Then /
-Traces row) before committing the file. Fixes overwrite the target `### block` in place;
-never append a corrected block leaving the wrong one.
+Build scenarios, then validate structure with
+`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-scenario-validate.ts <scenariosFile>` (### split /
+Given-When-Then / Traces row; exit 0 = all valid, exit 1 = structural errors printed as JSON)
+before committing the file. Fixes overwrite the target `### block` in place; never append a
+corrected block leaving the wrong one.
 
 ## Step 1 — Gate (I1: no FAIL on existing scenarios)
-Need a reviewed doc (`## Approach Assessment`, `src/gates.caseReviewGate`). Then branch on
+Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts case-review <designDoc>` (exit 0 = reviewed
+doc present, proceed; exit 1 = FAIL, show prompt; exit 2 = unreadable path). Then branch on
 `## Scenarios`: absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
 scenarios whose SC changed, found via Traces). These are skill modes, not gate verdicts.
 

@@ -48,7 +48,7 @@ continue it as baseline (new doc supersedes) or start fresh.
 - Bare `/plan` (no args) → ask "what do you want to build"; with args → skip.
 - Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
 - Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only.
-- Run `src/detection.ts` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
+- Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-detect.ts <designDoc>` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
 - Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
 
 ## Step 3 — Boil: how to do it (D-boil)

@@ -43,7 +43,7 @@ Ask the review scope: full or incremental.
 - D0-bis approach re-validation (does the direction still hold)
 - D1 error-path coverage
 - D2 edges / boundaries
-- D3 premises check — count only the `## Premises` section (`src/traceability.ts`, SC-11)
+- D3 premises check via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-premises.ts <designDoc>` → JSON `{confirmed,revised,rejected,total}`; **exit 1 when total=0** (no premises challenged → hard stop), else exit 0 (SC-11)
 - D4 scope boundary (creep?)
 - D5 internal consistency
 - D5-bis direction
