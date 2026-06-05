@@ -15,7 +15,7 @@ import {
   TASK_PHASES,
   dedupTasks,
   failPrompt,
-} from "./contracts.ts";
+} from "../src/contracts.ts";
 
 // ── SC-3 buildArtifactName ──────────────────────────────────────────────
 describe("SC-3 buildArtifactName", () => {
@@ -138,8 +138,8 @@ describe("SC-14 failPrompt", () => {
 
 // ── SC-1 section set + required matrix ──────────────────────────────────
 describe("SC-1 sections", () => {
-  test("S1.1 execute gate required sections", () => {
-    expect(REQUIRED_SECTIONS.execute).toEqual(
+  test("S1.1 implement gate required sections", () => {
+    expect(REQUIRED_SECTIONS.implement).toEqual(
       expect.arrayContaining(["## Approach Assessment", "## Scenarios"]),
     );
   });

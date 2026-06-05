@@ -3,11 +3,11 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isGitRepo, currentBranch, diffNameOnly } from "./git.ts";
-import { appendProfile, readProfiles } from "./profile.ts";
-import { appendTimeline, readTimeline } from "./timeline.ts";
-import { appendJsonl } from "./store.ts";
-import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "./learnings.ts";
+import { isGitRepo, currentBranch, diffNameOnly } from "../src/git.ts";
+import { appendProfile, readProfiles } from "../src/profile.ts";
+import { appendTimeline, readTimeline } from "../src/timeline.ts";
+import { appendJsonl } from "../src/store.ts";
+import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../src/learnings.ts";
 
 let dir: string;
 beforeEach(() => {

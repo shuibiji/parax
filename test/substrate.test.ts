@@ -3,9 +3,9 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
-import { expandTilde, readText, writeText, readJsonl, appendJsonl, upsertSection } from "./store.ts";
-import { slugify } from "./slug.ts";
-import { configGet, configSet } from "./config.ts";
+import { expandTilde, readText, writeText, readJsonl, appendJsonl, upsertSection } from "../src/store.ts";
+import { slugify } from "../src/slug.ts";
+import { configGet, configSet } from "../src/config.ts";
 
 let dir: string;
 beforeEach(() => {

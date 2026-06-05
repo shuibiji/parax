@@ -3,11 +3,11 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { caseReviewGate, executeGate, reviewGate, reflectGate } from "./gates.ts";
-import { extractScenarios, validateScenario } from "./scenario.ts";
-import { declaredIds, coverageReport } from "./traceability.ts";
-import { isValidPhase, aggregate, aggregateFromFiles } from "./tasks.ts";
-import { appendJsonl } from "./store.ts";
+import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../src/gates.ts";
+import { extractScenarios, validateScenario } from "../src/scenario.ts";
+import { declaredIds, coverageReport } from "../src/traceability.ts";
+import { isValidPhase, aggregate, aggregateFromFiles } from "../src/tasks.ts";
+import { appendJsonl } from "../src/store.ts";
 
 // ── I4 gates ────────────────────────────────────────────────────────────
 describe("I4 gates", () => {
@@ -17,16 +17,16 @@ describe("I4 gates", () => {
     expect(f.verdict).toBe("FAIL");
     expect(f.prompt).toContain("/autoplan");
   });
-  test("execute code=true needs scenarios", () => {
+  test("implement code=true needs scenarios", () => {
     const doc = "## Approach Assessment\nx";
-    expect(executeGate(doc, true).verdict).toBe("FAIL");
-    expect(executeGate(doc, true).prompt).toContain("场景");
-    expect(executeGate(doc + "\n## Scenarios\ns", true).verdict).toBe("PASS");
-    expect(executeGate(doc, false).verdict).toBe("PASS"); // 非代码不要场景
+    expect(implementGate(doc, true).verdict).toBe("FAIL");
+    expect(implementGate(doc, true).prompt).toContain("场景");
+    expect(implementGate(doc + "\n## Scenarios\ns", true).verdict).toBe("PASS");
+    expect(implementGate(doc, false).verdict).toBe("PASS"); // 非代码不要场景
   });
   test("review needs Implementation Notes", () => {
     expect(reviewGate("## Implementation Notes\nx").verdict).toBe("PASS");
-    expect(reviewGate("x").prompt).toContain("/execute");
+    expect(reviewGate("x").prompt).toContain("/implement");
   });
   test("reflect conditional: code→Code Review / noncode→Approach Assessment", () => {
     expect(reflectGate("## Code Review\nx", true).verdict).toBe("PASS");

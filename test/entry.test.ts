@@ -1,8 +1,8 @@
 // I9 routing(DAG/roster/reconcile)+ I10 cli/hook-cli 测试。
 import { describe, expect, test } from "bun:test";
-import { SKILL_ROSTER, PIPELINE, DISPATCH, BACKWARD_EDGES, reconcileRouting } from "./routing.ts";
-import { verdictToExit } from "./cli.ts";
-import { freezeDecision, carefulDecision } from "./hook-cli.ts";
+import { SKILL_ROSTER, PIPELINE, DISPATCH, BACKWARD_EDGES, reconcileRouting } from "../src/routing.ts";
+import { verdictToExit } from "../src/cli.ts";
+import { freezeDecision, carefulDecision } from "../src/hook-cli.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
@@ -11,8 +11,8 @@ describe("I9 routing", () => {
     expect(SKILL_ROSTER).toContain("case-review");
     expect(SKILL_ROSTER).not.toContain("case");
   });
-  test("pipeline: code path autoplan→execute; noncode autoplan→reflect", () => {
-    expect(PIPELINE.find((e) => e.from === "autoplan" && e.when === "code")!.to).toBe("execute");
+  test("pipeline: code path autoplan→implement; noncode autoplan→reflect", () => {
+    expect(PIPELINE.find((e) => e.from === "autoplan" && e.when === "code")!.to).toBe("implement");
     expect(PIPELINE.find((e) => e.from === "autoplan" && e.when === "noncode")!.to).toBe("reflect");
   });
   test("dispatch: tech-review/case-review only when code", () => {
@@ -21,9 +21,9 @@ describe("I9 routing", () => {
     expect(d.find((x) => x.skill === "tech-review")!.when).toBe("code");
     expect(d.find((x) => x.skill === "case-review")!.when).toBe("code");
   });
-  test("backward edges declared (review→execute, review→autoplan)", () => {
+  test("backward edges declared (review→implement, review→autoplan)", () => {
     expect(BACKWARD_EDGES.map((e) => `${e.from}->${e.to}`)).toEqual(
-      expect.arrayContaining(["review->execute", "review->autoplan"]),
+      expect.arrayContaining(["review->implement", "review->autoplan"]),
     );
   });
   test("reconcile: identical → ok; missing/extra reported", () => {

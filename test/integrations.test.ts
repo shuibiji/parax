@@ -1,9 +1,9 @@
 // I7 detection + I8 safety + I8b codex(探针)+ I8c outside-voice 测试。
 import { describe, expect, test } from "bun:test";
-import { detectCode } from "./detection.ts";
-import { checkFreeze, checkCareful } from "./safety.ts";
-import { probe } from "./codex.ts";
-import { buildConsensus, disagreements } from "./outside-voice.ts";
+import { detectCode } from "../src/detection.ts";
+import { checkFreeze, checkCareful } from "../src/safety.ts";
+import { probe } from "../src/codex.ts";
+import { buildConsensus, disagreements } from "../src/outside-voice.ts";
 
 // ── I7 detection ────────────────────────────────────────────────────────
 describe("I7 detection", () => {

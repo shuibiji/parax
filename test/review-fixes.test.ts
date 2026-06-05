@@ -1,10 +1,10 @@
 // Regression tests for review findings (2026-06-05 full-codebase review, dual-voice consensus).
 // Each test reproduces a bug the review found, then asserts the fix.
 import { describe, expect, test } from "bun:test";
-import { checkFreeze, checkCareful } from "./safety.ts";
-import { parseRefs } from "./contracts.ts";
-import { effectiveConfidence, type Learning } from "./learnings.ts";
-import { upsertSection } from "./store.ts";
+import { checkFreeze, checkCareful } from "../src/safety.ts";
+import { parseRefs } from "../src/contracts.ts";
+import { effectiveConfidence, type Learning } from "../src/learnings.ts";
+import { upsertSection } from "../src/store.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
   test("sibling dir with shared prefix is DENIED (/p/src vs /p/src-evil)", () => {
@@ -61,11 +61,11 @@ describe("review-fix LOW: upsertSection no leading blank on empty doc", () => {
 
 describe("review-fix round 2: git.diffNameOnly + hook-cli message", () => {
   test("diffNameOnly with bogus base → [] (degraded, no dirty fallback)", async () => {
-    const { diffNameOnly } = await import("./git.ts");
+    const { diffNameOnly } = await import("../src/git.ts");
     expect(diffNameOnly("nonexistent-ref-xyz", process.cwd())).toEqual([]);
   });
   test("freezeDecision corrupt boundary → deny message without literal 'null'", async () => {
-    const { freezeDecision } = await import("./hook-cli.ts");
+    const { freezeDecision } = await import("../src/hook-cli.ts");
     const d = freezeDecision("/", null) as any;
     expect(d.permissionDecision).toBe("deny");
     expect(d.message).not.toContain("null");
@@ -75,7 +75,7 @@ describe("review-fix round 2: git.diffNameOnly + hook-cli message", () => {
 
 describe("skill-review drift fixes: engine backs the skills", () => {
   test("store.remove deletes file, idempotent on missing", async () => {
-    const { writeText, remove, readText } = await import("./store.ts");
+    const { writeText, remove, readText } = await import("../src/store.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
@@ -88,8 +88,8 @@ describe("skill-review drift fixes: engine backs the skills", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
-    const { statsLearnings, exportMarkdown } = await import("./learnings.ts");
-    const { appendJsonl } = await import("./store.ts");
+    const { statsLearnings, exportMarkdown } = await import("../src/learnings.ts");
+    const { appendJsonl } = await import("../src/store.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
