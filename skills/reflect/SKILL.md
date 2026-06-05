@@ -29,7 +29,7 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Compare planned vs delivered and sink the real learnings. Closes the pipeline.
 This is a per-initiative retro, not a periodic engineering report.
 
-_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Conditional gate (FAIL prompts via SC-14)
 Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
@@ -44,7 +44,7 @@ code=false → code-only sections are absent → auto-skipped, no error.
 
 ## Step 3 — Compare (delivered depends on code)
 - code=true: delivered = Implementation Notes + Code Review + test results → which SC met
-  (tests pass?), scope drift, direction, premises in hindsight (`src/traceability.countPremises`).
+  (tests pass?), scope drift, direction, premises in hindsight (`sf-premises` counts them).
 - code=false: delivered = `## Approach Assessment` → did the chosen approach hold, were premises
   validated, did scope drift (no "tests passed" axis).
 Optionally surface A-waived blockers from Code Review into What To Improve.
@@ -61,4 +61,4 @@ What To Improve / Learnings Captured. Append learnings.jsonl.
 
 Closes the pipeline. learnings → next initiative's Prior-Learnings load.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

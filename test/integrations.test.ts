@@ -1,9 +1,8 @@
-// I7 detection + I8 safety + I8b codex(探针)+ I8c outside-voice 测试。
+// I7 detection + I8 safety 测试。
+// (codex/outside-voice 的探针/共识已删:Path B 改纯 prose,对标 gstack 无 TS 包装层。)
 import { describe, expect, test } from "bun:test";
 import { detectCode } from "../src/bin/sf-detect.ts";
 import { checkFreeze, checkCareful } from "../src/safety.ts";
-import { probe } from "../src/codex.ts";
-import { buildConsensus, disagreements } from "../src/outside-voice.ts";
 
 // ── I7 detection ────────────────────────────────────────────────────────
 describe("I7 detection", () => {
@@ -46,33 +45,4 @@ describe("I8 careful", () => {
   });
   test("git reset --hard → ASK", () => expect(checkCareful("git reset --hard HEAD~1")).toBe("ASK"));
   test("benign command → PASS", () => expect(checkCareful("ls -la && echo hi")).toBe("PASS"));
-});
-
-// ── I8b codex probe ─────────────────────────────────────────────────────
-describe("I8b codex probe", () => {
-  test("returns well-formed result; if available, version present", () => {
-    const r = probe();
-    expect(typeof r.available).toBe("boolean");
-    if (r.available) expect(typeof r.version).toBe("string");
-    else expect(["no-binary", "auth-failed"]).toContain(r.reason!);
-  });
-});
-
-// ── I8c outside-voice consensus ─────────────────────────────────────────
-describe("I8c outside-voice", () => {
-  test("both agree → CONFIRMED; differ → DISAGREE", () => {
-    const { rows, degraded } = buildConsensus(
-      { arch: "ok", security: "concern" },
-      { arch: "ok", security: "fine" },
-    );
-    expect(degraded).toBe(false);
-    expect(rows.find((r) => r.dimension === "arch")!.consensus).toBe("CONFIRMED");
-    expect(rows.find((r) => r.dimension === "security")!.consensus).toBe("DISAGREE");
-    expect(disagreements(rows).map((r) => r.dimension)).toEqual(["security"]);
-  });
-  test("codex absent → single-voice degraded", () => {
-    const { rows, degraded } = buildConsensus({ arch: "ok" }, null);
-    expect(degraded).toBe(true);
-    expect(rows[0]!.consensus).toBe("single-voice");
-  });
 });

@@ -3,12 +3,16 @@
 // 消费方契约:exit 0 = PASS;exit 1 = FAIL(stdout 打 prompt 提示缺哪步);exit 2 = 路径读不了。
 // 门禁判据内联(单消费者:仅本命令用);共享契约走 lib src/contracts.ts。
 import { type GateVerdict, hasSection, failPrompt, type FailReason } from "../contracts.ts";
-import { verdictToExit } from "./exit.ts";
 import { readFileOrExit } from "./read.ts";
 
 export interface GateResult {
   verdict: GateVerdict;
   prompt?: string; // 仅 FAIL 时给"先运行哪个 skill"
+}
+
+/** SC-9:门禁 verdict → 进程退出码。PASS=0(继续),FAIL=1(缺前置/硬阻断)。内联自原 exit.ts(单消费者)。 */
+export function verdictToExit(verdict: GateVerdict): number {
+  return verdict === "PASS" ? 0 : 1;
 }
 
 const PASS: GateResult = { verdict: "PASS" };

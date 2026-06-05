@@ -1,243 +1,263 @@
-# Pipeline Flow — single source of truth
+# 流水线流程 — 单一事实来源
 
-How each skill flows: entry, gate, branches, exception handling, the bin command / engine each
-step calls, the artifact each step produces / appends / updates, and how artifacts are named.
-Derived from `skills/*/SKILL.md.tmpl` + `src/bin/*` (command layer) + `src/*.ts` (shared lib:
-contracts/store/paths/git/safety/routing). Single-consumer command logic lives in its `src/bin/sf-*.ts`.
+记录每个 skill 的流程:入口、门禁、分支、异常处理、每一步调用哪个命令/库、产出/追加/更新哪个产物、产物如何命名。
+来源:`skills/*/SKILL.md.tmpl` + `src/bin/*`(命令层)+ `src/*.ts`(共享库:contracts/store/paths/git/safety/routing)。
+**单消费者的命令逻辑内联在各自的 `src/bin/sf-*.ts` 里**(Option B),共享库才留在 `src/`。
 
-> Verify against reality with: `bun test` (142), `bunx tsc --noEmit`, and the dead-command sweep
-> (every `src/bin/sf-*` must have a skill caller).
+> 用 `bun run check` 一条命令核对现实:测试 + 类型 + 构建(SC-6 对账)+ SKILL.md 同步 + 无死命令。
+
+> 双声音对抗 = 纯 prose(对标 gstack:无 codex 的 TS 包装层)。codex skill 直接跑 `codex exec`,
+> 第二声音用 Agent 工具开子 agent,LLM 自己合并共识。(已落地:Path B 删除了 codex.ts/outside-voice.ts。)
 
 ---
 
-## Artifact naming (the contracts)
+## 产物命名(契约)
 
-**`.md` artifacts** — `src/bin/sf-name.ts <type> <datetime> <pid> <user> <branch>` → stdout
-filename `{datetime}-{pid}-{user}-{branch}-{type}.md` (via `contracts.buildArtifactName`):
-- `type=design`   → `{dt}-{pid}-{user}-{branch}-design.md`     (plan writes)
-- `type=scenarios`→ `{dt}-{pid}-{user}-{branch}-scenarios.md`  (case-review writes)
-- illegal type / empty datetime → RangeError → non-zero exit.
+**`.md` 产物** — `src/bin/sf-name.ts <type> <datetime> <pid> <user> <branch>` → stdout 文件名
+`{datetime}-{pid}-{user}-{branch}-{type}.md`(底层 `contracts.buildArtifactName`):
+- `type=design`    → `{dt}-{pid}-{user}-{branch}-design.md`(plan 写)
+- `type=scenarios` → `{dt}-{pid}-{user}-{branch}-scenarios.md`(case-review 写)
+- 非法 type / 空 datetime → 抛 RangeError → 非零退出。
 
-**JSONL stores** (fixed semantic names, under `~/.strictest-father/projects/{slug}/`):
-- `profile.jsonl`              — plan appends (one record per session)
-- `timeline.jsonl`            — gate-event | review-audit (plan/autoplan/review append)
-- `learnings.jsonl`            — reflect logs; learn reads/maintains
-- `tasks-tech-review-{pid}.jsonl` — tech-review emits
-- `tasks-aggregated-{pid}.jsonl`  — autoplan aggregates (implement reads)
-- `routing-declined`            — marker: user declined the first-run routing offer (offer-once state)
+**JSONL 存储**(固定语义名,位于 `~/.strictest-father/projects/{slug}/`):
+- `profile.jsonl`              — plan 追加(每会话一条)
+- `timeline.jsonl`            — gate-event | review-audit(plan/autoplan/review 追加)
+- `learnings.jsonl`            — reflect 写;learn 读/维护
+- `tasks-tech-review-{pid}.jsonl` — tech-review 产出
+- `tasks-aggregated-{pid}.jsonl`  — autoplan 聚合(implement 读)
+- `routing-declined`            — 标记文件:用户拒绝过首次路由注入(offer-once 状态)
 
-**Design-doc sections** (`## ` headers; the producer/consumer contract):
-| Section | Producer | Consumed by (gate) |
+**设计文档段落**(`## ` 标题;生产者/消费者契约):
+| 段落 | 生产者 | 被哪个门禁消费 |
 |---|---|---|
-| `## Approach Assessment` | plan-review | case-review / implement / reflect(noncode) gates |
-| `## Scenarios` (pointer) | case-review | implement gate (code) |
-| `## Technical Assessment` + `## Test Plan` | tech-review | (advisory) |
-| `## Reviewer Concerns` + `## Decision Audit Trail` | autoplan | (user veto) |
-| `## Implementation Notes` | implement | review gate |
-| `## Code Review` | review (only on approval) | reflect(code) gate |
-| `## Retrospective` | reflect | (terminal) |
+| `## Approach Assessment` | plan-review | case-review / implement / reflect(非代码) 门禁 |
+| `## Scenarios`(指针) | case-review | implement 门禁(代码) |
+| `## Technical Assessment` + `## Test Plan` | tech-review | (参考) |
+| `## Reviewer Concerns` + `## Decision Audit Trail` | autoplan | (用户否决) |
+| `## Implementation Notes` | implement | review 门禁 |
+| `## Code Review` | review(仅放行时写) | reflect(代码) 门禁 |
+| `## Retrospective` | reflect | (终点) |
 
-**Routing setup (first run, tier-2+ preamble):** if project CLAUDE.md lacks `## Skill routing` and no `routing-declined` marker → offer to append `sf-routing` output (namespaced `/strictest-father:<skill>`) to ./CLAUDE.md (gstack-style, project-level). Frontmatter auto-discovery + this explicit block = two layers.
+**退出码契约(统一):** 0 = PASS/继续 · 1 = 门禁 FAIL(打印提示) · 2 = 路径读不了。
 
-**Exit-code contract (uniform):** 0 = PASS/proceed · 1 = gate FAIL (prompt printed) · 2 = unreadable path.
+**首次路由注入(tier-2+ preamble):** 项目根 CLAUDE.md 无 `## Skill routing` 且无 `routing-declined` 标记
+→ 询问是否把 `sf-routing` 输出(命名空间 `/strictest-father:<skill>`)追加到 ./CLAUDE.md(对标 gstack,项目级)。
+frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ---
 
-## Pipeline diagram (producer → consumer)
+## 流程图(生产者 → 消费者)
 
 ```
 /plan
-  │ writes: {dt}-{pid}-{user}-{branch}-design.md  (sf-name design)
-  │ appends: profile.jsonl (sf-profile-append) + timeline.jsonl gate-event (sf-timeline-append)
+  │ 解析 slug(sf-slug);加载 prior learnings(sf-learn search)
+  │ 写: {dt}-{pid}-{user}-{branch}-design.md  (sf-name design)
+  │ ★ 双声音对抗(可选,见下节)— 挑战方向/前提
+  │ 追加: profile.jsonl (sf-profile-append) + timeline.jsonl gate-event (sf-timeline-append)
   ▼
 /autoplan ──── sf-detect <doc> → {code,...}
-  │ dispatch (serial, dual-voice):
-  │   ├─ plan-review (always) ─ writes ## Approach Assessment ; sf-premises (total=0→exit1)
-  │   ├─ tech-review (code)   ─ writes ## Technical Assessment + ## Test Plan
-  │   │                          emits tasks-tech-review-{pid}.jsonl ; sf-diff-scope <base>
-  │   └─ case-review (code, D3)─ (see below)
-  │ writes ## Reviewer Concerns (+ ## Decision Audit Trail)
+  │ 串行派发,每个子评审都跑 ★双声音对抗:
+  │   ├─ plan-review (恒) ─ 写 ## Approach Assessment ; sf-premises(total=0→exit1)
+  │   ├─ tech-review (代码) ─ 写 ## Technical Assessment + ## Test Plan
+  │   │                        产 tasks-tech-review-{pid}.jsonl ; sf-diff-scope <base>
+  │   └─ case-review (代码, D3) ─ (见下)
+  │ 写 ## Reviewer Concerns (+ ## Decision Audit Trail)
   │ sf-tasks-aggregate tasks-*-{pid}.jsonl → tasks-aggregated-{pid}.jsonl
-  │ appends timeline.jsonl review-audit (sf-timeline-append)
-  │           ┌─ code=false ──────────────► /reflect (noncode gate: ## Approach Assessment)
+  │ 追加 timeline.jsonl review-audit (sf-timeline-append)
+  │           ┌─ code=false ──────────────► /reflect (非代码门禁: ## Approach Assessment)
   ▼           │
-/case-review (code only) ──── sf-gate case-review <doc>  (0/1/2)
-  │ branch on ## Scenarios: absent→GENERATE | present→VALIDATE-REFRESH
-  │ writes {dt}-{pid}-{user}-{branch}-scenarios.md  (sf-name scenarios)
-  │ + ## Scenarios pointer in design doc
-  │ validates: sf-scenario-validate <scenariosFile>  (0 ok / 1 errors)
+/case-review (仅代码) ──── sf-gate case-review <doc>  (0/1/2)
+  │ 按 ## Scenarios 分支: 无→GENERATE | 有→VALIDATE-REFRESH
+  │ 写 {dt}-{pid}-{user}-{branch}-scenarios.md  (sf-name scenarios)
+  │ + 设计文档里加 ## Scenarios 指针
+  │ ★双声音对抗:挑战已写场景(覆盖/业务保真/开放挑战)
+  │ 校验: sf-scenario-validate <scenariosFile>  (0 通过 / 1 有结构错)
   ▼
 /implement ──── sf-gate implement <doc> [--code]  (0/1/2)
-  │ reads: design doc + tasks-aggregated-{pid}.jsonl + scenarios + tdd rules
-  │ loop per task: RED→GREEN→REFACTOR ; writes code+tests into git repo
-  │ updates ## Implementation Notes (per task row, resumable)
+  │ 读: 设计文档 + tasks-aggregated-{pid}.jsonl + scenarios + tdd 规则
+  │ 每个 task 循环: RED→GREEN→REFACTOR ; 代码+测试写进 git 仓库
+  │ 更新 ## Implementation Notes(按 task 行,可断点续)
   ▼
-/review ──── sf-gate review <doc>  (0/1/2)   [no doc → cold mode, report-only]
-  │ Line A: sf-coverage <doc> <scenariosFile> → {covered,uncovered}
-  │ Line B: quality/security/test/ops (+ optional codex outside-voice)
-  │ blocking → fix-task into tasks-aggregated (phase=review-fix) → BOUNCE to implement (≤3) → re-review
-  │ approved → writes ## Code Review ; appends timeline review-audit
+/review ──── sf-gate review <doc>  (0/1/2)   [无文档 → 冷模式,只报告]
+  │ 线 A: sf-coverage <doc> <scenariosFile> → {covered,uncovered}
+  │ 线 B: 质量/安全/测试/运维 + ★双声音对抗(可选,codex 第二意见)
+  │ 阻断 → fix-task 进 tasks-aggregated (phase=review-fix) → 退回 implement (≤3) → 复审
+  │ 放行 → 写 ## Code Review ; 追加 timeline review-audit
   ▼
 /reflect ──── sf-gate reflect <doc> [--code]  (0/1/2)
-  │ compare planned vs delivered ; sf-learn log <slug> <json> (per learning)
-  │ writes ## Retrospective ; appends learnings.jsonl
+  │ 对比 planned vs delivered ; sf-learn log <slug> <json>(逐条学习)
+  │ 写 ## Retrospective ; 追加 learnings.jsonl
   ▼
-(learnings → next initiative's Prior-Learnings load)
+(learnings → 下个 initiative 的 Prior-Learnings 加载)
 
-/learn (not a pipeline phase): sf-learn <search|stats|export|prune|log> <slug> [arg]
-Backward edges (bounded ≤3, LLM-instructed not engine-counted):
-  review → implement (review-fix) ; review → autoplan (option C: change SC/scope) ; autoplan re-run
+/learn (非流水线阶段): sf-learn <search|stats|export|prune|log> <slug> [arg]
+回退边(有界 ≤3,LLM 指令约束,非引擎计数):
+  review → implement (review-fix) ; review → autoplan (选项C:改 SC/scope) ; autoplan 重跑
+
+★ = 双声音对抗步骤(横切,见下节)
 ```
 
 ---
 
-## Per-skill flow detail
+## 双声音对抗(Outside Voice)— 横切步骤【本次补全】
 
-### plan (preamble-tier 3)
-- **Entry/trigger:** "plan a feature" / "break down requirement" / bare `/plan`.
-- **Iron contract:** build doc in memory, validate section names + SC/CN format (`contracts.ts`),
-  write only on (a) validation pass + (b) user approval; else write nothing.
-- **Steps:**
-  1. Load context — read CLAUDE.md + latest `profile.jsonl` (read direct; missing=empty F1); list design docs (`store.ts`/`paths.ts`); existing → ask continue/fresh. **Branch:** continue-as-baseline vs start-fresh.
-  2. Search — bare `/plan`→ask; classify ask; **privacy gate** (generalized search yes/no); `sf-detect <doc>`; direction verdict (viable/adjust/problematic); challenge 3-5 premises.
-  3. Boil — status-quo cost → smallest unit → risks → 2-3 solutions.
-  4. Sovereignty — restate; ask SC / constraints / deps. `{{OUTSIDE_VOICE}}`.
-  5. Write — `sf-name design …` → filename; write sections; `sf-profile-append` + `sf-timeline-append` gate-event.
-- **Exceptions:** validation fail or user reject → write nothing. missing profile → empty.
-- **Produces:** design `.md` (new). **Appends:** profile.jsonl, timeline.jsonl. **Closure:** → autoplan.
+**这是流程图里那些 `★` 的展开。** 它不是独立阶段,而是 **plan / autoplan(各子评审)/ case-review / review** 在各自关键点调用的同一套机制。目的:用两个独立模型互相对抗,降低单模型盲点。
 
-### autoplan (tier 3) — orchestrator
-- **Entry:** "review the plan" / "autoplan".
-- **Step 1:** find latest doc (`store.ts`; none → stop, prompt /plan); `sf-detect <doc>`. **Branch:** code=true → dispatch tech-review+case-review; code=false → skip them, may go to reflect. plan-review always.
-- **Step 2:** dispatch serially; each = dual voices (Claude subagent + codex; `outside-voice.ts`; codex down → single-voice degrade). **Bucket each finding:** backbone(SC/CN/scope, `traceability.ts`)→B ask user; unambiguous→A auto-rewrite + `## Decision Audit Trail` row; reasonable-differ→taste hold.
-- **Step 3:** write `## Reviewer Concerns`; `sf-tasks-aggregate … → tasks-aggregated-{pid}.jsonl`; `sf-timeline-append` review-audit.
-- **Step 4 (code):** dispatch case-review. **Step 5:** final gate — taste + Decision Audit Trail per-row veto; re-runs share **global cap 3** (`routing.ts`).
-- **Exceptions:** codex down → single voice (no halt). DISAGREE → classify once → user (never another round).
-- **Produces:** `## Reviewer Concerns`, `## Decision Audit Trail`. **Appends:** timeline review-audit, tasks-aggregated. **Closure:** → implement (or reflect if noncode).
+### 触发点(哪些步骤会跑它)
+| skill | 在哪一步 | 对抗什么 |
+|---|---|---|
+| plan | Step 4 主权前 | 方向 / 3-5 条前提是否成立 |
+| autoplan | 派发的每个子评审(plan-review / tech-review) | 该评审的 findings |
+| case-review | Step 3 对抗校验 | 已写场景的覆盖/业务保真 |
+| review | 线 B(可选) | 代码评审的 findings |
 
-### plan-review (tier 2)
-- **Entry:** dispatched by autoplan (dual-voice) or standalone (single voice, ask each, never auto-edit).
-- **Gate:** need a design doc. **Step 2:** ask scope full/incremental.
-- **Step 3 checklist (each → Concern or pass):** D0 leverage / D0-bis approach / D1 error-paths / D2 edges / **D3 premises via `sf-premises <doc>` (total=0→exit1 hard stop)** / D4 scope / D5 consistency / D5-bis direction / D6 ordering.
-- **Step 4:** write `## Approach Assessment`; standalone+backbone edited → stamp downstream "stale", don't auto-re-run.
-- **Produces:** `## Approach Assessment`. **Closure:** return Concerns to autoplan.
+### 流程步骤(纯 prose,对标 gstack)
+```
+1. 声音一 = Claude 子 agent
+   用 Agent 工具开一个【独立、无上游上下文】的子 agent,套用本评审的 rubric,产出逐维度判断。
+2. 声音二 = codex(外部 CLI)
+   先探活: codex --version + codex login status。
+     ├─ 可用 → 跑 `codex exec <加守护前缀的 prompt>`,拿回逐维度判断
+     │         (守护前缀: "不许读/执行任何 SKILL.md 或 skills/ 下的文件")
+     └─ 不可用(没装/没登录/超时)→ 降级:只用声音一,标 single-voice,【不阻断】
+3. 合并成共识(逐维度比对两边判断):
+     ├─ 两边一致           → CONFIRMED(高信度,直接采纳)
+     ├─ 两边分歧           → DISAGREE(交用户逐条拍板)
+     └─ codex 缺席         → single-voice(降级提示,继续)
+4. 关键约束: 两个模型【各跑一次】。DISAGREE【不触发再审】——一次定性,
+   分歧丢给用户决定,【绝不进模型互怼的无限循环】,也【绝不自动采纳】。
+```
 
-### tech-review (tier 3) — code only
-- **Entry:** dispatched (code=true) or standalone.
-- **Gate:** need doc; sub-type via `sf-diff-scope <base>` → DiffScope JSON (deterministic, not LLM).
-- **Step 2:** S1 architecture / S2 quality / S3 security / **S4 test (regression MANDATORY if changed behavior uncovered, no override)** / S5 perf. Confidence 1-10 + pre-emit gate.
-- **Step 3:** resolve buckets → write `## Technical Assessment` + `## Test Plan`; emit `tasks-tech-review-{pid}.jsonl`; return to autoplan.
-- **Produces:** `## Technical Assessment`, `## Test Plan`, tasks-tech-review jsonl.
-
-### case-review (tier 2) — code only, always BDD
-- **Entry:** "write test scenarios" / dispatched.
-- **Iron contract:** build → `sf-scenario-validate <file>` (0 ok / 1 errors) before commit; fixes overwrite the target `### block` in place.
-- **Gate:** `sf-gate case-review <doc>` (0/1/2). **Branch on `## Scenarios`:** absent→GENERATE | present→VALIDATE-REFRESH (only SCs whose Traces changed).
-- **Step 2:** per SC-N write `### title`+G/W/T+Traces (bdd rules); `sf-name scenarios …` → file; `## Scenarios` pointer in doc.
-- **Step 3 adversarial:** ① coverage ② business fidelity ④ open challenge. use-case finding→fix in place; SC-level→ask user→change SC→re-gen (≤3).
-- **Produces:** scenarios `.md` + `## Scenarios` pointer. **Closure:** → implement.
-
-### implement (tier 3) — always TDD
-- **Gate:** `sf-gate implement <doc> [--code]` (0 proceed / 1 FAIL prompt / 2 unreadable). Needs `## Approach Assessment` + (code) `## Scenarios`. No cold mode.
-- **Step 2:** load design + `tasks-aggregated` + scenarios + tdd rules; git presence (`git.ts`, degrade if absent).
-- **Step 3 loop per task:** pair task↔SC↔scenario → RED (scenario→failing test; review-fix→regression) → GREEN → REFACTOR → update `## Implementation Notes` per row (resumable). Independent tasks (`diff-scope`/`tasks`) → parallel sub-agents.
-- **Step 4:** code+tests into git; `## Implementation Notes`; touch only that section, never SC/CN (frozen).
-- **Produces:** code+tests (git repo) + `## Implementation Notes`. **Closure:** → review.
-
-### review (tier 3)
-- **Step 1 entry split:** no doc → **cold mode** (Line B on diff only, report-only, no write/bounce/unlock, timeline mode=cold). With doc → pipeline mode: `sf-gate review <doc>` needs `## Implementation Notes`.
-- **Step 2:** load `## Implementation Notes` + git diff (`git.ts` degrade) + scenarios.
-- **Step 3:** Line A `sf-coverage <doc> <scenariosFile>` → {covered,uncovered} + scenario compliance + stray-change; Line B quality/security/test/ops (+ optional codex `{{OUTSIDE_VOICE}}`).
-- **Step 4:** blocking → fix-task into tasks-aggregated (phase=review-fix, source_finding) → **bounce to implement (≤3)** → re-review (Line A FULL recompute, Line B changed range). At cap: user A waive / B re-auth one round / C change SC (→autoplan).
-- **Step 5:** still-blocking → no `## Code Review`, write fix-tasks + timeline review-audit. approved → `## Code Review` (+ timeline review-audit) = "reviewed AND approved".
-- **Produces (on approval):** `## Code Review`. **Appends:** timeline review-audit. **Closure:** → reflect.
-
-### reflect (tier 2)
-- **Gate:** `sf-gate reflect <doc> [--code]` (0/1/2). code=true needs `## Code Review`; code=false needs `## Approach Assessment`.
-- **Step 2 gather:** always Problem/Premises/Approaches/SC-CN/Approach Assessment; read-if-present Technical Assessment/Decision Audit Trail/Implementation Notes/Code Review/timeline. code=false → code-only sections auto-skip.
-- **Step 3 compare:** code=true delivered = Impl Notes+Code Review+tests; code=false = Approach Assessment held?
-- **Step 4:** `sf-learn log <slug> <json>` per learning (schema-validated; illegal→non-zero).
-- **Step 5:** write `## Retrospective` (4 sections). **Produces:** `## Retrospective`; **Appends:** learnings.jsonl. **Closure:** terminal; learnings → next initiative.
-
-### learn (aux, not a phase)
-- Step 1 parse mode (default browse). Step 2 `sf-learn <search|stats|export|prune|log> <slug> [arg]` (file missing=empty F1). Step 3 present.
+### 为什么是纯 prose(对标 gstack)
+- **纯 prose**:LLM 用 Agent 工具开子 agent、用 Bash 跑 `codex exec`、自己合并共识。**gstack 也是这样——没有 codex 的 TS 包装层。**
+- **历史**:早期 SF 曾有 `src/codex.ts` + `src/outside-voice.ts`(包 codex CLI + 合并共识),但它们没接线(无命令运行)、且共识用字符串相等判断确定性低。Path B 已删除这两个 TS、回归纯 prose,与 gstack 一致。
 
 ---
 
-## Auxiliary skills (each individually)
+## 各 skill 流程详解
 
-These are NOT pipeline phases — no design-doc gate, no SC/CN. They are guards, adapters, and
-rule-sets invoked on demand or by the pipeline.
+### plan(preamble-tier 3)
+- **入口:** "规划功能" / "拆需求" / 裸 `/plan`。
+- **铁律:** 设计文档先在内存里建,校验段名 + SC/CN 格式(contracts),仅在 (a) 校验通过 + (b) 用户批准 时才落盘;否则什么都不写。无"半成品"状态。
+- **步骤:**
+  1. 载入上下文 — 读 CLAUDE.md + 最新 `profile.jsonl`(直接读,缺=空 F1);列已有设计文档(store/paths);有则问用户:续作基线 vs 重开。**分支。**
+  2. 搜索 — 裸 `/plan`→问;归类诉求;**隐私门**(泛化搜索 y/n);`sf-detect <doc>`;方向裁决(可行/需调/有问题);挑战 3-5 条前提。
+  3. 收敛 — 现状成本 → 最小可验证单元 → 风险 → 2-3 个方案。
+  4. 主权 — 复述理解;问 SC / 约束 / 依赖。**★ 双声音对抗(可选)。**
+  5. 落盘 — `sf-name design …` → 文件名;写各段;`sf-profile-append` + `sf-timeline-append` gate-event。
+- **异常:** 校验失败 / 用户拒绝 → 什么都不写;profile 缺 → 空。
+- **产出:** design `.md`(新)。**追加:** profile.jsonl、timeline.jsonl。**闭环:** → autoplan。
 
-### codex (second-opinion adapter)
-- **Entry:** "ask codex" / "second opinion" / or injected as `{{OUTSIDE_VOICE}}` by plan/autoplan/review.
-- **Step 0 Probe** (`src/codex.probe`): binary present + authed (`codex login status`) + version not known-bad.
-  **Exceptions/branch:** standalone + unavailable → stop, advise install; as `{{OUTSIDE_VOICE}}` + unavailable → **degrade to Claude subagent only, do NOT halt caller**; known-bad version → warn non-blocking.
-- **Step 1 Mode** (default consult): review (diff pass/fail) · challenge (break it) · consult (open Q).
-- **Step 2 Invoke** (`src/codex.invoke`): codex exec with "do not read skill files" guard prefix; present output verbatim.
-- **Step 3 as `{{OUTSIDE_VOICE}}`:** codex + independent Claude subagent → consensus table (`src/outside-voice.buildConsensus`): both agree=CONFIRMED; differ=DISAGREE → ask item by item. Each model runs once; DISAGREE never triggers another round. **User sovereignty — never auto-applied.**
-- **Produces/consumes:** none (stdout only). **Calls:** `src/codex.ts`, `src/outside-voice.ts`.
+### autoplan(tier 3)— 编排器
+- **入口:** "评审计划" / "autoplan"。
+- **Step 1:** 找最新文档(store;无 → 停,提示 /plan);`sf-detect <doc>`。**分支:** code=true → 派发 tech-review + case-review;code=false → 跳过它们、可直奔 reflect。plan-review 恒跑。
+- **Step 2:** 串行派发;每个子评审跑 **★ 双声音对抗**(见上节)。**给每条 finding 分桶:** 动 SC/CN/scope(主干)→ 桶B 问用户;无歧义 → 桶A 就地改 + 记 `## Decision Audit Trail` 行;见仁见智 → taste 暂挂到最终门禁。
+- **Step 3:** 写 `## Reviewer Concerns`;`sf-tasks-aggregate … → tasks-aggregated-{pid}.jsonl`;`sf-timeline-append` review-audit。
+- **Step 4(代码):** 派发 case-review。**Step 5:** 最终门禁 — taste + Decision Audit Trail 逐行否决;重跑共享**全局上限 3**。
+- **异常:** codex 挂 → 单声音(不停);DISAGREE → 一次定性交用户(不再审)。
+- **产出:** `## Reviewer Concerns`、`## Decision Audit Trail`。**追加:** timeline review-audit、tasks-aggregated。**闭环:** → implement(非代码则 → reflect)。
 
-### careful (Bash safety guard — always active once installed)
-- **Entry:** none (it is a hook, not invoked). Registered in `hooks/hooks.json` → PreToolUse(Bash).
-- **Enforcement:** every Bash → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check` → `src/safety.checkCareful(command)`.
-  **Branches:** no command / non-Bash → PASS `{}`; destructive pattern → `{permissionDecision:"ask",message}` (soft — user may proceed). `rm -rf` only whitelisted for build artifacts (node_modules/dist/.next/build); any real path / `..` / shell operator → ask. `--force-with-lease` not flagged.
-- **Perf constraint:** hook-cli + safety stay minimal (no engine import — runs once per command).
-- **Produces/consumes:** none. **Calls:** `src/hook-cli.ts` + `src/safety.ts`.
+### plan-review(tier 2)
+- **入口:** autoplan 派发(双声音)或单独调用(单声音、逐条问用户、不自动改)。
+- **门禁:** 需有设计文档。**Step 2:** 问评审范围(全量/增量)。
+- **Step 3 检查清单(每项 → 一条 Concern 或通过):** D0 复用现成 / D0-bis 方向再验 / D1 错误路径 / D2 边界 / **D3 前提 via `sf-premises <doc>`(total=0→exit1 硬停)** / D4 范围蔓延 / D5 内部一致 / D5-bis 方向 / D6 时序。
+- **Step 4:** 写 `## Approach Assessment`;单独调用且改了主干 → 给下游盖"陈旧,建议复审"章,不自动重跑。
+- **产出:** `## Approach Assessment`。**闭环:** 把 Concerns 返回 autoplan。
 
-### freeze (directory write-freeze — fail-closed)
-- **Entry:** "freeze dir" / "lock dir" / 冻结目录.
-- **Step 1 Set boundary:** target dir from message or ask; resolve to absolute + verify exists (node:path + fs.existsSync). **Exception:** invalid/unresolvable → stop, write nothing.
-- **Step 2 Write state:** write `freeze-dir.txt` (single absolute path) under `~/.strictest-father/` (`src/store.ts`). Confirm boundary + Bash-bypass limit + how to lift.
-- **Enforcement:** every Write/Edit → `hook-cli.ts freeze-check` → `src/safety.checkFreeze(boundary,filePath,stateFile)`: no state→PASS; corrupt/`/`/relative boundary→**DENY (fail-closed)**; state file itself→PASS; inside→PASS; outside→**DENY (user cannot override)**. Honest limit: Bash writes (echo >, cp, sed -i) not caught.
-- **Produces:** `freeze-dir.txt` (state). **Calls:** `src/store.ts`, `src/safety.ts`, `src/hook-cli.ts`.
+### tech-review(tier 3)— 仅代码
+- **入口:** 派发(code=true)或单独调用。
+- **门禁:** 需文档;子类型 via `sf-diff-scope <base>` → DiffScope JSON(确定性,非 LLM)。
+- **Step 2:** S1 架构 / S2 质量 / S3 安全 / **S4 测试(改了现有行为且没覆盖 → 回归测试强制,无 override)** / S5 性能。置信度 1-10 + pre-emit 门。
+- **Step 3:** 先解桶 → 写 `## Technical Assessment` + `## Test Plan`;产 `tasks-tech-review-{pid}.jsonl`;返回 autoplan。
+- **产出:** `## Technical Assessment`、`## Test Plan`、tasks-tech-review jsonl。
 
-### unfreeze (lift the freeze — idempotent)
-- **Entry:** "unfreeze" / 解冻.
-- **Step 1:** read `freeze-dir.txt` (`src/store.ts`; missing=empty). **Step 2:** no state → no-op ("nothing to do"); else delete `freeze-dir.txt` → hook then passes all paths. Confirm lifted, effective immediately.
-- **Updates:** removes `freeze-dir.txt`. **Calls:** `src/store.ts`.
+### case-review(tier 2)— 仅代码,恒 BDD
+- **入口:** "写测试场景" / 派发。
+- **铁律:** 建好 → `sf-scenario-validate <file>`(0 通过 / 1 有错)再落盘;改 fix 就地覆写目标 `### 块`,不留旧块。
+- **门禁:** `sf-gate case-review <doc>`(0/1/2)。**按 `## Scenarios` 分支:** 无→GENERATE | 有→VALIDATE-REFRESH(只重生成 Traces 变了的 SC)。
+- **Step 2:** 每个 SC-N 写 `### 标题`+G/W/T+Traces(bdd 规则);`sf-name scenarios …` → 文件;设计文档加 `## Scenarios` 指针。
+- **Step 3 ★ 双声音对抗校验:** ① 覆盖 ② 业务保真 ④ 开放挑战。用例级问题→就地改;SC 级→问用户→改 SC→增量重生成(≤3)。
+- **产出:** scenarios `.md` + `## Scenarios` 指针。**闭环:** → implement。
 
-### bdd (BDD rule-set — Read-only reference)
-- **Entry:** "BDD rules" / consulted by case-review Step 2+3. **No steps, no artifacts, no flow.**
-- **Content:** two-level model (contract vs acceptance), the `### `-block format contract (validated unit; `## SC-N` optional cosmetic), universal + (acceptance) rules, anti-patterns, checklist. Provenance: AutomationPanda Gherkin Guidelines (MIT) + Cucumber BRIEF.
-- **Consumed by:** case-review (applies these rules when generating/validating scenarios).
+### implement(tier 3)— 恒 TDD
+- **门禁:** `sf-gate implement <doc> [--code]`(0 继续 / 1 FAIL 提示 / 2 路径读不了)。需 `## Approach Assessment` +(代码时)`## Scenarios`。无冷模式。
+- **Step 2:** 载入 设计 + `tasks-aggregated` + scenarios + tdd 规则;查 git(git.ts,缺则降级不阻断)。
+- **Step 3 每 task 循环:** task↔SC↔scenario 配对 → RED(场景→失败测试;review-fix→回归测试)→ GREEN → REFACTOR → 按行更新 `## Implementation Notes`(可续)。独立 task(diff-scope/tasks 判)→ 并行子 agent。
+- **Step 4:** 代码+测试写进 git;`## Implementation Notes`;只动这一段,绝不动 SC/CN(主干冻结)。
+- **产出:** 代码+测试(git 仓库)+ `## Implementation Notes`。**闭环:** → review。
 
-### tdd (TDD rule-set — Read-only reference)
-- **Entry:** "TDD" / "write tests first" / consulted by implement Step 3. **No steps, no artifacts, no flow.**
-- **Content:** Iron Law (no production code without a failing test first), RED→GREEN→REFACTOR with mandatory Verify, rationalizations table, red flags. Test Command section (don't assume runner; this project: bun test). Companion `testing-anti-patterns.md`. Provenance: Obra superpowers (verbatim).
-- **Consumed by:** implement (per-task RED→GREEN→REFACTOR).
+### review(tier 3)
+- **Step 1 入口分流:** 无文档 → **冷模式**(只跑线 B 对 diff,只报告,不写/不退回/不解锁,timeline 标 mode=cold)。有文档 → 流水线模式:`sf-gate review <doc>` 需 `## Implementation Notes`。
+- **Step 2:** 载入 `## Implementation Notes` + git diff(git.ts 降级)+ scenarios。
+- **Step 3:** 线 A `sf-coverage <doc> <scenariosFile>` → {covered,uncovered} + 场景符合 + 跑偏检查;线 B 质量/安全/测试/运维 + **★ 双声音对抗(可选)**。
+- **Step 4:** 阻断 → fix-task 进 tasks-aggregated(phase=review-fix, source_finding)→ **退回 implement(≤3)** → 复审(线 A 全量重算,线 B 只算改动范围)。到上限:用户 A 豁免 / B 再授权一轮 / C 改 SC(→autoplan)。
+- **Step 5:** 仍阻断 → 不写 `## Code Review`,写 fix-tasks + timeline review-audit。放行 → 写 `## Code Review`(+ timeline review-audit)= "已审且放行"。
+- **产出(放行时):** `## Code Review`。**追加:** timeline review-audit。**闭环:** → reflect。
+
+### reflect(tier 2)
+- **门禁:** `sf-gate reflect <doc> [--code]`(0/1/2)。code=true 需 `## Code Review`;code=false 需 `## Approach Assessment`。
+- **Step 2 收集:** 恒读 Problem/Premises/Approaches/SC-CN/Approach Assessment;有则读 Technical Assessment/Decision Audit Trail/Implementation Notes/Code Review/timeline。code=false → 代码专属段自动跳过。
+- **Step 3 对比:** code=true delivered = Impl Notes+Code Review+测试结果;code=false = Approach Assessment 是否守住。
+- **Step 4:** 逐条 `sf-learn log <slug> <json>`(schema 校验;非法→非零)。
+- **Step 5:** 写 `## Retrospective`(4 段)。**产出:** `## Retrospective`;**追加:** learnings.jsonl。**闭环:** 终点;learnings → 下个 initiative。
+
+### learn(辅助,非阶段)
+- Step 1 解析模式(默认 browse)。Step 2 `sf-learn <search|stats|export|prune|log> <slug> [arg]`(文件缺=空 F1)。Step 3 呈现。
 
 ---
 
-## Main pipeline串联 (how phases connect)
+## 辅助 skill(逐个)
 
-The pipeline is a **gated chain over ONE design doc** plus side-stores. Each phase is unlocked only
-when the prior phase wrote the section its gate reads. The handoff is always: *prior phase writes a
-`## ` section → next phase's `sf-gate` checks it (exit 0/1/2) → proceed or stop-with-prompt.*
+非流水线阶段 — 无设计文档门禁、无 SC/CN。是守卫、适配器、规则集,按需或被流水线调用。
 
-1. **plan → autoplan.** plan writes the `design.md` (sf-name) with SC/CN + appends profile/timeline.
-   No gate between them except "a design doc exists"; autoplan finds the latest doc (`store.ts`).
-2. **autoplan fans out → plan-review (always) + tech-review/case-review (code only).** `sf-detect`
-   decides code vs noncode. Sub-reviews run **serially, dual-voice**; each writes its section back:
-   plan-review→`## Approach Assessment`, tech-review→`## Technical Assessment`+`## Test Plan`+tasks jsonl.
-   autoplan writes `## Reviewer Concerns`+`## Decision Audit Trail`, aggregates tasks
-   (`sf-tasks-aggregate`→`tasks-aggregated-{pid}.jsonl`), appends timeline review-audit.
-3. **autoplan → case-review (code, Step 4).** Once `## Approach Assessment` exists, case-review's
-   `sf-gate case-review` passes; it writes `scenarios.md` + the `## Scenarios` pointer.
-   **Branch:** noncode → autoplan skips straight toward reflect.
-4. **case-review → implement.** `sf-gate implement` requires `## Approach Assessment` + `## Scenarios`.
-   implement reads `tasks-aggregated` + scenarios, loops TDD per task, writes `## Implementation Notes`.
-5. **implement → review.** `sf-gate review` requires `## Implementation Notes`. review judges Line A
-   (`sf-coverage`) + Line B. **Backward edge:** blocking finding → fix-task into `tasks-aggregated`
-   (phase=review-fix) → **bounce to implement** → re-review (Line A FULL recompute). Bounded ≤3
-   (LLM-instructed, not engine-counted). Approved → writes `## Code Review` (= reviewed AND approved).
-6. **review → reflect.** `sf-gate reflect` requires `## Code Review` (code) or `## Approach Assessment`
-   (noncode). reflect compares planned vs delivered, logs learnings (`sf-learn log`), writes
-   `## Retrospective`. Terminal. learnings.jsonl feeds the NEXT initiative's `{{PRIOR_LEARNINGS}}` load.
+### codex(第二意见适配器)
+- **入口:** "问 codex" / "第二意见" / 或被 plan/autoplan/review 作为 ★双声音 注入。
+- **当前形态:** prose 引用 `src/codex.probe`/`invoke`(探活 + 跑 codex exec)+ `src/outside-voice.buildConsensus`(合并)。
+- **形态(纯 prose,对标 gstack):** 无 TS——LLM 直接 Agent 开子 agent + Bash 跑 `codex exec` + 自己合并共识(见上"双声音对抗"节)。codex.ts/outside-voice.ts 已由 Path B 删除。
 
-**Cross-cutting (every phase):** resolve `slug` once at entry (`sf-slug`); load prior learnings
-(`{{PRIOR_LEARNINGS}}`); optional `{{OUTSIDE_VOICE}}` (codex+subagent). **Guards** (careful/freeze)
-run as hooks orthogonally on every Bash/Write/Edit regardless of phase.
+### careful(Bash 安全守卫 — 装好即一直生效)
+- **入口:** 无(它是 hook,不被"调用")。注册在 `hooks/hooks.json` → PreToolUse(Bash)。
+- **执行:** 每条 Bash → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check` → `src/safety.checkCareful(command)`。
+  **分支:** 无命令/非 Bash → PASS `{}`;破坏性模式 → `{permissionDecision:"ask",message}`(软,用户可继续)。`rm -rf` 仅对构建产物白名单放行(node_modules/dist/.next/build);任何真实路径 / `..` / shell 操作符 → ask。`--force-with-lease` 不拦。
+- **性能约束:** hook-cli + safety 极简(不 import 整引擎 — 每条命令跑一次)。
+- **调用:** `src/hook-cli.ts` + `src/safety.ts`。
 
-**Backward edges (bounded ≤3):** review→implement (review-fix), review→autoplan (option C: change
-SC/scope → backbone re-review), autoplan re-run (taste/Decision-Audit veto). All share one global cap.
+### freeze(目录写冻结 — fail-closed)
+- **入口:** "冻结目录" / "lock dir"。
+- **Step 1 设边界:** 从消息取目标目录或问;解析绝对路径 + 验证存在(node:path + fs.existsSync)。**异常:** 非法/解析不了 → 停,什么都不写。
+- **Step 2 写状态:** 在 `~/.strictest-father/` 下写 `freeze-dir.txt`(单条绝对路径)(src/store.ts)。告知边界 + Bash 绕过限制 + 如何解除。
+- **执行:** 每条 Write/Edit → `hook-cli.ts freeze-check` → `src/safety.checkFreeze`:无状态→PASS;损坏/`/`/相对边界→**DENY(fail-closed)**;状态文件本身→PASS;界内→PASS;界外→**DENY(用户无法 override)**。诚实限制:Bash 写(echo >、cp、sed -i)拦不住。
+- **产出:** `freeze-dir.txt`。**调用:** store.ts、safety.ts、hook-cli.ts。
+
+### unfreeze(解除冻结 — 幂等)
+- **入口:** "解冻" / "unfreeze"。
+- **Step 1:** 读 `freeze-dir.txt`(store.ts;缺=空)。**Step 2:** 无状态 → no-op;否则删 `freeze-dir.txt` → hook 之后放行所有路径。告知已解除、即时生效。
+- **更新:** 删 `freeze-dir.txt`。**调用:** store.ts。
+
+### bdd(BDD 规则集 — 只读参考)
+- **入口:** "BDD 规则" / 被 case-review Step 2+3 查阅。**无步骤、无产物、无流程。**
+- **内容:** 两层模型(契约级 vs 验收级)、`### 块`格式契约(校验单元;`## SC-N` 可选装饰)、通用 +(验收)规则、反模式、checklist。来源:AutomationPanda Gherkin Guidelines(MIT)+ Cucumber BRIEF。
+- **被谁用:** case-review(生成/校验场景时套用)。
+
+### tdd(TDD 规则集 — 只读参考)
+- **入口:** "TDD" / "先写测试" / 被 implement Step 3 查阅。**无步骤、无产物、无流程。**
+- **内容:** 铁律(没有失败测试就不写生产代码)、RED→GREEN→REFACTOR(强制 Verify)、借口反驳表、red flags。Test Command 段(别假设 runner;本项目 bun test)。配套 `testing-anti-patterns.md`。来源:Obra superpowers(照搬)。
+- **被谁用:** implement(每 task RED→GREEN→REFACTOR)。
+
+---
+
+## 主流程串联(各阶段怎么连)
+
+流水线是**围绕一份设计文档的门禁链** + 旁路存储。每个阶段只有在上一阶段写了它门禁要读的段时才解锁。
+握手永远是:*上阶段写一个 `## ` 段 → 下阶段 `sf-gate` 检查它(exit 0/1/2)→ 继续或停下提示。*
+
+1. **plan → autoplan。** plan 写 `design.md`(sf-name)含 SC/CN + 追加 profile/timeline。两者间无门禁,只要"设计文档存在";autoplan 找最新文档(store)。
+2. **autoplan 扇出 → plan-review(恒)+ tech-review/case-review(仅代码)。** `sf-detect` 判 code。子评审**串行 + ★双声音**;各自写回:plan-review→`## Approach Assessment`,tech-review→`## Technical Assessment`+`## Test Plan`+tasks jsonl。autoplan 写 `## Reviewer Concerns`+`## Decision Audit Trail`,聚合 tasks(`sf-tasks-aggregate`→`tasks-aggregated-{pid}.jsonl`),追加 timeline review-audit。
+3. **autoplan → case-review(代码, Step 4)。** `## Approach Assessment` 在了,case-review 的 `sf-gate case-review` 通过;写 `scenarios.md` + `## Scenarios` 指针。**分支:** 非代码 → autoplan 直奔 reflect。
+4. **case-review → implement。** `sf-gate implement` 需 `## Approach Assessment` + `## Scenarios`。implement 读 `tasks-aggregated` + scenarios,逐 task TDD,写 `## Implementation Notes`。
+5. **implement → review。** `sf-gate review` 需 `## Implementation Notes`。review 判线 A(`sf-coverage`)+ 线 B。**回退边:** 阻断 → fix-task 进 `tasks-aggregated`(phase=review-fix)→ **退回 implement** → 复审(线 A 全量重算)。有界 ≤3。放行 → 写 `## Code Review`(= 已审且放行)。
+6. **review → reflect。** `sf-gate reflect` 需 `## Code Review`(代码)或 `## Approach Assessment`(非代码)。reflect 对比 planned vs delivered,记 learnings(`sf-learn log`),写 `## Retrospective`。终点。learnings.jsonl 喂下个 initiative 的 Prior-Learnings 加载。
+
+**横切(每个阶段):** 入口解析一次 `slug`(sf-slug);加载 prior learnings(sf-learn search);可选 **★ 双声音对抗**(见专节)。**守卫**(careful/freeze)作为 hook 正交地在每条 Bash/Write/Edit 上跑,与阶段无关。
+
+**回退边(有界 ≤3):** review→implement(review-fix)、review→autoplan(选项C:改 SC/scope → 主干复审)、autoplan 重跑(taste/Decision-Audit 否决)。共享一个全局上限。

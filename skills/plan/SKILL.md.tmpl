@@ -33,7 +33,7 @@ and only write the final file on (a) validation pass and (b) explicit user appro
 On either failure, write nothing. There is no almost-shipped state.
 
 ## Step 1 — Load context (D-gate)
-Read CLAUDE.md and the latest `profile.jsonl` (via `src/profile.ts`; missing file = empty, F1).
+Read CLAUDE.md and the latest `profile.jsonl` directly (missing file = empty, F1).
 List existing design docs (`src/store.ts` + `src/paths.ts`). If one exists, ask the user:
 continue it as baseline (new doc supersedes) or start fresh.
 

@@ -6,7 +6,8 @@
   "description": "PRD-driven, gated, traceable Claude Code skills plugin (clean rebuild of tailor).",
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "bun scripts/check.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

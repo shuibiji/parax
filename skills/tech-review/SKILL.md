@@ -31,7 +31,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Technical critique of a code-bearing design. Dispatched = dual voices + buckets;
 standalone = single voice, ask each finding.
 
-_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (dual mode)
 Need a design doc. Sub-type (frontend/backend/script) from
@@ -53,4 +53,4 @@ Emit JSONL tasks to `tasks-tech-review-{pid}.jsonl` (SC-8 schema, fixed semantic
 buckets. Return Concerns + the task file to autoplan (which aggregates it via sf-tasks-aggregate).
 Standalone + backbone edited → stamp affected sections stale (I5).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

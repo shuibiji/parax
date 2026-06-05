@@ -33,7 +33,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Turn a fuzzy request into a design doc with verifiable Success Criteria. This is
 the single source every later phase reads. No code is written here.
 
-_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write a half-broken design doc to disk
 Build the doc in memory, validate section names + SC/CN format against `contracts.ts`,
@@ -41,7 +41,7 @@ and only write the final file on (a) validation pass and (b) explicit user appro
 On either failure, write nothing. There is no almost-shipped state.
 
 ## Step 1 — Load context (D-gate)
-Read CLAUDE.md and the latest `profile.jsonl` (via `src/profile.ts`; missing file = empty, F1).
+Read CLAUDE.md and the latest `profile.jsonl` directly (missing file = empty, F1).
 List existing design docs (`src/store.ts` + `src/paths.ts`). If one exists, ask the user:
 continue it as baseline (new doc supersedes) or start fresh.
 
@@ -60,7 +60,7 @@ source/precedent/known-issues → present for the user to choose.
 Restate understanding (problem / direction / first-verifiable-unit / risks / chosen
 approach / what is out of scope) and ask for success criteria, hard constraints, deps.
 
-_Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.
+_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.
 
 ## Step 5 — Write the design doc (D-write)
 Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-name.ts design <datetime> <pid> <user> <branch>`
@@ -73,4 +73,4 @@ Record provenance:
 
 Closes to: autoplan (its gate reads this doc).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

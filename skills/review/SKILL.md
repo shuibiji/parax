@@ -32,7 +32,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Review the implementation. Reviews only — never edits code. Blocking findings
 become fix-tasks routed back to implement.
 
-_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate / entry split
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
@@ -48,7 +48,7 @@ reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs
 - **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
   scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
 - **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
-  4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge via the codex skill (src/codex + src/outside-voice). codex down → single voice, do not halt. Consensus DISAGREE → ask the user; never auto-applied.; terminal phase → single voice).
+  4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice).
 
 ## Step 4 — Grade findings (reviews only, never edits code)
 - Blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
@@ -66,4 +66,4 @@ re-authorize one round / C change SC (backbone → back to autoplan).
 
 Closes to: reflect (gate reads Code Review).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

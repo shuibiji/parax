@@ -40,11 +40,11 @@ Scenarios live in a `*-scenarios.md` artifact. The **validated unit is the `### 
 text between blocks, never a scenario boundary). This matches case-review's flat `### title` rule.
 Each scenario is:
 
-- a `### title` block (markdown H3; `src/scenario.ts` splits on `###`, the only block delimiter),
+- a `### title` block (markdown H3; `###` is the only block delimiter — what `sf-scenario-validate` splits on),
 - containing `Given` / `When` / `Then` (strict order),
 - plus a Traces row `| Traces | SC-N | CN-N |`.
 
-Coverage counts ONLY Traces rows, never prose mentions (`src/scenario.ts` + `src/traceability.ts`).
+Coverage counts ONLY Traces rows, never prose mentions (validated by `sf-scenario-validate` + `sf-coverage`).
 A scenario with no Traces row does not exist as far as coverage is concerned.
 
 ## Guiding principles (universal)
@@ -135,4 +135,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
 Reconciled to this project's `### + Given/When/Then + Traces` artifact and Traces-only coverage
-contract (`src/scenario.ts`, `src/traceability.ts`).
+contract (`sf-scenario-validate` + `sf-coverage`).

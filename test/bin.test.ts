@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit } from "../src/bin/exit.ts";
+import { verdictToExit } from "../src/bin/sf-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于 P3 落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
@@ -20,7 +20,7 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   return { code, out: out.trim() };
 }
 
-describe("src/bin/exit verdictToExit (S3.3)", () => {
+describe("src/bin/sf-gate verdictToExit (S3.3)", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);

@@ -33,7 +33,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`src/store.ts`; none → stop, prompt `/plan`).
@@ -45,17 +45,17 @@ Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-detect.ts <designDoc>` → JSON `{code
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
 - **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
-  codex, each apply the review's rubric → consensus table (`src/outside-voice.ts`; codex
-  down → single-voice degrade). **Each model reviews once. DISAGREE never triggers another
-  round — it is classified once and handed to the user.**
+  codex (run `codex exec` directly), each apply the review's rubric → you merge per-dimension
+  (agree=CONFIRMED / differ=DISAGREE / codex down=single-voice degrade). **Each model reviews once.
+  DISAGREE never triggers another round — it is classified once and handed to the user.**
 - Bucket each finding:
-  - touches SC/CN/scope (backbone, `src/traceability.ts` decides)? → bucket B: ask the user
+  - touches SC/CN/scope (backbone; SC/CN declared-id matching is what `sf-coverage` uses)? → bucket B: ask the user
     mid-flow → on approval rewrite the section in place, else record a concern.
   - else unambiguous → bucket A: auto-rewrite in place + append a `## Decision Audit Trail`
     row (before→after for veto).
   - else reasonable-people-differ → taste: hold with a recommendation for the final gate.
 - User-Challenge (both voices say the user's direction should change) → ask mid-flow.
-tech-review emits JSONL tasks (`src/tasks.ts`, SC-8) only after its buckets are resolved.
+tech-review emits JSONL tasks (SC-8 schema; aggregated by `sf-tasks-aggregate`) only after its buckets are resolved.
 
 ## Step 3 — Wrap up (D2)
 Write `## Reviewer Concerns`; aggregate the per-phase task files via
@@ -76,4 +76,4 @@ share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, 
 
 Closes to: implement (gate reads reviewed + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
