@@ -64,3 +64,89 @@ describe("src/bin/sf-gate (S3.1/S3.2)", () => {
     expect(code).toBe(1);
   });
 });
+
+// ── P2:确定性评审命令 ───────────────────────────────────────────────────
+describe("src/bin/sf-detect (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-detect-"));
+  const codeDoc = join(dir, "code.md");
+  const writeDoc = join(dir, "write.md");
+  writeFileSync(codeDoc, "Build a TypeScript function and API endpoint with tests.\n");
+  writeFileSync(writeDoc, "Write the blog post copy and documentation prose for readers.\n");
+  test("code-bearing doc → code:true", async () => {
+    const { code, out } = await run("sf-detect.ts", [codeDoc]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).code).toBe(true);
+  });
+});
+
+describe("src/bin/sf-scenario-validate (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
+  const ok = join(dir, "ok.md");
+  const bad = join(dir, "bad.md");
+  writeFileSync(ok, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nWhen b\nThen c\n");
+  writeFileSync(bad, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nThen c\n");
+  test("valid scenarios → exit 0", async () => {
+    expect((await run("sf-scenario-validate.ts", [ok])).code).toBe(0);
+  });
+  test("missing When → exit 1", async () => {
+    expect((await run("sf-scenario-validate.ts", [bad])).code).toBe(1);
+  });
+});
+
+describe("src/bin/sf-premises (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-prem-"));
+  const withP = join(dir, "p.md");
+  const noP = join(dir, "np.md");
+  writeFileSync(withP, "## Premises\n- ✅ confirmed — a\n- ❌ rejected — b\n\n## Next\n");
+  writeFileSync(noP, "## Problem\nx\n");
+  test("doc with premises → exit 0 + counts", async () => {
+    const { code, out } = await run("sf-premises.ts", [withP]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).total).toBeGreaterThan(0);
+  });
+  test("doc with zero premises → exit 1", async () => {
+    expect((await run("sf-premises.ts", [noP])).code).toBe(1);
+  });
+});
+
+describe("src/bin/sf-refs (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-refs-"));
+  const f = join(dir, "r.md");
+  writeFileSync(f, "traces SC-1 and CN-2 and SC-1 again and SC-100\n");
+  test("extracts SC/CN refs, ordered + deduped (SC-1 not eaten by SC-100)", async () => {
+    const { code, out } = await run("sf-refs.ts", [f]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toEqual(["SC-1", "CN-2", "SC-100"]);
+  });
+});
+
+describe("src/bin/sf-coverage (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
+  const doc = join(dir, "d.md");
+  const scen = join(dir, "s.md");
+  writeFileSync(doc, "## Success Criteria\n- **SC-1**: a\n- **SC-2**: b\n## Constraints\n");
+  writeFileSync(scen, "### S1\n| Traces | SC-1 |\n|--|--|\nGiven x\nWhen y\nThen z\n");
+  test("reports covered + uncovered", async () => {
+    const { code, out } = await run("sf-coverage.ts", [doc, scen]);
+    expect(code).toBe(0);
+    const r = JSON.parse(out);
+    expect(r.covered).toContain("SC-1");
+    expect(r.uncovered).toContain("SC-2");
+  });
+});
+
+describe("src/bin/sf-diff-scope (SC-2)", () => {
+  test("bad base → empty file set → all-false scope", async () => {
+    const { code, out } = await run("sf-diff-scope.ts", ["nonexistent-ref-xyz"]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).frontend).toBe(false);
+  });
+});
+
+describe("src/bin/sf-tasks-aggregate (SC-2)", () => {
+  test("no input files → empty array", async () => {
+    const { code, out } = await run("sf-tasks-aggregate.ts", []);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toEqual([]);
+  });
+});
