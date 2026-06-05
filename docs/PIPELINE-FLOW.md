@@ -2,7 +2,8 @@
 
 How each skill flows: entry, gate, branches, exception handling, the bin command / engine each
 step calls, the artifact each step produces / appends / updates, and how artifacts are named.
-Derived from `skills/*/SKILL.md.tmpl` + `src/bin/*` + `src/gates.ts` + `src/contracts.ts`.
+Derived from `skills/*/SKILL.md.tmpl` + `src/bin/*` (command layer) + `src/*.ts` (shared lib:
+contracts/store/paths/git/safety/routing). Single-consumer command logic lives in its `src/bin/sf-*.ts`.
 
 > Verify against reality with: `bun test` (142), `bunx tsc --noEmit`, and the dead-command sweep
 > (every `src/bin/sf-*` must have a skill caller).

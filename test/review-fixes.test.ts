@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../src/safety.ts";
 import { parseRefs } from "../src/contracts.ts";
-import { effectiveConfidence, type Learning } from "../src/learnings.ts";
+import { effectiveConfidence, type Learning } from "../src/bin/sf-learn.ts";
 import { upsertSection } from "../src/store.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
@@ -88,7 +88,7 @@ describe("skill-review drift fixes: engine backs the skills", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
-    const { statsLearnings, exportMarkdown } = await import("../src/learnings.ts");
+    const { statsLearnings, exportMarkdown } = await import("../src/bin/sf-learn.ts");
     const { appendJsonl } = await import("../src/store.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");

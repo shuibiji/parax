@@ -1,11 +1,43 @@
-// sf-gate.ts — bin 命令(P1 脊柱):跑某阶段门禁 → 退出码(SC-3)。
-// 用法:bun sf-gate.ts <phase> <docPath> [--code]
-//   phase ∈ case-review | implement | review | reflect
-// 消费方契约:exit 0 = 门禁 PASS(继续);exit 1 = FAIL(stdout 打 prompt 提示缺哪步)。
-import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../gates.ts";
-import type { GateResult } from "../gates.ts";
+// sf-gate.ts — bin 命令(P1 脊柱):跑某阶段门禁 → 退出码(SC-3/SC-9/SC-18)。
+// 用法:bun sf-gate.ts <phase> <docPath> [--code]   phase ∈ case-review|implement|review|reflect
+// 消费方契约:exit 0 = PASS;exit 1 = FAIL(stdout 打 prompt 提示缺哪步);exit 2 = 路径读不了。
+// 门禁判据内联(单消费者:仅本命令用);共享契约走 lib src/contracts.ts。
+import { type GateVerdict, hasSection, failPrompt, type FailReason } from "../contracts.ts";
 import { verdictToExit } from "./exit.ts";
 import { readFileOrExit } from "./read.ts";
+
+export interface GateResult {
+  verdict: GateVerdict;
+  prompt?: string; // 仅 FAIL 时给"先运行哪个 skill"
+}
+
+const PASS: GateResult = { verdict: "PASS" };
+function fail(reason: FailReason): GateResult {
+  return { verdict: "FAIL", prompt: failPrompt(reason) };
+}
+
+/** case-review 门禁:需已审(## Approach Assessment)。PASS 后 skill 按有无 ## Scenarios 选 GENERATE/VALIDATE-REFRESH。 */
+export function caseReviewGate(designText: string): GateResult {
+  return hasSection(designText, "## Approach Assessment") ? PASS : fail("approach-assessment");
+}
+
+/** implement 门禁:需已审 + (code=true 时)## Scenarios。 */
+export function implementGate(designText: string, code: boolean): GateResult {
+  if (!hasSection(designText, "## Approach Assessment")) return fail("approach-assessment");
+  if (code && !hasSection(designText, "## Scenarios")) return fail("scenarios");
+  return PASS;
+}
+
+/** review 门禁:需 ## Implementation Notes。 */
+export function reviewGate(designText: string): GateResult {
+  return hasSection(designText, "## Implementation Notes") ? PASS : fail("implementation-notes");
+}
+
+/** reflect 条件门禁:code=true 需 ## Code Review;code=false 需 ## Approach Assessment。 */
+export function reflectGate(designText: string, code: boolean): GateResult {
+  if (code) return hasSection(designText, "## Code Review") ? PASS : fail("code-review");
+  return hasSection(designText, "## Approach Assessment") ? PASS : fail("approach-assessment");
+}
 
 /** phase + doc 文本 + code 标志 → GateResult。未知 phase → 抛错(非零退出)。 */
 function runGate(phase: string, doc: string, code: boolean): GateResult {
@@ -23,7 +55,6 @@ function runGate(phase: string, doc: string, code: boolean): GateResult {
   }
 }
 
-/** 解析 argv → 读 doc → 跑门禁 → FAIL 打 prompt → 退出码翻译。 */
 function main(): void {
   const phase = process.argv[2] ?? "";
   const docPath = process.argv[3] ?? "";

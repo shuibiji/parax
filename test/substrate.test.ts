@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { expandTilde, readText, writeText, readJsonl, appendJsonl, upsertSection } from "../src/store.ts";
-import { slugify } from "../src/slug.ts";
+import { slugify } from "../src/bin/sf-slug.ts";
 
 let dir: string;
 beforeEach(() => {

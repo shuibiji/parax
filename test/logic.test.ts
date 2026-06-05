@@ -3,10 +3,10 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../src/gates.ts";
-import { extractScenarios, validateScenario } from "../src/scenario.ts";
-import { declaredIds, coverageReport } from "../src/traceability.ts";
-import { isValidPhase, aggregate, aggregateFromFiles } from "../src/tasks.ts";
+import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../src/bin/sf-gate.ts";
+import { extractScenarios, validateScenario } from "../src/bin/sf-scenario-validate.ts";
+import { declaredIds, coverageReport } from "../src/bin/sf-coverage.ts";
+import { isValidPhase, aggregate, aggregateFromFiles } from "../src/bin/sf-tasks-aggregate.ts";
 import { appendJsonl } from "../src/store.ts";
 
 // ── I4 gates ────────────────────────────────────────────────────────────
