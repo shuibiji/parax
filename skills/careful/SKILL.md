@@ -33,4 +33,4 @@ rm -rf only passes for build-artifact whitelist (node_modules/dist/.next/build/.
 path, `..`, or shell operator → ask. `--force-with-lease` is not flagged.
 
 Implementation note: `hook-cli.ts` + `safety.ts` stay minimal — no heavy engine import (this
-runs once per command). How to disable: remove the hook from this skill's frontmatter.
+runs once per command). How to disable: remove the matching PreToolUse entry from `hooks/hooks.json`.

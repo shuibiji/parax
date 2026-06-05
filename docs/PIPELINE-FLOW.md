@@ -158,7 +158,82 @@ Backward edges (bounded ≤3, LLM-instructed not engine-counted):
 ### learn (aux, not a phase)
 - Step 1 parse mode (default browse). Step 2 `sf-learn <search|stats|export|prune|log> <slug> [arg]` (file missing=empty F1). Step 3 present.
 
-### Auxiliary skills (no pipeline flow)
-- **bdd / tdd** — reference rule-sets (Read-only), consulted by case-review / implement. No steps, no artifacts.
-- **codex** — second-opinion adapter (probe/invoke); engine behind `{{OUTSIDE_VOICE}}`.
-- **careful / freeze / unfreeze** — PreToolUse safety hooks via `hooks/hooks.json` → `src/hook-cli.ts` (careful=ask on Bash, freeze=deny Write/Edit outside boundary, unfreeze=remove state). Not pipeline phases.
+---
+
+## Auxiliary skills (each individually)
+
+These are NOT pipeline phases — no design-doc gate, no SC/CN. They are guards, adapters, and
+rule-sets invoked on demand or by the pipeline.
+
+### codex (second-opinion adapter)
+- **Entry:** "ask codex" / "second opinion" / or injected as `{{OUTSIDE_VOICE}}` by plan/autoplan/review.
+- **Step 0 Probe** (`src/codex.probe`): binary present + authed (`codex login status`) + version not known-bad.
+  **Exceptions/branch:** standalone + unavailable → stop, advise install; as `{{OUTSIDE_VOICE}}` + unavailable → **degrade to Claude subagent only, do NOT halt caller**; known-bad version → warn non-blocking.
+- **Step 1 Mode** (default consult): review (diff pass/fail) · challenge (break it) · consult (open Q).
+- **Step 2 Invoke** (`src/codex.invoke`): codex exec with "do not read skill files" guard prefix; present output verbatim.
+- **Step 3 as `{{OUTSIDE_VOICE}}`:** codex + independent Claude subagent → consensus table (`src/outside-voice.buildConsensus`): both agree=CONFIRMED; differ=DISAGREE → ask item by item. Each model runs once; DISAGREE never triggers another round. **User sovereignty — never auto-applied.**
+- **Produces/consumes:** none (stdout only). **Calls:** `src/codex.ts`, `src/outside-voice.ts`.
+
+### careful (Bash safety guard — always active once installed)
+- **Entry:** none (it is a hook, not invoked). Registered in `hooks/hooks.json` → PreToolUse(Bash).
+- **Enforcement:** every Bash → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check` → `src/safety.checkCareful(command)`.
+  **Branches:** no command / non-Bash → PASS `{}`; destructive pattern → `{permissionDecision:"ask",message}` (soft — user may proceed). `rm -rf` only whitelisted for build artifacts (node_modules/dist/.next/build); any real path / `..` / shell operator → ask. `--force-with-lease` not flagged.
+- **Perf constraint:** hook-cli + safety stay minimal (no engine import — runs once per command).
+- **Produces/consumes:** none. **Calls:** `src/hook-cli.ts` + `src/safety.ts`.
+
+### freeze (directory write-freeze — fail-closed)
+- **Entry:** "freeze dir" / "lock dir" / 冻结目录.
+- **Step 1 Set boundary:** target dir from message or ask; resolve to absolute + verify exists (node:path + fs.existsSync). **Exception:** invalid/unresolvable → stop, write nothing.
+- **Step 2 Write state:** write `freeze-dir.txt` (single absolute path) under `~/.strictest-father/` (`src/store.ts`). Confirm boundary + Bash-bypass limit + how to lift.
+- **Enforcement:** every Write/Edit → `hook-cli.ts freeze-check` → `src/safety.checkFreeze(boundary,filePath,stateFile)`: no state→PASS; corrupt/`/`/relative boundary→**DENY (fail-closed)**; state file itself→PASS; inside→PASS; outside→**DENY (user cannot override)**. Honest limit: Bash writes (echo >, cp, sed -i) not caught.
+- **Produces:** `freeze-dir.txt` (state). **Calls:** `src/store.ts`, `src/safety.ts`, `src/hook-cli.ts`.
+
+### unfreeze (lift the freeze — idempotent)
+- **Entry:** "unfreeze" / 解冻.
+- **Step 1:** read `freeze-dir.txt` (`src/store.ts`; missing=empty). **Step 2:** no state → no-op ("nothing to do"); else delete `freeze-dir.txt` → hook then passes all paths. Confirm lifted, effective immediately.
+- **Updates:** removes `freeze-dir.txt`. **Calls:** `src/store.ts`.
+
+### bdd (BDD rule-set — Read-only reference)
+- **Entry:** "BDD rules" / consulted by case-review Step 2+3. **No steps, no artifacts, no flow.**
+- **Content:** two-level model (contract vs acceptance), the `### `-block format contract (validated unit; `## SC-N` optional cosmetic), universal + (acceptance) rules, anti-patterns, checklist. Provenance: AutomationPanda Gherkin Guidelines (MIT) + Cucumber BRIEF.
+- **Consumed by:** case-review (applies these rules when generating/validating scenarios).
+
+### tdd (TDD rule-set — Read-only reference)
+- **Entry:** "TDD" / "write tests first" / consulted by implement Step 3. **No steps, no artifacts, no flow.**
+- **Content:** Iron Law (no production code without a failing test first), RED→GREEN→REFACTOR with mandatory Verify, rationalizations table, red flags. Test Command section (don't assume runner; this project: bun test). Companion `testing-anti-patterns.md`. Provenance: Obra superpowers (verbatim).
+- **Consumed by:** implement (per-task RED→GREEN→REFACTOR).
+
+---
+
+## Main pipeline串联 (how phases connect)
+
+The pipeline is a **gated chain over ONE design doc** plus side-stores. Each phase is unlocked only
+when the prior phase wrote the section its gate reads. The handoff is always: *prior phase writes a
+`## ` section → next phase's `sf-gate` checks it (exit 0/1/2) → proceed or stop-with-prompt.*
+
+1. **plan → autoplan.** plan writes the `design.md` (sf-name) with SC/CN + appends profile/timeline.
+   No gate between them except "a design doc exists"; autoplan finds the latest doc (`store.ts`).
+2. **autoplan fans out → plan-review (always) + tech-review/case-review (code only).** `sf-detect`
+   decides code vs noncode. Sub-reviews run **serially, dual-voice**; each writes its section back:
+   plan-review→`## Approach Assessment`, tech-review→`## Technical Assessment`+`## Test Plan`+tasks jsonl.
+   autoplan writes `## Reviewer Concerns`+`## Decision Audit Trail`, aggregates tasks
+   (`sf-tasks-aggregate`→`tasks-aggregated-{pid}.jsonl`), appends timeline review-audit.
+3. **autoplan → case-review (code, Step 4).** Once `## Approach Assessment` exists, case-review's
+   `sf-gate case-review` passes; it writes `scenarios.md` + the `## Scenarios` pointer.
+   **Branch:** noncode → autoplan skips straight toward reflect.
+4. **case-review → implement.** `sf-gate implement` requires `## Approach Assessment` + `## Scenarios`.
+   implement reads `tasks-aggregated` + scenarios, loops TDD per task, writes `## Implementation Notes`.
+5. **implement → review.** `sf-gate review` requires `## Implementation Notes`. review judges Line A
+   (`sf-coverage`) + Line B. **Backward edge:** blocking finding → fix-task into `tasks-aggregated`
+   (phase=review-fix) → **bounce to implement** → re-review (Line A FULL recompute). Bounded ≤3
+   (LLM-instructed, not engine-counted). Approved → writes `## Code Review` (= reviewed AND approved).
+6. **review → reflect.** `sf-gate reflect` requires `## Code Review` (code) or `## Approach Assessment`
+   (noncode). reflect compares planned vs delivered, logs learnings (`sf-learn log`), writes
+   `## Retrospective`. Terminal. learnings.jsonl feeds the NEXT initiative's `{{PRIOR_LEARNINGS}}` load.
+
+**Cross-cutting (every phase):** resolve `slug` once at entry (`sf-slug`); load prior learnings
+(`{{PRIOR_LEARNINGS}}`); optional `{{OUTSIDE_VOICE}}` (codex+subagent). **Guards** (careful/freeze)
+run as hooks orthogonally on every Bash/Write/Edit regardless of phase.
+
+**Backward edges (bounded ≤3):** review→implement (review-fix), review→autoplan (option C: change
+SC/scope → backbone re-review), autoplan re-run (taste/Decision-Audit veto). All share one global cap.
