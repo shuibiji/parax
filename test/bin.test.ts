@@ -146,6 +146,16 @@ describe("src/bin/sf-tasks-aggregate (SC-2)", () => {
   });
 });
 
+describe("src/bin/sf-routing (SC-12)", () => {
+  test("prints namespaced routing block", async () => {
+    const { code, out } = await run("sf-routing.ts", []);
+    expect(code).toBe(0);
+    expect(out).toContain("## Skill routing");
+    expect(out).toContain("/strictest-father:plan");
+    expect(out).toContain("/strictest-father:case-review");
+  });
+});
+
 // ── P3:存储/查询命令 ────────────────────────────────────────────────────
 describe("src/bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
   const slug = `test-sf-tl-${process.pid}`;

@@ -23,6 +23,7 @@ filename `{datetime}-{pid}-{user}-{branch}-{type}.md` (via `contracts.buildArtif
 - `learnings.jsonl`            — reflect logs; learn reads/maintains
 - `tasks-tech-review-{pid}.jsonl` — tech-review emits
 - `tasks-aggregated-{pid}.jsonl`  — autoplan aggregates (implement reads)
+- `routing-declined`            — marker: user declined the first-run routing offer (offer-once state)
 
 **Design-doc sections** (`## ` headers; the producer/consumer contract):
 | Section | Producer | Consumed by (gate) |
@@ -34,6 +35,8 @@ filename `{datetime}-{pid}-{user}-{branch}-{type}.md` (via `contracts.buildArtif
 | `## Implementation Notes` | implement | review gate |
 | `## Code Review` | review (only on approval) | reflect(code) gate |
 | `## Retrospective` | reflect | (terminal) |
+
+**Routing setup (first run, tier-2+ preamble):** if project CLAUDE.md lacks `## Skill routing` and no `routing-declined` marker → offer to append `sf-routing` output (namespaced `/strictest-father:<skill>`) to ./CLAUDE.md (gstack-style, project-level). Frontmatter auto-discovery + this explicit block = two layers.
 
 **Exit-code contract (uniform):** 0 = PASS/proceed · 1 = gate FAIL (prompt printed) · 2 = unreadable path.
 

@@ -65,13 +65,15 @@ export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: 
   return { ok: missing.length === 0 && extra.length === 0, missing, extra };
 }
 
-/** 渲染全局 `## Skill routing` 块(SC-12),列 case-review 而非裸 case。 */
+/** 渲染全局 `## Skill routing` 块(SC-12)。插件命名空间:invoke /strictest-father:<skill>(非裸名)。 */
 export function routingBlock(): string {
   const lines = [
     "## Skill routing",
     "",
+    "When the user's intent matches a phase below, invoke the matching strictest-father skill.",
+    "",
     "Routing rules:",
-    ...Object.entries(PHASE_SKILL).map(([phase, skill]) => `- ${phase} → invoke /${skill}`),
+    ...Object.entries(PHASE_SKILL).map(([phase, skill]) => `- ${phase} → invoke /strictest-father:${skill}`),
   ];
   return lines.join("\n");
 }

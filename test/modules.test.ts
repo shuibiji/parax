@@ -27,9 +27,10 @@ describe("SC-5 paths", () => {
 // ── SC-6 / SC-12 routing ────────────────────────────────────────────────
 describe("SC-6/SC-12 routing", () => {
   test("S6.1 case phase maps to case-review skill", () => expect(phaseToSkill("case")).toBe("case-review"));
-  test("S12.1 routing block lists case-review, not bare case", () => {
+  test("S12.1 routing block lists namespaced case-review, not bare case", () => {
     const block = routingBlock();
-    expect(block).toContain("/case-review");
+    expect(block).toContain("/strictest-father:case-review");
     expect(block).not.toMatch(/invoke \/case$/m); // 没有裸 /case 行
+    expect(block).not.toMatch(/invoke \/case-review$/m); // 也不是无前缀的 /case-review
   });
 });

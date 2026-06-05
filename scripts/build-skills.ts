@@ -19,6 +19,7 @@ const TIER1 = [
 const TIER2 = [
   TIER1,
   "Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
+  "Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.",
   "Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.",
 ].join("\n");
 const TIER3 = [
