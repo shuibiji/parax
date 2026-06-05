@@ -1,7 +1,7 @@
 // I9 routing(DAG/roster/reconcile)+ I10 cli/hook-cli 测试。
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, PIPELINE, DISPATCH, BACKWARD_EDGES, reconcileRouting } from "../src/routing.ts";
-import { verdictToExit } from "../src/cli.ts";
+import { verdictToExit } from "../src/bin/exit.ts";
 import { freezeDecision, carefulDecision } from "../src/hook-cli.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────

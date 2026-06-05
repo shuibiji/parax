@@ -5,7 +5,6 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { expandTilde, readText, writeText, readJsonl, appendJsonl, upsertSection } from "../src/store.ts";
 import { slugify } from "../src/slug.ts";
-import { configGet, configSet } from "../src/config.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -67,15 +66,4 @@ describe("slug.slugify", () => {
   test("github url → owner_repo style slug", () => expect(slugify("git@github.com:acme/My.Repo.git")).toBe("acme-my.repo"));
   test("plain dir name sanitized", () => expect(slugify("My Project!")).toBe("my-project"));
   test("empty → unknown", () => expect(slugify("")).toBe("unknown"));
-});
-
-describe("config get/set (global JSON)", () => {
-  test("set then get roundtrip", () => {
-    const cfg = join(dir, "config.json");
-    configSet("explain_level", "terse", cfg);
-    expect(configGet("explain_level", cfg)).toBe("terse");
-  });
-  test("get missing key → undefined", () => {
-    expect(configGet("nope", join(dir, "config.json"))).toBeUndefined();
-  });
 });
