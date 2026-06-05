@@ -1,5 +1,5 @@
 ---
-name: execute
+name: implement
 version: 1.0.0
 description: |
   Implementation phase. Read the reviewed design + tasks + scenarios; build the
@@ -19,15 +19,22 @@ triggers:
 preamble-tier: 3
 ---
 
-{{PREAMBLE}}
+<!-- PREAMBLE (tier 3) -->
+<!-- preamble:env -->
+Detected env (runtime/branch/repo-mode/slug) is provided by the entrypoint (src/cli.ts).
+Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
+Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
+Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
+<!-- /PREAMBLE -->
 
 Implement the verified design, always TDD. The whole design is the map; you build
 one task at a time. No methodology choice — TDD is fixed.
 
-{{PRIOR_LEARNINGS}}
+_Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
 
-## Step 1 — Gate (FAIL prompts via gates.ts/SC-14; execute has no cold mode)
-`src/gates.executeGate(doc, code)`: needs reviewed doc (`## Approach Assessment`) and,
+## Step 1 — Gate (FAIL prompts via gates.ts/SC-14; implement has no cold mode)
+`src/gates.implementGate(doc, code)`: needs reviewed doc (`## Approach Assessment`) and,
 when code=true, `## Scenarios`. Missing → FAIL with the mapped prompt (no doc → /plan;
 unreviewed or no scenarios → /autoplan).
 
@@ -35,7 +42,7 @@ unreviewed or no scenarios → /autoplan).
 Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Verify git presence
 (`src/git.ts`; absent → graceful degrade, do not block).
 
-## Step 3 — Execute per minimal unit (loop)
+## Step 3 — Implement per minimal unit (loop)
 Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks
 (non-overlapping `files[]`, `src/diff-scope.ts`/`tasks.ts`) → parallel sub-agents.
 Per task:
@@ -53,4 +60,4 @@ Deferred), updated per task. Touch only Implementation Notes; never SC/CN (backb
 
 Closes to: review (gate reads Implementation Notes).
 
-{{CAPTURE_LEARNINGS}}
+_Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

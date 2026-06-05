@@ -1,13 +1,13 @@
 // routing.ts — 流水线 phase→skill 名映射 + 全局路由块(SC-6/SC-12)。
 // routing.ts 拥有 phase→skill 名映射(SC-6);frontmatter 只管 discovery。
-// 回退边(review→execute / review→autoplan / autoplan 重跑 / case-review SC回退)+ 前向 DAG 见 SC-15。
+// 回退边(review→implement / review→autoplan / autoplan 重跑 / case-review SC回退)+ 前向 DAG 见 SC-15。
 
 /** 用户面 7 阶段 → 非前缀 skill 名(SC-12)。phase "case" 对应 skill "case-review"。 */
 export const PHASE_SKILL: Record<string, string> = {
   plan: "plan",
   autoplan: "autoplan",
   case: "case-review", // 改名:phase 名 case → skill case-review
-  execute: "execute",
+  implement: "implement",
   review: "review",
   reflect: "reflect",
   learn: "learn",
@@ -21,7 +21,7 @@ export function phaseToSkill(phase: string): string | undefined {
 /** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与 on-disk frontmatter(SC-6)。 */
 export const SKILL_ROSTER = [
   // 8 pipeline
-  "plan", "autoplan", "plan-review", "tech-review", "case-review", "execute", "review", "reflect",
+  "plan", "autoplan", "plan-review", "tech-review", "case-review", "implement", "review", "reflect",
   // 7 auxiliary
   "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
@@ -35,9 +35,9 @@ export interface PipelineEdge {
 }
 export const PIPELINE: PipelineEdge[] = [
   { from: "plan", to: "autoplan", gate: "design-doc-exists", when: "always" },
-  { from: "autoplan", to: "execute", gate: "execute", when: "code" },
+  { from: "autoplan", to: "implement", gate: "implement", when: "code" },
   { from: "autoplan", to: "reflect", gate: "reflect", when: "noncode" },
-  { from: "execute", to: "review", gate: "review", when: "always" },
+  { from: "implement", to: "review", gate: "review", when: "always" },
   { from: "review", to: "reflect", gate: "reflect", when: "always" },
 ];
 
@@ -52,7 +52,7 @@ export const DISPATCH: Record<string, { skill: string; when: "always" | "code" }
 
 /** 有界回退边(SC-15):每条都有硬上限 + 用户出口,无无限环。 */
 export const BACKWARD_EDGES = [
-  { from: "review", to: "execute", reason: "review-fix tasks (bounded ≤3)" },
+  { from: "review", to: "implement", reason: "review-fix tasks (bounded ≤3)" },
   { from: "review", to: "autoplan", reason: "option C: change SC/scope (backbone)" },
 ];
 

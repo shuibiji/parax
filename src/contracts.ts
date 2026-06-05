@@ -199,7 +199,7 @@ export const SECTION_SET: ReadonlySet<string> = new Set([
 /** 各门禁解锁所需的段(SC-1 必填矩阵;reflect 条件门禁分代码/非代码)。 */
 export const REQUIRED_SECTIONS: Record<string, string[]> = {
   "case-review": ["## Approach Assessment"],
-  execute: ["## Approach Assessment", "## Scenarios"],
+  implement: ["## Approach Assessment", "## Scenarios"],
   review: ["## Implementation Notes"],
   "reflect-code": ["## Code Review"],
   "reflect-noncode": ["## Approach Assessment"],
@@ -246,7 +246,7 @@ export function failPrompt(reason: FailReason): string {
     case "scenarios":
       return "缺场景,请先 /autoplan(其 PHASE3 派发 case-review 产场景)";
     case "implementation-notes":
-      return "缺 Implementation Notes,请先 /execute";
+      return "缺 Implementation Notes,请先 /implement";
     case "code-review":
       return "缺 Code Review,请先 /review";
   }

@@ -57,6 +57,6 @@ its SC) ④ open challenge. (Regression is tech-review's, not here.)
 - SC-level finding (the SC itself has a hole) → backbone → ask the user → on approval change SC
   then incrementally re-gen that SC's scenarios. Bounded by the global ≤3-cycle cap.
 
-Closes to: execute (gate reads scenarios).
+Closes to: implement (gate reads scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

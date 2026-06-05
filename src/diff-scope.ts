@@ -1,5 +1,5 @@
 // diff-scope.ts — 对标 gstack bin/gstack-diff-scope:纯文件路径模式归类,不靠 LLM(SC-17)。
-// 供 tech-review 子类型 / review 增量范围 / execute 并行 lane 判断。确定性。
+// 供 tech-review 子类型 / review 增量范围 / implement 并行 lane 判断。确定性。
 
 export interface DiffScope {
   frontend: boolean;

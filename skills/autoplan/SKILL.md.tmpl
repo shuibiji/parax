@@ -30,8 +30,8 @@ sub-reviews; never reviews in parallel; the user decides on every taste call.
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`src/store.ts`; none → stop, prompt `/plan`).
 Run `src/detection.ts` → `code=true/false` (keyword signal; only adjudicate ambiguity by judgment).
-- `code=true`: dispatch tech-review + case-review; execute/review unlock downstream.
-- `code=false`: skip tech-review/case-review/execute/review; may go straight to reflect.
+- `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
+- `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
 `code` only decides what is dispatched. plan-review runs full either way.
 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
@@ -64,6 +64,6 @@ Present to the user: (a) taste decisions with recommendations; (b) the Decision 
 override / re-run affected phases. Changing backbone here re-runs case-review. All re-runs
 share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, hand to user.
 
-Closes to: execute (gate reads reviewed + scenarios).
+Closes to: implement (gate reads reviewed + scenarios).
 
 {{CAPTURE_LEARNINGS}}

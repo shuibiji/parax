@@ -17,8 +17,8 @@ export function caseReviewGate(designText: string): GateResult {
   return hasSection(designText, "## Approach Assessment") ? PASS : fail("approach-assessment");
 }
 
-/** execute 门禁:需已审 + (code=true 时)## Scenarios。 */
-export function executeGate(designText: string, code: boolean): GateResult {
+/** implement 门禁:需已审 + (code=true 时)## Scenarios。 */
+export function implementGate(designText: string, code: boolean): GateResult {
   if (!hasSection(designText, "## Approach Assessment")) return fail("approach-assessment");
   if (code && !hasSection(designText, "## Scenarios")) return fail("scenarios");
   return PASS;

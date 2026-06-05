@@ -45,7 +45,7 @@ export function appendJsonl(path: string, record: unknown): void {
 }
 
 /**
- * 插入/覆写一个 `## ` 段(autoplan/execute/review/reflect 写回设计文档用)。
+ * 插入/覆写一个 `## ` 段(autoplan/implement/review/reflect 写回设计文档用)。
  * - 段已存在 → 用 header+body 覆写其整块(从该 `## ` 到下一个 `## ` 之间),不重复 header、不动其它段。
  * - 段不存在 → 追加到文末。
  */

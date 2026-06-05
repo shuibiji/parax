@@ -4,7 +4,7 @@ version: 1.0.0
 description: |
   Code review + traceability. Read Implementation Notes + git diff + scenarios;
   check quality, security, scenario compliance, SC/CN coverage. Reviews only,
-  never edits code; blocking findings bounce back to execute as fix-tasks.
+  never edits code; blocking findings bounce back to implement as fix-tasks.
   Use when asked to "review the code", "code review".
 allowed-tools:
   - Bash
@@ -29,7 +29,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 <!-- /PREAMBLE -->
 
 Review the implementation. Reviews only — never edits code. Blocking findings
-become fix-tasks routed back to execute.
+become fix-tasks routed back to implement.
 
 _Prior learnings_: load relevant entries via src/learnings.searchLearnings (query = this skill's domain, bounded --limit). Note "Learning applied" when one informs a step.
 
@@ -37,7 +37,7 @@ _Prior learnings_: load relevant entries via src/learnings.searchLearnings (quer
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
 diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
 reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs
-`## Implementation Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /execute).
+`## Implementation Notes` (`src/gates.reviewGate`; missing → FAIL, prompt /implement).
 
 ## Step 2 — Load (consume 3 precisely)
 `## Implementation Notes` + git diff (`src/git.ts`, degrade if absent) + scenarios.
@@ -50,7 +50,7 @@ reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs
 
 ## Step 4 — Grade findings (reviews only, never edits code)
 - Blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
-  `source_finding`, still traces SC/scenario) → bounce to execute (TDD regression) → re-review.
+  `source_finding`, still traces SC/scenario) → bounce to implement (TDD regression) → re-review.
   Re-review scope: **Line A recomputed FULL** (global invariant); Line B only the changed range.
 - Non-blocking → record/defer.
 Bounce loop bounded (≤3): clear → approve; at cap with blockers → user picks A waive / B
