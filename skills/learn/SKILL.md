@@ -28,12 +28,12 @@ step) writes it; this reads/maintains it.
 ## Step 1 — Parse mode (default browse)
 browse / search / stats / export / prune.
 
-## Step 2 — Dispatch (`src/learnings.ts`; file missing = empty, F1)
-- browse → `loadLearnings` (dedup key+type latest), sorted, show recent N
-- search `--query KW [--type T]` → `searchLearnings` (query + type filter + effective confidence + limit)
-- stats → count, by-type distribution, confidence overview
-- export → write a markdown digest
-- prune → `pruneLearnings` (drop stale/low effective-confidence), rewrite the file
+## Step 2 — Dispatch (`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts <sub> <slug> [arg]`; file missing = empty, F1)
+- search `<slug> <query>` → JSON (query + type filter + effective confidence + limit)
+- stats `<slug>` → JSON: count, by-type distribution, confidence overview
+- export `<slug>` → markdown digest on stdout
+- prune `<slug>` → JSON `{kept,removed}` (drop stale/low effective-confidence, rewrite the file)
+- log `<slug> <json>` → schema-validated append (write side; reflect uses this)
 
 ## Step 3 — Present
 When a match informs a step elsewhere, note "Learning applied". On-disk size never

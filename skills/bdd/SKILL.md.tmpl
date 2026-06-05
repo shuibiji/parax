@@ -35,9 +35,12 @@ the SC is feature/acceptance level. When unsure, match the abstraction of the SC
 
 ## Format contract (our machine shape — do not change)
 
-Scenarios live in a `*-scenarios.md` artifact, grouped under `## SC-N:` headings. Each scenario is:
+Scenarios live in a `*-scenarios.md` artifact. The **validated unit is the `### title` block**;
+`## SC-N:` headings are OPTIONAL cosmetic grouping (the validator ignores them — they become inert
+text between blocks, never a scenario boundary). This matches case-review's flat `### title` rule.
+Each scenario is:
 
-- a `### title` block (markdown H3; `src/scenario.ts` splits on `###`),
+- a `### title` block (markdown H3; `src/scenario.ts` splits on `###`, the only block delimiter),
 - containing `Given` / `When` / `Then` (strict order),
 - plus a Traces row `| Traces | SC-N | CN-N |`.
 

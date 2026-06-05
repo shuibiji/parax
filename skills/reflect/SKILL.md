@@ -49,9 +49,10 @@ code=false → code-only sections are absent → auto-skipped, no error.
 Optionally surface A-waived blockers from Code Review into What To Improve.
 
 ## Step 4 — Capture learnings (the cross-session write side)
-Distill genuine, reusable learnings → `src/learnings.ts` (validates type/key/confidence;
-dedup key+type latest). Skip "correct but generic" filler. Both code paths produce learnings
-(non-code leans investigation/operational/architecture).
+Distill genuine, reusable learnings, append each via
+`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <learningJson>` (validates
+type/key/confidence; illegal → non-zero exit; dedup key+type latest). Skip "correct but generic"
+filler. Both code paths produce learnings (non-code leans investigation/operational/architecture).
 
 ## Step 5 — Write back
 `## Retrospective` (4 fixed sections, content adaptive): Planned vs Delivered / What Went Well /

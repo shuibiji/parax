@@ -57,8 +57,10 @@ For plan-review (always) and tech-review (code=true):
 tech-review emits JSONL tasks (`src/tasks.ts`, SC-8) only after its buckets are resolved.
 
 ## Step 3 — Wrap up (D2)
-Write `## Reviewer Concerns`; aggregate tasks (`src/tasks.ts`, dedup by id).
-Append a `timeline.jsonl` review-audit record (G plan; no `## Review Audit Trail` section).
+Write `## Reviewer Concerns`; aggregate the per-phase task files via
+`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
+(dedup by id), saved as `tasks-aggregated-{pid}.jsonl` (the file implement Step 2 reads).
+Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-timeline-append.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
 SC/CN/scope are now user-finalized.
 
 ## Step 4 — Dispatch case-review (D3; code=true only)

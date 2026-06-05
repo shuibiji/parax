@@ -48,7 +48,8 @@ Calibrate confidence (1-10) per finding. Pre-emit gate: self-check before emitti
 
 ## Step 3 — Wrap up
 Resolve buckets first (dispatched), then write `## Technical Assessment` + `## Test Plan`.
-Emit JSONL tasks (`src/tasks.ts`, SC-8 schema) — after buckets. Return Concerns + tasks to autoplan.
+Emit JSONL tasks to `tasks-tech-review-{pid}.jsonl` (SC-8 schema, fixed semantic name) — after
+buckets. Return Concerns + the task file to autoplan (which aggregates it via sf-tasks-aggregate).
 Standalone + backbone edited → stamp affected sections stale (I5).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via src/learnings.logLearning (validates type/key/confidence; dedup key+type). Skip filler.

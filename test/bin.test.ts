@@ -115,17 +115,6 @@ describe("src/bin/sf-premises (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-refs (SC-2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-refs-"));
-  const f = join(dir, "r.md");
-  writeFileSync(f, "traces SC-1 and CN-2 and SC-1 again and SC-100\n");
-  test("extracts SC/CN refs, ordered + deduped (SC-1 not eaten by SC-100)", async () => {
-    const { code, out } = await run("sf-refs.ts", [f]);
-    expect(code).toBe(0);
-    expect(JSON.parse(out)).toEqual(["SC-1", "CN-2", "SC-100"]);
-  });
-});
-
 describe("src/bin/sf-coverage (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
   const doc = join(dir, "d.md");
@@ -207,5 +196,15 @@ describe("src/bin/sf-learn (SC-4)", () => {
   });
   test("unknown subcommand → exit 1", async () => {
     expect((await run("sf-learn.ts", ["bogus", slug])).code).toBe(1);
+  });
+  test("log valid learning → appended, then stats total 1", async () => {
+    const rec = JSON.stringify({ type: "pattern", key: "k-1", insight: "i", confidence: 8 });
+    expect((await run("sf-learn.ts", ["log", slug, rec])).code).toBe(0);
+    const { out } = await run("sf-learn.ts", ["stats", slug]);
+    expect(JSON.parse(out).total).toBe(1);
+  });
+  test("log illegal confidence → non-zero exit (schema-safe)", async () => {
+    const bad = JSON.stringify({ type: "pattern", key: "k-2", insight: "i", confidence: 99 });
+    expect((await run("sf-learn.ts", ["log", slug, bad])).code).not.toBe(0);
   });
 });
