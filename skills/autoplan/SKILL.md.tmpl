@@ -41,7 +41,7 @@ For plan-review (always) and tech-review (code=true):
   (agree=CONFIRMED / differ=DISAGREE / codex down=single-voice degrade). **Each model reviews once.
   DISAGREE never triggers another round — it is classified once and handed to the user.**
 - Bucket each finding:
-  - touches SC/CN/scope (backbone; SC/CN declared-id matching is what `sf-coverage` uses)? → bucket B: ask the user
+  - touches the SC/CN/scope backbone (LLM judgment on the finding, not a tool call)? → bucket B: ask the user
     mid-flow → on approval rewrite the section in place, else record a concern.
   - else unambiguous → bucket A: auto-rewrite in place + append a `## Decision Audit Trail`
     row (before→after for veto).
