@@ -7,6 +7,13 @@ This file is for Claude Code working inside the `strictest-father` repository.
 strictest-father: a PRD-driven, gated, traceable Claude Code skills plugin.
 A clean rebuild of `../tailor`'s business logic following best practices.
 
+**Scope (honest):** SF is **primarily for code work** — the full pipeline
+(plan→autoplan→case-review→implement→review→reflect) assumes a git repo, TDD,
+and test-based traceability. **Non-code work (papers/docs/copy) is supported
+only through the planning phases (plan + autoplan)**; the implement/review
+middle is code-shaped (TDD, git diff, test coverage) and has no non-code branch
+yet. Do not claim non-code is fully supported end-to-end.
+
 **Language rule:** code & output in English; comments in Chinese, detailed.
 
 > Skill routing is NOT defined here. It is installed by tailor into the global

@@ -17,6 +17,8 @@ plan → autoplan → case-review → implement → review → reflect
 
 **方法论固定**:用例恒为 BDD、实现恒为 TDD,不可配置。
 
+**适用范围(诚实声明)**:SF **主要面向代码工作** —— 完整流水线假定 git 仓库、TDD、基于测试的追溯。**非代码工作(论文/文档/文案)目前仅在规划阶段(plan + autoplan)受支持**;中段(implement/review)是代码形状(TDD、git diff、测试覆盖),尚无非代码分支。不宣称非代码端到端可用。
+
 ## 架构
 
 **全 TypeScript 引擎,运行时零 shell。** 业务逻辑写成可测的 TS,而非散落在 skill 提示词里的 bash。
