@@ -87,3 +87,30 @@ describe("sf-header-set command", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+// ── I5 回弹:upsertYamlHeader 不得吞标题/元信息(plan 写的 doc 形如 标题+元信息+## 段) ──
+describe("I5: upsertYamlHeader preserves title + metadata", () => {
+  const FRESH_DOC = `# Design: my title
+**Author:** wjq  **Type:** refactor
+**Session:** #1
+
+## Problem & Context
+body text
+`;
+  test("无头文档盖 status → 标题/元信息/正文全保留", () => {
+    const r = upsertYamlHeader(FRESH_DOC, { status: "planning" });
+    expect(r).toContain("# Design: my title");        // 标题不丢
+    expect(r).toContain("**Author:** wjq");           // 元信息不丢
+    expect(r).toContain("**Session:** #1");
+    expect(r).toContain("## Problem & Context");       // 正文不丢
+    expect(r).toContain("body text");
+    expect(parseDesignHeader(r)!.status).toBe("planning"); // 头也对
+  });
+  test("已有头的文档更新 → 标题仍在(幂等不丢)", () => {
+    const once = upsertYamlHeader(FRESH_DOC, { status: "planning" });
+    const twice = upsertYamlHeader(once, { status: "reviewed" });
+    expect(twice).toContain("# Design: my title");
+    expect(twice).toContain("**Author:** wjq");
+    expect(parseDesignHeader(twice)!.status).toBe("reviewed");
+  });
+});

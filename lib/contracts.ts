@@ -426,7 +426,19 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
   if (patch.artifacts !== undefined) Object.assign(header.artifacts, patch.artifacts);
 
   const yaml = serializeHeader(header);
-  const bodyIdx = text.indexOf("\n## "); // 第一个 ## 段开始
-  const body = bodyIdx >= 0 ? text.slice(bodyIdx) : "";
-  return yaml + "\n" + body;
+  // 正文起点 = frontmatter 结束之后(I5 修复:旧实现用首个 ## 会吞掉标题 # Design: + 元信息)。
+  // 有头:取闭合 --- 之后;无头:保留整篇原文(标题/元信息/正文全留)。
+  // 已知边界(codex 冷读,经判断接受):
+  //  ① lines[0]==='---' 用结构判断而非语义——理论上正文首行是 markdown 横线会误判,
+  //     但 design doc 契约第一行恒为 `# Design:`,实际不触发。
+  //  ② split/join 把 CRLF 归一为 LF——design doc 本就 LF,无害。
+  let body: string;
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() === "---") {
+    const close = lines.slice(1).findIndex((l) => l.trim() === "---");
+    body = close >= 0 ? lines.slice(close + 2).join("\n") : text;
+  } else {
+    body = text; // 无 frontmatter:整篇都是正文,一字不丢
+  }
+  return yaml + "\n" + body.replace(/^\n+/, "\n"); // 头与正文间留单个空行
 }
