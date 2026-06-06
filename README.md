@@ -30,7 +30,7 @@ skills/<name>/SKILL.md         构建产物(被 Claude Code 加载)
 
 lib/*.ts        共享库:contracts(段落/SC-CN 契约)、store、paths、git、read、
                 safety(careful/freeze)、routing(流水线 DAG)
-bin/sf-*.ts     命令层:gate / code-detect / coverage / premises / scenario-validate /
+bin/sf-*.ts     命令层:gate / code-detect / coverage / scenario-validate /
                 artifact-name / slug / diff-scope / tasks-aggregate / learnings /
                 profile-log / timeline-log / routing / hook
                 (skill 通过 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-*.ts` 调用)

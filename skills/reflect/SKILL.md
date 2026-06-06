@@ -44,7 +44,7 @@ code=false → code-only sections are absent → auto-skipped, no error.
 
 ## Step 3 — Compare (delivered depends on code)
 - code=true: delivered = Implementation Notes + Code Review + test results → which SC met
-  (tests pass?), scope drift, direction, premises in hindsight (`sf-premises` counts them).
+  (tests pass?), scope drift, direction, premises in hindsight (did the challenged premises hold).
 - code=false: delivered = `## Approach Assessment` → did the chosen approach hold, were premises
   validated, did scope drift (no "tests passed" axis).
 Optionally surface A-waived blockers from Code Review into What To Improve.

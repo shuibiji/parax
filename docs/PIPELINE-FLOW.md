@@ -57,7 +57,7 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
   ▼
 /autoplan ──── sf-code-detect <doc> → {code,...}
   │ 串行派发,每个子评审都跑 ★双声音对抗:
-  │   ├─ plan-review (恒) ─ 写 ## Approach Assessment ; sf-premises(total=0→exit1)
+  │   ├─ plan-review (恒) ─ 写 ## Approach Assessment ; 前提挑战为评审判断(无机器门禁)
   │   ├─ tech-review (代码) ─ 写 ## Technical Assessment + ## Test Plan
   │   │                        产 tasks-tech-review-{pid}.jsonl ; sf-diff-scope <base>
   │   └─ case-review (代码, D3) ─ (见下)
@@ -160,7 +160,7 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 ### plan-review(tier 2)
 - **入口:** autoplan 派发(双声音)或单独调用(单声音、逐条问用户、不自动改)。
 - **门禁:** 需有设计文档。**Step 2:** 问评审范围(全量/增量)。
-- **Step 3 检查清单(每项 → 一条 Concern 或通过):** D0 复用现成 / D0-bis 方向再验 / D1 错误路径 / D2 边界 / **D3 前提 via `sf-premises <doc>`(total=0→exit1 硬停)** / D4 范围蔓延 / D5 内部一致 / D5-bis 方向 / D6 时序。
+- **Step 3 检查清单(每项 → 一条 Concern 或通过):** D0 复用现成 / D0-bis 方向再验 / D1 错误路径 / D2 边界 / **D3 前提挑战(已折叠进 Approaches/Risks,✅/⚠️/❌ 标记;未挑战→评审判断 flag,非机器硬停)** / D4 范围蔓延 / D5 内部一致 / D5-bis 方向 / D6 时序。
 - **Step 4:** 写 `## Approach Assessment`;单独调用且改了主干 → 给下游盖"陈旧,建议复审"章,不自动重跑。
 - **产出:** `## Approach Assessment`。**闭环:** 把 Concerns 返回 autoplan。
 
@@ -196,7 +196,7 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ### reflect(tier 2)
 - **门禁:** `sf-gate reflect <doc> [--code]`(0/1/2)。code=true 需 `## Code Review`;code=false 需 `## Approach Assessment`。
-- **Step 2 收集:** 恒读 Problem/Premises/Approaches/SC-CN/Approach Assessment;有则读 Technical Assessment/Decision Audit Trail/Implementation Notes/Code Review/timeline。code=false → 代码专属段自动跳过。
+- **Step 2 收集:** 恒读 Problem/Approaches/SC-CN/Approach Assessment;有则读 Technical Assessment/Decision Audit Trail/Implementation Notes/Code Review/timeline。code=false → 代码专属段自动跳过。
 - **Step 3 对比:** code=true delivered = Impl Notes+Code Review+测试结果;code=false = Approach Assessment 是否守住。
 - **Step 4:** 逐条 `sf-learnings log <slug> <json>`(schema 校验;非法→非零)。
 - **Step 5:** 写 `## Retrospective`(4 段)。**产出:** `## Retrospective`;**追加:** learnings.jsonl。**闭环:** 终点;learnings → 下个 initiative。

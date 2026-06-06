@@ -5,7 +5,6 @@ import {
   buildArtifactName,
   parseRefs,
   tracesCoverage,
-  countPremises,
   parseJsonlLines,
   GATE_VERDICTS,
   gateVerdict,
@@ -85,21 +84,6 @@ describe("SC-4 tracesCoverage", () => {
   });
   test("S4.3 SC-1 row does not cover SC-10", () => {
     expect(tracesCoverage(["SC-10"], "| Traces | SC-1 |").uncovered).toContain("SC-10");
-  });
-});
-
-// ── SC-11 countPremises ─────────────────────────────────────────────────
-describe("SC-11 countPremises", () => {
-  test("S11.1 counts only within ## Premises, not Approach Assessment", () => {
-    const doc = "## Premises\n- ✅ confirmed a\n- ✅ confirmed b\n\n## Approach Assessment\n- ✅ confirmed c\n";
-    expect(countPremises(doc)).toEqual({ confirmed: 2, revised: 0, rejected: 0, total: 2 });
-  });
-  test("S11.2 counts revised and rejected", () => {
-    const doc = "## Premises\n- ✅ confirmed\n- ⚠️ revised\n- ❌ rejected\n## Next\n";
-    expect(countPremises(doc)).toEqual({ confirmed: 1, revised: 1, rejected: 1, total: 3 });
-  });
-  test("S11.3 empty Premises → total 0", () => {
-    expect(countPremises("## Premises\n\n## Next\n")).toEqual({ confirmed: 0, revised: 0, rejected: 0, total: 0 });
   });
 });
 

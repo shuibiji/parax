@@ -100,7 +100,7 @@ export function tracesCoverage(
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-11 Premises 计数:只在 `## Premises` 段内,三种标记
+// 段落抽取:通用 helper(供 sf-coverage 抽 SC/CN 段正文)
 // ───────────────────────────────────────────────────────────────────────
 
 /** 抽取某个 `## ` 段的正文(从该段标题到下一个 `## ` 标题之间)。 */
@@ -114,25 +114,6 @@ export function extractSection(text: string, header: string): string {
     body.push(lines[i]!);
   }
   return body.join("\n");
-}
-
-/** 统计 `## Premises` 段内的前提标记(SC-11),不波及 Approach Assessment。 */
-export function countPremises(designText: string): {
-  confirmed: number;
-  revised: number;
-  rejected: number;
-  total: number;
-} {
-  const section = extractSection(designText, "## Premises");
-  let confirmed = 0,
-    revised = 0,
-    rejected = 0;
-  for (const line of section.split("\n")) {
-    if (line.includes("✅")) confirmed++;
-    else if (line.includes("⚠️")) revised++;
-    else if (line.includes("❌")) rejected++;
-  }
-  return { confirmed, revised, rejected, total: confirmed + revised + rejected };
 }
 
 // ───────────────────────────────────────────────────────────────────────

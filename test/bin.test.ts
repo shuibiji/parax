@@ -99,22 +99,6 @@ describe("bin/sf-scenario-validate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-premises (SC-2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-prem-"));
-  const withP = join(dir, "p.md");
-  const noP = join(dir, "np.md");
-  writeFileSync(withP, "## Premises\n- ✅ confirmed — a\n- ❌ rejected — b\n\n## Next\n");
-  writeFileSync(noP, "## Problem\nx\n");
-  test("doc with premises → exit 0 + counts", async () => {
-    const { code, out } = await run("sf-premises.ts", [withP]);
-    expect(code).toBe(0);
-    expect(JSON.parse(out).total).toBeGreaterThan(0);
-  });
-  test("doc with zero premises → exit 1", async () => {
-    expect((await run("sf-premises.ts", [noP])).code).toBe(1);
-  });
-});
-
 describe("bin/sf-coverage (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
   const doc = join(dir, "d.md");

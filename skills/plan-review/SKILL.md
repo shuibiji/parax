@@ -44,7 +44,7 @@ Ask the review scope: full or incremental.
 - D0-bis approach re-validation (does the direction still hold)
 - D1 error-path coverage
 - D2 edges / boundaries
-- D3 premises check via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-premises.ts <designDoc>` → JSON `{confirmed,revised,rejected,total}`; **exit 1 when total=0** (no premises challenged → hard stop), else exit 0 (SC-11)
+- D3 premises check: the design doc must show challenged premises (folded into Approaches/Risks as ✅ confirmed / ⚠️ revised / ❌ rejected). None challenged → flag it; this is reviewer judgment, not a machine gate.
 - D4 scope boundary (creep?)
 - D5 internal consistency
 - D5-bis direction
