@@ -353,13 +353,16 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       return out;
     };
 
-    return {
+    const header = {
       status: (raw["status"] ?? "").trim(),
       verdicts: parseMap(raw["verdicts"] ?? ""),
       artifacts: parseMap(raw["artifacts"] ?? "") as { scenarios?: string; tasks?: string },
       sc: parseItems(raw["sc"] ?? ""),
       cn: parseItems(raw["cn"] ?? ""),
     };
+    // codex 回弹:status 必须属于闭集,否则 header 无效 → 退 legacy
+    if (!(STATUS_VALUES as readonly string[]).includes(header.status)) return null;
+    return header;
   } catch {
     return null;
   }

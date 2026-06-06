@@ -118,19 +118,19 @@ export function buildContext(phase: string, doc: string, code: boolean): GateCon
     warnings.push("design doc has no YAML frontmatter header — falling back to hasSection-based gate (legacy mode)");
   }
 
-  // 产物引用:优先 header.artifacts,退 GAP1 parseArtifacts
+  // 产物引用:优先 header.artifacts,逐字段回退到 GAP1 parseArtifacts(codex 回弹)
   let scenariosFile: string | null = null;
   let tasksSource: string | null = null;
+  const artifactsFromBody = parseArtifacts(doc);
   if (header?.artifacts) {
-    scenariosFile = header.artifacts.scenarios ?? null;
-    tasksSource = header.artifacts.tasks ?? null;
-  } else {
-    const artifacts = parseArtifacts(doc);
-    if (hasSection(doc, "## Artifacts") && artifacts === null) {
+    scenariosFile = header.artifacts.scenarios ?? (artifactsFromBody?.scenarios ?? null);
+    tasksSource = header.artifacts.tasks ?? (artifactsFromBody?.tasks ?? null);
+  } else if (header === null) {
+    if (hasSection(doc, "## Artifacts") && artifactsFromBody === null) {
       warnings.push("## Artifacts section present but its JSON block is missing or unparseable");
     }
-    scenariosFile = typeof artifacts?.scenarios === "string" ? artifacts.scenarios : null;
-    tasksSource = typeof artifacts?.tasks === "string" ? artifacts.tasks : null;
+    scenariosFile = typeof artifactsFromBody?.scenarios === "string" ? artifactsFromBody.scenarios : null;
+    tasksSource = typeof artifactsFromBody?.tasks === "string" ? artifactsFromBody.tasks : null;
   }
 
   return { verdict, sections, scenariosFile, tasksSource, warnings };
@@ -154,8 +154,10 @@ function main(): void {
 
   const result = runGate(phase, doc, code);
   if (json) {
-    process.stdout.write(JSON.stringify(buildContext(phase, doc, code))); // JSON-only 进 stdout
-    if (result.verdict === "FAIL" && result.prompt) process.stderr.write(result.prompt); // 人类 prompt 改走 stderr
+    const ctx = buildContext(phase, doc, code);
+    process.stdout.write(JSON.stringify(ctx)); // JSON-only 进 stdout
+    if (ctx.verdict === "FAIL" && result.prompt) process.stderr.write(result.prompt); // 人类 prompt 改走 stderr
+    process.exit(verdictToExit(ctx.verdict)); // codex 回弹:exit 码必须与 JSON verdict 同源
   } else if (result.verdict === "FAIL" && result.prompt) {
     process.stdout.write(result.prompt); // 今天的行为:prompt 在 stdout
   }

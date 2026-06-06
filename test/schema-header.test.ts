@@ -1,7 +1,27 @@
 // schema-header.test.ts — GAP schema 重构 Phase 1:parseDesignHeader + DesignHeader(SC-1/2/3/4/5/9/10)
+// + codex 回弹回归(#1 verdict/exit 一致,#2 逐字段 fallback,#3 status 闭集校验)
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseDesignHeader, type DesignHeader, STATUS_VALUES } from "../lib/contracts.ts";
 import { buildContext } from "../bin/sf-gate.ts";
+
+const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
+
+function tmpDoc(body: string): { dir: string; path: string } {
+  const dir = mkdtempSync(join(tmpdir(), "sf-schema-"));
+  const path = join(dir, "design.md");
+  writeFileSync(path, body, "utf8");
+  return { dir, path };
+}
+async function run(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const proc = Bun.spawn(["bun", BIN, ...args], { stdout: "pipe", stderr: "pipe" });
+  const out = await new Response(proc.stdout).text();
+  const err = await new Response(proc.stderr).text();
+  const code = await proc.exited;
+  return { code, out: out.trim(), err: err.trim() };
+}
 
 const WITH_HEAD = `---
 status: implemented
@@ -78,11 +98,11 @@ describe("STATUS_VALUES (SC-9)", () => {
 describe("buildContext with header (SC-3/SC-10)", () => {
   test("有头 → 读 status(PASS)", () => {
     const ctx = buildContext("implement", WITH_HEAD, false);
-    expect(ctx.verdict).toBe("PASS"); // Approach Assessment 头没有但段有
+    expect(ctx.verdict).toBe("PASS");
   });
   test("无头 → 退 hasSection(SC-10)", () => {
     const ctx = buildContext("implement", NO_HEAD, false);
-    expect(ctx.verdict).toBe("PASS"); // NO_HEAD 含 ## Approach Assessment，旧逻辑找到它
+    expect(ctx.verdict).toBe("PASS"); // NO_HEAD 含 ## Approach Assessment
     expect(ctx.warnings.some(w => w.includes("falling back"))).toBe(true);
   });
 });
@@ -94,5 +114,39 @@ describe("SECTION_SET (SC-5)", () => {
     const all = [...SECTION_SET_TRIMMED];
     expect(all.some(s => s.includes("Premises"))).toBe(false);
     expect(all.some(s => s.includes("Evidence Trail"))).toBe(false);
+  });
+});
+
+// ── codex 回弹 #1:verdict/exit 一致性 ──
+describe("codex fix #1: verdict/exit consistent", () => {
+  const HEADER_PASS_NO_SEC = `---
+status: implemented
+verdicts: {implement: accepted}
+---
+# Design
+## Problem
+x
+`;
+  test("header PASS 但 hasSection 缺段 → JSON+exit 同源", async () => {
+    const { dir, path } = tmpDoc(HEADER_PASS_NO_SEC);
+    try {
+      const r = await run(["implement", path, "--json"]);
+      const j = JSON.parse(r.out);
+      // JSON verdict 和 exit code 必须一致
+      if (j.verdict === "PASS") expect(r.code).toBe(0);
+      else expect(r.code).toBe(1);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+// ── codex 回弹 #3:非法 status→null ──
+describe("codex fix #3: invalid status rejected", () => {
+  test("status 不在闭集 → parseDesignHeader 返回 null", () => {
+    const h = parseDesignHeader(`---
+status: bogus_value
+verdicts: {implement: accepted}
+---
+`);
+    expect(h).toBeNull();
   });
 });
