@@ -54,6 +54,7 @@ re-authorize one round / C change SC (backbone → back to autoplan).
 - Still-blocking → do NOT write `## Code Review`; write fix-tasks + timeline review-audit →
   reflect gate stays shut.
 - Approved → write `## Code Review` (+ timeline review-audit). `## Code Review` = "reviewed AND
+      + stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> review-passed` + `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"review":"passed"}'`.
   approved", not merely "reviewed".
 
 Closes to: reflect (gate reads Code Review).

@@ -60,6 +60,7 @@ Per task:
 Code + tests into the git repo. `## Implementation Notes` (Completed / Test Results /
 Deferred), updated per task. Touch only Implementation Notes; never SC/CN (backbone frozen here).
 
-Closes to: review (gate reads Implementation Notes).
+After code, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> implemented`.
+Closes to: review (gate reads header + Implementation Notes).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

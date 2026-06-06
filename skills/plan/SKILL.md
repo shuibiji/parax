@@ -65,12 +65,15 @@ _Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent to
 ## Step 5 — Write the design doc (D-write)
 Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design <datetime> <pid> <user> <branch>`
 (stdout = filename), then write the content there.
-Sections: Problem & Direction / Premises / Evidence Trail / Approaches Considered /
-Success Criteria (SC-N) / Constraints (CN-N) / Dependencies / Open Questions.
+Sections: Problem & Context / Goals & Non-goals / Approaches & Alternatives /
+Risks & Drawbacks / Success Criteria (SC-N) / Constraints (CN-N) / Dependencies /
+Open Questions.
+After writing, stamp the YAML header:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> planning`
 Record provenance:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <profileJson>` and
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <gate-event json>`.
 
-Closes to: autoplan (its gate reads this doc).
+Closes to: autoplan (its gate reads this doc + header).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

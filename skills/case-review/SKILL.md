@@ -61,6 +61,8 @@ its SC) ④ open challenge. (Regression is tech-review's, not here.)
 - SC-level finding (the SC itself has a hole) → backbone → ask the user → on approval change SC
   then incrementally re-gen that SC's scenarios. Bounded by the global ≤3-cycle cap.
 
+After scenarios written, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> scenarios-ready` + `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts artifacts <designDoc> '{"scenarios":"<scenariosFile>"}'`.
+
 Closes to: implement (gate reads scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

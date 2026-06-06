@@ -74,6 +74,8 @@ Present to the user: (a) taste decisions with recommendations; (b) the Decision 
 override / re-run affected phases. Changing backbone here re-runs case-review. All re-runs
 share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, hand to user.
 
-Closes to: implement (gate reads reviewed + scenarios).
+Stamp the header after review:\n`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed`\n`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`\n
+After review, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed` + `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
+Closes to: implement (gate reads header + scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

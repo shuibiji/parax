@@ -372,3 +372,61 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 export const SECTION_SET_TRIMMED: ReadonlySet<string> = new Set(
   [...SECTION_SET].filter((s) => s !== "## Premises" && s !== "## Evidence Trail")
 );
+
+// ───────────────────────────────────────────────────────────────────────
+// Phase 2:YAML header 写入(各 skill 写头)
+// ───────────────────────────────────────────────────────────────────────
+
+/** Phase 2 header 写入:允许 top-level 更新的字段名(防 typo/Bob 攻击)。 */
+const ALLOWED_HEADER_KEYS = new Set(["status", "verdicts", "artifacts", "sc", "cn"]);
+
+/** 将 DesignHeader 序列化为 YAML frontmatter block(`---…---`)。 */
+function serializeHeader(h: DesignHeader): string {
+  const lines = ["---"];
+  lines.push(`status: ${h.status}`);
+  if (Object.keys(h.verdicts).length) {
+    const v = Object.entries(h.verdicts).map(([k, val]) => `${k}: ${val}`).join(", ");
+    lines.push(`verdicts: {${v}}`);
+  } else {
+    lines.push("verdicts: {}");
+  }
+  if (h.artifacts.scenarios || h.artifacts.tasks) {
+    const a: string[] = [];
+    if (h.artifacts.scenarios) a.push(`scenarios: ${h.artifacts.scenarios}`);
+    if (h.artifacts.tasks) a.push(`tasks: ${h.artifacts.tasks}`);
+    lines.push(`artifacts: {${a.join(", ")}}`);
+  } else {
+    lines.push("artifacts: {}");
+  }
+  if (h.sc.length) {
+    lines.push("sc:");
+    for (const s of h.sc) lines.push(`  - id: ${s.id}\n    desc: ${s.desc}`);
+  }
+  if (h.cn.length) {
+    lines.push("cn:");
+    for (const c of h.cn) lines.push(`  - id: ${c.id}\n    desc: ${c.desc}`);
+  }
+  lines.push("---");
+  return lines.join("\n");
+}
+
+/** Phase 2:向 markdown 文本的 YAML frontmatter 写入/更新字段。
+ *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
+ *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
+export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "verdicts" | "artifacts">>): string {
+  for (const k of Object.keys(patch)) {
+    if (!ALLOWED_HEADER_KEYS.has(k)) throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);
+  }
+  const existing = parseDesignHeader(text);
+  const header: DesignHeader = existing ?? {
+    status: "planning", verdicts: {}, artifacts: {}, sc: [], cn: []
+  };
+  if (patch.status !== undefined) header.status = patch.status;
+  if (patch.verdicts !== undefined) Object.assign(header.verdicts, patch.verdicts);
+  if (patch.artifacts !== undefined) Object.assign(header.artifacts, patch.artifacts);
+
+  const yaml = serializeHeader(header);
+  const bodyIdx = text.indexOf("\n## "); // 第一个 ## 段开始
+  const body = bodyIdx >= 0 ? text.slice(bodyIdx) : "";
+  return yaml + "\n" + body;
+}
