@@ -7,7 +7,7 @@
 //     exit 2 且带 --json → stdout 吐最小错误 JSON {"verdict":"ERROR","error":{"code":"doc-unreadable"}}。
 // 机制对标 Terraform plan -detailed-exitcode + -json / Git --porcelain(退出码判决 + opt-in 机器格式 + 流分离)。
 // 门禁判据内联(单消费者);段名解析复用 lib/contracts.presentSections,gate 不扫文件系统(只读已加载文本)。
-import { type GateVerdict, hasSection, failPrompt, type FailReason, presentSections, parseDesignHeader } from "../lib/contracts.ts";
+import { type GateVerdict, hasSection, failPrompt, type FailReason, presentSections, parseDesignHeader, STATUS_VALUES, type DesignHeader } from "../lib/contracts.ts";
 import { readFileSync } from "node:fs";
 
 export interface GateResult {
@@ -73,6 +73,47 @@ function runGate(phase: string, doc: string, code: boolean): GateResult {
   }
 }
 
+// ── I3/D3 单源收敛:header 模式判据 ─────────────────────────────────────
+// status 生命周期单调序(planning→reviewed→scenarios-ready→implemented→review-passed→done)。
+// 每个门禁的前置条件 = "前一阶段已完成",等价于 status 达到该阶段的完成档位。
+// 关键:门禁判据从不读 verdicts(runGate 也不读)——verdicts 是元信息,不是闸门。
+const STATUS_LIST = STATUS_VALUES as readonly string[];
+const R_REVIEWED = STATUS_LIST.indexOf("reviewed");
+const R_SCENARIOS = STATUS_LIST.indexOf("scenarios-ready");
+const R_IMPLEMENTED = STATUS_LIST.indexOf("implemented");
+const R_REVIEW_PASSED = STATUS_LIST.indexOf("review-passed");
+
+/** header 模式:用 status 单调序复刻 section 模式的同一前置条件。
+ *  parseDesignHeader 已校验 status ∈ STATUS_VALUES(非法→返回 null,走 section 回退),故此处 rank≥0。 */
+export function headerGate(phase: string, header: DesignHeader, code: boolean): GateResult {
+  const rank = STATUS_LIST.indexOf(header.status);
+  switch (phase) {
+    case "case-review":
+      return rank >= R_REVIEWED ? PASS : fail("approach-assessment");
+    case "implement":
+      if (rank < R_REVIEWED) return fail("approach-assessment");
+      // 代码型需场景就绪 = status 达 scenarios-ready(case-review 完成时盖)。
+      // 单源:只认 status,不掺 artifacts 指针(光有指针 ≠ case-review 已验场景)。
+      if (code && rank < R_SCENARIOS) return fail("scenarios");
+      return PASS;
+    case "review":
+      return rank >= R_IMPLEMENTED ? PASS : fail("implementation-notes");
+    case "reflect":
+      if (code) return rank >= R_REVIEW_PASSED ? PASS : fail("code-review");
+      return rank >= R_REVIEWED ? PASS : fail("approach-assessment");
+    default:
+      throw new RangeError(`sf-gate: unknown phase "${phase}" (case-review|implement|review|reflect)`);
+  }
+}
+
+/** 单源判据入口:有头→headerGate(权威);无头→runGate(section 模式,向后兼容)。
+ *  退出码路径与 --json 路径都走这里,二者判决永远同源、绝不背离(D3 收敛)。 */
+export function resolveGate(phase: string, doc: string, code: boolean): { result: GateResult; header: DesignHeader | null } {
+  const header = parseDesignHeader(doc);
+  const result = header ? headerGate(phase, header, code) : runGate(phase, doc, code);
+  return { result, header };
+}
+
 /** GAP1 SC-4/SC-5:从 ## Artifacts 段的 fenced ```json 清单读产物引用(对标 gstack manifest)。
  *  段缺 → null;段在但围栏缺/JSON.parse 失败 → null(调用方据此记 warning)。只读文本,不碰文件系统、不用正则猜格式。 */
 export function parseArtifacts(text: string): { scenarios?: string; tasks?: string } | null {
@@ -102,19 +143,15 @@ export function parseArtifacts(text: string): { scenarios?: string; tasks?: stri
   }
 }
 
-/** GAP schema 重构:组装 --json 上下文。优先读 YAML frontmatter header(SC-3);无头时退 hasSection(SC-10 向后兼容)。产物引用先查 header.artifacts,再退 parseArtifacts(兼容旧 GAP1 格式)。 */
+/** GAP schema 重构:组装 --json 上下文。判决走单源 resolveGate(有头→status 单调序;无头→section 模式,SC-10 向后兼容)。产物引用先查 header.artifacts,再退 parseArtifacts(兼容旧 GAP1 格式)。 */
 export function buildContext(phase: string, doc: string, code: boolean): GateContext {
   const sections = presentSections(doc);
   const warnings: string[] = [];
-  const header = parseDesignHeader(doc);
 
-  // 门禁判决:有头→读 status+verdicts;无头→退 hasSection(SC-10)
-  let verdict: GateVerdict;
-  if (header) {
-    const phaseVerdict = header.verdicts[phase];
-    verdict = (phaseVerdict === "accepted" || phaseVerdict === "passed") ? "PASS" : "FAIL";
-  } else {
-    verdict = runGate(phase, doc, code).verdict;
+  // 门禁判决:单源(与退出码路径同源,D3 收敛)。无头记 legacy warning。
+  const { result, header } = resolveGate(phase, doc, code);
+  const verdict: GateVerdict = result.verdict;
+  if (!header) {
     warnings.push("design doc has no YAML frontmatter header — falling back to hasSection-based gate (legacy mode)");
   }
 
@@ -152,7 +189,7 @@ function main(): void {
     process.exit(2);
   }
 
-  const result = runGate(phase, doc, code);
+  const { result } = resolveGate(phase, doc, code); // 单源:与 --json 路径同一判据
   if (json) {
     const ctx = buildContext(phase, doc, code);
     process.stdout.write(JSON.stringify(ctx)); // JSON-only 进 stdout

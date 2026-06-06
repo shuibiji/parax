@@ -97,7 +97,7 @@ describe("buildContext (SC-2/SC-5/SC-6)", () => {
     const ctx = buildContext("implement", REVIEWED_BAD_JSON, true);
     expect(ctx.scenariosFile).toBeNull();
     expect(ctx.tasksSource).toBeNull();
-    expect(ctx.verdict).toBe("PASS"); // header.verdicts.implement=accepted
+    expect(ctx.verdict).toBe("PASS"); // status=implemented(rank≥scenarios-ready),判据走 status 单调序
   });
   test("SC-6:verdict 全大写闭集", () => {
     expect(buildContext("implement", REVIEWED, true).verdict).toBe("PASS");
