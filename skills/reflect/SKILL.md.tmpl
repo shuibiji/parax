@@ -44,7 +44,7 @@ Optionally surface A-waived blockers from Code Review into What To Improve.
 
 ## Step 4 — Capture learnings (the cross-session write side)
 Distill genuine, reusable learnings, append each via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <learningJson>` (validates
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <learningJson>` (validates
 type/key/confidence; illegal → non-zero exit; dedup key+type latest). Skip "correct but generic"
 filler. Both code paths produce learnings (non-code leans investigation/operational/architecture).
 

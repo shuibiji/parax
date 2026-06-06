@@ -32,7 +32,7 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Consume the already-reviewed SCs, write Gherkin, then challenge what you wrote.
 Always BDD. Dispatched = dual-voice validation + buckets; standalone = single voice, ask each.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write half-broken scenarios
 Build scenarios, then validate structure with
@@ -49,7 +49,7 @@ scenarios whose SC changed, found via Traces). These are skill modes, not gate v
 
 ## Step 2 — Generate (BDD)
 Read each SC-N → write Gherkin: `### title` + Given/When/Then + Traces row `| Traces | SC-1 | CN-1 |`.
-Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-name.ts scenarios <datetime> <pid> <user> <branch>`, write `*-scenarios.md`
+Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts scenarios <datetime> <pid> <user> <branch>`, write `*-scenarios.md`
 + a `## Scenarios` pointer in the design doc.
 
 ## Step 3 — Adversarial validation
@@ -63,4 +63,4 @@ its SC) ④ open challenge. (Regression is tech-review's, not here.)
 
 Closes to: implement (gate reads scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

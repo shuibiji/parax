@@ -39,14 +39,14 @@ describe("bin/sf-slug (S4.1/S4.2)", () => {
   });
 });
 
-describe("bin/sf-name (S2.2)", () => {
+describe("bin/sf-artifact-name (S2.2)", () => {
   test("design slots → type-last filename", async () => {
-    const { code, out } = await run("sf-name.ts", ["design", "20260605T120000", "289103", "wjq", "feat"]);
+    const { code, out } = await run("sf-artifact-name.ts", ["design", "20260605T120000", "289103", "wjq", "feat"]);
     expect(code).toBe(0);
     expect(out).toBe("20260605T120000-289103-wjq-feat-design.md");
   });
   test("illegal type → non-zero exit", async () => {
-    const { code } = await run("sf-name.ts", ["report", "20260605T120000", "289103", "wjq", "feat"]);
+    const { code } = await run("sf-artifact-name.ts", ["report", "20260605T120000", "289103", "wjq", "feat"]);
     expect(code).not.toBe(0);
   });
 });
@@ -69,19 +69,19 @@ describe("bin/sf-gate (S3.1/S3.2)", () => {
 });
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────
-describe("bin/sf-detect (SC-2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-detect-"));
+describe("bin/sf-code-detect (SC-2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-code-detect-"));
   const codeDoc = join(dir, "code.md");
   const writeDoc = join(dir, "write.md");
   writeFileSync(codeDoc, "Build a TypeScript function and API endpoint with tests.\n");
   writeFileSync(writeDoc, "Write the blog post copy and documentation prose for readers.\n");
   test("code-bearing doc → code:true", async () => {
-    const { code, out } = await run("sf-detect.ts", [codeDoc]);
+    const { code, out } = await run("sf-code-detect.ts", [codeDoc]);
     expect(code).toBe(0);
     expect(JSON.parse(out).code).toBe(true);
   });
   test("missing file → exit 2 (distinct from gate FAIL=1)", async () => {
-    expect((await run("sf-detect.ts", ["/no/such/path.md"])).code).toBe(2);
+    expect((await run("sf-code-detect.ts", ["/no/such/path.md"])).code).toBe(2);
   });
 });
 
@@ -157,20 +157,20 @@ describe("bin/sf-routing (SC-12)", () => {
 });
 
 // ── P3:存储/查询命令 ────────────────────────────────────────────────────
-describe("bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
+describe("bin/sf-timeline-log (SC-8/S8.1/S8.2)", () => {
   const slug = `test-sf-tl-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
   test("valid gate-event → file gains a line, event=gate-event", async () => {
     const rec = JSON.stringify({ ts: "2026-06-05T00:00:00Z", event: "gate-event", branch: "b", decisions: "d", remaining: "r" });
-    const { code } = await run("sf-timeline-append.ts", [slug, rec]);
+    const { code } = await run("sf-timeline-log.ts", [slug, rec]);
     expect(code).toBe(0);
     const lines = readFileSync(join(projDir(slug), "timeline.jsonl"), "utf8").trim().split("\n");
     expect(JSON.parse(lines[lines.length - 1]!).event).toBe("gate-event");
   });
   test("unknown event type → non-zero exit + stderr mentions event", async () => {
     const rec = JSON.stringify({ ts: "x", event: "bogus" });
-    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "sf-timeline-append.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "sf-timeline-log.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
     const err = await new Response(proc.stderr).text();
     const code = await proc.exited;
     expect(code).not.toBe(0);
@@ -178,43 +178,43 @@ describe("bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
   });
 });
 
-describe("bin/sf-profile-append (SC-4)", () => {
+describe("bin/sf-profile-log (SC-4)", () => {
   const slug = `test-sf-pf-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
   test("appends a profile record", async () => {
     const rec = JSON.stringify({ date: "2026-06-05", project_slug: slug, session_count: 1, topic: "t", design_doc: "d.md", type: "new", challenged: true });
-    const { code } = await run("sf-profile-append.ts", [slug, rec]);
+    const { code } = await run("sf-profile-log.ts", [slug, rec]);
     expect(code).toBe(0);
     expect(existsSync(join(projDir(slug), "profile.jsonl"))).toBe(true);
   });
 });
 
-describe("bin/sf-learn (SC-4)", () => {
+describe("bin/sf-learnings (SC-4)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
   test("stats on empty store → total 0", async () => {
-    const { code, out } = await run("sf-learn.ts", ["stats", slug]);
+    const { code, out } = await run("sf-learnings.ts", ["stats", slug]);
     expect(code).toBe(0);
     expect(JSON.parse(out).total).toBe(0);
   });
   test("search on empty store → []", async () => {
-    const { code, out } = await run("sf-learn.ts", ["search", slug, "anything"]);
+    const { code, out } = await run("sf-learnings.ts", ["search", slug, "anything"]);
     expect(code).toBe(0);
     expect(JSON.parse(out)).toEqual([]);
   });
   test("unknown subcommand → exit 1", async () => {
-    expect((await run("sf-learn.ts", ["bogus", slug])).code).toBe(1);
+    expect((await run("sf-learnings.ts", ["bogus", slug])).code).toBe(1);
   });
   test("log valid learning → appended, then stats total 1", async () => {
     const rec = JSON.stringify({ type: "pattern", key: "k-1", insight: "i", confidence: 8 });
-    expect((await run("sf-learn.ts", ["log", slug, rec])).code).toBe(0);
-    const { out } = await run("sf-learn.ts", ["stats", slug]);
+    expect((await run("sf-learnings.ts", ["log", slug, rec])).code).toBe(0);
+    const { out } = await run("sf-learnings.ts", ["stats", slug]);
     expect(JSON.parse(out).total).toBe(1);
   });
   test("log illegal confidence → non-zero exit (schema-safe)", async () => {
     const bad = JSON.stringify({ type: "pattern", key: "k-2", insight: "i", confidence: 99 });
-    expect((await run("sf-learn.ts", ["log", slug, bad])).code).not.toBe(0);
+    expect((await run("sf-learnings.ts", ["log", slug, bad])).code).not.toBe(0);
   });
 });

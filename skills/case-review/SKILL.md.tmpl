@@ -42,7 +42,7 @@ scenarios whose SC changed, found via Traces). These are skill modes, not gate v
 
 ## Step 2 — Generate (BDD)
 Read each SC-N → write Gherkin: `### title` + Given/When/Then + Traces row `| Traces | SC-1 | CN-1 |`.
-Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-name.ts scenarios <datetime> <pid> <user> <branch>`, write `*-scenarios.md`
+Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts scenarios <datetime> <pid> <user> <branch>`, write `*-scenarios.md`
 + a `## Scenarios` pointer in the design doc.
 
 ## Step 3 — Adversarial validation

@@ -1,8 +1,8 @@
-// I9 routing(DAG/roster/reconcile)+ I10 cli/hook-cli 测试。
+// I9 routing(DAG/roster/reconcile)+ I10 cli/sf-hook 测试。
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, PIPELINE, DISPATCH, BACKWARD_EDGES, reconcileRouting } from "../lib/routing.ts";
 import { verdictToExit } from "../bin/sf-gate.ts";
-import { freezeDecision, carefulDecision } from "../bin/hook-cli.ts";
+import { freezeDecision, carefulDecision } from "../bin/sf-hook.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
@@ -43,8 +43,8 @@ describe("I10 cli verdictToExit", () => {
   });
 });
 
-// ── I10 hook-cli ────────────────────────────────────────────────────────
-describe("I10 hook-cli", () => {
+// ── I10 sf-hook ────────────────────────────────────────────────────────
+describe("I10 sf-hook", () => {
   test("freeze: outside boundary → deny; inside → {}", () => {
     const deny = freezeDecision("/p/src", "/p/other.ts");
     expect((deny as any).permissionDecision).toBe("deny");

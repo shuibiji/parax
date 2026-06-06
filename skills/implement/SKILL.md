@@ -32,7 +32,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Implement the verified design, always TDD. The whole design is the map; you build
 one task at a time. No methodology choice — TDD is fixed.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (FAIL prompts via SC-14; implement has no cold mode)
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts implement <designDoc> [--code]`.
@@ -62,4 +62,4 @@ Deferred), updated per task. Touch only Implementation Notes; never SC/CN (backb
 
 Closes to: review (gate reads Implementation Notes).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -1,5 +1,5 @@
-// sf-profile-append.ts — bin 命令(P3,SC-4/SC-10):追加一条 profile 记录(plan 写)。
-// 用法:bun sf-profile-append.ts <slug> <json>
+// sf-profile-log.ts — bin 命令(P3,SC-4/SC-10):追加一条 profile 记录(plan 写)。
+// 用法:bun sf-profile-log.ts <slug> <json>
 // 消费方契约:JSON 解析成功 → 追加到 projects/{slug}/profile.jsonl(exit 0);非法 JSON → stderr + exit 1。
 // profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
 import { profilePath } from "../lib/paths.ts";
@@ -32,7 +32,7 @@ function main(): void {
   try {
     rec = JSON.parse(raw) as ProfileRecord;
   } catch {
-    process.stderr.write("sf-profile-append: invalid JSON\n");
+    process.stderr.write("sf-profile-log: invalid JSON\n");
     process.exit(1);
   }
   appendProfile(profilePath(slug), rec);

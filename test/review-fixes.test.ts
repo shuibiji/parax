@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/safety.ts";
 import { parseRefs } from "../lib/contracts.ts";
-import { effectiveConfidence, type Learning } from "../bin/sf-learn.ts";
+import { effectiveConfidence, type Learning } from "../bin/sf-learnings.ts";
 import { upsertSection } from "../lib/store.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
@@ -59,13 +59,13 @@ describe("review-fix LOW: upsertSection no leading blank on empty doc", () => {
   });
 });
 
-describe("review-fix round 2: git.diffNameOnly + hook-cli message", () => {
+describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
   test("diffNameOnly with bogus base → [] (degraded, no dirty fallback)", async () => {
     const { diffNameOnly } = await import("../lib/git.ts");
     expect(diffNameOnly("nonexistent-ref-xyz", process.cwd())).toEqual([]);
   });
   test("freezeDecision corrupt boundary → deny message without literal 'null'", async () => {
-    const { freezeDecision } = await import("../bin/hook-cli.ts");
+    const { freezeDecision } = await import("../bin/sf-hook.ts");
     const d = freezeDecision("/", null) as any;
     expect(d.permissionDecision).toBe("deny");
     expect(d.message).not.toContain("null");
@@ -88,7 +88,7 @@ describe("skill-review drift fixes: engine backs the skills", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
-    const { statsLearnings, exportMarkdown } = await import("../bin/sf-learn.ts");
+    const { statsLearnings, exportMarkdown } = await import("../bin/sf-learnings.ts");
     const { appendJsonl } = await import("../lib/store.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -106,10 +106,10 @@ describe("skill-review drift fixes: engine backs the skills", () => {
   });
 });
 
-describe("install-fix: hook-cli CLI entry (real subprocess, as hooks.json calls it)", () => {
+describe("install-fix: sf-hook CLI entry (real subprocess, as hooks.json calls it)", () => {
   test("careful-check: destructive command on stdin → ask decision", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["bin/hook-cli.ts", "careful-check"], {
+    const r = spawnSync("bun", ["bin/sf-hook.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "git push --force origin main" } }),
       encoding: "utf8", cwd: process.cwd(),
     });
@@ -117,7 +117,7 @@ describe("install-fix: hook-cli CLI entry (real subprocess, as hooks.json calls 
   });
   test("careful-check: benign command → empty (allow)", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["bin/hook-cli.ts", "careful-check"], {
+    const r = spawnSync("bun", ["bin/sf-hook.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "ls -la" } }),
       encoding: "utf8", cwd: process.cwd(),
     });

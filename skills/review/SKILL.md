@@ -32,7 +32,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Review the implementation. Reviews only — never edits code. Blocking findings
 become fix-tasks routed back to implement.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate / entry split
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
@@ -66,4 +66,4 @@ re-authorize one round / C change SC (backbone → back to autoplan).
 
 Closes to: reflect (gate reads Code Review).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

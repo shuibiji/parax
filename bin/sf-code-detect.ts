@@ -1,5 +1,5 @@
-// sf-detect.ts — bin 命令(P2):产品类型 code 信号(SC-18/autoplan PHASE0)。
-// 用法:bun sf-detect.ts <docPath>   消费方契约:stdout = {code,codeHits,writingHits} JSON(exit 0)。
+// sf-code-detect.ts — bin 命令(P2):产品类型 code 信号(SC-18/autoplan PHASE0)。
+// 用法:bun sf-code-detect.ts <docPath>   消费方契约:stdout = {code,codeHits,writingHits} JSON(exit 0)。
 // 逻辑内联(单消费者:仅本命令用 detectCode;对标 tailor 自包含命令文件)。
 import { readFileOrExit } from "../lib/read.ts";
 
@@ -33,7 +33,7 @@ export function detectCode(text: string): { code: boolean; codeHits: number; wri
 }
 
 function main(): void {
-  const doc = readFileOrExit(process.argv[2] ?? "", "sf-detect");
+  const doc = readFileOrExit(process.argv[2] ?? "", "sf-code-detect");
   process.stdout.write(JSON.stringify(detectCode(doc)));
 }
 

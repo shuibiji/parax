@@ -1,6 +1,6 @@
-// hook-cli.ts — PreToolUse hook 入口(I10)。极轻:只 import safety + node 内置,不拉整引擎
+// sf-hook.ts — PreToolUse hook 入口(I10)。极轻:只 import safety + node 内置,不拉整引擎
 // (每条 Bash/Write/Edit 都 spawn 一次)。解析 hook JSON → 调 safety 判定 → 输出 decision({} = 放行)。
-// 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/bin/hook-cli.ts careful-check|freeze-check`。
+// 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts careful-check|freeze-check`。
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { checkFreeze, checkCareful } from "../lib/safety.ts";
@@ -34,7 +34,7 @@ function readBoundary(): string | null {
   return readFileSync(FREEZE_STATE, "utf8").trim() || null;
 }
 
-/** CLI 入口:`hook-cli.ts <careful-check|freeze-check>`,从 stdin 读 hook JSON,输出 decision。 */
+/** CLI 入口:`sf-hook.ts <careful-check|freeze-check>`,从 stdin 读 hook JSON,输出 decision。 */
 async function main(): Promise<void> {
   const mode = process.argv[2];
   let input: { tool_input?: { command?: string; file_path?: string } } = {};

@@ -33,11 +33,11 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`lib/store.ts`; none → stop, prompt `/plan`).
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
 `code` only decides what is dispatched. plan-review runs full either way.
@@ -61,7 +61,7 @@ tech-review emits JSONL tasks (SC-8 schema; aggregated by `sf-tasks-aggregate`) 
 Write `## Reviewer Concerns`; aggregate the per-phase task files via
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
 (dedup by id), saved as `tasks-aggregated-{pid}.jsonl` (the file implement Step 2 reads).
-Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-append.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
+Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
 SC/CN/scope are now user-finalized.
 
 ## Step 4 — Dispatch case-review (D3; code=true only)
@@ -76,4 +76,4 @@ share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, 
 
 Closes to: implement (gate reads reviewed + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

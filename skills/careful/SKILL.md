@@ -25,12 +25,12 @@ A safety guard, not a pipeline phase. Every Bash command is inspected; destructi
 patterns prompt a confirmation the user can accept. careful = ask (soft); freeze = deny (hard).
 
 ## Enforcement (runs on every Bash via the plugin hook in `hooks/hooks.json`)
-The plugin registers a PreToolUse(Bash) hook → `bun ${CLAUDE_PLUGIN_ROOT}/bin/hook-cli.ts careful-check`,
+The plugin registers a PreToolUse(Bash) hook → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts careful-check`,
 which parses the hook JSON and calls `lib/safety.checkCareful(command)`:
 - no command / non-Bash → PASS (`{}`)
 - matched destructive pattern → `{ permissionDecision: "ask", message }` (user may proceed)
 rm -rf only passes for build-artifact whitelist (node_modules/dist/.next/build/...); any real
 path, `..`, or shell operator → ask. `--force-with-lease` is not flagged.
 
-Implementation note: `hook-cli.ts` + `safety.ts` stay minimal — no heavy engine import (this
+Implementation note: `sf-hook.ts` + `safety.ts` stay minimal — no heavy engine import (this
 runs once per command). How to disable: remove the matching PreToolUse entry from `hooks/hooks.json`.

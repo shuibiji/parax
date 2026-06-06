@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isGitRepo, currentBranch, diffNameOnly } from "../lib/git.ts";
-import { appendProfile, readProfiles } from "../bin/sf-profile-append.ts";
-import { appendTimeline, readTimeline } from "../bin/sf-timeline-append.ts";
+import { appendProfile, readProfiles } from "../bin/sf-profile-log.ts";
+import { appendTimeline, readTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl } from "../lib/store.ts";
-import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learn.ts";
+import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learnings.ts";
 
 let dir: string;
 beforeEach(() => {

@@ -1,5 +1,5 @@
 // safety.ts — 安全防线(I8)。freeze(边界 deny,fail-closed)+ careful(破坏性命令 ask)。两套清晰分区。
-// 纯判定函数;hook-cli.ts 负责解析 hook JSON 并把 verdict 交给 Claude Code。
+// 纯判定函数;sf-hook.ts 负责解析 hook JSON 并把 verdict 交给 Claude Code。
 
 import { isAbsolute, resolve, relative } from "node:path";
 

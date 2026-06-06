@@ -35,11 +35,11 @@ function preamble(tier: number): string {
 // ── Level A: body 占位符 ────────────────────────────────────────────────
 const BODY: Record<string, string> = {
   "{{PRIOR_LEARNINGS}}":
-    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
+    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
   "{{OUTSIDE_VOICE}}":
     "_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.",
   "{{CAPTURE_LEARNINGS}}":
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 };
 
 /** 读 frontmatter 的 preamble-tier(粗解析)。 */

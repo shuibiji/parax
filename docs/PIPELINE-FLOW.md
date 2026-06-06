@@ -13,7 +13,7 @@
 
 ## 产物命名(契约)
 
-**`.md` 产物** — `bin/sf-name.ts <type> <datetime> <pid> <user> <branch>` → stdout 文件名
+**`.md` 产物** — `bin/sf-artifact-name.ts <type> <datetime> <pid> <user> <branch>` → stdout 文件名
 `{datetime}-{pid}-{user}-{branch}-{type}.md`(底层 `contracts.buildArtifactName`):
 - `type=design`    → `{dt}-{pid}-{user}-{branch}-design.md`(plan 写)
 - `type=scenarios` → `{dt}-{pid}-{user}-{branch}-scenarios.md`(case-review 写)
@@ -50,12 +50,12 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ```
 /plan
-  │ 解析 slug(sf-slug);加载 prior learnings(sf-learn search)
-  │ 写: {dt}-{pid}-{user}-{branch}-design.md  (sf-name design)
+  │ 解析 slug(sf-slug);加载 prior learnings(sf-learnings search)
+  │ 写: {dt}-{pid}-{user}-{branch}-design.md  (sf-artifact-name design)
   │ ★ 双声音对抗(可选,见下节)— 挑战方向/前提
-  │ 追加: profile.jsonl (sf-profile-append) + timeline.jsonl gate-event (sf-timeline-append)
+  │ 追加: profile.jsonl (sf-profile-log) + timeline.jsonl gate-event (sf-timeline-log)
   ▼
-/autoplan ──── sf-detect <doc> → {code,...}
+/autoplan ──── sf-code-detect <doc> → {code,...}
   │ 串行派发,每个子评审都跑 ★双声音对抗:
   │   ├─ plan-review (恒) ─ 写 ## Approach Assessment ; sf-premises(total=0→exit1)
   │   ├─ tech-review (代码) ─ 写 ## Technical Assessment + ## Test Plan
@@ -63,12 +63,12 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
   │   └─ case-review (代码, D3) ─ (见下)
   │ 写 ## Reviewer Concerns (+ ## Decision Audit Trail)
   │ sf-tasks-aggregate tasks-*-{pid}.jsonl → tasks-aggregated-{pid}.jsonl
-  │ 追加 timeline.jsonl review-audit (sf-timeline-append)
+  │ 追加 timeline.jsonl review-audit (sf-timeline-log)
   │           ┌─ code=false ──────────────► /reflect (非代码门禁: ## Approach Assessment)
   ▼           │
 /case-review (仅代码) ──── sf-gate case-review <doc>  (0/1/2)
   │ 按 ## Scenarios 分支: 无→GENERATE | 有→VALIDATE-REFRESH
-  │ 写 {dt}-{pid}-{user}-{branch}-scenarios.md  (sf-name scenarios)
+  │ 写 {dt}-{pid}-{user}-{branch}-scenarios.md  (sf-artifact-name scenarios)
   │ + 设计文档里加 ## Scenarios 指针
   │ ★双声音对抗:挑战已写场景(覆盖/业务保真/开放挑战)
   │ 校验: sf-scenario-validate <scenariosFile>  (0 通过 / 1 有结构错)
@@ -85,12 +85,12 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
   │ 放行 → 写 ## Code Review ; 追加 timeline review-audit
   ▼
 /reflect ──── sf-gate reflect <doc> [--code]  (0/1/2)
-  │ 对比 planned vs delivered ; sf-learn log <slug> <json>(逐条学习)
+  │ 对比 planned vs delivered ; sf-learnings log <slug> <json>(逐条学习)
   │ 写 ## Retrospective ; 追加 learnings.jsonl
   ▼
 (learnings → 下个 initiative 的 Prior-Learnings 加载)
 
-/learn (非流水线阶段): sf-learn <search|stats|export|prune|log> <slug> [arg]
+/learn (非流水线阶段): sf-learnings <search|stats|export|prune|log> <slug> [arg]
 回退边(有界 ≤3,LLM 指令约束,非引擎计数):
   review → implement (review-fix) ; review → autoplan (选项C:改 SC/scope) ; autoplan 重跑
 
@@ -141,18 +141,18 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 - **铁律:** 设计文档先在内存里建,校验段名 + SC/CN 格式(contracts),仅在 (a) 校验通过 + (b) 用户批准 时才落盘;否则什么都不写。无"半成品"状态。
 - **步骤:**
   1. 载入上下文 — 读 CLAUDE.md + 最新 `profile.jsonl`(直接读,缺=空 F1);列已有设计文档(store/paths);有则问用户:续作基线 vs 重开。**分支。**
-  2. 搜索 — 裸 `/plan`→问;归类诉求;**隐私门**(泛化搜索 y/n);`sf-detect <doc>`;方向裁决(可行/需调/有问题);挑战 3-5 条前提。
+  2. 搜索 — 裸 `/plan`→问;归类诉求;**隐私门**(泛化搜索 y/n);`sf-code-detect <doc>`;方向裁决(可行/需调/有问题);挑战 3-5 条前提。
   3. 收敛 — 现状成本 → 最小可验证单元 → 风险 → 2-3 个方案。
   4. 主权 — 复述理解;问 SC / 约束 / 依赖。**★ 双声音对抗(可选)。**
-  5. 落盘 — `sf-name design …` → 文件名;写各段;`sf-profile-append` + `sf-timeline-append` gate-event。
+  5. 落盘 — `sf-artifact-name design …` → 文件名;写各段;`sf-profile-log` + `sf-timeline-log` gate-event。
 - **异常:** 校验失败 / 用户拒绝 → 什么都不写;profile 缺 → 空。
 - **产出:** design `.md`(新)。**追加:** profile.jsonl、timeline.jsonl。**闭环:** → autoplan。
 
 ### autoplan(tier 3)— 编排器
 - **入口:** "评审计划" / "autoplan"。
-- **Step 1:** 找最新文档(store;无 → 停,提示 /plan);`sf-detect <doc>`。**分支:** code=true → 派发 tech-review + case-review;code=false → 跳过它们、可直奔 reflect。plan-review 恒跑。
+- **Step 1:** 找最新文档(store;无 → 停,提示 /plan);`sf-code-detect <doc>`。**分支:** code=true → 派发 tech-review + case-review;code=false → 跳过它们、可直奔 reflect。plan-review 恒跑。
 - **Step 2:** 串行派发;每个子评审跑 **★ 双声音对抗**(见上节)。**给每条 finding 分桶:** 动 SC/CN/scope(主干)→ 桶B 问用户;无歧义 → 桶A 就地改 + 记 `## Decision Audit Trail` 行;见仁见智 → taste 暂挂到最终门禁。
-- **Step 3:** 写 `## Reviewer Concerns`;`sf-tasks-aggregate … → tasks-aggregated-{pid}.jsonl`;`sf-timeline-append` review-audit。
+- **Step 3:** 写 `## Reviewer Concerns`;`sf-tasks-aggregate … → tasks-aggregated-{pid}.jsonl`;`sf-timeline-log` review-audit。
 - **Step 4(代码):** 派发 case-review。**Step 5:** 最终门禁 — taste + Decision Audit Trail 逐行否决;重跑共享**全局上限 3**。
 - **异常:** codex 挂 → 单声音(不停);DISAGREE → 一次定性交用户(不再审)。
 - **产出:** `## Reviewer Concerns`、`## Decision Audit Trail`。**追加:** timeline review-audit、tasks-aggregated。**闭环:** → implement(非代码则 → reflect)。
@@ -175,7 +175,7 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 - **入口:** "写测试场景" / 派发。
 - **铁律:** 建好 → `sf-scenario-validate <file>`(0 通过 / 1 有错)再落盘;改 fix 就地覆写目标 `### 块`,不留旧块。
 - **门禁:** `sf-gate case-review <doc>`(0/1/2)。**按 `## Scenarios` 分支:** 无→GENERATE | 有→VALIDATE-REFRESH(只重生成 Traces 变了的 SC)。
-- **Step 2:** 每个 SC-N 写 `### 标题`+G/W/T+Traces(bdd 规则);`sf-name scenarios …` → 文件;设计文档加 `## Scenarios` 指针。
+- **Step 2:** 每个 SC-N 写 `### 标题`+G/W/T+Traces(bdd 规则);`sf-artifact-name scenarios …` → 文件;设计文档加 `## Scenarios` 指针。
 - **Step 3 ★ 双声音对抗校验:** ① 覆盖 ② 业务保真 ④ 开放挑战。用例级问题→就地改;SC 级→问用户→改 SC→增量重生成(≤3)。
 - **产出:** scenarios `.md` + `## Scenarios` 指针。**闭环:** → implement。
 
@@ -198,11 +198,11 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 - **门禁:** `sf-gate reflect <doc> [--code]`(0/1/2)。code=true 需 `## Code Review`;code=false 需 `## Approach Assessment`。
 - **Step 2 收集:** 恒读 Problem/Premises/Approaches/SC-CN/Approach Assessment;有则读 Technical Assessment/Decision Audit Trail/Implementation Notes/Code Review/timeline。code=false → 代码专属段自动跳过。
 - **Step 3 对比:** code=true delivered = Impl Notes+Code Review+测试结果;code=false = Approach Assessment 是否守住。
-- **Step 4:** 逐条 `sf-learn log <slug> <json>`(schema 校验;非法→非零)。
+- **Step 4:** 逐条 `sf-learnings log <slug> <json>`(schema 校验;非法→非零)。
 - **Step 5:** 写 `## Retrospective`(4 段)。**产出:** `## Retrospective`;**追加:** learnings.jsonl。**闭环:** 终点;learnings → 下个 initiative。
 
 ### learn(辅助,非阶段)
-- Step 1 解析模式(默认 browse)。Step 2 `sf-learn <search|stats|export|prune|log> <slug> [arg]`(文件缺=空 F1)。Step 3 呈现。
+- Step 1 解析模式(默认 browse)。Step 2 `sf-learnings <search|stats|export|prune|log> <slug> [arg]`(文件缺=空 F1)。Step 3 呈现。
 
 ---
 
@@ -217,17 +217,17 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ### careful(Bash 安全守卫 — 装好即一直生效)
 - **入口:** 无(它是 hook,不被"调用")。注册在 `hooks/hooks.json` → PreToolUse(Bash)。
-- **执行:** 每条 Bash → `bun ${CLAUDE_PLUGIN_ROOT}/bin/hook-cli.ts careful-check` → `lib/safety.checkCareful(command)`。
+- **执行:** 每条 Bash → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts careful-check` → `lib/safety.checkCareful(command)`。
   **分支:** 无命令/非 Bash → PASS `{}`;破坏性模式 → `{permissionDecision:"ask",message}`(软,用户可继续)。`rm -rf` 仅对构建产物白名单放行(node_modules/dist/.next/build);任何真实路径 / `..` / shell 操作符 → ask。`--force-with-lease` 不拦。
-- **性能约束:** hook-cli + safety 极简(不 import 整引擎 — 每条命令跑一次)。
-- **调用:** `bin/hook-cli.ts` + `lib/safety.ts`。
+- **性能约束:** sf-hook + safety 极简(不 import 整引擎 — 每条命令跑一次)。
+- **调用:** `bin/sf-hook.ts` + `lib/safety.ts`。
 
 ### freeze(目录写冻结 — fail-closed)
 - **入口:** "冻结目录" / "lock dir"。
 - **Step 1 设边界:** 从消息取目标目录或问;解析绝对路径 + 验证存在(node:path + fs.existsSync)。**异常:** 非法/解析不了 → 停,什么都不写。
 - **Step 2 写状态:** 在 `~/.strictest-father/` 下写 `freeze-dir.txt`(单条绝对路径)(lib/store.ts)。告知边界 + Bash 绕过限制 + 如何解除。
-- **执行:** 每条 Write/Edit → `hook-cli.ts freeze-check` → `lib/safety.checkFreeze`:无状态→PASS;损坏/`/`/相对边界→**DENY(fail-closed)**;状态文件本身→PASS;界内→PASS;界外→**DENY(用户无法 override)**。诚实限制:Bash 写(echo >、cp、sed -i)拦不住。
-- **产出:** `freeze-dir.txt`。**调用:** store.ts、safety.ts、hook-cli.ts。
+- **执行:** 每条 Write/Edit → `sf-hook.ts freeze-check` → `lib/safety.checkFreeze`:无状态→PASS;损坏/`/`/相对边界→**DENY(fail-closed)**;状态文件本身→PASS;界内→PASS;界外→**DENY(用户无法 override)**。诚实限制:Bash 写(echo >、cp、sed -i)拦不住。
+- **产出:** `freeze-dir.txt`。**调用:** store.ts、safety.ts、sf-hook.ts。
 
 ### unfreeze(解除冻结 — 幂等)
 - **入口:** "解冻" / "unfreeze"。
@@ -251,13 +251,13 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 流水线是**围绕一份设计文档的门禁链** + 旁路存储。每个阶段只有在上一阶段写了它门禁要读的段时才解锁。
 握手永远是:*上阶段写一个 `## ` 段 → 下阶段 `sf-gate` 检查它(exit 0/1/2)→ 继续或停下提示。*
 
-1. **plan → autoplan。** plan 写 `design.md`(sf-name)含 SC/CN + 追加 profile/timeline。两者间无门禁,只要"设计文档存在";autoplan 找最新文档(store)。
-2. **autoplan 扇出 → plan-review(恒)+ tech-review/case-review(仅代码)。** `sf-detect` 判 code。子评审**串行 + ★双声音**;各自写回:plan-review→`## Approach Assessment`,tech-review→`## Technical Assessment`+`## Test Plan`+tasks jsonl。autoplan 写 `## Reviewer Concerns`+`## Decision Audit Trail`,聚合 tasks(`sf-tasks-aggregate`→`tasks-aggregated-{pid}.jsonl`),追加 timeline review-audit。
+1. **plan → autoplan。** plan 写 `design.md`(sf-artifact-name)含 SC/CN + 追加 profile/timeline。两者间无门禁,只要"设计文档存在";autoplan 找最新文档(store)。
+2. **autoplan 扇出 → plan-review(恒)+ tech-review/case-review(仅代码)。** `sf-code-detect` 判 code。子评审**串行 + ★双声音**;各自写回:plan-review→`## Approach Assessment`,tech-review→`## Technical Assessment`+`## Test Plan`+tasks jsonl。autoplan 写 `## Reviewer Concerns`+`## Decision Audit Trail`,聚合 tasks(`sf-tasks-aggregate`→`tasks-aggregated-{pid}.jsonl`),追加 timeline review-audit。
 3. **autoplan → case-review(代码, Step 4)。** `## Approach Assessment` 在了,case-review 的 `sf-gate case-review` 通过;写 `scenarios.md` + `## Scenarios` 指针。**分支:** 非代码 → autoplan 直奔 reflect。
 4. **case-review → implement。** `sf-gate implement` 需 `## Approach Assessment` + `## Scenarios`。implement 读 `tasks-aggregated` + scenarios,逐 task TDD,写 `## Implementation Notes`。
 5. **implement → review。** `sf-gate review` 需 `## Implementation Notes`。review 判线 A(`sf-coverage`)+ 线 B。**回退边:** 阻断 → fix-task 进 `tasks-aggregated`(phase=review-fix)→ **退回 implement** → 复审(线 A 全量重算)。有界 ≤3。放行 → 写 `## Code Review`(= 已审且放行)。
-6. **review → reflect。** `sf-gate reflect` 需 `## Code Review`(代码)或 `## Approach Assessment`(非代码)。reflect 对比 planned vs delivered,记 learnings(`sf-learn log`),写 `## Retrospective`。终点。learnings.jsonl 喂下个 initiative 的 Prior-Learnings 加载。
+6. **review → reflect。** `sf-gate reflect` 需 `## Code Review`(代码)或 `## Approach Assessment`(非代码)。reflect 对比 planned vs delivered,记 learnings(`sf-learnings log`),写 `## Retrospective`。终点。learnings.jsonl 喂下个 initiative 的 Prior-Learnings 加载。
 
-**横切(每个阶段):** 入口解析一次 `slug`(sf-slug);加载 prior learnings(sf-learn search);可选 **★ 双声音对抗**(见专节)。**守卫**(careful/freeze)作为 hook 正交地在每条 Bash/Write/Edit 上跑,与阶段无关。
+**横切(每个阶段):** 入口解析一次 `slug`(sf-slug);加载 prior learnings(sf-learnings search);可选 **★ 双声音对抗**(见专节)。**守卫**(careful/freeze)作为 hook 正交地在每条 Bash/Write/Edit 上跑,与阶段无关。
 
 **回退边(有界 ≤3):** review→implement(review-fix)、review→autoplan(选项C:改 SC/scope → 主干复审)、autoplan 重跑(taste/Decision-Audit 否决)。共享一个全局上限。
