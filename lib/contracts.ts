@@ -223,7 +223,7 @@ export function sectionId(header: string): string {
 /** 文本中出现的全部合法段(SECTION_SET 顺序),以小写-连字符 id 返回(GAP1 SC-2/SC-6)。 */
 export function presentSections(text: string): string[] {
   const out: string[] = [];
-  for (const header of SECTION_SET) {
+  for (const header of SECTION_SET_TRIMMED) {
     if (hasSection(text, header)) out.push(sectionId(header));
   }
   return out;
@@ -269,3 +269,103 @@ export function failPrompt(reason: FailReason): string {
       return "缺 Code Review,请先 /review";
   }
 }
+
+// ───────────────────────────────────────────────────────────────────────
+// GAP schema 重构:DesignHeader + YAML frontmatter 解析(Phase 1)
+// ───────────────────────────────────────────────────────────────────────
+
+/** 每个 SC 条目(SC-1 修正):头里存结构体,非字符串数组。 */
+export interface ScEntry { id: string; desc: string; }
+/** 每个 CN 条目。 */
+export interface CnEntry { id: string; desc: string; }
+
+/** YAML frontmatter 结构化头(SC-2)。字段名 camelCase。 */
+export interface DesignHeader {
+  status: string;
+  verdicts: Record<string, string>;
+  artifacts: { scenarios?: string; tasks?: string };
+  sc: ScEntry[];
+  cn: CnEntry[];
+}
+
+/** SC-9:status 枚举闭集(6 态,全生命周期)。 */
+export const STATUS_VALUES = [
+  "planning", "reviewed", "scenarios-ready", "implemented", "review-passed", "done"
+] as const;
+
+/** SC-1:提取 markdown 的 YAML frontmatter(`--- … ---`)并解析为 DesignHeader。
+ *  无头 → null(SC-10 降级:gate 退 hasSection)。YAML 不可 parse → null(不抛)。 */
+export function parseDesignHeader(text: string): DesignHeader | null {
+  const lines = text.split(/\r?\n/);
+  if ((lines[0] ?? "").trim() !== "---") return null;
+  const end = lines.slice(1).findIndex((l) => l.trim() === "---");
+  if (end < 0) return null;
+  const yaml = lines.slice(1, end + 1).join("\n");
+
+  // 轻量 YAML 解析:line-by-line kv + 缩进列表(只覆盖本 schema 结构)
+  const raw: Record<string, string> = {};
+  let curKey = "";
+  let buf: string[] = [];
+  for (const line of yaml.split("\n")) {
+    const topKv = line.match(/^(\w[\w-]*):(\s.*)?$/);
+    if (topKv) {
+      if (curKey) { raw[curKey] = buf.join("\n"); buf = []; }
+      curKey = topKv[1] ?? "";
+      const val = (topKv[2] ?? "").trim();
+      if (val) { raw[curKey] = val; curKey = ""; }
+      continue;
+    }
+    if (curKey) buf.push(line);
+  }
+  if (curKey) raw[curKey] = buf.join("\n");
+
+  try {
+    // 轻量 map 解析: `{k: v, k2: v2}` 或 null → Record
+    const parseMap = (s: string): Record<string, string | null> => {
+      if (!s) return {};
+      const inner = s.replace(/^\{\s*|\s*\}$/g, ""); // 去花括号
+      if (!inner) return {};
+      const out: Record<string, string | null> = {};
+      for (const pair of inner.split(/\s*,\s*/)) {
+        const m = pair.match(/^(\w[\w-]*):\s*(.+)$/);
+        if (!m) continue;
+        const v = (m[2] ?? "").trim();
+        out[m[1]!] = v === "null" ? null : v;
+      }
+      return out;
+    };
+    // 缩进列表项解析:每项由 `  - key: val` 行 + 缩进续行组成
+    const parseItems = (raw: string): { id: string; desc: string }[] => {
+      const out: { id: string; desc: string }[] = [];
+      let cur: Record<string, string> = {};
+      for (const line of raw.split("\n")) {
+        if (/^  - /.test(line)) {
+          if (Object.keys(cur).length) out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });
+          cur = {};
+          const m = line.match(/^  - (\w+):\s*(.*)/);
+          if (m) cur[m[1] ?? ""] = (m[2] ?? "").trim();
+          continue;
+        }
+        const m = line.match(/^\s{4}(\w+):\s*(.*)/);
+        if (m) cur[m[1] ?? ""] = (m[2] ?? "").trim();
+      }
+      if (Object.keys(cur).length) out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });
+      return out;
+    };
+
+    return {
+      status: (raw["status"] ?? "").trim(),
+      verdicts: parseMap(raw["verdicts"] ?? ""),
+      artifacts: parseMap(raw["artifacts"] ?? "") as { scenarios?: string; tasks?: string },
+      sc: parseItems(raw["sc"] ?? ""),
+      cn: parseItems(raw["cn"] ?? ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** SC-5:Premises + Evidence Trail 从 SECTION_SET 移除(构建新 Set,ReadonlySet 不可变)。 */
+export const SECTION_SET_TRIMMED: ReadonlySet<string> = new Set(
+  [...SECTION_SET].filter((s) => s !== "## Premises" && s !== "## Evidence Trail")
+);

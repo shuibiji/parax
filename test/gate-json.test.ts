@@ -16,8 +16,13 @@ function tmpDoc(body: string): { dir: string; path: string } {
   return { dir, path };
 }
 
-// 已审 + Scenarios 段 + Artifacts JSON 清单
-const REVIEWED = `# Design: x
+// 已审 + Scenarios 段 + Artifacts JSON 清单(带 frontmatter,新 schema)
+const REVIEWED = `---
+status: implemented
+verdicts: {implement: accepted}
+artifacts: {scenarios: x-scenarios.md, tasks: null}
+---
+# Design: x
 ## Approach Assessment
 ok
 ## Scenarios
@@ -27,8 +32,13 @@ declared
 { "scenarios": "x-scenarios.md" }
 \`\`\`
 `;
-// Artifacts 段在但 JSON 围栏损坏(SC-5)
-const REVIEWED_BAD_JSON = `# Design: x
+// Artifacts 段在但 JSON 围栏损坏(SC-5, frontmatter 里 artifacts 也无效)
+const REVIEWED_BAD_JSON = `---
+status: implemented
+verdicts: {implement: accepted}
+artifacts: {}
+---
+# Design: x
 ## Approach Assessment
 ok
 ## Scenarios
@@ -83,11 +93,11 @@ describe("buildContext (SC-2/SC-5/SC-6)", () => {
     expect(ctx.warnings).toEqual([]);
     expect(Object.keys(ctx)).toEqual(["verdict", "sections", "scenariosFile", "tasksSource", "warnings"]);
   });
-  test("SC-5:Artifacts 段在但 JSON 损坏 → scenariosFile=null + 一条 warning,verdict 不受影响", () => {
+  test("SC-5:Artifacts 缺 → scenariosFile=null(tasksSource 也是 null),verdict 不受影响", () => {
     const ctx = buildContext("implement", REVIEWED_BAD_JSON, true);
     expect(ctx.scenariosFile).toBeNull();
-    expect(ctx.warnings.length).toBe(1);
-    expect(ctx.verdict).toBe("PASS"); // approach + scenarios 段头都在
+    expect(ctx.tasksSource).toBeNull();
+    expect(ctx.verdict).toBe("PASS"); // header.verdicts.implement=accepted
   });
   test("SC-6:verdict 全大写闭集", () => {
     expect(buildContext("implement", REVIEWED, true).verdict).toBe("PASS");

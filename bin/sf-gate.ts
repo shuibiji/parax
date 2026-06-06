@@ -7,7 +7,7 @@
 //     exit 2 且带 --json → stdout 吐最小错误 JSON {"verdict":"ERROR","error":{"code":"doc-unreadable"}}。
 // 机制对标 Terraform plan -detailed-exitcode + -json / Git --porcelain(退出码判决 + opt-in 机器格式 + 流分离)。
 // 门禁判据内联(单消费者);段名解析复用 lib/contracts.presentSections,gate 不扫文件系统(只读已加载文本)。
-import { type GateVerdict, hasSection, failPrompt, type FailReason, presentSections } from "../lib/contracts.ts";
+import { type GateVerdict, hasSection, failPrompt, type FailReason, presentSections, parseDesignHeader } from "../lib/contracts.ts";
 import { readFileSync } from "node:fs";
 
 export interface GateResult {
@@ -102,17 +102,37 @@ export function parseArtifacts(text: string): { scenarios?: string; tasks?: stri
   }
 }
 
-/** GAP1 SC-2:组装 --json 上下文。verdict 复用门禁,sections 复用 lib,产物引用读 ## Artifacts JSON 清单。 */
+/** GAP schema 重构:组装 --json 上下文。优先读 YAML frontmatter header(SC-3);无头时退 hasSection(SC-10 向后兼容)。产物引用先查 header.artifacts,再退 parseArtifacts(兼容旧 GAP1 格式)。 */
 export function buildContext(phase: string, doc: string, code: boolean): GateContext {
-  const verdict = runGate(phase, doc, code).verdict;
   const sections = presentSections(doc);
   const warnings: string[] = [];
-  const artifacts = parseArtifacts(doc);
-  if (hasSection(doc, "## Artifacts") && artifacts === null) {
-    warnings.push("## Artifacts section present but its JSON block is missing or unparseable");
+  const header = parseDesignHeader(doc);
+
+  // 门禁判决:有头→读 status+verdicts;无头→退 hasSection(SC-10)
+  let verdict: GateVerdict;
+  if (header) {
+    const phaseVerdict = header.verdicts[phase];
+    verdict = (phaseVerdict === "accepted" || phaseVerdict === "passed") ? "PASS" : "FAIL";
+  } else {
+    verdict = runGate(phase, doc, code).verdict;
+    warnings.push("design doc has no YAML frontmatter header — falling back to hasSection-based gate (legacy mode)");
   }
-  const scenariosFile = typeof artifacts?.scenarios === "string" ? artifacts.scenarios : null;
-  const tasksSource = typeof artifacts?.tasks === "string" ? artifacts.tasks : null;
+
+  // 产物引用:优先 header.artifacts,退 GAP1 parseArtifacts
+  let scenariosFile: string | null = null;
+  let tasksSource: string | null = null;
+  if (header?.artifacts) {
+    scenariosFile = header.artifacts.scenarios ?? null;
+    tasksSource = header.artifacts.tasks ?? null;
+  } else {
+    const artifacts = parseArtifacts(doc);
+    if (hasSection(doc, "## Artifacts") && artifacts === null) {
+      warnings.push("## Artifacts section present but its JSON block is missing or unparseable");
+    }
+    scenariosFile = typeof artifacts?.scenarios === "string" ? artifacts.scenarios : null;
+    tasksSource = typeof artifacts?.tasks === "string" ? artifacts.tasks : null;
+  }
+
   return { verdict, sections, scenariosFile, tasksSource, warnings };
 }
 
