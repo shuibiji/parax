@@ -1,13 +1,27 @@
 // sf-gate.ts — bin 命令(P1 脊柱):跑某阶段门禁 → 退出码(SC-3/SC-9/SC-18)。
-// 用法:bun sf-gate.ts <phase> <docPath> [--code]   phase ∈ case-review|implement|review|reflect
-// 消费方契约:exit 0 = PASS;exit 1 = FAIL(stdout 打 prompt 提示缺哪步);exit 2 = 路径读不了。
-// 门禁判据内联(单消费者:仅本命令用);共享契约走 lib/contracts.ts。
-import { type GateVerdict, hasSection, failPrompt, type FailReason } from "../lib/contracts.ts";
-import { readFileOrExit } from "../lib/read.ts";
+// 用法:bun sf-gate.ts <phase> <docPath> [--code] [--json]   phase ∈ case-review|implement|review|reflect
+// 消费方契约(退出码,GAP1 不变):exit 0 = PASS;exit 1 = FAIL;exit 2 = 路径读不了。
+// 输出双通道(GAP1 Phase 1):
+//   - 不带 --json:同今天(FAIL 时 stdout 打人类 prompt),逐字节兼容。
+//   - 带 --json:stdout 吐稳定 JSON 上下文(JSON-only)、人类 prompt 改走 stderr;退出码不变。
+//     exit 2 且带 --json → stdout 吐最小错误 JSON {"verdict":"ERROR","error":{"code":"doc-unreadable"}}。
+// 机制对标 Terraform plan -detailed-exitcode + -json / Git --porcelain(退出码判决 + opt-in 机器格式 + 流分离)。
+// 门禁判据内联(单消费者);段名解析复用 lib/contracts.presentSections,gate 不扫文件系统(只读已加载文本)。
+import { type GateVerdict, hasSection, failPrompt, type FailReason, presentSections } from "../lib/contracts.ts";
+import { readFileSync } from "node:fs";
 
 export interface GateResult {
   verdict: GateVerdict;
   prompt?: string; // 仅 FAIL 时给"先运行哪个 skill"
+}
+
+/** GAP1 SC-2:--json 下吐给下游的稳定上下文。字段名 camelCase(对齐 sf-detect 家法)。 */
+export interface GateContext {
+  verdict: GateVerdict;          // PASS|FAIL(全大写,= GATE_VERDICTS)
+  sections: string[];            // 在场段的小写-连字符 id(approach-assessment/scenarios/…)
+  scenariosFile: string | null;  // 从 ## Scenarios 指针读,缺则 null(SC-4/SC-5)
+  tasksSource: string | null;    // Phase 1 恒 null;Phase 2 由 autoplan 补指针后填
+  warnings: string[];            // 非致命:如段头在但指针缺(SC-5)
 }
 
 /** SC-9:门禁 verdict → 进程退出码。PASS=0(继续),FAIL=1(缺前置/硬阻断)。内联自原 exit.ts(单消费者)。 */
@@ -59,13 +73,72 @@ function runGate(phase: string, doc: string, code: boolean): GateResult {
   }
 }
 
+/** GAP1 SC-4/SC-5:从 ## Artifacts 段的 fenced ```json 清单读产物引用(对标 gstack manifest)。
+ *  段缺 → null;段在但围栏缺/JSON.parse 失败 → null(调用方据此记 warning)。只读文本,不碰文件系统、不用正则猜格式。 */
+export function parseArtifacts(text: string): { scenarios?: string; tasks?: string } | null {
+  const lines = text.split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^##\s+Artifacts\s*$/.test(l));
+  if (idx < 0) return null;
+  // 在 ## Artifacts 与下一个 ## 之间找 ```json … ``` 围栏
+  let fence: string[] | null = null;
+  for (let i = idx + 1; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (/^##\s/.test(line)) break;                 // 撞到下一段
+    if (/^```json\s*$/.test(line.trim())) {
+      fence = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        if ((lines[j] ?? "").trim() === "```") break;
+        fence.push(lines[j] ?? "");
+      }
+      break;
+    }
+  }
+  if (fence === null) return null;
+  try {
+    const obj = JSON.parse(fence.join("\n")) as Record<string, unknown>;
+    return obj && typeof obj === "object" ? (obj as { scenarios?: string; tasks?: string }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** GAP1 SC-2:组装 --json 上下文。verdict 复用门禁,sections 复用 lib,产物引用读 ## Artifacts JSON 清单。 */
+export function buildContext(phase: string, doc: string, code: boolean): GateContext {
+  const verdict = runGate(phase, doc, code).verdict;
+  const sections = presentSections(doc);
+  const warnings: string[] = [];
+  const artifacts = parseArtifacts(doc);
+  if (hasSection(doc, "## Artifacts") && artifacts === null) {
+    warnings.push("## Artifacts section present but its JSON block is missing or unparseable");
+  }
+  const scenariosFile = typeof artifacts?.scenarios === "string" ? artifacts.scenarios : null;
+  const tasksSource = typeof artifacts?.tasks === "string" ? artifacts.tasks : null;
+  return { verdict, sections, scenariosFile, tasksSource, warnings };
+}
+
 function main(): void {
   const phase = process.argv[2] ?? "";
   const docPath = process.argv[3] ?? "";
   const code = process.argv.includes("--code");
-  const doc = readFileOrExit(docPath, "sf-gate");
+  const json = process.argv.includes("--json");
+
+  // 读文档:失败 → exit 2。带 --json 时 stdout 吐错误 JSON(SC-3),否则同今天的 stderr 报错(SC-1 兼容)。
+  let doc: string;
+  try {
+    doc = readFileSync(docPath, "utf8");
+  } catch {
+    if (json) process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "doc-unreadable" } }));
+    else process.stderr.write(`sf-gate: cannot read "${docPath}"\n`);
+    process.exit(2);
+  }
+
   const result = runGate(phase, doc, code);
-  if (result.verdict === "FAIL" && result.prompt) process.stdout.write(result.prompt);
+  if (json) {
+    process.stdout.write(JSON.stringify(buildContext(phase, doc, code))); // JSON-only 进 stdout
+    if (result.verdict === "FAIL" && result.prompt) process.stderr.write(result.prompt); // 人类 prompt 改走 stderr
+  } else if (result.verdict === "FAIL" && result.prompt) {
+    process.stdout.write(result.prompt); // 今天的行为:prompt 在 stdout
+  }
   process.exit(verdictToExit(result.verdict));
 }
 

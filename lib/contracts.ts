@@ -211,6 +211,24 @@ export function hasSection(text: string, header: string): boolean {
   return new RegExp(`^${escaped}\\s*$`, "m").test(text);
 }
 
+/** `## ` 段标题 → 小写-连字符标识符(GAP1 SC-6;与 FailReason 同形,如 "## Approach Assessment"→"approach-assessment")。 */
+export function sectionId(header: string): string {
+  return header
+    .replace(/^#+\s*/, "")            // 去 "## "
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")      // 非字母数字串 → 单连字符
+    .replace(/^-+|-+$/g, "");          // 去首尾连字符
+}
+
+/** 文本中出现的全部合法段(SECTION_SET 顺序),以小写-连字符 id 返回(GAP1 SC-2/SC-6)。 */
+export function presentSections(text: string): string[] {
+  const out: string[] = [];
+  for (const header of SECTION_SET) {
+    if (hasSection(text, header)) out.push(sectionId(header));
+  }
+  return out;
+}
+
 // ───────────────────────────────────────────────────────────────────────
 // SC-8 tasks:phase 值集(含 review-fix)+ 按 id 去重(后者胜)
 // ───────────────────────────────────────────────────────────────────────
