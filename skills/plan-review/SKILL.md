@@ -20,10 +20,10 @@ preamble-tier: 2
 
 <!-- PREAMBLE (tier 2) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
-Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 <!-- /PREAMBLE -->
 
@@ -31,7 +31,7 @@ Critique the design doc's approach before any code. Dispatched = dual voices +
 buckets (autoplan owns that); standalone = single voice, ask the user per finding,
 never auto-edit.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate
 Need a design doc. Standalone: self-check it exists and the plan sections are written.
@@ -44,7 +44,7 @@ Ask the review scope: full or incremental.
 - D0-bis approach re-validation (does the direction still hold)
 - D1 error-path coverage
 - D2 edges / boundaries
-- D3 premises check via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-premises.ts <designDoc>` → JSON `{confirmed,revised,rejected,total}`; **exit 1 when total=0** (no premises challenged → hard stop), else exit 0 (SC-11)
+- D3 premises check via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-premises.ts <designDoc>` → JSON `{confirmed,revised,rejected,total}`; **exit 1 when total=0** (no premises challenged → hard stop), else exit 0 (SC-11)
 - D4 scope boundary (creep?)
 - D5 internal consistency
 - D5-bis direction
@@ -57,4 +57,4 @@ Write `## Approach Assessment` to the design doc. Return Concerns to autoplan.
 Standalone + you edited backbone (SC/CN/scope) per user approval → stamp the affected
 downstream sections "stale, re-review recommended" (I5); do not auto-re-run.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

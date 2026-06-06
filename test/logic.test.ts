@@ -3,11 +3,11 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../src/bin/sf-gate.ts";
-import { extractScenarios, validateScenario } from "../src/bin/sf-scenario-validate.ts";
-import { declaredIds, coverageReport } from "../src/bin/sf-coverage.ts";
-import { isValidPhase, aggregate, aggregateFromFiles } from "../src/bin/sf-tasks-aggregate.ts";
-import { appendJsonl } from "../src/store.ts";
+import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../bin/sf-gate.ts";
+import { extractScenarios, validateScenario } from "../bin/sf-scenario-validate.ts";
+import { declaredIds, coverageReport } from "../bin/sf-coverage.ts";
+import { isValidPhase, aggregate, aggregateFromFiles } from "../bin/sf-tasks-aggregate.ts";
+import { appendJsonl } from "../lib/store.ts";
 
 // ── I4 gates ────────────────────────────────────────────────────────────
 describe("I4 gates", () => {

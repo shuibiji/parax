@@ -26,12 +26,12 @@ skills/<name>/SKILL.md.tmpl   每个 skill 的源模板(15 个)
         ↓ scripts/build-skills.ts(两级占位符 + SC-6 roster↔disk 对账)
 skills/<name>/SKILL.md         构建产物(被 Claude Code 加载)
 
-src/*.ts        共享库:contracts(段落/SC-CN 契约)、store、paths、git、
-                safety(careful/freeze)、routing(流水线 DAG)、hook-cli
-src/bin/sf-*.ts 命令层:gate / detect / coverage / premises / scenario-validate /
-                name / slug / diff-scope / tasks-aggregate / learn /
-                profile-append / timeline-append / routing
-                (skill 通过 `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-*.ts` 调用)
+lib/*.ts        共享库:contracts(段落/SC-CN 契约)、store、paths、git、read、
+                safety(careful/freeze)、routing(流水线 DAG)
+bin/sf-*.ts     命令层:gate / code-detect / coverage / premises / scenario-validate /
+                artifact-name / slug / diff-scope / tasks-aggregate / learnings /
+                profile-log / timeline-log / routing / hook
+                (skill 通过 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-*.ts` 调用)
 docs/PIPELINE-FLOW.md  单一事实来源:每个 skill 的入口/门禁/分支/产物/调用链
 ```
 

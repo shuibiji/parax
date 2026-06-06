@@ -1,8 +1,8 @@
 # 流水线流程 — 单一事实来源
 
 记录每个 skill 的流程:入口、门禁、分支、异常处理、每一步调用哪个命令/库、产出/追加/更新哪个产物、产物如何命名。
-来源:`skills/*/SKILL.md.tmpl` + `src/bin/*`(命令层)+ `src/*.ts`(共享库:contracts/store/paths/git/safety/routing)。
-**单消费者的命令逻辑内联在各自的 `src/bin/sf-*.ts` 里**(Option B),共享库才留在 `src/`。
+来源:`skills/*/SKILL.md.tmpl` + `bin/*`(命令层)+ `lib/*.ts`(共享库:contracts/store/paths/git/safety/routing)。
+**单消费者的命令逻辑内联在各自的 `bin/sf-*.ts` 里**(Option B),共享库才留在 `lib/`。
 
 > 用 `bun run check` 一条命令核对现实:测试 + 类型 + 构建(SC-6 对账)+ SKILL.md 同步 + 无死命令。
 
@@ -13,7 +13,7 @@
 
 ## 产物命名(契约)
 
-**`.md` 产物** — `src/bin/sf-name.ts <type> <datetime> <pid> <user> <branch>` → stdout 文件名
+**`.md` 产物** — `bin/sf-name.ts <type> <datetime> <pid> <user> <branch>` → stdout 文件名
 `{datetime}-{pid}-{user}-{branch}-{type}.md`(底层 `contracts.buildArtifactName`):
 - `type=design`    → `{dt}-{pid}-{user}-{branch}-design.md`(plan 写)
 - `type=scenarios` → `{dt}-{pid}-{user}-{branch}-scenarios.md`(case-review 写)
@@ -130,7 +130,7 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ### 为什么是纯 prose(对标 gstack)
 - **纯 prose**:LLM 用 Agent 工具开子 agent、用 Bash 跑 `codex exec`、自己合并共识。**gstack 也是这样——没有 codex 的 TS 包装层。**
-- **历史**:早期 SF 曾有 `src/codex.ts` + `src/outside-voice.ts`(包 codex CLI + 合并共识),但它们没接线(无命令运行)、且共识用字符串相等判断确定性低。Path B 已删除这两个 TS、回归纯 prose,与 gstack 一致。
+- **历史**:早期 SF 曾有 `lib/codex.ts` + `lib/outside-voice.ts`(包 codex CLI + 合并共识),但它们没接线(无命令运行)、且共识用字符串相等判断确定性低。Path B 已删除这两个 TS、回归纯 prose,与 gstack 一致。
 
 ---
 
@@ -212,21 +212,21 @@ frontmatter 自动发现 + 这块显式路由 = 两层保障。
 
 ### codex(第二意见适配器)
 - **入口:** "问 codex" / "第二意见" / 或被 plan/autoplan/review 作为 ★双声音 注入。
-- **当前形态:** prose 引用 `src/codex.probe`/`invoke`(探活 + 跑 codex exec)+ `src/outside-voice.buildConsensus`(合并)。
+- **当前形态:** prose 引用 `lib/codex.probe`/`invoke`(探活 + 跑 codex exec)+ `lib/outside-voice.buildConsensus`(合并)。
 - **形态(纯 prose,对标 gstack):** 无 TS——LLM 直接 Agent 开子 agent + Bash 跑 `codex exec` + 自己合并共识(见上"双声音对抗"节)。codex.ts/outside-voice.ts 已由 Path B 删除。
 
 ### careful(Bash 安全守卫 — 装好即一直生效)
 - **入口:** 无(它是 hook,不被"调用")。注册在 `hooks/hooks.json` → PreToolUse(Bash)。
-- **执行:** 每条 Bash → `bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check` → `src/safety.checkCareful(command)`。
+- **执行:** 每条 Bash → `bun ${CLAUDE_PLUGIN_ROOT}/bin/hook-cli.ts careful-check` → `lib/safety.checkCareful(command)`。
   **分支:** 无命令/非 Bash → PASS `{}`;破坏性模式 → `{permissionDecision:"ask",message}`(软,用户可继续)。`rm -rf` 仅对构建产物白名单放行(node_modules/dist/.next/build);任何真实路径 / `..` / shell 操作符 → ask。`--force-with-lease` 不拦。
 - **性能约束:** hook-cli + safety 极简(不 import 整引擎 — 每条命令跑一次)。
-- **调用:** `src/hook-cli.ts` + `src/safety.ts`。
+- **调用:** `bin/hook-cli.ts` + `lib/safety.ts`。
 
 ### freeze(目录写冻结 — fail-closed)
 - **入口:** "冻结目录" / "lock dir"。
 - **Step 1 设边界:** 从消息取目标目录或问;解析绝对路径 + 验证存在(node:path + fs.existsSync)。**异常:** 非法/解析不了 → 停,什么都不写。
-- **Step 2 写状态:** 在 `~/.strictest-father/` 下写 `freeze-dir.txt`(单条绝对路径)(src/store.ts)。告知边界 + Bash 绕过限制 + 如何解除。
-- **执行:** 每条 Write/Edit → `hook-cli.ts freeze-check` → `src/safety.checkFreeze`:无状态→PASS;损坏/`/`/相对边界→**DENY(fail-closed)**;状态文件本身→PASS;界内→PASS;界外→**DENY(用户无法 override)**。诚实限制:Bash 写(echo >、cp、sed -i)拦不住。
+- **Step 2 写状态:** 在 `~/.strictest-father/` 下写 `freeze-dir.txt`(单条绝对路径)(lib/store.ts)。告知边界 + Bash 绕过限制 + 如何解除。
+- **执行:** 每条 Write/Edit → `hook-cli.ts freeze-check` → `lib/safety.checkFreeze`:无状态→PASS;损坏/`/`/相对边界→**DENY(fail-closed)**;状态文件本身→PASS;界内→PASS;界外→**DENY(用户无法 override)**。诚实限制:Bash 写(echo >、cp、sed -i)拦不住。
 - **产出:** `freeze-dir.txt`。**调用:** store.ts、safety.ts、hook-cli.ts。
 
 ### unfreeze(解除冻结 — 幂等)

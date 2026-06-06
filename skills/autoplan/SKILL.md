@@ -22,10 +22,10 @@ preamble-tier: 3
 
 <!-- PREAMBLE (tier 3) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
-Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
@@ -33,11 +33,11 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
-Find the latest design doc (`src/store.ts`; none → stop, prompt `/plan`).
-Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
+Find the latest design doc (`lib/store.ts`; none → stop, prompt `/plan`).
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
 `code` only decides what is dispatched. plan-review runs full either way.
@@ -59,9 +59,9 @@ tech-review emits JSONL tasks (SC-8 schema; aggregated by `sf-tasks-aggregate`) 
 
 ## Step 3 — Wrap up (D2)
 Write `## Reviewer Concerns`; aggregate the per-phase task files via
-`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
 (dedup by id), saved as `tasks-aggregated-{pid}.jsonl` (the file implement Step 2 reads).
-Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-timeline-append.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
+Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-append.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
 SC/CN/scope are now user-finalized.
 
 ## Step 4 — Dispatch case-review (D3; code=true only)
@@ -76,4 +76,4 @@ share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, 
 
 Closes to: implement (gate reads reviewed + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

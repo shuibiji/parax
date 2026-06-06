@@ -1,9 +1,9 @@
 // sf-tasks-aggregate.ts — bin 命令(P2):合并多个 per-phase tasks.jsonl + 去重(SC-8)。
 // 用法:bun sf-tasks-aggregate.ts [file...]
 // 消费方契约:stdout = 合并去重后的 TaskRecord[] JSON(无文件 → []);exit 0。
-// 聚合逻辑内联(单消费者);dedup/phase 值集走 lib src/contracts.ts,jsonl 读走 lib src/store.ts。
-import { dedupTasks, TASK_PHASES, type TaskRecord } from "../contracts.ts";
-import { readJsonl } from "../store.ts";
+// 聚合逻辑内联(单消费者);dedup/phase 值集走 lib/contracts.ts,jsonl 读走 lib/store.ts。
+import { dedupTasks, TASK_PHASES, type TaskRecord } from "../lib/contracts.ts";
+import { readJsonl } from "../lib/store.ts";
 
 export { TASK_PHASES, type TaskRecord };
 

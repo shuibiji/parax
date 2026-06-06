@@ -1,8 +1,8 @@
 // sf-name.ts — bin 命令(P1):构造 .md 产物文件名(SC-8,走 buildArtifactName 不手拼)。
 // 用法:bun sf-name.ts <type> <datetime> <pid> <user> <branch>
 // 消费方契约:stdout = 文件名(exit 0);非法 type / 空 datetime → buildArtifactName 抛错,exit 非零。
-import { buildArtifactName } from "../contracts.ts";
-import type { ArtifactNameParts } from "../contracts.ts";
+import { buildArtifactName } from "../lib/contracts.ts";
+import type { ArtifactNameParts } from "../lib/contracts.ts";
 
 /** 位置参数 → ArtifactNameParts → buildArtifactName → stdout。抛错则非零退出。 */
 function main(): void {

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderTemplate } from "../scripts/build-skills.ts";
-import { reconcileRouting } from "../src/routing.ts";
+import { reconcileRouting } from "../lib/routing.ts";
 
 const SKILLS = join(import.meta.dir, "..", "skills");
 

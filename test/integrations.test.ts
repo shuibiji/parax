@@ -1,8 +1,8 @@
 // I7 detection + I8 safety 测试。
 // (codex/outside-voice 的探针/共识已删:Path B 改纯 prose,对标 gstack 无 TS 包装层。)
 import { describe, expect, test } from "bun:test";
-import { detectCode } from "../src/bin/sf-detect.ts";
-import { checkFreeze, checkCareful } from "../src/safety.ts";
+import { detectCode } from "../bin/sf-detect.ts";
+import { checkFreeze, checkCareful } from "../lib/safety.ts";
 
 // ── I7 detection ────────────────────────────────────────────────────────
 describe("I7 detection", () => {

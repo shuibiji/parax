@@ -22,10 +22,10 @@ preamble-tier: 3
 
 <!-- PREAMBLE (tier 3) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
-Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
@@ -33,7 +33,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Turn a fuzzy request into a design doc with verifiable Success Criteria. This is
 the single source every later phase reads. No code is written here.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write a half-broken design doc to disk
 Build the doc in memory, validate section names + SC/CN format against `contracts.ts`,
@@ -42,14 +42,14 @@ On either failure, write nothing. There is no almost-shipped state.
 
 ## Step 1 — Load context (D-gate)
 Read CLAUDE.md and the latest `profile.jsonl` directly (missing file = empty, F1).
-List existing design docs (`src/store.ts` + `src/paths.ts`). If one exists, ask the user:
+List existing design docs (`lib/store.ts` + `lib/paths.ts`). If one exists, ask the user:
 continue it as baseline (new doc supersedes) or start fresh.
 
 ## Step 2 — Search: is the direction right (D-search)
 - Bare `/plan` (no args) → ask "what do you want to build"; with args → skip.
 - Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
 - Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only.
-- Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-detect.ts <designDoc>` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
+- Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-detect.ts <designDoc>` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
 - Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
 
 ## Step 3 — Boil: how to do it (D-boil)
@@ -63,14 +63,14 @@ approach / what is out of scope) and ask for success criteria, hard constraints,
 _Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.
 
 ## Step 5 — Write the design doc (D-write)
-Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-name.ts design <datetime> <pid> <user> <branch>`
+Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-name.ts design <datetime> <pid> <user> <branch>`
 (stdout = filename), then write the content there.
 Sections: Problem & Direction / Premises / Evidence Trail / Approaches Considered /
 Success Criteria (SC-N) / Constraints (CN-N) / Dependencies / Open Questions.
 Record provenance:
-`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-profile-append.ts <slug> <profileJson>` and
-`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-timeline-append.ts <slug> <gate-event json>`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-append.ts <slug> <profileJson>` and
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-append.ts <slug> <gate-event json>`.
 
 Closes to: autoplan (its gate reads this doc).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

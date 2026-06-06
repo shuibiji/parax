@@ -25,7 +25,7 @@ This is a per-initiative retro, not a periodic engineering report.
 {{PRIOR_LEARNINGS}}
 
 ## Step 1 — Conditional gate (FAIL prompts via SC-14)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
 exit 1 = FAIL, show prompt; exit 2 = unreadable path). code=true needs `## Code Review`;
 code=false needs `## Approach Assessment`.
 
@@ -44,7 +44,7 @@ Optionally surface A-waived blockers from Code Review into What To Improve.
 
 ## Step 4 — Capture learnings (the cross-session write side)
 Distill genuine, reusable learnings, append each via
-`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <learningJson>` (validates
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <learningJson>` (validates
 type/key/confidence; illegal → non-zero exit; dedup key+type latest). Skip "correct but generic"
 filler. Both code paths produce learnings (non-code leans investigation/operational/architecture).
 

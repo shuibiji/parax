@@ -1,9 +1,9 @@
 // sf-gate.ts — bin 命令(P1 脊柱):跑某阶段门禁 → 退出码(SC-3/SC-9/SC-18)。
 // 用法:bun sf-gate.ts <phase> <docPath> [--code]   phase ∈ case-review|implement|review|reflect
 // 消费方契约:exit 0 = PASS;exit 1 = FAIL(stdout 打 prompt 提示缺哪步);exit 2 = 路径读不了。
-// 门禁判据内联(单消费者:仅本命令用);共享契约走 lib src/contracts.ts。
-import { type GateVerdict, hasSection, failPrompt, type FailReason } from "../contracts.ts";
-import { readFileOrExit } from "./read.ts";
+// 门禁判据内联(单消费者:仅本命令用);共享契约走 lib/contracts.ts。
+import { type GateVerdict, hasSection, failPrompt, type FailReason } from "../lib/contracts.ts";
+import { readFileOrExit } from "../lib/read.ts";
 
 export interface GateResult {
   verdict: GateVerdict;

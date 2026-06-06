@@ -19,20 +19,20 @@ preamble-tier: 2
 
 <!-- PREAMBLE (tier 2) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
-Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 <!-- /PREAMBLE -->
 
 Compare planned vs delivered and sink the real learnings. Closes the pipeline.
 This is a per-initiative retro, not a periodic engineering report.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Conditional gate (FAIL prompts via SC-14)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
 exit 1 = FAIL, show prompt; exit 2 = unreadable path). code=true needs `## Code Review`;
 code=false needs `## Approach Assessment`.
 
@@ -51,7 +51,7 @@ Optionally surface A-waived blockers from Code Review into What To Improve.
 
 ## Step 4 — Capture learnings (the cross-session write side)
 Distill genuine, reusable learnings, append each via
-`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <learningJson>` (validates
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <learningJson>` (validates
 type/key/confidence; illegal → non-zero exit; dedup key+type latest). Skip "correct but generic"
 filler. Both code paths produce learnings (non-code leans investigation/operational/architecture).
 
@@ -61,4 +61,4 @@ What To Improve / Learnings Captured. Append learnings.jsonl.
 
 Closes the pipeline. learnings → next initiative's Prior-Learnings load.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

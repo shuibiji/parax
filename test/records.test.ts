@@ -3,11 +3,11 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isGitRepo, currentBranch, diffNameOnly } from "../src/git.ts";
-import { appendProfile, readProfiles } from "../src/bin/sf-profile-append.ts";
-import { appendTimeline, readTimeline } from "../src/bin/sf-timeline-append.ts";
-import { appendJsonl } from "../src/store.ts";
-import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../src/bin/sf-learn.ts";
+import { isGitRepo, currentBranch, diffNameOnly } from "../lib/git.ts";
+import { appendProfile, readProfiles } from "../bin/sf-profile-append.ts";
+import { appendTimeline, readTimeline } from "../bin/sf-timeline-append.ts";
+import { appendJsonl } from "../lib/store.ts";
+import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learn.ts";
 
 let dir: string;
 beforeEach(() => {

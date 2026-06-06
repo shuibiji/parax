@@ -1,16 +1,16 @@
-// bin.test.ts — P1 src/bin 命令层测试(SC-1/2/3/4/7/8)。
+// bin.test.ts — P1 bin 命令层测试(SC-1/2/3/4/7/8)。
 // 每个命令用 Bun.spawn 真起进程,断退出码 + stdout(对标场景 S2.2/S3.1-3/S4.1-2)。
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit } from "../src/bin/sf-gate.ts";
+import { verdictToExit } from "../bin/sf-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于 P3 落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
 
-/** bin 命令绝对路径(import.meta.dir = test/,上溯到 src/bin/)。 */
-const BIN = (f: string): string => join(import.meta.dir, "..", "src", "bin", f);
+/** bin 命令绝对路径(import.meta.dir = test/,上溯到 bin/)。 */
+const BIN = (f: string): string => join(import.meta.dir, "..", "bin", f);
 
 /** 起一个 bin 子进程,收集 stdout + 退出码。 */
 async function run(file: string, args: string[]): Promise<{ code: number; out: string }> {
@@ -20,14 +20,14 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   return { code, out: out.trim() };
 }
 
-describe("src/bin/sf-gate verdictToExit (S3.3)", () => {
+describe("bin/sf-gate verdictToExit (S3.3)", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
   });
 });
 
-describe("src/bin/sf-slug (S4.1/S4.2)", () => {
+describe("bin/sf-slug (S4.1/S4.2)", () => {
   test("git URL → owner-repo", async () => {
     const { code, out } = await run("sf-slug.ts", ["git@github.com:owner/repo.git"]);
     expect(code).toBe(0);
@@ -39,7 +39,7 @@ describe("src/bin/sf-slug (S4.1/S4.2)", () => {
   });
 });
 
-describe("src/bin/sf-name (S2.2)", () => {
+describe("bin/sf-name (S2.2)", () => {
   test("design slots → type-last filename", async () => {
     const { code, out } = await run("sf-name.ts", ["design", "20260605T120000", "289103", "wjq", "feat"]);
     expect(code).toBe(0);
@@ -51,7 +51,7 @@ describe("src/bin/sf-name (S2.2)", () => {
   });
 });
 
-describe("src/bin/sf-gate (S3.1/S3.2)", () => {
+describe("bin/sf-gate (S3.1/S3.2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-gate-"));
   const withScen = join(dir, "ok.md");
   const noScen = join(dir, "missing.md");
@@ -69,7 +69,7 @@ describe("src/bin/sf-gate (S3.1/S3.2)", () => {
 });
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────
-describe("src/bin/sf-detect (SC-2)", () => {
+describe("bin/sf-detect (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-detect-"));
   const codeDoc = join(dir, "code.md");
   const writeDoc = join(dir, "write.md");
@@ -85,7 +85,7 @@ describe("src/bin/sf-detect (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-scenario-validate (SC-2)", () => {
+describe("bin/sf-scenario-validate (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
   const bad = join(dir, "bad.md");
@@ -99,7 +99,7 @@ describe("src/bin/sf-scenario-validate (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-premises (SC-2)", () => {
+describe("bin/sf-premises (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-prem-"));
   const withP = join(dir, "p.md");
   const noP = join(dir, "np.md");
@@ -115,7 +115,7 @@ describe("src/bin/sf-premises (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-coverage (SC-2)", () => {
+describe("bin/sf-coverage (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
   const doc = join(dir, "d.md");
   const scen = join(dir, "s.md");
@@ -130,7 +130,7 @@ describe("src/bin/sf-coverage (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-diff-scope (SC-2)", () => {
+describe("bin/sf-diff-scope (SC-2)", () => {
   test("bad base → empty file set → all-false scope", async () => {
     const { code, out } = await run("sf-diff-scope.ts", ["nonexistent-ref-xyz"]);
     expect(code).toBe(0);
@@ -138,7 +138,7 @@ describe("src/bin/sf-diff-scope (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-tasks-aggregate (SC-2)", () => {
+describe("bin/sf-tasks-aggregate (SC-2)", () => {
   test("no input files → empty array", async () => {
     const { code, out } = await run("sf-tasks-aggregate.ts", []);
     expect(code).toBe(0);
@@ -146,7 +146,7 @@ describe("src/bin/sf-tasks-aggregate (SC-2)", () => {
   });
 });
 
-describe("src/bin/sf-routing (SC-12)", () => {
+describe("bin/sf-routing (SC-12)", () => {
   test("prints namespaced routing block", async () => {
     const { code, out } = await run("sf-routing.ts", []);
     expect(code).toBe(0);
@@ -157,7 +157,7 @@ describe("src/bin/sf-routing (SC-12)", () => {
 });
 
 // ── P3:存储/查询命令 ────────────────────────────────────────────────────
-describe("src/bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
+describe("bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
   const slug = `test-sf-tl-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
@@ -170,7 +170,7 @@ describe("src/bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
   });
   test("unknown event type → non-zero exit + stderr mentions event", async () => {
     const rec = JSON.stringify({ ts: "x", event: "bogus" });
-    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "src", "bin", "sf-timeline-append.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "sf-timeline-append.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
     const err = await new Response(proc.stderr).text();
     const code = await proc.exited;
     expect(code).not.toBe(0);
@@ -178,7 +178,7 @@ describe("src/bin/sf-timeline-append (SC-8/S8.1/S8.2)", () => {
   });
 });
 
-describe("src/bin/sf-profile-append (SC-4)", () => {
+describe("bin/sf-profile-append (SC-4)", () => {
   const slug = `test-sf-pf-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
@@ -190,7 +190,7 @@ describe("src/bin/sf-profile-append (SC-4)", () => {
   });
 });
 
-describe("src/bin/sf-learn (SC-4)", () => {
+describe("bin/sf-learn (SC-4)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 

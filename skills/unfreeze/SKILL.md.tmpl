@@ -19,7 +19,7 @@ preamble-tier: 1
 Lift the write-freeze. Idempotent.
 
 ## Step 1 — Read state
-Read `freeze-dir.txt` (`src/store.ts`; missing = empty).
+Read `freeze-dir.txt` (`lib/store.ts`; missing = empty).
 
 ## Step 2 — Lift
 No state → "no active freeze, nothing to do" (no-op). Else delete `freeze-dir.txt`

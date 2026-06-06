@@ -6,10 +6,10 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-/** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `src/bin/<名>` 真实调用的 = 死命令。 */
-// 注意:必须匹配真实路径 src/bin/<名>,不是裸名——否则会被 preamble 里 "e.g. sf-slug" 这种提及骗到。
+/** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
+// 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. sf-slug" 这种提及骗到。
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
-  return binNames.filter((name) => !skillContents.some((c) => c.includes(`src/bin/${name}`)));
+  return binNames.filter((name) => !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
@@ -38,8 +38,8 @@ function main(): void {
     note: dirty ? "skills/ changed after rebuild — was stale; review & commit" : undefined,
   });
 
-  // ⑤ 死命令:每个 src/bin/sf-*.ts 是否被某个 skill 真实调用。
-  const binNames = readdirSync(join(ROOT, "src", "bin"))
+  // ⑤ 死命令:每个 bin/sf-*.ts 是否被某个 skill 真实调用。
+  const binNames = readdirSync(join(ROOT, "bin"))
     .filter((f) => f.startsWith("sf-") && f.endsWith(".ts"))
     .map((f) => f.replace(/\.ts$/, ""));
   const skillsDir = join(ROOT, "skills");

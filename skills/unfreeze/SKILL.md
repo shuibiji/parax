@@ -16,14 +16,14 @@ preamble-tier: 1
 
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 <!-- /PREAMBLE -->
 
 Lift the write-freeze. Idempotent.
 
 ## Step 1 — Read state
-Read `freeze-dir.txt` (`src/store.ts`; missing = empty).
+Read `freeze-dir.txt` (`lib/store.ts`; missing = empty).
 
 ## Step 2 — Lift
 No state → "no active freeze, nothing to do" (no-op). Else delete `freeze-dir.txt`

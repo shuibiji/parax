@@ -18,7 +18,7 @@ preamble-tier: 1
 
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
-Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
+Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 <!-- /PREAMBLE -->
 
@@ -28,7 +28,7 @@ step) writes it; this reads/maintains it.
 ## Step 1 — Parse mode (default browse)
 browse / search / stats / export / prune.
 
-## Step 2 — Dispatch (`bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts <sub> <slug> [arg]`; file missing = empty, F1)
+## Step 2 — Dispatch (`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts <sub> <slug> [arg]`; file missing = empty, F1)
 - search `<slug> <query>` → JSON (query + type filter + effective confidence + limit)
 - stats `<slug>` → JSON: count, by-type distribution, confidence overview
 - export `<slug>` → markdown digest on stdout

@@ -1,7 +1,7 @@
 // sf-detect.ts — bin 命令(P2):产品类型 code 信号(SC-18/autoplan PHASE0)。
 // 用法:bun sf-detect.ts <docPath>   消费方契约:stdout = {code,codeHits,writingHits} JSON(exit 0)。
 // 逻辑内联(单消费者:仅本命令用 detectCode;对标 tailor 自包含命令文件)。
-import { readFileOrExit } from "./read.ts";
+import { readFileOrExit } from "../lib/read.ts";
 
 const CODE_KW = [
   "ts", "tsx", "js", "jsx", "html", "css", "vue", "react", "java", "python", "go", "golang",

@@ -1,9 +1,9 @@
 // sf-learn.ts — bin 命令(P3,SC-4/SC-10):learnings 查询/维护(learn skill 的读侧 + reflect 的写侧)。
 // 用法:bun sf-learn.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
-// 经验库逻辑内联(单消费者);路径走 lib src/paths.ts,jsonl/文本 走 lib src/store.ts。
-import { learningsPath } from "../paths.ts";
-import { readJsonl, appendJsonl, writeText, expandTilde } from "../store.ts";
+// 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
+import { learningsPath } from "../lib/paths.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/store.ts";
 
 export const LEARNING_TYPES = [
   "pattern",

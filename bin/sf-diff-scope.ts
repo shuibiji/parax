@@ -1,8 +1,8 @@
 // sf-diff-scope.ts — bin 命令(P2):改动文件归类(SC-2/SC-17)。
 // 用法:bun sf-diff-scope.ts <base> [cwd]
 // 消费方契约:stdout = DiffScope JSON(frontend/backend/... 布尔)。base 无效 → 空文件集 → 全 false(exit 0)。
-// 逻辑内联(单消费者:仅本命令用 diffScope);git 读取走共享 lib src/git.ts。
-import { diffNameOnly } from "../git.ts";
+// 逻辑内联(单消费者:仅本命令用 diffScope);git 读取走共享 lib/git.ts。
+import { diffNameOnly } from "../lib/git.ts";
 
 export interface DiffScope {
   frontend: boolean;

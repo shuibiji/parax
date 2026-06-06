@@ -1,9 +1,9 @@
 // hook-cli.ts — PreToolUse hook 入口(I10)。极轻:只 import safety + node 内置,不拉整引擎
 // (每条 Bash/Write/Edit 都 spawn 一次)。解析 hook JSON → 调 safety 判定 → 输出 decision({} = 放行)。
-// 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/src/hook-cli.ts careful-check|freeze-check`。
+// 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/bin/hook-cli.ts careful-check|freeze-check`。
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { checkFreeze, checkCareful } from "./safety.ts";
+import { checkFreeze, checkCareful } from "../lib/safety.ts";
 
 /** freeze 状态文件绝对路径(与 paths.DATA_ROOT 一致;此处内联避免拉 store→contracts)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;

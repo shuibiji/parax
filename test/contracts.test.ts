@@ -15,7 +15,7 @@ import {
   TASK_PHASES,
   dedupTasks,
   failPrompt,
-} from "../src/contracts.ts";
+} from "../lib/contracts.ts";
 
 // ── SC-3 buildArtifactName ──────────────────────────────────────────────
 describe("SC-3 buildArtifactName", () => {

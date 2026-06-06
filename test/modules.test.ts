@@ -1,8 +1,8 @@
 // diff-scope / paths / routing 的场景测试(SC-17 / SC-5 / SC-6 / SC-12)。
 import { describe, expect, test } from "bun:test";
-import { diffScope } from "../src/bin/sf-diff-scope.ts";
-import { profilePath } from "../src/paths.ts";
-import { phaseToSkill, routingBlock } from "../src/routing.ts";
+import { diffScope } from "../bin/sf-diff-scope.ts";
+import { profilePath } from "../lib/paths.ts";
+import { phaseToSkill, routingBlock } from "../lib/routing.ts";
 
 // ── SC-17 diffScope ─────────────────────────────────────────────────────
 describe("SC-17 diffScope", () => {

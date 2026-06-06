@@ -6,20 +6,20 @@
 // 同时做 SC-6 对账(routing roster vs on-disk skills)。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reconcileRouting } from "../src/routing.ts";
+import { reconcileRouting } from "../lib/routing.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
 // ── Level B: preamble 分层片段(单一定义,build 期注入)──────────────────
 const TIER1 = [
   "<!-- preamble:env -->",
-"Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-slug.ts \"$(git remote get-url origin 2>/dev/null || pwd)\")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).",
+"Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts \"$(git remote get-url origin 2>/dev/null || pwd)\")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).",
   "Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.",
 ].join("\n");
 const TIER2 = [
   TIER1,
-  "Routing: pipeline DAG + gate order owned by src/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
-  "Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.",
+  "Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
+  "Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.",
   "Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.",
 ].join("\n");
 const TIER3 = [
@@ -35,11 +35,11 @@ function preamble(tier: number): string {
 // ── Level A: body 占位符 ────────────────────────────────────────────────
 const BODY: Record<string, string> = {
   "{{PRIOR_LEARNINGS}}":
-    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
+    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
   "{{OUTSIDE_VOICE}}":
     "_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.",
   "{{CAPTURE_LEARNINGS}}":
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/src/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learn.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 };
 
 /** 读 frontmatter 的 preamble-tier(粗解析)。 */
