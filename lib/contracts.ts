@@ -282,7 +282,7 @@ export interface CnEntry { id: string; desc: string; }
 /** YAML frontmatter 结构化头(SC-2)。字段名 camelCase。 */
 export interface DesignHeader {
   status: string;
-  verdicts: Record<string, string>;
+  verdicts: Record<string, string | null>;
   artifacts: { scenarios?: string; tasks?: string };
   sc: ScEntry[];
   cn: CnEntry[];
