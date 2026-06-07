@@ -5,9 +5,13 @@
 /** 规范数据根。波浪号形式;I/O 边界负责展开为 $HOME。 */
 export const DATA_ROOT = "~/.strictest-father";
 
-/** 某项目目录。slug 先 sanitize:剔除非安全字符,防 `../` 路径穿越。 */
+/** 某项目目录。slug 先 sanitize:剔除非安全字符 + 去首尾点/横线,防 `../`、`.`、`...` 逃到 projects 根。 */
 export function projectDir(slug: string): string {
-  const safe = slug.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/\.\./g, "--").replace(/^-+|-+$/g, "") || "unknown";
+  const cleaned = slug
+    .replace(/[^a-zA-Z0-9._-]/g, "-") // 非安全字符 → -
+    .replace(/\.\./g, "--")           // 连续点 → --
+    .replace(/^[-.]+|[-.]+$/g, "");    // 去首尾点/横线(纯点号 → 空)
+  const safe = cleaned.length ? cleaned : "unknown";
   return `${DATA_ROOT}/projects/${safe}`;
 }
 

@@ -36,9 +36,10 @@ export function checkCareful(command: string | null): "PASS" | "ASK" {
   if (!command || command.trim().length === 0) {return "PASS";}
   const cmd = command;
 
-  // rm(含 -f/-rf/--force/--recursive):任何非白名单目标的删除都拦
+  // rm(含 -f/-rf/--force/--recursive):任何非白名单目标的删除都拦。
+  // plain rm 仅在 rm 作为命令时拦(行首/分隔符/sudo 后),不误伤 `git rm`/`npm rm` 这类子命令。
   if (/\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd) ||
-      /\brm\s+[^-]/i.test(cmd)) { // 无选项的 rm 也拦(plain rm file)
+      /(?:^|[|&;]\s*|\bsudo\s+)rm\s+[^-]/i.test(cmd)) {
     if (/(&&|\|\||;)/.test(cmd)) {return "ASK";} // 含 shell 操作符,无法可靠拆目标 → 保守
     // 拆出 rm 的目标
     const targets = cmd

@@ -108,12 +108,13 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 /** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
 const ALLOWED_HEADER_KEYS = new Set(["status", "verdicts", "artifacts", "sc", "cn"]);
 
-/** YAML 纯量值转义:含 `:` / `#` / `{` / `}` / 首尾空格 → 双引号括起,内部 `"` `\` 转义。 */
+/** YAML 纯量值转义:换行先折叠为空格(轻量解析器只认单行),再按需双引号括起并转义 `"` `\`。 */
 function yamlValue(v: string): string {
-  if (/[#:{}\n]/.test(v) || /^\s|\s$/.test(v)) {
-    return `"${v.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+  const s = v.replace(/[\r\n]+/g, " "); // 折叠换行:本 schema 的轻量解析器不支持多行纯量
+  if (/[#:{}]/.test(s) || /^\s|\s$/.test(s)) {
+    return `"${s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
   }
-  return v;
+  return s;
 }
 
 /** 将 DesignHeader 序列化为 YAML frontmatter block(`---…---`)。 */
