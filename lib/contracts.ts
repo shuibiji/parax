@@ -28,10 +28,11 @@ function sanitizeSlot(value: string): string {
 }
 
 /**
- * 构造人读 .md 产物文件名。type-last:{datetime}-{pid}-{user}-{branch}-{type}.md
- * - 空 user→anon、空 branch→nobranch、空 pid→nopid(无 git/进程时)。
- * - datetime 必须非空(由系统时钟保证);type 必须是合法枚举,否则抛 RangeError。
- * - 每槽 sanitize 后无内部 `-`,故结果天然无 `--`、无 trailing `-`、定长 5 段。
+ * 构造人读 .md 产物文件名。type-last 命名:{datetime}-{pid}-{user}-{branch}-{type}.md。
+ * 每槽 sanitize 后无内部 `-`,故结果天然无 `--`、无 trailing `-`、定长 5 段。
+ * @param parts 文件名各槽位;空 user→anon、空 branch→nobranch、空 pid→nopid。
+ * @returns 形如 `20260605T001500-1234-wjq-feat-design.md` 的文件名。
+ * @throws RangeError datetime 为空,或 type 不是合法枚举。
  */
 export function buildArtifactName(parts: ArtifactNameParts): string {
   if (!ARTIFACT_TYPES.includes(parts.type)) {
@@ -79,8 +80,10 @@ function isTracesRow(line: string): boolean {
 }
 
 /**
- * 覆盖统计:给定设计文档声明的 SC/CN id 集 + 场景文本,
- * 只从 Traces 表行收集引用,判定每个 id 覆盖/未覆盖。散文里的提及不计。
+ * 覆盖统计:只从场景的 Traces 表行收集引用,判定每个声明 id 是否被覆盖。散文里的提及不计。
+ * @param declaredIds 设计文档声明的 SC/CN id 集
+ * @param scenariosText 场景文件全文
+ * @returns covered/uncovered 两个 id 列表
  */
 export function tracesCoverage(
   declaredIds: string[],
@@ -102,7 +105,12 @@ export function tracesCoverage(
 // 段落抽取:通用 helper(供 sf-coverage 抽 SC/CN 段正文)
 // ───────────────────────────────────────────────────────────────────────
 
-/** 抽取某个 `## ` 段的正文(从该段标题到下一个 `## ` 标题之间)。 */
+/**
+ * 抽取某个 `## ` 段的正文(从该段标题到下一个 `## ` 标题之间)。
+ * @param text 整篇 markdown
+ * @param header 段标题整行,如 "## Success Criteria"
+ * @returns 段正文;段不存在 → 空串
+ */
 export function extractSection(text: string, header: string): string {
   const lines = text.split("\n");
   const start = lines.findIndex((l) => l.trim() === header);
@@ -120,8 +128,10 @@ export function extractSection(text: string, header: string): string {
 // ───────────────────────────────────────────────────────────────────────
 
 /**
- * 解析 JSONL 文本内容:空内容→空;某行 JSON 解析失败→跳过该行 + 记一条 warning(含行号),
- * 不整体静默、不抛错。空白行忽略不计。文件缺失→空集 的规则在 store.ts(I1,需 fs)。
+ * 解析 JSONL 文本:逐行 JSON.parse;坏行跳过并记一条带行号的 warning(不静默、不抛)。空白行忽略。
+ * (文件缺失 → 空集 的规则在 store.ts,因为那需要 fs。)
+ * @param content JSONL 文本(可空)
+ * @returns records = 解析成功的对象;warnings = 坏行说明
  */
 export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
   const records: unknown[] = [];
