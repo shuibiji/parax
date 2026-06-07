@@ -44,6 +44,21 @@ function main(): void {
     process.stderr.write(`sf-timeline-log: unknown event "${rec.event}" (gate-event|review-audit)\n`);
     process.exit(1);
   }
+  // 按 event 类型校验必填字段(防 LLM 攒错数据静默落盘)
+  const nonEmpty = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+  if (rec.event === "gate-event") {
+    const r = rec as unknown as Record<string, unknown>;
+    if (!nonEmpty(r["ts"]) || !nonEmpty(r["branch"])) {
+      process.stderr.write("sf-timeline-log: gate-event requires non-empty ts and branch\n");
+      process.exit(1);
+    }
+  } else if (rec.event === "review-audit") {
+    const r = rec as unknown as Record<string, unknown>;
+    if (!nonEmpty(r["ts"]) || !nonEmpty(r["skill"]) || !nonEmpty(r["phase"])) {
+      process.stderr.write("sf-timeline-log: review-audit requires non-empty ts, skill, and phase\n");
+      process.exit(1);
+    }
+  }
   appendTimeline(timelinePath(slug), rec as TimelineRecord);
 }
 

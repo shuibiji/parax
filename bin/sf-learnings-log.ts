@@ -2,24 +2,8 @@
 // 用法:bun sf-learnings-log.ts <slug> <json>
 import { learningsPath } from "../lib/paths.ts";
 import { appendJsonl } from "../lib/file-helpers.ts";
-
-export const LEARNING_TYPES = [
-  "pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation",
-] as const;
-export type LearningType = (typeof LEARNING_TYPES)[number];
-export const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
-export type LearningSource = (typeof LEARNING_SOURCES)[number];
-
-export interface Learning {
-  skill?: string;
-  type: LearningType;
-  key: string;
-  insight: string;
-  confidence: number;
-  source?: LearningSource;
-  files?: string[];
-  ts: string;
-}
+import { type Learning, LEARNING_TYPES, LEARNING_SOURCES } from "../lib/learnings-types.ts";
+export { type Learning, LEARNING_TYPES, LEARNING_SOURCES };
 
 function validate(rec: Omit<Learning, "ts">): void {
   if (!LEARNING_TYPES.includes(rec.type)) {throw new RangeError(`learning: illegal type "${rec.type}"`);}

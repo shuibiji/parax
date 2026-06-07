@@ -5,31 +5,8 @@
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/file-helpers.ts。
 import { learningsPath } from "../lib/paths.ts";
 import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/file-helpers.ts";
-
-export const LEARNING_TYPES = [
-  "pattern",
-  "pitfall",
-  "preference",
-  "architecture",
-  "tool",
-  "operational",
-  "investigation",
-] as const;
-export type LearningType = (typeof LEARNING_TYPES)[number];
-
-export const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
-export type LearningSource = (typeof LEARNING_SOURCES)[number];
-
-export interface Learning {
-  skill?: string;
-  type: LearningType;
-  key: string;
-  insight: string;
-  confidence: number; // 1-10
-  source?: LearningSource;
-  files?: string[];
-  ts: string; // ISO date,盖于 log 时,供衰减
-}
+import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../lib/learnings-types.ts";
+export { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES };
 
 /** 校验一条 learning(非法 → 抛,挡住污染库)。 */
 export function loadLearnings(file: string): Learning[] {

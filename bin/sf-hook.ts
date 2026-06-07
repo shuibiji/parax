@@ -47,13 +47,20 @@ async function main(): Promise<void> {
   try {
     input = JSON.parse(await Bun.stdin.text());
   } catch {
-    // payload 解析失败 → 空输入;careful 放行,freeze 走 fail-closed 判定
+    // payload 损坏:careful 放行(不拦正常命令),freeze 硬拦(fail-closed,不确认的写操作不放行)
+    if (mode === "freeze-check") {
+      process.stdout.write(JSON.stringify({ permissionDecision: "deny", message: "[freeze] hook payload is malformed — denying write (fail-closed)." }));
+      return;
+    }
   }
   let decision: HookDecision = {};
   if (mode === "careful-check") {
     decision = carefulDecision(input.tool_input?.command ?? null);
   } else if (mode === "freeze-check") {
     decision = freezeDecision(readBoundary(), input.tool_input?.file_path ?? null, FREEZE_STATE);
+  } else {
+    process.stderr.write(`sf-hook: unknown mode "${mode}" (careful-check|freeze-check)\n`);
+    process.exit(1);
   }
   process.stdout.write(JSON.stringify(decision));
 }

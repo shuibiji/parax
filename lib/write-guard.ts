@@ -36,8 +36,9 @@ export function checkCareful(command: string | null): "PASS" | "ASK" {
   if (!command || command.trim().length === 0) {return "PASS";}
   const cmd = command;
 
-  // rm -rf / -r / --recursive
-  if (/\brm\s+(-[a-z]*r[a-z]*|--recursive)\b/i.test(cmd)) {
+  // rm(含 -f/-rf/--force/--recursive):任何非白名单目标的删除都拦
+  if (/\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd) ||
+      /\brm\s+[^-]/i.test(cmd)) { // 无选项的 rm 也拦(plain rm file)
     if (/(&&|\|\||;)/.test(cmd)) {return "ASK";} // 含 shell 操作符,无法可靠拆目标 → 保守
     // 拆出 rm 的目标
     const targets = cmd

@@ -108,6 +108,14 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 /** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
 const ALLOWED_HEADER_KEYS = new Set(["status", "verdicts", "artifacts", "sc", "cn"]);
 
+/** YAML 纯量值转义:含 `:` / `#` / `{` / `}` / 首尾空格 → 双引号括起,内部 `"` `\` 转义。 */
+function yamlValue(v: string): string {
+  if (/[#:{}\n]/.test(v) || /^\s|\s$/.test(v)) {
+    return `"${v.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+  }
+  return v;
+}
+
 /** 将 DesignHeader 序列化为 YAML frontmatter block(`---…---`)。 */
 function serializeHeader(h: DesignHeader): string {
   const lines = ["---"];
@@ -120,19 +128,19 @@ function serializeHeader(h: DesignHeader): string {
   }
   if (h.artifacts.scenarios || h.artifacts.tasks) {
     const a: string[] = [];
-    if (h.artifacts.scenarios) {a.push(`scenarios: ${h.artifacts.scenarios}`);}
-    if (h.artifacts.tasks) {a.push(`tasks: ${h.artifacts.tasks}`);}
+    if (h.artifacts.scenarios) {a.push(`scenarios: ${yamlValue(h.artifacts.scenarios)}`);}
+    if (h.artifacts.tasks) {a.push(`tasks: ${yamlValue(h.artifacts.tasks)}`);}
     lines.push(`artifacts: {${a.join(", ")}}`);
   } else {
     lines.push("artifacts: {}");
   }
   if (h.sc.length) {
     lines.push("sc:");
-    for (const s of h.sc) {lines.push(`  - id: ${s.id}\n    desc: ${s.desc}`);}
+    for (const s of h.sc) {lines.push(`  - id: ${yamlValue(s.id)}\n    desc: ${yamlValue(s.desc)}`);}
   }
   if (h.cn.length) {
     lines.push("cn:");
-    for (const c of h.cn) {lines.push(`  - id: ${c.id}\n    desc: ${c.desc}`);}
+    for (const c of h.cn) {lines.push(`  - id: ${yamlValue(c.id)}\n    desc: ${yamlValue(c.desc)}`);}
   }
   lines.push("---");
   return lines.join("\n");
