@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 
-/** freeze 状态文件绝对路径(与 paths.DATA_ROOT 一致;此处内联避免拉 store→contracts)。 */
+/** freeze 状态文件绝对路径(与 paths.DATA_ROOT 一致;此处内联避免拉太多 lib 依赖)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
 
 /** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */

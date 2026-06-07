@@ -4,7 +4,7 @@
 //   status value 必须 ∈ STATUS_VALUES 闭集。
 // 消费方契约:exit 0 = 写入成功;exit 1 = 非法字段/值;exit 2 = 路径读不了。
 import { readFileSync, writeFileSync } from "node:fs";
-import { upsertYamlHeader, STATUS_VALUES } from "../lib/contracts.ts";
+import { upsertYamlHeader, STATUS_VALUES } from "../lib/design-header.ts";
 
 function main(): void {
   const field = process.argv[2] ?? "";

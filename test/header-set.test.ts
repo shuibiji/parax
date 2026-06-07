@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { upsertYamlHeader, parseDesignHeader, STATUS_VALUES } from "../lib/contracts.ts";
+import { upsertYamlHeader, parseDesignHeader, STATUS_VALUES } from "../lib/design-header.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-header-set.ts");
 

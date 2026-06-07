@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verdictToExit, buildContext, parseArtifacts } from "../bin/sf-gate.ts";
-import { presentSections } from "../lib/contracts.ts";
+import { presentSections } from "../lib/sections.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
 

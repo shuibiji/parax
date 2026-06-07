@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { parseJsonlLines } from "./contracts.ts";
+import { parseJsonlLines } from "./jsonl.ts";
 
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
 export function expandTilde(p: string): string {

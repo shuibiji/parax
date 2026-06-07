@@ -2,7 +2,7 @@
 // Each test reproduces a bug the review found, then asserts the fix.
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
-import { parseRefs } from "../lib/contracts.ts";
+import { parseRefs } from "../lib/traceability.ts";
 import { effectiveConfidence, type Learning } from "../bin/sf-learnings.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {

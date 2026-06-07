@@ -1,14 +1,14 @@
 // sf-scenario-validate.ts — 校验场景文件结构(门禁式:结构不合格即非零退出)。
 // 用法:bun sf-scenario-validate.ts <scenariosPath>
 // 消费方契约:stdout = {ok, errors[]} JSON;任一块结构非法 → exit 1,否则 exit 0;路径读不了 → exit 2。
-// 场景结构逻辑内联(单消费者);共享单一正则走 lib/contracts.ts。
-import { parseRefs } from "../lib/contracts.ts";
+// 场景结构逻辑内联(单消费者);共享正则走 lib/traceability.ts。
+import { parseRefs } from "../lib/traceability.ts";
 import { readFileOrExit } from "../lib/file-helpers.ts";
 
 export interface ScenarioBlock {
   title: string;
   body: string;
-  traces: string[]; // 该块 Traces 行里的 SC/CN(用 contracts.parseRefs)
+  traces: string[]; // 该块 Traces 行里的 SC/CN(用 traceability.parseRefs)
 }
 
 /**

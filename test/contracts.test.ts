@@ -1,17 +1,11 @@
 // contracts.ts 的 BDD 场景测试。每个 test 对应 main-468136-scenarios 的一个场景(标 SC/Sx.y)。
 // 纯函数 → Then = 返回值 / 抛异常,可直接断言。
 import { describe, expect, test } from "bun:test";
-import {
-  buildArtifactName,
-  parseRefs,
-  tracesCoverage,
-  parseJsonlLines,
-  GATE_VERDICTS,
-  SECTION_SET,
-  TASK_PHASES,
-  dedupTasks,
-  failPrompt,
-} from "../lib/contracts.ts";
+import { buildArtifactName } from "../lib/artifact-name.ts";
+import { parseRefs, tracesCoverage } from "../lib/traceability.ts";
+import { parseJsonlLines } from "../lib/jsonl.ts";
+import { GATE_VERDICTS, SECTION_SET } from "../lib/sections.ts";
+import { TASK_PHASES, dedupTasks, failPrompt } from "../lib/gate-contract.ts";
 
 // ── SC-3 buildArtifactName ──────────────────────────────────────────────
 describe("SC-3 buildArtifactName", () => {

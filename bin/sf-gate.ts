@@ -5,7 +5,9 @@
 //   - 不带 --json:FAIL 时把人类提示打到 stdout。
 //   - 带 --json:stdout 只吐稳定 JSON 上下文,人类提示改走 stderr;退出码不变;
 //     读不了文档时 stdout 吐 {"verdict":"ERROR","error":{"code":"doc-unreadable"}}。
-import { type GateVerdict, failPrompt, type FailReason, presentSections, parseDesignHeader, STATUS_VALUES, type DesignHeader } from "../lib/contracts.ts";
+import { type GateVerdict, presentSections } from "../lib/sections.ts";
+import { failPrompt, type FailReason } from "../lib/gate-contract.ts";
+import { parseDesignHeader, STATUS_VALUES, type DesignHeader } from "../lib/design-header.ts";
 import { readFileSync } from "node:fs";
 
 export interface GateResult {

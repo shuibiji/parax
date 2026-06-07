@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseDesignHeader, type DesignHeader, STATUS_VALUES } from "../lib/contracts.ts";
+import { parseDesignHeader, type DesignHeader, STATUS_VALUES } from "../lib/design-header.ts";
 import { buildContext } from "../bin/sf-gate.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
@@ -110,7 +110,7 @@ describe("buildContext with header (SC-3)", () => {
 // ── SC-5: SECTION_SET 无 Premises/Evidence Trail ──
 describe("SECTION_SET (SC-5)", () => {
   test("不含 Premises 和 Evidence Trail", async () => {
-    const { SECTION_SET_TRIMMED } = await import("../lib/contracts.ts");
+    const { SECTION_SET_TRIMMED } = await import("../lib/sections.ts");
     const all = [...SECTION_SET_TRIMMED];
     expect(all.some(s => s.includes("Premises"))).toBe(false);
     expect(all.some(s => s.includes("Evidence Trail"))).toBe(false);
