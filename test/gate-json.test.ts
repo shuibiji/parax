@@ -1,16 +1,16 @@
-// gate-json.test.ts — sf-gate `--json` 输出的表达能力。
+// gate-json.test.ts — sf-phase-gate `--json` 输出的表达能力。
 // 产物引用走 ## Artifacts 结构化 JSON 清单;纯函数单测 + spawn golden(三态 × 带/不带 --json)。
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit, buildContext, parseArtifacts } from "../bin/sf-gate.ts";
+import { verdictToExit, buildContext, parseArtifacts } from "../bin/sf-phase-gate.ts";
 import { presentSections } from "../lib/sections.ts";
 
-const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
+const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 
 function tmpDoc(body: string): { dir: string; path: string } {
-  const dir = mkdtempSync(join(tmpdir(), "sf-gate-json-"));
+  const dir = mkdtempSync(join(tmpdir(), "sf-phase-gate-json-"));
   const path = join(dir, "design.md");
   writeFileSync(path, body, "utf8");
   return { dir, path };

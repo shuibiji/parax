@@ -1,5 +1,5 @@
-// sf-coverage.ts — SC/CN 覆盖率:声明的 id 有多少被场景 Traces 行覆盖。
-// 用法:bun sf-coverage.ts <docPath> <scenariosPath>
+// sf-trace-coverage.ts — SC/CN 覆盖率:声明的 id 有多少被场景 Traces 行覆盖。
+// 用法:bun sf-trace-coverage.ts <docPath> <scenariosPath>
 // 消费方契约:stdout = {covered[],uncovered[]} JSON(exit 0;覆盖缺口由调用方决策)。
 // 可追溯逻辑内联(单消费者);共享正则走 lib/traceability.ts。
 import { parseRefs, tracesCoverage } from "../lib/traceability.ts";
@@ -32,8 +32,8 @@ export function coverageReport(designText: string, scenariosText: string): { cov
 }
 
 function main(): void {
-  const doc = readFileOrExit(process.argv[2] ?? "", "sf-coverage");
-  const scenarios = readFileOrExit(process.argv[3] ?? "", "sf-coverage");
+  const doc = readFileOrExit(process.argv[2] ?? "", "sf-trace-coverage");
+  const scenarios = readFileOrExit(process.argv[3] ?? "", "sf-trace-coverage");
   process.stdout.write(JSON.stringify(coverageReport(doc, scenarios)));
 }
 

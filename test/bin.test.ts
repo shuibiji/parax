@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit } from "../bin/sf-gate.ts";
+import { verdictToExit } from "../bin/sf-phase-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于 P3 落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
@@ -20,7 +20,7 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   return { code, out: out.trim() };
 }
 
-describe("bin/sf-gate verdictToExit (S3.3)", () => {
+describe("bin/sf-phase-gate verdictToExit (S3.3)", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
@@ -51,8 +51,8 @@ describe("bin/sf-artifact-name (S2.2)", () => {
   });
 });
 
-describe("bin/sf-gate (S3.1/S3.2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-gate-"));
+describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-phase-gate-"));
   const withScen = join(dir, "ok.md");
   const noScen = join(dir, "missing.md");
   const headless = join(dir, "headless.md");
@@ -62,15 +62,15 @@ describe("bin/sf-gate (S3.1/S3.2)", () => {
   writeFileSync(headless, "## Approach Assessment\nx\n## Scenarios\ny\n"); // 无头
 
   test("implement code=true, status=scenarios-ready → exit 0", async () => {
-    const { code } = await run("sf-gate.ts", ["implement", withScen, "--code"]);
+    const { code } = await run("sf-phase-gate.ts", ["implement", withScen, "--code"]);
     expect(code).toBe(0);
   });
   test("implement code=true, status=reviewed(场景未就绪)→ exit 1", async () => {
-    const { code } = await run("sf-gate.ts", ["implement", noScen, "--code"]);
+    const { code } = await run("sf-phase-gate.ts", ["implement", noScen, "--code"]);
     expect(code).toBe(1);
   });
   test("无头文档(即便有段落)→ exit 1(header 强制)", async () => {
-    const { code } = await run("sf-gate.ts", ["implement", headless, "--code"]);
+    const { code } = await run("sf-phase-gate.ts", ["implement", headless, "--code"]);
     expect(code).toBe(1);
   });
 });
@@ -106,14 +106,14 @@ describe("bin/sf-scenario-validate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-coverage (SC-2)", () => {
+describe("bin/sf-trace-coverage (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
   const doc = join(dir, "d.md");
   const scen = join(dir, "s.md");
   writeFileSync(doc, "## Success Criteria\n- **SC-1**: a\n- **SC-2**: b\n## Constraints\n");
   writeFileSync(scen, "### S1\n| Traces | SC-1 |\n|--|--|\nGiven x\nWhen y\nThen z\n");
   test("reports covered + uncovered", async () => {
-    const { code, out } = await run("sf-coverage.ts", [doc, scen]);
+    const { code, out } = await run("sf-trace-coverage.ts", [doc, scen]);
     expect(code).toBe(0);
     const r = JSON.parse(out);
     expect(r.covered).toContain("SC-1");
@@ -137,9 +137,9 @@ describe("bin/sf-tasks-aggregate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-routing (SC-12)", () => {
+describe("bin/sf-routing-block (SC-12)", () => {
   test("prints namespaced routing block", async () => {
-    const { code, out } = await run("sf-routing.ts", []);
+    const { code, out } = await run("sf-routing-block.ts", []);
     expect(code).toBe(0);
     expect(out).toContain("## Skill routing");
     expect(out).toContain("/strictest-father:plan");

@@ -7,9 +7,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildContext } from "../bin/sf-gate.ts";
+import { buildContext } from "../bin/sf-phase-gate.ts";
 
-const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
+const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 
 // status 单调序文档(verdicts 故意留空 —— 门禁判据不应依赖 verdicts)
 function doc(status: string, extra = ""): string {

@@ -24,7 +24,7 @@ preamble-tier: 3
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 Routing: pipeline DAG + gate order owned by lib/skill-routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
@@ -35,7 +35,7 @@ one task at a time. No methodology choice — TDD is fixed.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (FAIL prompts via SC-14; implement has no cold mode)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts implement <designDoc> [--code]`.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <designDoc> [--code]`.
 Consumer contract: **exit 0** = PASS, proceed; **exit 1** = FAIL, stop and show the printed
 prompt (no doc → /plan; unreviewed or no scenarios → /autoplan); **exit 2** = the doc path could
 not be read, fix the path. Gate keys on the YAML header `status` (needs ≥reviewed; code=true

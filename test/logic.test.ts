@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractScenarios, validateScenario } from "../bin/sf-scenario-validate.ts";
-import { declaredIds, coverageReport } from "../bin/sf-coverage.ts";
+import { declaredIds, coverageReport } from "../bin/sf-trace-coverage.ts";
 import { isValidPhase, aggregate, aggregateFromFiles } from "../bin/sf-tasks-aggregate.ts";
 import { appendJsonl } from "../lib/file-helpers.ts";
 

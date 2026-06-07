@@ -5,9 +5,9 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDesignHeader, type DesignHeader, STATUS_VALUES } from "../lib/design-header.ts";
-import { buildContext } from "../bin/sf-gate.ts";
+import { buildContext } from "../bin/sf-phase-gate.ts";
 
-const BIN = join(import.meta.dir, "..", "bin", "sf-gate.ts");
+const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 
 function tmpDoc(body: string): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "sf-schema-"));

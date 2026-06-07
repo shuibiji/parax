@@ -44,7 +44,7 @@ Each scenario is:
 - containing `Given` / `When` / `Then` (strict order),
 - plus a Traces row `| Traces | SC-N | CN-N |`.
 
-Coverage counts ONLY Traces rows, never prose mentions (validated by `sf-scenario-validate` + `sf-coverage`).
+Coverage counts ONLY Traces rows, never prose mentions (validated by `sf-scenario-validate` + `sf-trace-coverage`).
 A scenario with no Traces row does not exist as far as coverage is concerned.
 
 ## Guiding principles (universal)
@@ -135,4 +135,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
 Reconciled to this project's `### + Given/When/Then + Traces` artifact and Traces-only coverage
-contract (`sf-scenario-validate` + `sf-coverage`).
+contract (`sf-scenario-validate` + `sf-trace-coverage`).

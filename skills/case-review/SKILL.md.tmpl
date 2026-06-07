@@ -35,7 +35,7 @@ before committing the file. Fixes overwrite the target `### block` in place; nev
 corrected block leaving the wrong one.
 
 ## Step 1 — Gate (I1: no FAIL on existing scenarios)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts case-review <designDoc>` (exit 0 = reviewed
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <designDoc>` (exit 0 = reviewed
 doc present, proceed; exit 1 = FAIL, show prompt; exit 2 = unreadable path). Then branch on
 `## Scenarios`: absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
 scenarios whose SC changed, found via Traces). These are skill modes, not gate verdicts.

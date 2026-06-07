@@ -1,5 +1,5 @@
-// sf-gate.ts — 流水线某阶段的前置门禁:读设计文档 → 判 PASS/FAIL → 退出码。
-// 用法:bun sf-gate.ts <phase> <docPath> [--code] [--json]   phase ∈ case-review|implement|review|reflect
+// sf-phase-gate.ts — 流水线某阶段的前置门禁:读设计文档 → 判 PASS/FAIL → 退出码。
+// 用法:bun sf-phase-gate.ts <phase> <docPath> [--code] [--json]   phase ∈ case-review|implement|review|reflect
 // 退出码契约:0 = PASS;1 = FAIL;2 = 文档路径读不了。
 // 输出双通道:
 //   - 不带 --json:FAIL 时把人类提示打到 stdout。
@@ -77,7 +77,7 @@ export function headerGate(phase: string, header: DesignHeader, code: boolean): 
       }
       return rank >= R_REVIEWED ? PASS : fail("approach-assessment");
     default:
-      throw new RangeError(`sf-gate: unknown phase "${phase}" (case-review|implement|review|reflect)`);
+      throw new RangeError(`sf-phase-gate: unknown phase "${phase}" (case-review|implement|review|reflect)`);
   }
 }
 
@@ -173,7 +173,7 @@ function main(): void {
     if (json) {
       process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "doc-unreadable" } }));
     } else {
-      process.stderr.write(`sf-gate: cannot read "${docPath}"\n`);
+      process.stderr.write(`sf-phase-gate: cannot read "${docPath}"\n`);
     }
     process.exit(2);
   }

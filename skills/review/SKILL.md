@@ -24,7 +24,7 @@ preamble-tier: 3
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 Routing: pipeline DAG + gate order owned by lib/skill-routing.ts. On high-risk ambiguity, stop and ask (2-3 options).
-Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
+Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
@@ -38,14 +38,14 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
 diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
 reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs header
-`status` ≥ implemented via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts review <designDoc>`
+`status` ≥ implemented via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <designDoc>`
 (exit 0 = PASS, proceed; exit 1 = FAIL, prompt /implement; exit 2 = unreadable path; no header → FAIL).
 
 ## Step 2 — Load (consume 3 precisely)
 `## Implementation Notes` + git diff (`lib/git.ts`, degrade if absent) + scenarios.
 
 ## Step 3 — Judge on two lines (sub-agents may parallelize)
-- **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
+- **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-trace-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
   scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
 - **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
   4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice).

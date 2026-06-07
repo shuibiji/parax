@@ -19,10 +19,10 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["sf-code-detect", "sf-artifact-name", "sf-header-set", "sf-profile-log", "sf-timeline-log"],
   autoplan: ["sf-code-detect", "sf-tasks-aggregate", "sf-header-set", "sf-timeline-log"],
   "tech-review": ["sf-diff-scope"],
-  "case-review": ["sf-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
-  implement: ["sf-gate", "sf-header-set"],
-  review: ["sf-gate", "sf-coverage", "sf-header-set", "sf-timeline-log"],
-  reflect: ["sf-gate", "sf-learnings"],
+  "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
+  implement: ["sf-phase-gate", "sf-header-set"],
+  review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
+  reflect: ["sf-phase-gate", "sf-learnings"],
   learn: ["sf-learnings"],
 };
 
