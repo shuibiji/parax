@@ -12,6 +12,35 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
   return binNames.filter((name) => !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 
+// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(对照 docs/PIPELINE-FLOW.md 主链节点)。
+// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移(本矩阵正是为了堵住 review 丢 sf-timeline-log 那类洞)。
+// 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
+export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
+  plan: ["sf-code-detect", "sf-artifact-name", "sf-header-set", "sf-profile-log", "sf-timeline-log"],
+  autoplan: ["sf-code-detect", "sf-tasks-aggregate", "sf-header-set", "sf-timeline-log"],
+  "tech-review": ["sf-diff-scope"],
+  "case-review": ["sf-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
+  implement: ["sf-gate", "sf-header-set"],
+  review: ["sf-gate", "sf-coverage", "sf-header-set", "sf-timeline-log"],
+  reflect: ["sf-gate", "sf-learnings"],
+  learn: ["sf-learnings"],
+};
+
+/** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。
+ *  getContent(skill) 返回该 skill 的 SKILL.md 文本(缺文件→"")。 */
+export function missingRequiredCalls(
+  required: Record<string, string[]>,
+  getContent: (skill: string) => string,
+): { skill: string; missing: string[] }[] {
+  const gaps: { skill: string; missing: string[] }[] = [];
+  for (const [skill, cmds] of Object.entries(required)) {
+    const content = getContent(skill);
+    const missing = cmds.filter((c) => !content.includes(`bin/${c}`));
+    if (missing.length) gaps.push({ skill, missing });
+  }
+  return gaps;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -54,6 +83,17 @@ function main(): void {
     });
   const dead = deadCommands(binNames, skillContents);
   results.push({ name: "no dead commands", ok: dead.length === 0, note: dead.length ? `dead: ${dead.join(", ")}` : undefined });
+
+  // ⑥ 流程符合性:主链 skill 是否仍调用其契约命令(防散文化/脱钩漂移)。
+  const getContent = (skill: string): string => {
+    try { return readFileSync(join(skillsDir, skill, "SKILL.md"), "utf8"); } catch { return ""; }
+  };
+  const gaps = missingRequiredCalls(SKILL_REQUIRED_CALLS, getContent);
+  results.push({
+    name: "flow conformance (skill→command matrix)",
+    ok: gaps.length === 0,
+    note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+  });
 
   // 汇总
   process.stdout.write("\n=== check ===\n");

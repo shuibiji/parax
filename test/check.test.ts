@@ -1,7 +1,7 @@
 // check.test.ts — scripts/check.ts 的纯逻辑测试(死命令判定)。
 // 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的 deadCommands。
 import { describe, expect, test } from "bun:test";
-import { deadCommands } from "../scripts/check.ts";
+import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS } from "../scripts/check.ts";
 
 describe("deadCommands", () => {
   test("命令被某个 skill 以 bin/<名> 真实调用 → 不算死", () => {
@@ -19,5 +19,28 @@ describe("deadCommands", () => {
     const bins = ["sf-gate", "sf-orphan"];
     const skills = ["bun .../bin/sf-gate.ts review <doc>"];
     expect(deadCommands(bins, skills)).toEqual(["sf-orphan"]);
+  });
+});
+
+describe("missingRequiredCalls (flow conformance)", () => {
+  test("全部契约命令以 bin/<名> 在场 → 无缺口", () => {
+    const req = { review: ["sf-gate", "sf-timeline-log"] };
+    const get = () => "bun .../bin/sf-gate.ts review <doc> ... bun .../bin/sf-timeline-log.ts <slug> <json>";
+    expect(missingRequiredCalls(req, get)).toEqual([]);
+  });
+  test("命令只在散文里提、没有 bin/ 调用 → 记为缺失(正是 review 丢 timeline 那类洞)", () => {
+    const req = { review: ["sf-gate", "sf-timeline-log"] };
+    const get = () => "bun .../bin/sf-gate.ts review <doc> ... write timeline review-audit";
+    expect(missingRequiredCalls(req, get)).toEqual([{ skill: "review", missing: ["sf-timeline-log"] }]);
+  });
+  test("多 skill 各自核对,只报有缺的", () => {
+    const req = { plan: ["sf-code-detect"], review: ["sf-coverage"] };
+    const get = (s: string) => (s === "plan" ? "bun .../bin/sf-code-detect.ts <doc>" : "no calls");
+    expect(missingRequiredCalls(req, get)).toEqual([{ skill: "review", missing: ["sf-coverage"] }]);
+  });
+  test("真实矩阵自洽:每个 skill 至少要求 1 条命令(矩阵本身非空)", () => {
+    for (const [skill, cmds] of Object.entries(SKILL_REQUIRED_CALLS)) {
+      expect(cmds.length, `${skill} 的契约命令不应为空`).toBeGreaterThan(0);
+    }
   });
 });

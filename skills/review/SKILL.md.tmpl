@@ -56,6 +56,8 @@ re-authorize one round / C change SC (backbone → back to autoplan).
 - Approved → write `## Code Review` (+ timeline review-audit). `## Code Review` = "reviewed AND
       + stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> review-passed` + `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"review":"passed"}'`.
   approved", not merely "reviewed".
+- Both branches record provenance:
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>`.
 
 Closes to: reflect (gate reads Code Review).
 
