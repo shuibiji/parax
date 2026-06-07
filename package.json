@@ -8,7 +8,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "check": "bun scripts/check.ts"
+    "check": "bun scripts/repo-check.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

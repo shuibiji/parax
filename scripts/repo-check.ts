@@ -176,7 +176,7 @@ function main(): void {
       if (!f.endsWith(".ts")) {
         continue;
       }
-      if (d === "scripts" && f === "check.ts") {
+      if (d === "scripts" && f === "repo-check.ts") {
         continue; // 本文件定义禁令清单,必然含这些词,跳过自检
       }
       const hits = commentBanHits(readFileSync(join(ROOT, d, f), "utf8"));
