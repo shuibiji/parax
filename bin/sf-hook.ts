@@ -11,7 +11,13 @@ const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
 /** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
-/** freeze hook(Write/Edit):边界外硬拦(fail-closed),否则放行。 */
+/**
+ * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
+ * @param boundary 冻结边界绝对路径;null = 未冻结
+ * @param filePath 本次写入的目标文件;null = 非文件操作
+ * @param stateFile 状态文件自身路径(始终放行,否则无法解冻)
+ * @returns 空对象 = 放行;否则 deny + 提示
+ */
 export function freezeDecision(boundary: string | null, filePath: string | null, stateFile?: string): HookDecision {
   if (checkFreeze(boundary, filePath, stateFile) !== "DENY") {return {};}
   // 区分"边界非法/payload 缺失(fail-closed)" 与 "真越界",避免打出误导性的 "null"。

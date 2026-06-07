@@ -59,7 +59,12 @@ export function loadLearnings(file: string): Learning[] {
   return [...byKey.values()];
 }
 
-/** 闸2 置信度衰减:observed/inferred 每 30 天 -1(下限 0);其余(user-stated/cross-model)不衰减。 */
+/**
+ * 置信度随时间衰减:observed/inferred 每 30 天 -1(下限 0);user-stated/cross-model 不衰减。
+ * @param rec 一条经验
+ * @param now 当前时间(可注入,便于测试)
+ * @returns 衰减后的有效置信度
+ */
 export function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
   const decays = rec.source === "observed" || rec.source === "inferred";
   if (!decays) {return rec.confidence;}
@@ -69,7 +74,12 @@ export function effectiveConfidence(rec: Learning, now: Date = new Date()): numb
   return Math.max(0, rec.confidence - Math.floor(days / 30));
 }
 
-/** 闸4 按相关性 + limit 加载:type/query 过滤 → 有效置信度排序 → 截断。 */
+/**
+ * 检索经验:type/query 过滤 → 按有效置信度排序 → 截断到 limit。
+ * @param file learnings.jsonl 路径
+ * @param opts query 关键词、type 过滤、limit 上限、now 当前时间(可注入)
+ * @returns 命中的经验,按有效置信度降序
+ */
 export function searchLearnings(
   file: string,
   opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
@@ -107,7 +117,12 @@ export function exportMarkdown(file: string): string {
   return lines.join("\n") + "\n";
 }
 
-/** 闸3 prune:删有效置信度 < minConfidence 的(去重后),回写。返回 {kept, removed}。 */
+/**
+ * 清理:删掉有效置信度 < minConfidence 的经验(去重后),回写文件。
+ * @param file learnings.jsonl 路径
+ * @param opts minConfidence 阈值(默认 1)、now 当前时间(可注入)
+ * @returns 保留与删除的条数
+ */
 export function pruneLearnings(
   file: string,
   opts: { minConfidence?: number; now?: Date } = {},

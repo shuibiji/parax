@@ -20,7 +20,11 @@ export const SKILL_ROSTER = [
   "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
 
-/** 对账:routing 名册 vs 磁盘 frontmatter 的 skill 集是否一致。 */
+/**
+ * 对账:routing 名册 vs 磁盘上的 skill 集是否一致。
+ * @param diskSkills 磁盘上发现的 skill 名(来自 frontmatter)
+ * @returns ok = 完全一致;missing = 名册有磁盘缺;extra = 磁盘有名册缺
+ */
 export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: string[]; extra: string[] } {
   const roster = new Set<string>(SKILL_ROSTER);
   const disk = new Set(diskSkills);

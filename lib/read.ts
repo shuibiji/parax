@@ -3,7 +3,12 @@
 // 与门禁 FAIL(exit 1)区分开——消费方就能分辨「路径/IO 错(2)」与「门禁未过(1)」。
 import { readFileSync } from "node:fs";
 
-/** 读文件;失败 → stderr 报错 + exit 2(区别于门禁 FAIL 的 1)。 */
+/**
+ * 读文件;失败时报错并退出(不返回)。
+ * @param path 文件路径
+ * @param cmd 调用方命令名,用于错误前缀
+ * @returns 文件文本;读失败则 stderr 报错 + exit 2(区别于门禁 FAIL 的 1)
+ */
 export function readFileOrExit(path: string, cmd: string): string {
   try {
     return readFileSync(path, "utf8");

@@ -11,7 +11,11 @@ export interface ScenarioBlock {
   traces: string[]; // 该块 Traces 行里的 SC/CN(用 contracts.parseRefs)
 }
 
-/** 把场景文本拆成 ### 块。 */
+/**
+ * 把场景文本按 `### ` 标题拆成块,每块抽出标题、正文、Traces 行里的 SC/CN 引用。
+ * @param text 场景文件全文
+ * @returns 场景块数组
+ */
 export function extractScenarios(text: string): ScenarioBlock[] {
   const lines = text.split("\n");
   const blocks: ScenarioBlock[] = [];
@@ -35,7 +39,11 @@ export function extractScenarios(text: string): ScenarioBlock[] {
   return blocks;
 }
 
-/** 校验单个场景块结构:Given/When/Then 齐 + 至少一个 Traces 引用。 */
+/**
+ * 校验单个场景块的结构:Given/When/Then 三件齐全 + 至少一个 Traces 引用。
+ * @param block 一个场景块
+ * @returns ok = 结构合格;errors = 缺失项说明(带块标题)
+ */
 export function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!/\bGiven\b/.test(block.body)) {errors.push(`${block.title}: missing Given`);}

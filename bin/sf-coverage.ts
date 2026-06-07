@@ -20,7 +20,12 @@ export function declaredIds(designText: string): string[] {
   return out;
 }
 
-/** 覆盖报告:设计文档声明的 id vs 场景 Traces 行(只认 Traces 行,不认散文)。 */
+/**
+ * 覆盖报告:设计文档声明的 id 有多少被场景 Traces 行覆盖(只认 Traces 行,不认散文)。
+ * @param designText 设计文档全文
+ * @param scenariosText 场景文件全文
+ * @returns covered/uncovered 两个 id 列表
+ */
 export function coverageReport(designText: string, scenariosText: string): { covered: string[]; uncovered: string[] } {
   return tracesCoverage(declaredIds(designText), scenariosText);
 }

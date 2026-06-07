@@ -24,7 +24,11 @@ function countMatches(text: string, kws: string[]): number {
   return n;
 }
 
-/** code 默认 true;仅"写作关键词≥2 且 code 关键词=0"翻 false。返回信号便于 LLM 在模糊时裁。 */
+/**
+ * 判断一份需求文本是不是代码型工作。code 默认 true,仅当"写作关键词 ≥2 且 code 关键词 =0"才翻 false。
+ * @param text 设计文档/需求文本
+ * @returns code 结论 + 两类关键词命中数(命中数供 LLM 在模糊时自行裁断)
+ */
 export function detectCode(text: string): { code: boolean; codeHits: number; writingHits: number } {
   const codeHits = countMatches(text, CODE_KW);
   const writingHits = countMatches(text, WRITING_KW);

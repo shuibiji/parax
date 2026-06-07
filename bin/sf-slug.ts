@@ -1,8 +1,12 @@
-// sf-slug.ts — bin 命令(P1):remote URL / 目录名 → slug。
+// sf-slug.ts — 把 remote URL / 目录名规整成项目 slug。
 // 用法:bun sf-slug.ts <input>   消费方契约:stdout = slug 字符串(始终 exit 0)。
-// 逻辑内联(单消费者:仅本命令用 slugify)。纯函数;真实 git remote 读取由调用方传入。
+// 逻辑内联:只有本命令用 slugify。纯函数;真实 git remote 读取由调用方传入。
 
-/** 把 remote URL 或目录名规整成 slug。git URL 取 host 后的 owner/repo;否则 sanitize 目录名。空→unknown。 */
+/**
+ * 把 remote URL 或目录名规整成 slug:git URL 取 host 后的 owner/repo,否则 sanitize 目录名。
+ * @param input remote URL 或目录名
+ * @returns 规整后的 slug;空输入或规整后为空 → "unknown"
+ */
 export function slugify(input: string): string {
   if (!input || input.trim().length === 0) {return "unknown";}
   let s = input.trim();

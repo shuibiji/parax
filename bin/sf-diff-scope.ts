@@ -27,7 +27,11 @@ const PATTERNS: Record<keyof DiffScope, RegExp[]> = {
   docs: [/\.(md|mdx|rst|txt)$/i, /(^|\/)docs?\//i],
 };
 
-/** 把改动文件列表归类成布尔集。空列表 → 全 false。 */
+/**
+ * 把改动文件列表归类成布尔集:任一文件命中某 scope 的模式,该 scope 即 true。
+ * @param files 改动文件路径列表
+ * @returns 各 scope 的布尔集;空列表 → 全 false
+ */
 export function diffScope(files: string[]): DiffScope {
   const scope: DiffScope = {
     frontend: false,
