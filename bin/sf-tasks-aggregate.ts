@@ -23,7 +23,7 @@ export function aggregateFromFiles(files: string[]): TaskRecord[] {
   for (const f of files) {
     for (const r of readJsonl(f) as TaskRecord[]) {
       // phase 在场但非合法字符串值(含非字符串)→ 坏记录,丢弃(与 store 坏行跳过同口径);无 phase 字段则保留
-      if ("phase" in r && (typeof r.phase !== "string" || !isValidPhase(r.phase))) continue;
+      if ("phase" in r && (typeof r.phase !== "string" || !isValidPhase(r.phase))) {continue;}
       all.push(r);
     }
   }
@@ -35,4 +35,4 @@ function main(): void {
   process.stdout.write(JSON.stringify(aggregateFromFiles(files)));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

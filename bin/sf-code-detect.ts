@@ -19,7 +19,7 @@ function countMatches(text: string, kws: string[]): number {
   let n = 0;
   for (const kw of kws) {
     const re = new RegExp(`(?<![a-z0-9])${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i");
-    if (re.test(lower)) n++;
+    if (re.test(lower)) {n++;}
   }
   return n;
 }
@@ -37,4 +37,4 @@ function main(): void {
   process.stdout.write(JSON.stringify(detectCode(doc)));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

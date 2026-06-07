@@ -16,6 +16,17 @@ yet. Do not claim non-code is fully supported end-to-end.
 
 **Language rule:** code & output in English; comments in Chinese, detailed.
 
+**Code style (TS):**
+- Comments use TSDoc (`/** */`): one-line purpose; `@param`/`@returns` where they add
+  value; note side effects. Inline comments explain *why*, never restate code. Skip
+  comments on trivial code.
+- Comments must NOT contain: external-project references ("对标 gstack/tailor"),
+  history/fix/review traces ("修复/review/已退役/codex 回弹/原方案"), or spec IDs
+  (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
+- All control statements use braces (`curly: all`, enforced by ESLint).
+- Functions ordered top-down: types → module consts → high-level fn → its helpers →
+  `main()` last. `bin/sf-gate.ts` is the reference file.
+
 > Skill routing is NOT defined here. It is installed by tailor into the global
 > `~/.claude/CLAUDE.md` (single source of truth). Do not duplicate it per-repo.
 

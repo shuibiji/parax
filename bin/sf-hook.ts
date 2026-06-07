@@ -13,7 +13,7 @@ type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"
 
 /** freeze hook(Write/Edit):边界外硬拦(fail-closed),否则放行。 */
 export function freezeDecision(boundary: string | null, filePath: string | null, stateFile?: string): HookDecision {
-  if (checkFreeze(boundary, filePath, stateFile) !== "DENY") return {};
+  if (checkFreeze(boundary, filePath, stateFile) !== "DENY") {return {};}
   // 区分"边界非法/payload 缺失(fail-closed)" 与 "真越界",避免打出误导性的 "null"。
   const message = filePath
     ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
@@ -30,7 +30,7 @@ export function carefulDecision(command: string | null): HookDecision {
 
 /** 读当前 freeze 边界(状态文件不存在 → null = 未冻结)。 */
 function readBoundary(): string | null {
-  if (!existsSync(FREEZE_STATE)) return null;
+  if (!existsSync(FREEZE_STATE)) {return null;}
   return readFileSync(FREEZE_STATE, "utf8").trim() || null;
 }
 
@@ -52,4 +52,4 @@ async function main(): Promise<void> {
   process.stdout.write(JSON.stringify(decision));
 }
 
-if (import.meta.main) void main();
+if (import.meta.main) {void main();}

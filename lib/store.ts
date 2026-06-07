@@ -7,8 +7,8 @@ import { parseJsonlLines } from "./contracts.ts";
 
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
 export function expandTilde(p: string): string {
-  if (p === "~") return homedir();
-  if (p.startsWith("~/")) return `${homedir()}/${p.slice(2)}`;
+  if (p === "~") {return homedir();}
+  if (p.startsWith("~/")) {return `${homedir()}/${p.slice(2)}`;}
   return p;
 }
 
@@ -28,7 +28,7 @@ export function writeText(path: string, content: string): void {
 /** 读 jsonl:缺/空 → [](F1);坏行跳过 + warn 到 stderr(SC-10)。 */
 export function readJsonl(path: string): unknown[] {
   const { records, warnings } = parseJsonlLines(readText(path));
-  for (const w of warnings) console.warn(`[store] ${path}: ${w}`);
+  for (const w of warnings) {console.warn(`[store] ${path}: ${w}`);}
   return records;
 }
 

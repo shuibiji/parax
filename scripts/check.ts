@@ -36,7 +36,7 @@ export function missingRequiredCalls(
   for (const [skill, cmds] of Object.entries(required)) {
     const content = getContent(skill);
     const missing = cmds.filter((c) => !content.includes(`bin/${c}`));
-    if (missing.length) gaps.push({ skill, missing });
+    if (missing.length) {gaps.push({ skill, missing });}
   }
   return gaps;
 }
@@ -56,6 +56,8 @@ function main(): void {
 
   results.push({ name: "tests (bun test)", ok: run(["bun", "test"]) });
   results.push({ name: "typecheck (tsc --noEmit)", ok: run(["bunx", "tsc", "--noEmit"]) });
+  // lint:目前只强制一条 curly:all(所有控制语句带大括号),见 eslint.config.mjs。
+  results.push({ name: "lint (eslint)", ok: run(["bunx", "eslint", "."]) });
   // build 内部已含 SC-6 对账 + 无残留占位符两道关;退出码即结论。
   results.push({ name: "build + SC-6 reconcile", ok: run(["bun", "scripts/build-skills.ts"]) });
 
@@ -105,4 +107,4 @@ function main(): void {
   process.exit(allOk ? 0 : 1);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

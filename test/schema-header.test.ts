@@ -133,8 +133,8 @@ x
       const r = await run(["implement", path, "--json"]);
       const j = JSON.parse(r.out);
       // JSON verdict 和 exit code 必须一致
-      if (j.verdict === "PASS") expect(r.code).toBe(0);
-      else expect(r.code).toBe(1);
+      if (j.verdict === "PASS") {expect(r.code).toBe(0);}
+      else {expect(r.code).toBe(1);}
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

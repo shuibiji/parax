@@ -18,4 +18,4 @@ function main(): void {
   process.stdout.write(buildArtifactName(parts));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

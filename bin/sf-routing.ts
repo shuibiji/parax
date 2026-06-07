@@ -6,4 +6,4 @@ function main(): void {
   process.stdout.write(routingBlock());
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

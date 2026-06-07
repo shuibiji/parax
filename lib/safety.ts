@@ -14,15 +14,15 @@ export function checkFreeze(
   filePath: string | null,
   stateFile?: string,
 ): "PASS" | "DENY" {
-  if (!boundary) return "PASS"; // 未冻结 = 零开销
-  if (boundary === "/" || !isAbsolute(boundary)) return "DENY"; // 配置损坏/非法 → fail-closed
-  if (!filePath) return "PASS"; // 非文件操作工具
-  if (stateFile && filePath === stateFile) return "PASS"; // 状态文件自身
+  if (!boundary) {return "PASS";} // 未冻结 = 零开销
+  if (boundary === "/" || !isAbsolute(boundary)) {return "DENY";} // 配置损坏/非法 → fail-closed
+  if (!filePath) {return "PASS";} // 非文件操作工具
+  if (stateFile && filePath === stateFile) {return "PASS";} // 状态文件自身
   // 归一化后用 relative 判定真正的"在边界内"——避免 /repo 误放行 /repo2(同前缀不同目录),
   // 以及 .. 逃逸(resolve 把 ../ 归一化掉)。fail-closed。
   const b = resolve(boundary);
   const f = resolve(filePath);
-  if (f === b) return "PASS";
+  if (f === b) {return "PASS";}
   const rel = relative(b, f);
   const inside = rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
   return inside ? "PASS" : "DENY";
@@ -33,33 +33,33 @@ const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "cover
 
 /** Bash 命令破坏性判定:命中 → ASK(软,可继续);否则 PASS。 */
 export function checkCareful(command: string | null): "PASS" | "ASK" {
-  if (!command || command.trim().length === 0) return "PASS";
+  if (!command || command.trim().length === 0) {return "PASS";}
   const cmd = command;
 
   // rm -rf / -r / --recursive
   if (/\brm\s+(-[a-z]*r[a-z]*|--recursive)\b/i.test(cmd)) {
-    if (/(&&|\|\||;)/.test(cmd)) return "ASK"; // 含 shell 操作符,无法可靠拆目标 → 保守
+    if (/(&&|\|\||;)/.test(cmd)) {return "ASK";} // 含 shell 操作符,无法可靠拆目标 → 保守
     // 拆出 rm 的目标
     const targets = cmd
       .replace(/.*\brm\s+(?:-[a-z]*\s+|--recursive\s+)*/i, "")
       .split(/\s+/)
       .filter((t) => t.length > 0 && !t.startsWith("-"));
     for (const t of targets) {
-      if (t.includes("..")) return "ASK"; // 含 .. 不安全
-      if (/[$`{}*?~]/.test(t)) return "ASK"; // shell 变量/通配/家目录展开,无法可靠判定 → 保守
+      if (t.includes("..")) {return "ASK";} // 含 .. 不安全
+      if (/[$`{}*?~]/.test(t)) {return "ASK";} // shell 变量/通配/家目录展开,无法可靠判定 → 保守
       const head = t.replace(/^\.?\//, "").split("/")[0]!;
-      if (!RM_WHITELIST.includes(head)) return "ASK"; // 非白名单目标
+      if (!RM_WHITELIST.includes(head)) {return "ASK";} // 非白名单目标
     }
     return "PASS"; // 全是构建产物白名单
   }
 
   // 其余破坏性模式
-  if (/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE)\b/i.test(cmd)) return "ASK";
-  if (/\bgit\s+push\b.*(--force\b|(^|\s)-f\b)/i.test(cmd) && !/--force-with-lease/.test(cmd)) return "ASK";
-  if (/\bgit\s+reset\s+--hard\b/i.test(cmd)) return "ASK";
-  if (/\bgit\s+(checkout|restore)\s+\.(\s|$)/i.test(cmd)) return "ASK";
-  if (/\bkubectl\s+delete\b/i.test(cmd)) return "ASK";
-  if (/\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(cmd)) return "ASK";
+  if (/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE)\b/i.test(cmd)) {return "ASK";}
+  if (/\bgit\s+push\b.*(--force\b|(^|\s)-f\b)/i.test(cmd) && !/--force-with-lease/.test(cmd)) {return "ASK";}
+  if (/\bgit\s+reset\s+--hard\b/i.test(cmd)) {return "ASK";}
+  if (/\bgit\s+(checkout|restore)\s+\.(\s|$)/i.test(cmd)) {return "ASK";}
+  if (/\bkubectl\s+delete\b/i.test(cmd)) {return "ASK";}
+  if (/\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(cmd)) {return "ASK";}
 
   return "PASS";
 }

@@ -4,7 +4,7 @@
 
 /** 把 remote URL 或目录名规整成 slug。git URL 取 host 后的 owner/repo;否则 sanitize 目录名。空→unknown。 */
 export function slugify(input: string): string {
-  if (!input || input.trim().length === 0) return "unknown";
+  if (!input || input.trim().length === 0) {return "unknown";}
   let s = input.trim();
   const gitMatch = s.match(/(?:github\.com|gitlab\.com|bitbucket\.org)[:/](.+?)(?:\.git)?$/i);
   s = gitMatch ? gitMatch[1]! : s.replace(/\.git$/, "");
@@ -21,4 +21,4 @@ function main(): void {
   process.stdout.write(slugify(process.argv[2] ?? ""));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

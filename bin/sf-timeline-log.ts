@@ -47,4 +47,4 @@ function main(): void {
   appendTimeline(timelinePath(slug), rec as TimelineRecord);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

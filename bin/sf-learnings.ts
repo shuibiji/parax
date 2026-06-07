@@ -32,12 +32,12 @@ export interface Learning {
 
 /** 校验一条 learning(非法 → 抛,挡住污染库)。 */
 function validate(rec: Omit<Learning, "ts">): void {
-  if (!LEARNING_TYPES.includes(rec.type)) throw new RangeError(`learning: illegal type "${rec.type}"`);
-  if (!/^[a-z0-9_-]+$/.test(rec.key)) throw new RangeError(`learning: key must be kebab-case: "${rec.key}"`);
+  if (!LEARNING_TYPES.includes(rec.type)) {throw new RangeError(`learning: illegal type "${rec.type}"`);}
+  if (!/^[a-z0-9_-]+$/.test(rec.key)) {throw new RangeError(`learning: key must be kebab-case: "${rec.key}"`);}
   if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10)
-    throw new RangeError(`learning: confidence must be int 1-10, got ${rec.confidence}`);
-  if (!rec.insight || rec.insight.trim().length === 0) throw new RangeError("learning: insight required");
-  if (rec.source && !LEARNING_SOURCES.includes(rec.source)) throw new RangeError(`learning: illegal source "${rec.source}"`);
+    {throw new RangeError(`learning: confidence must be int 1-10, got ${rec.confidence}`);}
+  if (!rec.insight || rec.insight.trim().length === 0) {throw new RangeError("learning: insight required");}
+  if (rec.source && !LEARNING_SOURCES.includes(rec.source)) {throw new RangeError(`learning: illegal source "${rec.source}"`);}
 }
 
 /** 记一条经验(闸1 写入端):校验 + 盖 ts + 追加。 */
@@ -54,7 +54,7 @@ export function loadLearnings(file: string): Learning[] {
   for (const r of recs) {
     const k = `${r.type}::${r.key}`;
     const prev = byKey.get(k);
-    if (!prev || r.ts >= prev.ts) byKey.set(k, r);
+    if (!prev || r.ts >= prev.ts) {byKey.set(k, r);}
   }
   return [...byKey.values()];
 }
@@ -62,9 +62,9 @@ export function loadLearnings(file: string): Learning[] {
 /** 闸2 置信度衰减:observed/inferred 每 30 天 -1(下限 0);其余(user-stated/cross-model)不衰减。 */
 export function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
   const decays = rec.source === "observed" || rec.source === "inferred";
-  if (!decays) return rec.confidence;
+  if (!decays) {return rec.confidence;}
   const tsMs = new Date(rec.ts).getTime();
-  if (Number.isNaN(tsMs)) return rec.confidence; // 非法 ts → 不衰减(不污染排序)
+  if (Number.isNaN(tsMs)) {return rec.confidence;} // 非法 ts → 不衰减(不污染排序)
   const days = Math.max(0, Math.floor((now.getTime() - tsMs) / 86_400_000)); // 未来 ts → 不增益
   return Math.max(0, rec.confidence - Math.floor(days / 30));
 }
@@ -76,7 +76,7 @@ export function searchLearnings(
 ): Learning[] {
   const now = opts.now ?? new Date();
   let list = loadLearnings(file);
-  if (opts.type) list = list.filter((r) => r.type === opts.type);
+  if (opts.type) {list = list.filter((r) => r.type === opts.type);}
   if (opts.query) {
     const q = opts.query.toLowerCase();
     list = list.filter((r) => r.key.toLowerCase().includes(q) || r.insight.toLowerCase().includes(q));
@@ -151,4 +151,4 @@ function main(): void {
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

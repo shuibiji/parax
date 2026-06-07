@@ -38,10 +38,10 @@ export function extractScenarios(text: string): ScenarioBlock[] {
 /** 校验单个场景块结构:Given/When/Then 齐 + 至少一个 Traces 引用。 */
 export function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
-  if (!/\bGiven\b/.test(block.body)) errors.push(`${block.title}: missing Given`);
-  if (!/\bWhen\b/.test(block.body)) errors.push(`${block.title}: missing When`);
-  if (!/\bThen\b/.test(block.body)) errors.push(`${block.title}: missing Then`);
-  if (block.traces.length === 0) errors.push(`${block.title}: missing Traces row`);
+  if (!/\bGiven\b/.test(block.body)) {errors.push(`${block.title}: missing Given`);}
+  if (!/\bWhen\b/.test(block.body)) {errors.push(`${block.title}: missing When`);}
+  if (!/\bThen\b/.test(block.body)) {errors.push(`${block.title}: missing Then`);}
+  if (block.traces.length === 0) {errors.push(`${block.title}: missing Traces row`);}
   return { ok: errors.length === 0, errors };
 }
 
@@ -50,11 +50,11 @@ function main(): void {
   const errors: string[] = [];
   for (const block of extractScenarios(text)) {
     const r = validateScenario(block);
-    if (!r.ok) errors.push(...r.errors);
+    if (!r.ok) {errors.push(...r.errors);}
   }
   const ok = errors.length === 0;
   process.stdout.write(JSON.stringify({ ok, errors }));
   process.exit(ok ? 0 : 1);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

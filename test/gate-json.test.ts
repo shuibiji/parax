@@ -66,7 +66,7 @@ describe("presentSections (SC-2/SC-6)", () => {
     expect(ids).toContain("scenarios");
   });
   test("每个 id 都是小写-连字符,绝不含 '## '", () => {
-    for (const id of presentSections(REVIEWED)) expect(id).toMatch(/^[a-z][a-z0-9-]*$/);
+    for (const id of presentSections(REVIEWED)) {expect(id).toMatch(/^[a-z][a-z0-9-]*$/);}
   });
 });
 

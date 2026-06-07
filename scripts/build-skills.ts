@@ -51,7 +51,7 @@ function readTier(tmpl: string): number {
 /** 解析一个 tmpl → SKILL.md 内容。 */
 export function renderTemplate(tmpl: string): string {
   let out = tmpl.replace("{{PREAMBLE}}", preamble(readTier(tmpl)));
-  for (const [token, text] of Object.entries(BODY)) out = out.split(token).join(text);
+  for (const [token, text] of Object.entries(BODY)) {out = out.split(token).join(text);}
   return out;
 }
 
@@ -77,4 +77,4 @@ function main(): void {
   console.log(`built ${built} SKILL.md (SC-6 reconcile ok)`);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

@@ -31,4 +31,4 @@ function main(): void {
   process.stdout.write(JSON.stringify(coverageReport(doc, scenarios)));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

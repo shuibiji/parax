@@ -90,12 +90,12 @@ export function tracesCoverage(
   const refs = new Set<string>();
   for (const line of scenariosText.split("\n")) {
     if (isTracesRow(line)) {
-      for (const id of parseRefs(line)) refs.add(id);
+      for (const id of parseRefs(line)) {refs.add(id);}
     }
   }
   const covered: string[] = [];
   const uncovered: string[] = [];
-  for (const id of declaredIds) (refs.has(id) ? covered : uncovered).push(id);
+  for (const id of declaredIds) {(refs.has(id) ? covered : uncovered).push(id);}
   return { covered, uncovered };
 }
 
@@ -107,10 +107,10 @@ export function tracesCoverage(
 export function extractSection(text: string, header: string): string {
   const lines = text.split("\n");
   const start = lines.findIndex((l) => l.trim() === header);
-  if (start === -1) return "";
+  if (start === -1) {return "";}
   const body: string[] = [];
   for (let i = start + 1; i < lines.length; i++) {
-    if (/^##\s/.test(lines[i]!)) break;
+    if (/^##\s/.test(lines[i]!)) {break;}
     body.push(lines[i]!);
   }
   return body.join("\n");
@@ -127,10 +127,10 @@ export function extractSection(text: string, header: string): string {
 export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
   const records: unknown[] = [];
   const warnings: string[] = [];
-  if (content.length === 0) return { records, warnings };
+  if (content.length === 0) {return { records, warnings };}
   const lines = content.split("\n");
   lines.forEach((line, idx) => {
-    if (line.trim().length === 0) return; // 空白行忽略
+    if (line.trim().length === 0) {return;} // 空白行忽略
     try {
       records.push(JSON.parse(line));
     } catch (e) {
@@ -191,7 +191,7 @@ export function sectionId(header: string): string {
 export function presentSections(text: string): string[] {
   const out: string[] = [];
   for (const header of SECTION_SET_TRIMMED) {
-    if (hasSection(text, header)) out.push(sectionId(header));
+    if (hasSection(text, header)) {out.push(sectionId(header));}
   }
   return out;
 }
@@ -210,7 +210,7 @@ export interface TaskRecord {
 /** 按 task `id` 去重,保留后出现(更新)的记录(SC-8)。 */
 export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
   const byId = new Map<string, T>();
-  for (const r of records) byId.set(r.id, r); // 后写覆盖
+  for (const r of records) {byId.set(r.id, r);} // 后写覆盖
   return [...byId.values()];
 }
 
@@ -265,9 +265,9 @@ export const STATUS_VALUES = [
  *  无头 → null(gate 据此判 FAIL missing-header;header 强制,无 section 回退)。YAML 不可 parse → null(不抛)。 */
 export function parseDesignHeader(text: string): DesignHeader | null {
   const lines = text.split(/\r?\n/);
-  if ((lines[0] ?? "").trim() !== "---") return null;
+  if ((lines[0] ?? "").trim() !== "---") {return null;}
   const end = lines.slice(1).findIndex((l) => l.trim() === "---");
-  if (end < 0) return null;
+  if (end < 0) {return null;}
   const yaml = lines.slice(1, end + 1).join("\n");
 
   // 轻量 YAML 解析:line-by-line kv + 缩进列表(只覆盖本 schema 结构)
@@ -283,20 +283,20 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       if (val) { raw[curKey] = val; curKey = ""; }
       continue;
     }
-    if (curKey) buf.push(line);
+    if (curKey) {buf.push(line);}
   }
-  if (curKey) raw[curKey] = buf.join("\n");
+  if (curKey) {raw[curKey] = buf.join("\n");}
 
   try {
     // 轻量 map 解析: `{k: v, k2: v2}` 或 null → Record
     const parseMap = (s: string): Record<string, string | null> => {
-      if (!s) return {};
+      if (!s) {return {};}
       const inner = s.replace(/^\{\s*|\s*\}$/g, ""); // 去花括号
-      if (!inner) return {};
+      if (!inner) {return {};}
       const out: Record<string, string | null> = {};
       for (const pair of inner.split(/\s*,\s*/)) {
         const m = pair.match(/^(\w[\w-]*):\s*(.+)$/);
-        if (!m) continue;
+        if (!m) {continue;}
         const v = (m[2] ?? "").trim();
         out[m[1]!] = v === "null" ? null : v;
       }
@@ -308,16 +308,16 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       let cur: Record<string, string> = {};
       for (const line of raw.split("\n")) {
         if (/^  - /.test(line)) {
-          if (Object.keys(cur).length) out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });
+          if (Object.keys(cur).length) {out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });}
           cur = {};
           const m = line.match(/^  - (\w+):\s*(.*)/);
-          if (m) cur[m[1] ?? ""] = (m[2] ?? "").trim();
+          if (m) {cur[m[1] ?? ""] = (m[2] ?? "").trim();}
           continue;
         }
         const m = line.match(/^\s{4}(\w+):\s*(.*)/);
-        if (m) cur[m[1] ?? ""] = (m[2] ?? "").trim();
+        if (m) {cur[m[1] ?? ""] = (m[2] ?? "").trim();}
       }
-      if (Object.keys(cur).length) out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });
+      if (Object.keys(cur).length) {out.push({ id: "", desc: "", ...cur } as { id: string; desc: string });}
       return out;
     };
 
@@ -329,7 +329,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       cn: parseItems(raw["cn"] ?? ""),
     };
     // codex 回弹:status 必须属于闭集,否则 header 无效 → 退 legacy
-    if (!(STATUS_VALUES as readonly string[]).includes(header.status)) return null;
+    if (!(STATUS_VALUES as readonly string[]).includes(header.status)) {return null;}
     return header;
   } catch {
     return null;
@@ -360,19 +360,19 @@ function serializeHeader(h: DesignHeader): string {
   }
   if (h.artifacts.scenarios || h.artifacts.tasks) {
     const a: string[] = [];
-    if (h.artifacts.scenarios) a.push(`scenarios: ${h.artifacts.scenarios}`);
-    if (h.artifacts.tasks) a.push(`tasks: ${h.artifacts.tasks}`);
+    if (h.artifacts.scenarios) {a.push(`scenarios: ${h.artifacts.scenarios}`);}
+    if (h.artifacts.tasks) {a.push(`tasks: ${h.artifacts.tasks}`);}
     lines.push(`artifacts: {${a.join(", ")}}`);
   } else {
     lines.push("artifacts: {}");
   }
   if (h.sc.length) {
     lines.push("sc:");
-    for (const s of h.sc) lines.push(`  - id: ${s.id}\n    desc: ${s.desc}`);
+    for (const s of h.sc) {lines.push(`  - id: ${s.id}\n    desc: ${s.desc}`);}
   }
   if (h.cn.length) {
     lines.push("cn:");
-    for (const c of h.cn) lines.push(`  - id: ${c.id}\n    desc: ${c.desc}`);
+    for (const c of h.cn) {lines.push(`  - id: ${c.id}\n    desc: ${c.desc}`);}
   }
   lines.push("---");
   return lines.join("\n");
@@ -383,15 +383,15 @@ function serializeHeader(h: DesignHeader): string {
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
 export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "verdicts" | "artifacts">>): string {
   for (const k of Object.keys(patch)) {
-    if (!ALLOWED_HEADER_KEYS.has(k)) throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);
+    if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
   const existing = parseDesignHeader(text);
   const header: DesignHeader = existing ?? {
     status: "planning", verdicts: {}, artifacts: {}, sc: [], cn: []
   };
-  if (patch.status !== undefined) header.status = patch.status;
-  if (patch.verdicts !== undefined) Object.assign(header.verdicts, patch.verdicts);
-  if (patch.artifacts !== undefined) Object.assign(header.artifacts, patch.artifacts);
+  if (patch.status !== undefined) {header.status = patch.status;}
+  if (patch.verdicts !== undefined) {Object.assign(header.verdicts, patch.verdicts);}
+  if (patch.artifacts !== undefined) {Object.assign(header.artifacts, patch.artifacts);}
 
   const yaml = serializeHeader(header);
   // 正文起点 = frontmatter 结束之后(I5 修复:旧实现用首个 ## 会吞掉标题 # Design: + 元信息)。

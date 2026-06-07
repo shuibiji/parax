@@ -33,4 +33,4 @@ function main(): void {
   appendProfile(profilePath(slug), rec);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

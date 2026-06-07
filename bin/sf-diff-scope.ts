@@ -41,7 +41,7 @@ export function diffScope(files: string[]): DiffScope {
   };
   for (const file of files) {
     for (const key of Object.keys(PATTERNS) as (keyof DiffScope)[]) {
-      if (!scope[key] && PATTERNS[key].some((re) => re.test(file))) scope[key] = true;
+      if (!scope[key] && PATTERNS[key].some((re) => re.test(file))) {scope[key] = true;}
     }
   }
   return scope;
@@ -54,4 +54,4 @@ function main(): void {
   process.stdout.write(JSON.stringify(diffScope(files)));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}

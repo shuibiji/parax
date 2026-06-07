@@ -48,4 +48,4 @@ function main(): void {
   process.exit(0);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {main();}
