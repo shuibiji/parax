@@ -3,7 +3,7 @@
 // 消费方契约:stdout = {covered[],uncovered[]} JSON(exit 0;覆盖缺口由调用方决策)。
 // 可追溯逻辑内联(单消费者);共享单一正则走 lib/contracts.ts。
 import { parseRefs, tracesCoverage, extractSection } from "../lib/contracts.ts";
-import { readFileOrExit } from "../lib/read.ts";
+import { readFileOrExit } from "../lib/file-helpers.ts";
 
 /** 从设计文档声明处抽 SC/CN id(## Success Criteria + ## Constraints 段,用 contracts 单一正则)。 */
 export function declaredIds(designText: string): string[] {

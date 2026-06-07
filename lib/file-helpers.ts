@@ -1,5 +1,5 @@
-// store.ts — 文件 I/O 层(I1)。展开 ~、jsonl 读写(复用 contracts.parseJsonlLines + F1 兜底)、
-// 文本读写、按 `##` 段覆写。这是唯一碰 fs 的薄层;契约纯函数在 contracts.ts。
+// store.ts — 文件 I/O 层。读/写文本、读/写 jsonl、展开 ~。
+// 提供两种"读文件":readText(缺文件→空)用于项目数据存档,readFileOrExit(缺文件→报错 exit 2)用于命令必需输入。
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
@@ -37,4 +37,19 @@ export function appendJsonl(path: string, record: unknown): void {
   const real = expandTilde(path);
   mkdirSync(dirname(real), { recursive: true });
   appendFileSync(real, `${JSON.stringify(record)}\n`, "utf8");
+}
+
+/**
+ * 读命令的必需输入文件;读不到就报错并退出(不返回)。区别于 readText(缺文件→空)。
+ * @param path 文件路径
+ * @param cmd 调用方的命令名,用于报错前缀
+ * @returns 文件文本;读失败则 stderr 报错 + exit 2(不返回)
+ */
+export function readFileOrExit(path: string, cmd: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    process.stderr.write(`${cmd}: cannot read "${path}"\n`);
+    process.exit(2);
+  }
 }

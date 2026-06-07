@@ -2,9 +2,9 @@
 // 用法:bun sf-profile-log.ts <slug> <json>
 // 消费方契约:校验通过 → 追加到 projects/{slug}/profile.jsonl(exit 0);
 //   非法 JSON 或字段不合法 → stderr 报错 + exit 1(fail-closed,不落坏数据)。
-// profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
+// profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/file-helpers.ts。
 import { profilePath } from "../lib/paths.ts";
-import { appendJsonl } from "../lib/store.ts";
+import { appendJsonl } from "../lib/file-helpers.ts";
 
 export const PROFILE_TYPES = ["new", "expand", "refactor", "bugfix"] as const;
 

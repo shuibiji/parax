@@ -1,9 +1,9 @@
 // sf-learnings.ts — learnings 查询/维护(learn skill 读侧 + reflect 写侧)。
 // 用法:bun sf-learnings.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
-// 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
+// 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/file-helpers.ts。
 import { learningsPath } from "../lib/paths.ts";
-import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/store.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/file-helpers.ts";
 
 export const LEARNING_TYPES = [
   "pattern",

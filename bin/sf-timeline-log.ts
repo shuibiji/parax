@@ -2,9 +2,9 @@
 // 用法:bun sf-timeline-log.ts <slug> <json>
 // 消费方契约:event ∈ {gate-event, review-audit} → 追加到 projects/{slug}/timeline.jsonl(exit 0);
 //   非法 JSON / 未知 event → stderr 报错 + exit 1(不写半条脏数据)。
-// timeline schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
+// timeline schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/file-helpers.ts。
 import { timelinePath } from "../lib/paths.ts";
-import { appendJsonl } from "../lib/store.ts";
+import { appendJsonl } from "../lib/file-helpers.ts";
 
 export interface GateEvent {
   ts: string;

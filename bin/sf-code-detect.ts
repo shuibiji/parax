@@ -1,7 +1,7 @@
 // sf-code-detect.ts — 产品类型的 code 信号:判断这份需求是不是代码型工作。
 // 用法:bun sf-code-detect.ts <docPath>   消费方契约:stdout = {code,codeHits,writingHits} JSON(exit 0)。
 // 逻辑内联:只有本命令用 detectCode,不抽到共享库。
-import { readFileOrExit } from "../lib/read.ts";
+import { readFileOrExit } from "../lib/file-helpers.ts";
 
 const CODE_KW = [
   "ts", "tsx", "js", "jsx", "html", "css", "vue", "react", "java", "python", "go", "golang",
