@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { diffScope } from "../bin/sf-diff-scope.ts";
 import { profilePath } from "../lib/paths.ts";
-import { ROUTING_PHASES, routingBlock } from "../lib/routing.ts";
+import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
 
 // ── SC-17 diffScope ─────────────────────────────────────────────────────
 describe("SC-17 diffScope", () => {

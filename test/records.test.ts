@@ -3,7 +3,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { diffNameOnly } from "../lib/git.ts";
+import { diffNameOnly } from "../lib/git-diff.ts";
 import { appendProfile } from "../bin/sf-profile-log.ts";
 import { appendTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl } from "../lib/store.ts";

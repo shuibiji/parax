@@ -6,7 +6,7 @@
 // 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reconcileRouting } from "../lib/routing.ts";
+import { reconcileRouting } from "../lib/skill-routing.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
@@ -18,7 +18,7 @@ const TIER1 = [
 ].join("\n");
 const TIER2 = [
   TIER1,
-  "Routing: pipeline DAG + gate order owned by lib/routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
+  "Routing: pipeline DAG + gate order owned by lib/skill-routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
   "Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.",
   "Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.",
 ].join("\n");

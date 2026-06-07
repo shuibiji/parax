@@ -1,7 +1,7 @@
 // Regression tests for review findings (2026-06-05 full-codebase review, dual-voice consensus).
 // Each test reproduces a bug the review found, then asserts the fix.
 import { describe, expect, test } from "bun:test";
-import { checkFreeze, checkCareful } from "../lib/safety.ts";
+import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 import { parseRefs } from "../lib/contracts.ts";
 import { effectiveConfidence, type Learning } from "../bin/sf-learnings.ts";
 
@@ -54,7 +54,7 @@ describe("review-fix LOW: effectiveConfidence guards invalid/future ts", () => {
 
 describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
   test("diffNameOnly with bogus base → [] (degraded, no dirty fallback)", async () => {
-    const { diffNameOnly } = await import("../lib/git.ts");
+    const { diffNameOnly } = await import("../lib/git-diff.ts");
     expect(diffNameOnly("nonexistent-ref-xyz", process.cwd())).toEqual([]);
   });
   test("freezeDecision corrupt boundary → deny message without literal 'null'", async () => {

@@ -2,7 +2,7 @@
 // (外部声音 codex 走纯 prose,无 TS 包装层。)
 import { describe, expect, test } from "bun:test";
 import { detectCode } from "../bin/sf-code-detect.ts";
-import { checkFreeze, checkCareful } from "../lib/safety.ts";
+import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 
 // ── I7 detection ────────────────────────────────────────────────────────
 describe("I7 detection", () => {

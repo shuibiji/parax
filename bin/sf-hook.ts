@@ -3,7 +3,7 @@
 // 由 hooks/hooks.json 调用:`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts careful-check|freeze-check`。
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { checkFreeze, checkCareful } from "../lib/safety.ts";
+import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 
 /** freeze 状态文件绝对路径(与 paths.DATA_ROOT 一致;此处内联避免拉 store→contracts)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
