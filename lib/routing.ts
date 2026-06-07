@@ -1,16 +1,12 @@
-// routing.ts — phase→skill 名映射(routingBlock 渲染全局路由块)+ 名册对账(reconcileRouting)。
-// routing.ts 拥有 phase→skill 名映射;frontmatter 只管 discovery。
+// routing.ts — 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileRouting)。
 
-/** 用户面 7 阶段 → 非前缀 skill 名。phase "case" 对应 skill "case-review"。 */
-export const PHASE_SKILL: Record<string, string> = {
-  plan: "plan",
-  autoplan: "autoplan",
-  case: "case-review", // 改名:phase 名 case → skill case-review
-  implement: "implement",
-  review: "review",
-  reflect: "reflect",
-  learn: "learn",
-};
+/**
+ * 用户面可直接触发的 7 个 skill(非前缀名;渲染进全局 `## Skill routing` 块)。
+ * 其余 skill 是内部派发(plan-review/tech-review)、规则集(bdd/tdd)或 hook(careful/freeze),不在此。
+ */
+export const ROUTING_PHASES = [
+  "plan", "autoplan", "case-review", "implement", "review", "reflect", "learn",
+] as const;
 
 /** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与磁盘上的 frontmatter。 */
 export const SKILL_ROSTER = [
@@ -41,7 +37,7 @@ export function routingBlock(): string {
     "When the user's intent matches a phase below, invoke the matching strictest-father skill.",
     "",
     "Routing rules:",
-    ...Object.entries(PHASE_SKILL).map(([phase, skill]) => `- ${phase} → invoke /strictest-father:${skill}`),
+    ...ROUTING_PHASES.map((skill) => `- ${skill} → invoke /strictest-father:${skill}`),
   ];
   return lines.join("\n");
 }

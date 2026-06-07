@@ -45,7 +45,7 @@ export function missingRequiredCalls(
 // 不硬禁裸 SC-N/CN-N:契约解析代码里它们是合法示例数据,靠 CLAUDE.md 约束而非这里。
 const COMMENT_BANS: RegExp[] = [
   /gstack|garrytan|对标|Terraform|porcelain|\btailor\b/i, // 外部项目引用
-  /回弹|已退役|双声音|原方案|修复/,                        // 历史 / 修复痕迹
+  /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
   /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
 ];
 

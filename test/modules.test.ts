@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { diffScope } from "../bin/sf-diff-scope.ts";
 import { profilePath } from "../lib/paths.ts";
-import { PHASE_SKILL, routingBlock } from "../lib/routing.ts";
+import { ROUTING_PHASES, routingBlock } from "../lib/routing.ts";
 
 // ── SC-17 diffScope ─────────────────────────────────────────────────────
 describe("SC-17 diffScope", () => {
@@ -26,7 +26,10 @@ describe("SC-5 paths", () => {
 
 // ── SC-6 / SC-12 routing ────────────────────────────────────────────────
 describe("SC-6/SC-12 routing", () => {
-  test("S6.1 case phase maps to case-review skill", () => expect(PHASE_SKILL["case"]).toBe("case-review"));
+  test("S6.1 case-review is a user-facing routing phase, not bare 'case'", () => {
+    expect(ROUTING_PHASES).toContain("case-review");
+    expect(ROUTING_PHASES).not.toContain("case");
+  });
   test("S12.1 routing block lists namespaced case-review, not bare case", () => {
     const block = routingBlock();
     expect(block).toContain("/strictest-father:case-review");
