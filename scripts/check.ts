@@ -73,6 +73,46 @@ export function commentBanHits(text: string): string[] {
   return hits;
 }
 
+// 导出符号 vs 生产引用扫描:防"测试在测但实际没人用"的假活跃函数(孤儿方法)。
+// 只扫 lib/(共享库最容易被测试骗),不扫 bin/(main() 就是消费方)。
+// 原理:对每个 export 符号,看它在 bin/scripts/lib/ 里的引用次数(扣掉自己的声明行)。
+// prod=0 即"没有任何运行时路径调用",记作孤儿。测试里的引用不抵消。
+export function orphanExports(): string[] {
+  const { readdirSync, readFileSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const orphans: string[] = [];
+  const libDir = join(ROOT, "lib");
+  for (const f of readdirSync(libDir)) {
+    if (!f.endsWith(".ts")) {continue;}
+    const path = join(libDir, f);
+    const text = readFileSync(path, "utf8");
+    // 抽导出符号
+    const exports: { name: string; file: string }[] = [];
+    const re = /export (?:function|const|interface|type|class) ([A-Za-z0-9_]+)/g;
+    let m;
+    while ((m = re.exec(text))) {exports.push({ name: m[1]!, file: f });}
+    // 读所有生产源文件(排除 test/,排除本文件自引)
+    const prodTexts: string[] = [];
+    for (const d of ["bin", "lib", "scripts"]) {
+      for (const pf of readdirSync(join(ROOT, d))) {
+        if (!pf.endsWith(".ts")) {continue;}
+        prodTexts.push(readFileSync(join(ROOT, d, pf), "utf8"));
+      }
+    }
+    const wb = (n: string) => new RegExp("\\b" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g");
+    for (const { name, file } of exports) {
+      let prod = 0;
+      for (const pt of prodTexts) {
+        const c = (pt.match(wb(name)) || []).length;
+        // 定义文件里扣掉自己的 export 行本身(声明不算"使用")
+        prod += (pt === text) ? Math.max(0, c - 1) : c;
+      }
+      if (prod === 0) {orphans.push(`${file}:${name}`);}
+    }
+  }
+  return orphans;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -149,6 +189,15 @@ function main(): void {
     name: "comment bans (no external refs / history / spec phases)",
     ok: banOffenders.length === 0,
     note: banOffenders.length ? banOffenders.join(", ") : undefined,
+  });
+
+  // ⑧ 孤儿导出:lib/ 里有没有"测试在测但生产没人调"的假活跃符号。
+  //    防止上次 upsertSection(9 测试、0 生产调用)重演。
+  const orphans = orphanExports();
+  results.push({
+    name: "no orphan exports (lib symbols reachable from prod)",
+    ok: orphans.length === 0,
+    note: orphans.length ? orphans.join(", ") : undefined,
   });
 
   // 汇总
