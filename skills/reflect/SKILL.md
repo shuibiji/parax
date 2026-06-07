@@ -33,11 +33,11 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ## Step 1 — Conditional gate (FAIL prompts via SC-14)
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
-exit 1 = FAIL, show prompt; exit 2 = unreadable path). code=true needs `## Code Review`;
-code=false needs `## Approach Assessment`.
+exit 1 = FAIL, show prompt; exit 2 = unreadable path). Gate keys on header `status`:
+code=true needs ≥review-passed; code=false needs ≥reviewed. No header → FAIL.
 
 ## Step 2 — Gather (graceful-skip by what exists; gstack-retro pattern)
-Always read: Problem / Premises / Approaches / SC-CN / Approach Assessment.
+Always read: Problem / Approaches / SC-CN / Approach Assessment.
 Read-if-present-else-skip silently: Technical Assessment / Decision Audit Trail /
 Implementation Notes / Code Review (with any A-waivers) / timeline review-audit.
 code=false → code-only sections are absent → auto-skipped, no error.

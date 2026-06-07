@@ -233,13 +233,15 @@ export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
 // SC-14 门禁 FAIL → 统一提示映射(不各 skill 手写)
 // ───────────────────────────────────────────────────────────────────────
 
-export type FailReason = "design-doc" | "approach-assessment" | "scenarios" | "implementation-notes" | "code-review";
+export type FailReason = "design-doc" | "missing-header" | "approach-assessment" | "scenarios" | "implementation-notes" | "code-review";
 
 /** 缺失的前置产物 → 应先运行的 skill 提示(SC-14)。 */
 export function failPrompt(reason: FailReason): string {
   switch (reason) {
     case "design-doc":
       return "无设计文档,请先 /plan";
+    case "missing-header":
+      return "设计文档缺 YAML 头(status/verdicts/artifacts),门禁无法判定。请用 /plan 重新生成,或对旧文档补头:sf-header-set status <doc> <status>";
     case "approach-assessment":
       return "设计文档未审,请先 /autoplan";
     case "scenarios":
@@ -275,7 +277,7 @@ export const STATUS_VALUES = [
 ] as const;
 
 /** SC-1:提取 markdown 的 YAML frontmatter(`--- … ---`)并解析为 DesignHeader。
- *  无头 → null(SC-10 降级:gate 退 hasSection)。YAML 不可 parse → null(不抛)。 */
+ *  无头 → null(gate 据此判 FAIL missing-header;header 强制,无 section 回退)。YAML 不可 parse → null(不抛)。 */
 export function parseDesignHeader(text: string): DesignHeader | null {
   const lines = text.split(/\r?\n/);
   if ((lines[0] ?? "").trim() !== "---") return null;

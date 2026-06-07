@@ -94,16 +94,16 @@ describe("STATUS_VALUES (SC-9)", () => {
   });
 });
 
-// ── SC-3/SC-10: buildContext 读头 + 退 hasSection ──
-describe("buildContext with header (SC-3/SC-10)", () => {
+// ── SC-3: buildContext 读头判 status;无头 → FAIL(header 强制,已退役 section 回退) ──
+describe("buildContext with header (SC-3)", () => {
   test("有头 → 读 status(PASS)", () => {
     const ctx = buildContext("implement", WITH_HEAD, false);
     expect(ctx.verdict).toBe("PASS");
   });
-  test("无头 → 退 hasSection(SC-10)", () => {
+  test("无头 → FAIL(段落不再当判据,header 必须)", () => {
     const ctx = buildContext("implement", NO_HEAD, false);
-    expect(ctx.verdict).toBe("PASS"); // NO_HEAD 含 ## Approach Assessment
-    expect(ctx.warnings.some(w => w.includes("falling back"))).toBe(true);
+    expect(ctx.verdict).toBe("FAIL"); // NO_HEAD 即便含 ## Approach Assessment 也 FAIL
+    expect(ctx.warnings.some(w => w.includes("header is required"))).toBe(true);
   });
 });
 

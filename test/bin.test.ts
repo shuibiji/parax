@@ -55,15 +55,22 @@ describe("bin/sf-gate (S3.1/S3.2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-gate-"));
   const withScen = join(dir, "ok.md");
   const noScen = join(dir, "missing.md");
-  writeFileSync(withScen, "## Approach Assessment\nx\n## Scenarios\ny\n");
-  writeFileSync(noScen, "## Approach Assessment\nx\n");
+  const headless = join(dir, "headless.md");
+  // 判据走 YAML 头的 status:scenarios-ready 才满足 implement(code) 门禁
+  writeFileSync(withScen, "---\nstatus: scenarios-ready\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(noScen, "---\nstatus: reviewed\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(headless, "## Approach Assessment\nx\n## Scenarios\ny\n"); // 无头
 
-  test("implement code=true with scenarios → exit 0", async () => {
+  test("implement code=true, status=scenarios-ready → exit 0", async () => {
     const { code } = await run("sf-gate.ts", ["implement", withScen, "--code"]);
     expect(code).toBe(0);
   });
-  test("implement code=true without scenarios → exit 1", async () => {
+  test("implement code=true, status=reviewed(场景未就绪)→ exit 1", async () => {
     const { code } = await run("sf-gate.ts", ["implement", noScen, "--code"]);
+    expect(code).toBe(1);
+  });
+  test("无头文档(即便有段落)→ exit 1(header 强制)", async () => {
+    const { code } = await run("sf-gate.ts", ["implement", headless, "--code"]);
     expect(code).toBe(1);
   });
 });

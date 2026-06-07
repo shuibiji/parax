@@ -1,39 +1,13 @@
-// I4 gates + I5 scenario/traceability + I6 tasks 测试。
+// I5 scenario/traceability + I6 tasks 测试。
+// (I4 门禁判据已收敛进 header 模式,见 test/gate-convergence.test.ts;旧 section-gate 函数已退役。)
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { caseReviewGate, implementGate, reviewGate, reflectGate } from "../bin/sf-gate.ts";
 import { extractScenarios, validateScenario } from "../bin/sf-scenario-validate.ts";
 import { declaredIds, coverageReport } from "../bin/sf-coverage.ts";
 import { isValidPhase, aggregate, aggregateFromFiles } from "../bin/sf-tasks-aggregate.ts";
 import { appendJsonl } from "../lib/store.ts";
-
-// ── I4 gates ────────────────────────────────────────────────────────────
-describe("I4 gates", () => {
-  test("caseReview: approved → PASS / unreviewed → FAIL /autoplan", () => {
-    expect(caseReviewGate("## Approach Assessment\nx").verdict).toBe("PASS");
-    const f = caseReviewGate("nothing");
-    expect(f.verdict).toBe("FAIL");
-    expect(f.prompt).toContain("/autoplan");
-  });
-  test("implement code=true needs scenarios", () => {
-    const doc = "## Approach Assessment\nx";
-    expect(implementGate(doc, true).verdict).toBe("FAIL");
-    expect(implementGate(doc, true).prompt).toContain("场景");
-    expect(implementGate(doc + "\n## Scenarios\ns", true).verdict).toBe("PASS");
-    expect(implementGate(doc, false).verdict).toBe("PASS"); // 非代码不要场景
-  });
-  test("review needs Implementation Notes", () => {
-    expect(reviewGate("## Implementation Notes\nx").verdict).toBe("PASS");
-    expect(reviewGate("x").prompt).toContain("/implement");
-  });
-  test("reflect conditional: code→Code Review / noncode→Approach Assessment", () => {
-    expect(reflectGate("## Code Review\nx", true).verdict).toBe("PASS");
-    expect(reflectGate("x", true).prompt).toContain("/review");
-    expect(reflectGate("## Approach Assessment\nx", false).verdict).toBe("PASS");
-  });
-});
 
 // ── I5 scenario ─────────────────────────────────────────────────────────
 describe("I5 scenario", () => {

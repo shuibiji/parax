@@ -38,7 +38,8 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-gate.ts implement <designDoc> [--code]`.
 Consumer contract: **exit 0** = PASS, proceed; **exit 1** = FAIL, stop and show the printed
 prompt (no doc → /plan; unreviewed or no scenarios → /autoplan); **exit 2** = the doc path could
-not be read, fix the path. Needs `## Approach Assessment` and, when code=true, `## Scenarios`.
+not be read, fix the path. Gate keys on the YAML header `status` (needs ≥reviewed; code=true
+needs ≥scenarios-ready). No header → FAIL (run /plan to regenerate).
 
 ## Step 2 — Load (whole design = map)
 Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Verify git presence

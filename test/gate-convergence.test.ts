@@ -80,17 +80,23 @@ describe("header-mode gate keys on status rank, not verdicts[phase]", () => {
   });
 });
 
-// ── 无头文档:退 section 模式(向后兼容,记 warning) ──
-describe("headerless doc falls back to section-mode (legacy back-compat)", () => {
+// ── 无头文档:header 强制,直接 FAIL(已退役 section 回退) ──
+describe("headerless doc → FAIL (header is required, no section fallback)", () => {
   const SECTION_ONLY = `# Design: x\n## Approach Assessment\nok\n## Implementation Notes\ndone\n`;
-  test("implement(non-code): 有 ## Approach Assessment → PASS", () => {
-    expect(buildContext("implement", SECTION_ONLY, false).verdict).toBe("PASS");
+  test("有段落但无 YAML 头 → FAIL(段落不再当判据)", () => {
+    expect(buildContext("implement", SECTION_ONLY, false).verdict).toBe("FAIL");
+    expect(buildContext("review", SECTION_ONLY, false).verdict).toBe("FAIL");
   });
-  test("无头 → warnings 含 legacy 提示", () => {
+  test("无头 → warnings 说明 header required", () => {
     const w = buildContext("implement", SECTION_ONLY, false).warnings;
-    expect(w.some((s) => s.includes("legacy"))).toBe(true);
+    expect(w.some((s) => s.includes("header is required"))).toBe(true);
   });
-  test("有头 → 不记 legacy warning", () => {
+  test("无头 → 产物引用为 null(无头不解析)", () => {
+    const ctx = buildContext("implement", SECTION_ONLY, false);
+    expect(ctx.scenariosFile).toBeNull();
+    expect(ctx.tasksSource).toBeNull();
+  });
+  test("有头 → 不记 warning", () => {
     expect(buildContext("implement", doc("scenarios-ready"), true).warnings).toEqual([]);
   });
 });

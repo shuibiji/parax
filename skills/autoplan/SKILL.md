@@ -63,6 +63,8 @@ Write `## Reviewer Concerns`; aggregate the per-phase task files via
 (dedup by id), saved as `tasks-aggregated-{pid}.jsonl` (the file implement Step 2 reads).
 Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
 SC/CN/scope are now user-finalized.
+Stamp `status: reviewed` **now** (the approach is reviewed; case-review's gate in Step 4 requires it):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed`.
 
 ## Step 4 — Dispatch case-review (D3; code=true only)
 With Approach Assessment landed, dispatch case-review (generate + adversarial validation).
@@ -74,8 +76,8 @@ Present to the user: (a) taste decisions with recommendations; (b) the Decision 
 override / re-run affected phases. Changing backbone here re-runs case-review. All re-runs
 share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, hand to user.
 
-Stamp the header after review:\n`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed`\n`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`\n
-After review, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed` + `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
+After the user approves, stamp the plan verdict (provenance; status:reviewed was already set in Step 3):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
 Closes to: implement (gate reads header + scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
