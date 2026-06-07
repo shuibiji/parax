@@ -1,4 +1,4 @@
-// sf-timeline-log.ts — bin 命令(P3,SC-8/SC-10 schema-safe):追加一条 timeline 记录。
+// sf-timeline-log.ts — 追加一条 timeline 记录(gate-event 或 review-audit)。
 // 用法:bun sf-timeline-log.ts <slug> <json>
 // 消费方契约:event ∈ {gate-event, review-audit} → 追加到 projects/{slug}/timeline.jsonl(exit 0);
 //   非法 JSON / 未知 event → stderr 报错 + exit 1(不写半条脏数据)。

@@ -1,5 +1,5 @@
 // check.ts — 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
-// 5 项:① 测试 ② 类型 ③ 构建+SC-6对账 ④ SKILL.md 与 .tmpl 同步 ⑤ 无死命令。
+// 多项一致性关:测试 / 类型 / lint / 构建+名册对账 / SKILL.md 同步 / 无死命令 / 流程符合性。
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 }
 
 // 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(对照 docs/PIPELINE-FLOW.md 主链节点)。
-// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移(本矩阵正是为了堵住 review 丢 sf-timeline-log 那类洞)。
+// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["sf-code-detect", "sf-artifact-name", "sf-header-set", "sf-profile-log", "sf-timeline-log"],
@@ -41,6 +41,38 @@ export function missingRequiredCalls(
   return gaps;
 }
 
+// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格阶段编号。
+// 不硬禁裸 SC-N/CN-N:契约解析代码里它们是合法示例数据,靠 CLAUDE.md 约束而非这里。
+const COMMENT_BANS: RegExp[] = [
+  /gstack|garrytan|对标|Terraform|porcelain|\btailor\b/i, // 外部项目引用
+  /回弹|已退役|双声音|原方案|修复/,                        // 历史 / 修复痕迹
+  /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
+];
+
+/** 扫一份源码的注释行,返回命中三禁的注释(只看注释,不看代码 / 字符串字面量)。 */
+export function commentBanHits(text: string): string[] {
+  const hits: string[] = [];
+  for (const raw of text.split("\n")) {
+    const t = raw.trim();
+    let comment = "";
+    if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) {
+      comment = t; // 整行注释
+    } else {
+      const i = raw.indexOf("//");
+      if (i >= 0) {
+        comment = raw.slice(i); // 行尾注释
+      }
+    }
+    if (!comment) {
+      continue;
+    }
+    if (COMMENT_BANS.some((re) => re.test(comment))) {
+      hits.push(t);
+    }
+  }
+  return hits;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -58,7 +90,7 @@ function main(): void {
   results.push({ name: "typecheck (tsc --noEmit)", ok: run(["bunx", "tsc", "--noEmit"]) });
   // lint:目前只强制一条 curly:all(所有控制语句带大括号),见 eslint.config.mjs。
   results.push({ name: "lint (eslint)", ok: run(["bunx", "eslint", "."]) });
-  // build 内部已含 SC-6 对账 + 无残留占位符两道关;退出码即结论。
+  // build 内部已含名册对账 + 无残留占位符两道关;退出码即结论。
   results.push({ name: "build + SC-6 reconcile", ok: run(["bun", "scripts/build-skills.ts"]) });
 
   // ④ build 后 skills/ 若有改动 = 之前提交的是陈旧 SKILL.md(忘了 rebuild)。
@@ -95,6 +127,28 @@ function main(): void {
     name: "flow conformance (skill→command matrix)",
     ok: gaps.length === 0,
     note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+  });
+
+  // ⑦ 注释三禁:扫 bin/lib/scripts/test 的注释,有违禁 token 即红。
+  const banOffenders: string[] = [];
+  for (const d of ["bin", "lib", "scripts", "test"]) {
+    for (const f of readdirSync(join(ROOT, d))) {
+      if (!f.endsWith(".ts")) {
+        continue;
+      }
+      if (d === "scripts" && f === "check.ts") {
+        continue; // 本文件定义禁令清单,必然含这些词,跳过自检
+      }
+      const hits = commentBanHits(readFileSync(join(ROOT, d, f), "utf8"));
+      if (hits.length) {
+        banOffenders.push(`${d}/${f}(${hits.length})`);
+      }
+    }
+  }
+  results.push({
+    name: "comment bans (no external refs / history / spec phases)",
+    ok: banOffenders.length === 0,
+    note: banOffenders.length ? banOffenders.join(", ") : undefined,
   });
 
   // 汇总

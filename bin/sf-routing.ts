@@ -1,4 +1,4 @@
-// sf-routing.ts — bin 命令:打印 `## Skill routing` 块(SC-12),供首次运行注入项目 CLAUDE.md。
+// sf-routing.ts — 打印 `## Skill routing` 块,供首次运行注入项目 CLAUDE.md。
 // 用法:bun sf-routing.ts        消费方契约:stdout = 路由块(命名空间 /strictest-father:<skill>);exit 0。
 import { routingBlock } from "../lib/routing.ts";
 

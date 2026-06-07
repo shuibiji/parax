@@ -1,6 +1,6 @@
-// sf-code-detect.ts — bin 命令(P2):产品类型 code 信号(SC-18/autoplan PHASE0)。
+// sf-code-detect.ts — 产品类型的 code 信号:判断这份需求是不是代码型工作。
 // 用法:bun sf-code-detect.ts <docPath>   消费方契约:stdout = {code,codeHits,writingHits} JSON(exit 0)。
-// 逻辑内联(单消费者:仅本命令用 detectCode;对标 tailor 自包含命令文件)。
+// 逻辑内联:只有本命令用 detectCode,不抽到共享库。
 import { readFileOrExit } from "../lib/read.ts";
 
 const CODE_KW = [

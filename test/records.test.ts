@@ -8,7 +8,7 @@ import { appendProfile } from "../bin/sf-profile-log.ts";
 import { appendTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl } from "../lib/store.ts";
 
-/** 读 jsonl 文件 → 解析后的对象数组(替代已退役的 readProfiles/readTimeline,测试侧自给)。 */
+/** 读 jsonl 文件 → 解析后的对象数组(测试侧自给的小工具)。 */
 const readLines = (f: string): any[] => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learnings.ts";
 

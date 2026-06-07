@@ -1,4 +1,4 @@
-// sf-learnings.ts — bin 命令(P3,SC-4/SC-10):learnings 查询/维护(learn skill 的读侧 + reflect 的写侧)。
+// sf-learnings.ts — learnings 查询/维护(learn skill 读侧 + reflect 写侧)。
 // 用法:bun sf-learnings.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
@@ -126,7 +126,7 @@ function main(): void {
   const file = learningsPath(slug);
   switch (sub) {
     case "log": {
-      // 写侧(SC-8 schema-safe):logLearning 内部 validate,非法 type/key/confidence → 抛 → 非零退出。
+      // 写侧:logLearning 内部校验,非法 type/key/confidence → 抛错 → 非零退出。
       const rec = JSON.parse(process.argv[4] ?? "{}") as Omit<Learning, "ts">;
       logLearning(file, rec);
       return;

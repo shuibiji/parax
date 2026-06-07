@@ -1,5 +1,5 @@
-// gate-json.test.ts — GAP 1 Phase 1:sf-gate `--json` 表达能力(SC-1..SC-7)。
-// 产物引用走 ## Artifacts 结构化 JSON 清单(对标 gstack manifest);纯函数单测 + spawn golden(三态×带/不带 --json)。
+// gate-json.test.ts — sf-gate `--json` 输出的表达能力。
+// 产物引用走 ## Artifacts 结构化 JSON 清单;纯函数单测 + spawn golden(三态 × 带/不带 --json)。
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,7 +1,7 @@
 // routing.ts — phase→skill 名映射(routingBlock 渲染全局路由块)+ 名册对账(reconcileRouting)。
-// routing.ts 拥有 phase→skill 名映射(SC-6);frontmatter 只管 discovery。
+// routing.ts 拥有 phase→skill 名映射;frontmatter 只管 discovery。
 
-/** 用户面 7 阶段 → 非前缀 skill 名(SC-12)。phase "case" 对应 skill "case-review"。 */
+/** 用户面 7 阶段 → 非前缀 skill 名。phase "case" 对应 skill "case-review"。 */
 export const PHASE_SKILL: Record<string, string> = {
   plan: "plan",
   autoplan: "autoplan",
@@ -12,7 +12,7 @@ export const PHASE_SKILL: Record<string, string> = {
   learn: "learn",
 };
 
-/** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与 on-disk frontmatter(SC-6)。 */
+/** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与磁盘上的 frontmatter。 */
 export const SKILL_ROSTER = [
   // 8 pipeline
   "plan", "autoplan", "plan-review", "tech-review", "case-review", "implement", "review", "reflect",
@@ -20,7 +20,7 @@ export const SKILL_ROSTER = [
   "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
 
-/** SC-6 对账:routing 名册 vs on-disk frontmatter skill 集是否一致。 */
+/** 对账:routing 名册 vs 磁盘 frontmatter 的 skill 集是否一致。 */
 export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: string[]; extra: string[] } {
   const roster = new Set<string>(SKILL_ROSTER);
   const disk = new Set(diskSkills);
@@ -29,7 +29,7 @@ export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: 
   return { ok: missing.length === 0 && extra.length === 0, missing, extra };
 }
 
-/** 渲染全局 `## Skill routing` 块(SC-12)。插件命名空间:invoke /strictest-father:<skill>(非裸名)。 */
+/** 渲染全局 `## Skill routing` 块。插件命名空间:invoke /strictest-father:<skill>(非裸名)。 */
 export function routingBlock(): string {
   const lines = [
     "## Skill routing",

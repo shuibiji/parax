@@ -80,7 +80,7 @@ describe("header-mode gate keys on status rank, not verdicts[phase]", () => {
   });
 });
 
-// ── 无头文档:header 强制,直接 FAIL(已退役 section 回退) ──
+// ── 无头文档:header 强制,直接 FAIL ──
 describe("headerless doc → FAIL (header is required, no section fallback)", () => {
   const SECTION_ONLY = `# Design: x\n## Approach Assessment\nok\n## Implementation Notes\ndone\n`;
   test("有段落但无 YAML 头 → FAIL(段落不再当判据)", () => {

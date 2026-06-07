@@ -1,4 +1,4 @@
-// sf-coverage.ts — bin 命令(P2):SC/CN 覆盖率(SC-2/4/11)。
+// sf-coverage.ts — SC/CN 覆盖率:声明的 id 有多少被场景 Traces 行覆盖。
 // 用法:bun sf-coverage.ts <docPath> <scenariosPath>
 // 消费方契约:stdout = {covered[],uncovered[]} JSON(exit 0;覆盖缺口由调用方决策)。
 // 可追溯逻辑内联(单消费者);共享单一正则走 lib/contracts.ts。
@@ -20,7 +20,7 @@ export function declaredIds(designText: string): string[] {
   return out;
 }
 
-/** 覆盖报告:设计文档声明的 id vs 场景 Traces 行(只认 Traces,SC-4)。 */
+/** 覆盖报告:设计文档声明的 id vs 场景 Traces 行(只认 Traces 行,不认散文)。 */
 export function coverageReport(designText: string, scenariosText: string): { covered: string[]; uncovered: string[] } {
   return tracesCoverage(declaredIds(designText), scenariosText);
 }

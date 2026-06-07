@@ -1,8 +1,8 @@
-// paths.ts — 运行期数据路径(SC-5,已修订:仅每项目 stores)。
+// paths.ts — 运行期数据路径(仅每项目 stores)。
 // profile/timeline/learnings/design-docs 均在 projects/{slug}/ 下。全局 config 已删(无运行时消费方)。
 // 返回规范形式(以 ~/.strictest-father 为根);真实 fs 使用时由 store.ts(I1)展开 ~。
 
-/** 规范数据根(SC-5)。波浪号形式;I/O 边界负责展开为 $HOME。 */
+/** 规范数据根。波浪号形式;I/O 边界负责展开为 $HOME。 */
 export const DATA_ROOT = "~/.strictest-father";
 
 /** 某项目目录。 */

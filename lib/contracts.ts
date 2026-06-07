@@ -1,9 +1,8 @@
-// contracts.ts — 跨阶段契约单源(CN-1)。所有 gate / traceability / case / review 都从这里 import,
-// 不在别处散落契约字面量。全部纯函数 / 常量,无 fs、无 shell(CN-2)。
-// 契约依据见设计文档 SC-1..18(2026-06-05 双声音评审后定稿)。
+// contracts.ts — 跨阶段契约单源。gate / traceability / case / review 都从这里 import,
+// 不在别处散落契约字面量。全部纯函数 / 常量,无 fs、无 shell。
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-3 文件名:人读 .md 产物 type-last,槽位 sanitize,定长,无 `--`/无 trailing `-`
+// 文件名:人读 .md 产物 type-last,槽位 sanitize,定长,无 `--`/无 trailing `-`
 // ───────────────────────────────────────────────────────────────────────
 
 /** 合法的 .md 产物类型(type-last 命名的最后一段)。 */
@@ -20,7 +19,7 @@ export interface ArtifactNameParts {
 
 /**
  * 单槽位 sanitize:内部 `-`/`/`/空白 → `_`,再剔除允许集 [A-Za-z0-9._] 之外的字符。
- * 这样 `-` 只可能是字段分隔符,文件名按 `-` 位置可解析(SC-3)。
+ * 这样 `-` 只可能是字段分隔符,文件名按 `-` 位置可解析。
  */
 function sanitizeSlot(value: string): string {
   return value
@@ -29,7 +28,7 @@ function sanitizeSlot(value: string): string {
 }
 
 /**
- * 构造人读 .md 产物文件名(SC-3)。type-last:{datetime}-{pid}-{user}-{branch}-{type}.md
+ * 构造人读 .md 产物文件名。type-last:{datetime}-{pid}-{user}-{branch}-{type}.md
  * - 空 user→anon、空 branch→nobranch、空 pid→nopid(无 git/进程时)。
  * - datetime 必须非空(由系统时钟保证);type 必须是合法枚举,否则抛 RangeError。
  * - 每槽 sanitize 后无内部 `-`,故结果天然无 `--`、无 trailing `-`、定长 5 段。
@@ -49,10 +48,10 @@ export function buildArtifactName(parts: ArtifactNameParts): string {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-2 SC/CN 解析:唯一锚定正则(前界非字母数字 + 后界非数字 → SC-1 不吃进 SC-10)
+// SC/CN 解析:唯一锚定正则(前界非字母数字 + 后界非数字 → SC-1 不吃进 SC-10)
 // ───────────────────────────────────────────────────────────────────────
 
-/** 唯一的 SC/CN 引用正则。case 与 review 都用它(SC-2);SC-4 覆盖也用它,不另写匹配器。
+/** 唯一的 SC/CN 引用正则。case、review、覆盖统计都用它,不另写匹配器。
  *  两侧边界都挡字母/数字/下划线:SC-1 不吃进 SC-10、也不误匹配 SC-1abc / x_SC-1。 */
 export const REF_REGEX = /(?<![A-Za-z0-9_])(SC|CN)-\d+(?![A-Za-z0-9_])/g;
 
@@ -71,7 +70,7 @@ export function parseRefs(text: string): string[] {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-4 覆盖:只认 Traces 表行(不认散文),用 SC-2 同一正则
+// 覆盖:只认 Traces 表行(不认散文),用上面同一正则
 // ───────────────────────────────────────────────────────────────────────
 
 /** 判定一行是否 Traces 表行(形如 `| Traces | SC-1 | CN-1 |`)。 */
@@ -80,7 +79,7 @@ function isTracesRow(line: string): boolean {
 }
 
 /**
- * 覆盖统计(SC-4):给定设计文档声明的 SC/CN id 集 + 场景文本,
+ * 覆盖统计:给定设计文档声明的 SC/CN id 集 + 场景文本,
  * 只从 Traces 表行收集引用,判定每个 id 覆盖/未覆盖。散文里的提及不计。
  */
 export function tracesCoverage(
@@ -117,11 +116,11 @@ export function extractSection(text: string, header: string): string {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-10 JSONL:坏行跳过 + warn(纯解析;缺文件→[] 由 store.ts/I1 包一层)
+// JSONL:坏行跳过 + warn(纯解析;缺文件→[] 由 store.ts 包一层)
 // ───────────────────────────────────────────────────────────────────────
 
 /**
- * 解析 JSONL 文本内容(SC-10):空内容→空;某行 JSON 解析失败→跳过该行 + 记一条 warning(含行号),
+ * 解析 JSONL 文本内容:空内容→空;某行 JSON 解析失败→跳过该行 + 记一条 warning(含行号),
  * 不整体静默、不抛错。空白行忽略不计。文件缺失→空集 的规则在 store.ts(I1,需 fs)。
  */
 export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
@@ -141,17 +140,17 @@ export function parseJsonlLines(content: string): { records: unknown[]; warnings
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-9 门禁结局:恰好 PASS/FAIL(枚举无第三值);GENERATE/不适用 不在此
+// 门禁结局:恰好 PASS/FAIL(枚举无第三值);GENERATE/不适用 不在此
 // ───────────────────────────────────────────────────────────────────────
 
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-1 段名集
+// 段名集
 // ───────────────────────────────────────────────────────────────────────
 
-/** 设计文档全部合法段名(含 Decision Audit Trail;不含已删的 Review Audit Trail)。 */
+/** 设计文档全部合法段名(含 Decision Audit Trail)。 */
 export const SECTION_SET: ReadonlySet<string> = new Set([
   "## Problem & Direction",
   "## Premises",
@@ -178,7 +177,7 @@ export function hasSection(text: string, header: string): boolean {
   return new RegExp(`^${escaped}\\s*$`, "m").test(text);
 }
 
-/** `## ` 段标题 → 小写-连字符标识符(GAP1 SC-6;与 FailReason 同形,如 "## Approach Assessment"→"approach-assessment")。 */
+/** `## ` 段标题 → 小写-连字符标识符(与 FailReason 同形,如 "## Approach Assessment"→"approach-assessment")。 */
 export function sectionId(header: string): string {
   return header
     .replace(/^#+\s*/, "")            // 去 "## "
@@ -187,7 +186,7 @@ export function sectionId(header: string): string {
     .replace(/^-+|-+$/g, "");          // 去首尾连字符
 }
 
-/** 文本中出现的全部合法段(SECTION_SET 顺序),以小写-连字符 id 返回(GAP1 SC-2/SC-6)。 */
+/** 文本中出现的全部合法段(SECTION_SET 顺序),以小写-连字符 id 返回。 */
 export function presentSections(text: string): string[] {
   const out: string[] = [];
   for (const header of SECTION_SET_TRIMMED) {
@@ -197,7 +196,7 @@ export function presentSections(text: string): string[] {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-8 tasks:phase 值集(含 review-fix)+ 按 id 去重(后者胜)
+// tasks:phase 值集 + 按 id 去重(后者胜)
 // ───────────────────────────────────────────────────────────────────────
 
 export const TASK_PHASES = ["tech-review", "autoplan", "review-fix"] as const;
@@ -207,7 +206,7 @@ export interface TaskRecord {
   [k: string]: unknown;
 }
 
-/** 按 task `id` 去重,保留后出现(更新)的记录(SC-8)。 */
+/** 按 task `id` 去重,保留后出现(更新)的记录。 */
 export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
   const byId = new Map<string, T>();
   for (const r of records) {byId.set(r.id, r);} // 后写覆盖
@@ -215,12 +214,12 @@ export function dedupTasks<T extends TaskRecord>(records: T[]): T[] {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// SC-14 门禁 FAIL → 统一提示映射(不各 skill 手写)
+// 门禁 FAIL → 统一提示映射(不各 skill 手写)
 // ───────────────────────────────────────────────────────────────────────
 
 export type FailReason = "design-doc" | "missing-header" | "approach-assessment" | "scenarios" | "implementation-notes" | "code-review";
 
-/** 缺失的前置产物 → 应先运行的 skill 提示(SC-14)。 */
+/** 缺失的前置产物 → 应先运行的 skill 提示。 */
 export function failPrompt(reason: FailReason): string {
   switch (reason) {
     case "design-doc":
@@ -239,15 +238,15 @@ export function failPrompt(reason: FailReason): string {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// GAP schema 重构:DesignHeader + YAML frontmatter 解析(Phase 1)
+// DesignHeader + YAML frontmatter 解析
 // ───────────────────────────────────────────────────────────────────────
 
-/** 每个 SC 条目(SC-1 修正):头里存结构体,非字符串数组。 */
+/** 每个 SC 条目:头里存结构体,非字符串数组。 */
 export interface ScEntry { id: string; desc: string; }
 /** 每个 CN 条目。 */
 export interface CnEntry { id: string; desc: string; }
 
-/** YAML frontmatter 结构化头(SC-2)。字段名 camelCase。 */
+/** YAML frontmatter 结构化头。字段名 camelCase。 */
 export interface DesignHeader {
   status: string;
   verdicts: Record<string, string | null>;
@@ -256,12 +255,12 @@ export interface DesignHeader {
   cn: CnEntry[];
 }
 
-/** SC-9:status 枚举闭集(6 态,全生命周期)。 */
+/** status 枚举闭集(6 态,全生命周期)。 */
 export const STATUS_VALUES = [
   "planning", "reviewed", "scenarios-ready", "implemented", "review-passed", "done"
 ] as const;
 
-/** SC-1:提取 markdown 的 YAML frontmatter(`--- … ---`)并解析为 DesignHeader。
+/** 提取 markdown 的 YAML frontmatter(`--- … ---`)并解析为 DesignHeader。
  *  无头 → null(gate 据此判 FAIL missing-header;header 强制,无 section 回退)。YAML 不可 parse → null(不抛)。 */
 export function parseDesignHeader(text: string): DesignHeader | null {
   const lines = text.split(/\r?\n/);
@@ -328,7 +327,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       sc: parseItems(raw["sc"] ?? ""),
       cn: parseItems(raw["cn"] ?? ""),
     };
-    // codex 回弹:status 必须属于闭集,否则 header 无效 → 退 legacy
+    // status 必须属于闭集,否则视为无头(返回 null,门禁据此判 FAIL)
     if (!(STATUS_VALUES as readonly string[]).includes(header.status)) {return null;}
     return header;
   } catch {
@@ -336,16 +335,16 @@ export function parseDesignHeader(text: string): DesignHeader | null {
   }
 }
 
-/** SC-5:Premises + Evidence Trail 从 SECTION_SET 移除(构建新 Set,ReadonlySet 不可变)。 */
+/** 从 SECTION_SET 移除 Premises + Evidence Trail(构建新 Set,ReadonlySet 不可变)。 */
 export const SECTION_SET_TRIMMED: ReadonlySet<string> = new Set(
   [...SECTION_SET].filter((s) => s !== "## Premises" && s !== "## Evidence Trail")
 );
 
 // ───────────────────────────────────────────────────────────────────────
-// Phase 2:YAML header 写入(各 skill 写头)
+// YAML header 写入(各 skill 写头)
 // ───────────────────────────────────────────────────────────────────────
 
-/** Phase 2 header 写入:允许 top-level 更新的字段名(防 typo/Bob 攻击)。 */
+/** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
 const ALLOWED_HEADER_KEYS = new Set(["status", "verdicts", "artifacts", "sc", "cn"]);
 
 /** 将 DesignHeader 序列化为 YAML frontmatter block(`---…---`)。 */
@@ -378,7 +377,7 @@ function serializeHeader(h: DesignHeader): string {
   return lines.join("\n");
 }
 
-/** Phase 2:向 markdown 文本的 YAML frontmatter 写入/更新字段。
+/** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
 export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "verdicts" | "artifacts">>): string {
@@ -394,7 +393,7 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
   if (patch.artifacts !== undefined) {Object.assign(header.artifacts, patch.artifacts);}
 
   const yaml = serializeHeader(header);
-  // 正文起点 = frontmatter 结束之后(I5 修复:旧实现用首个 ## 会吞掉标题 # Design: + 元信息)。
+  // 正文起点 = frontmatter 结束之后(不能用首个 ## 定位,否则会吞掉标题 # Design: 与元信息)。
   // 有头:取闭合 --- 之后;无头:保留整篇原文(标题/元信息/正文全留)。
   // 已知边界(codex 冷读,经判断接受):
   //  ① lines[0]==='---' 用结构判断而非语义——理论上正文首行是 markdown 横线会误判,

@@ -1,4 +1,4 @@
-// sf-header-set.ts — Phase 2:往 design doc 的 YAML frontmatter 写入字段。
+// sf-header-set.ts — 往 design doc 的 YAML frontmatter 写入字段。
 // 用法:bun sf-header-set.ts <field> <docPath> <value>
 //   field ∈ status | artifacts(JSON) | verdicts(JSON)
 //   status value 必须 ∈ STATUS_VALUES 闭集。

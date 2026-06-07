@@ -25,7 +25,7 @@ export function writeText(path: string, content: string): void {
   writeFileSync(real, content, "utf8");
 }
 
-/** 读 jsonl:缺/空 → [](F1);坏行跳过 + warn 到 stderr(SC-10)。 */
+/** 读 jsonl:文件缺/空 → [];坏行跳过 + warn 到 stderr。 */
 export function readJsonl(path: string): unknown[] {
   const { records, warnings } = parseJsonlLines(readText(path));
   for (const w of warnings) {console.warn(`[store] ${path}: ${w}`);}

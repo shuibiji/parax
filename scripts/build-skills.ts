@@ -3,7 +3,7 @@
 // 解析每个 skills/<name>/SKILL.md.tmpl 的占位符 → 写出 SKILL.md。两级组合:
 //   Level A: {{PREAMBLE}}(按 frontmatter preamble-tier 分层组合)+ 几个 body 占位符。
 //   Level B: preamble 内的分层片段(此处集中定义,不在各 tmpl 重复)。
-// 同时做 SC-6 对账(routing roster vs on-disk skills)。
+// 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reconcileRouting } from "../lib/routing.ts";
@@ -57,7 +57,7 @@ export function renderTemplate(tmpl: string): string {
 
 function main(): void {
   const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
-  // SC-6 对账
+  // 名册对账
   const recon = reconcileRouting(dirs.map((d) => d.name));
   if (!recon.ok) {
     console.error(`SC-6 FAIL: missing=${recon.missing} extra=${recon.extra}`);

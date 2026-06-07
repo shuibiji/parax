@@ -1,5 +1,5 @@
 // bin.test.ts — P1 bin 命令层测试(SC-1/2/3/4/7/8)。
-// 每个命令用 Bun.spawn 真起进程,断退出码 + stdout(对标场景 S2.2/S3.1-3/S4.1-2)。
+// 每个命令用 Bun.spawn 真起进程,断退出码 + stdout。
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

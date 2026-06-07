@@ -1,4 +1,4 @@
-// read.ts — bin 层共用文件读取(P1 review MEDIUM 修复)。
+// read.ts — bin 层共用的文件读取助手。
 // 把 readFileSync 的 ENOENT 等错误从「未捕获栈 + exit 1」收敛为「stderr 清晰报错 + exit 2」,
 // 与门禁 FAIL(exit 1)区分开——消费方就能分辨「路径/IO 错(2)」与「门禁未过(1)」。
 import { readFileSync } from "node:fs";

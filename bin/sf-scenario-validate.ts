@@ -1,4 +1,4 @@
-// sf-scenario-validate.ts — bin 命令(P2):校验场景结构(SC-2/4,门禁式)。
+// sf-scenario-validate.ts — 校验场景文件结构(门禁式:结构不合格即非零退出)。
 // 用法:bun sf-scenario-validate.ts <scenariosPath>
 // 消费方契约:stdout = {ok, errors[]} JSON;任一块结构非法 → exit 1,否则 exit 0;路径读不了 → exit 2。
 // 场景结构逻辑内联(单消费者);共享单一正则走 lib/contracts.ts。

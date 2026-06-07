@@ -1,5 +1,5 @@
-// schema-header.test.ts — GAP schema 重构 Phase 1:parseDesignHeader + DesignHeader(SC-1/2/3/4/5/9/10)
-// + codex 回弹回归(#1 verdict/exit 一致,#2 逐字段 fallback,#3 status 闭集校验)
+// schema-header.test.ts — parseDesignHeader + DesignHeader 解析。
+// 含回归:verdict/exit 一致、逐字段 fallback、status 闭集校验。
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,7 +94,7 @@ describe("STATUS_VALUES (SC-9)", () => {
   });
 });
 
-// ── SC-3: buildContext 读头判 status;无头 → FAIL(header 强制,已退役 section 回退) ──
+// ── buildContext 读头判 status;无头 → FAIL(header 强制) ──
 describe("buildContext with header (SC-3)", () => {
   test("有头 → 读 status(PASS)", () => {
     const ctx = buildContext("implement", WITH_HEAD, false);
@@ -117,7 +117,7 @@ describe("SECTION_SET (SC-5)", () => {
   });
 });
 
-// ── codex 回弹 #1:verdict/exit 一致性 ──
+// ── verdict/exit 一致性 ──
 describe("codex fix #1: verdict/exit consistent", () => {
   const HEADER_PASS_NO_SEC = `---
 status: implemented
@@ -139,7 +139,7 @@ x
   });
 });
 
-// ── codex 回弹 #3:非法 status→null ──
+// ── 非法 status → null ──
 describe("codex fix #3: invalid status rejected", () => {
   test("status 不在闭集 → parseDesignHeader 返回 null", () => {
     const h = parseDesignHeader(`---

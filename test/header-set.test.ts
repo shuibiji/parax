@@ -1,4 +1,4 @@
-// header-set.test.ts — Phase 2:upsertYamlHeader + sf-header-set bin 命令
+// header-set.test.ts — upsertYamlHeader + sf-header-set bin 命令
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +88,7 @@ describe("sf-header-set command", () => {
   });
 });
 
-// ── I5 回弹:upsertYamlHeader 不得吞标题/元信息(plan 写的 doc 形如 标题+元信息+## 段) ──
+// ── upsertYamlHeader 不得吞标题/元信息(plan 写的 doc 形如 标题+元信息+## 段) ──
 describe("I5: upsertYamlHeader preserves title + metadata", () => {
   const FRESH_DOC = `# Design: my title
 **Author:** wjq  **Type:** refactor

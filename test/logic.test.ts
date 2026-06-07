@@ -1,5 +1,5 @@
 // I5 scenario/traceability + I6 tasks 测试。
-// (I4 门禁判据已收敛进 header 模式,见 test/gate-convergence.test.ts;旧 section-gate 函数已退役。)
+// (门禁判据已收敛进 header 模式,见 test/gate-convergence.test.ts。)
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
