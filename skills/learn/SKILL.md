@@ -28,7 +28,7 @@ step) writes it; this reads/maintains it.
 ## Step 1 — Parse mode (default browse)
 browse / search / stats / export / prune.
 
-## Step 2 — Dispatch (`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts <sub> <slug> [arg]`; file missing = empty, F1)
+## Step 2 — Dispatch (`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts <sub> <slug> [arg]`; file missing = empty, F1)
 - search `<slug> <query>` → JSON (query + type filter + effective confidence + limit)
 - stats `<slug>` → JSON: count, by-type distribution, confidence overview
 - export `<slug>` → markdown digest on stdout

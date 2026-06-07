@@ -22,8 +22,8 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
   implement: ["sf-phase-gate", "sf-header-set"],
   review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
-  reflect: ["sf-phase-gate", "sf-learnings"],
-  learn: ["sf-learnings"],
+  reflect: ["sf-phase-gate", "sf-learnings-log"],
+  learn: ["sf-learnings-search"],
 };
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。

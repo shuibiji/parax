@@ -10,7 +10,8 @@ import { appendJsonl } from "../lib/file-helpers.ts";
 
 /** 读 jsonl 文件 → 解析后的对象数组(测试侧自给的小工具)。 */
 const readLines = (f: string): any[] => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learnings.ts";
+import { logLearning, type Learning } from "../bin/sf-learnings-log.ts";
+import { loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings } from "../bin/sf-learnings-search.ts";
 
 let dir: string;
 beforeEach(() => {

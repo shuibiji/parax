@@ -33,7 +33,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`lib/store.ts`; none → stop, prompt `/plan`).
@@ -80,4 +80,4 @@ After the user approves, stamp the plan verdict (provenance; status:reviewed was
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
 Closes to: implement (gate reads header + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

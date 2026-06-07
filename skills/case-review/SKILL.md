@@ -32,7 +32,7 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Consume the already-reviewed SCs, write Gherkin, then challenge what you wrote.
 Always BDD. Dispatched = dual-voice validation + buckets; standalone = single voice, ask each.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write half-broken scenarios
 Build scenarios, then validate structure with
@@ -65,4 +65,4 @@ After scenarios written, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-
 
 Closes to: implement (gate reads scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

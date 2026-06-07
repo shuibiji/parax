@@ -1,4 +1,5 @@
-// sf-learnings.ts — learnings 查询/维护(learn skill 读侧 + reflect 写侧)。
+// sf-learnings-search.ts — 经验检索/统计/导出/清理(读侧)。
+// 用法:bun sf-learnings-search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 用法:bun sf-learnings.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/file-helpers.ts。
@@ -31,23 +32,6 @@ export interface Learning {
 }
 
 /** 校验一条 learning(非法 → 抛,挡住污染库)。 */
-function validate(rec: Omit<Learning, "ts">): void {
-  if (!LEARNING_TYPES.includes(rec.type)) {throw new RangeError(`learning: illegal type "${rec.type}"`);}
-  if (!/^[a-z0-9_-]+$/.test(rec.key)) {throw new RangeError(`learning: key must be kebab-case: "${rec.key}"`);}
-  if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10)
-    {throw new RangeError(`learning: confidence must be int 1-10, got ${rec.confidence}`);}
-  if (!rec.insight || rec.insight.trim().length === 0) {throw new RangeError("learning: insight required");}
-  if (rec.source && !LEARNING_SOURCES.includes(rec.source)) {throw new RangeError(`learning: illegal source "${rec.source}"`);}
-}
-
-/** 记一条经验(闸1 写入端):校验 + 盖 ts + 追加。 */
-export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
-  validate(rec);
-  const ts = new Date().toISOString().slice(0, 10);
-  appendJsonl(file, { ...rec, ts });
-}
-
-/** 闸1 去重:同 key+type 只留最新(按 ts;ts 同则后写胜)。 */
 export function loadLearnings(file: string): Learning[] {
   const recs = readJsonl(file) as Learning[];
   const byKey = new Map<string, Learning>();
@@ -140,12 +124,6 @@ function main(): void {
   const slug = process.argv[3] ?? "";
   const file = learningsPath(slug);
   switch (sub) {
-    case "log": {
-      // 写侧:logLearning 内部校验,非法 type/key/confidence → 抛错 → 非零退出。
-      const rec = JSON.parse(process.argv[4] ?? "{}") as Omit<Learning, "ts">;
-      logLearning(file, rec);
-      return;
-    }
     case "search": {
       const query = process.argv[4] ?? "";
       process.stdout.write(JSON.stringify(searchLearnings(file, { query })));
