@@ -1,6 +1,5 @@
-// routing.ts — 流水线 phase→skill 名映射 + 全局路由块(SC-6/SC-12)。
+// routing.ts — phase→skill 名映射(routingBlock 渲染全局路由块)+ 名册对账(reconcileRouting)。
 // routing.ts 拥有 phase→skill 名映射(SC-6);frontmatter 只管 discovery。
-// 回退边(review→implement / review→autoplan / autoplan 重跑 / case-review SC回退)+ 前向 DAG 见 SC-15。
 
 /** 用户面 7 阶段 → 非前缀 skill 名(SC-12)。phase "case" 对应 skill "case-review"。 */
 export const PHASE_SKILL: Record<string, string> = {
@@ -13,11 +12,6 @@ export const PHASE_SKILL: Record<string, string> = {
   learn: "learn",
 };
 
-/** phase → skill 名(SC-6)。 */
-export function phaseToSkill(phase: string): string | undefined {
-  return PHASE_SKILL[phase];
-}
-
 /** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与 on-disk frontmatter(SC-6)。 */
 export const SKILL_ROSTER = [
   // 8 pipeline
@@ -25,36 +19,6 @@ export const SKILL_ROSTER = [
   // 7 auxiliary
   "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
-
-/** 前向流水线边 + 门禁谓词 + code 条件(SC-15)。 */
-export interface PipelineEdge {
-  from: string;
-  to: string;
-  gate: string;
-  when: "always" | "code" | "noncode";
-}
-export const PIPELINE: PipelineEdge[] = [
-  { from: "plan", to: "autoplan", gate: "design-doc-exists", when: "always" },
-  { from: "autoplan", to: "implement", gate: "implement", when: "code" },
-  { from: "autoplan", to: "reflect", gate: "reflect", when: "noncode" },
-  { from: "implement", to: "review", gate: "review", when: "always" },
-  { from: "review", to: "reflect", gate: "reflect", when: "always" },
-];
-
-/** autoplan 派发图(plan-review 恒;tech-review/case-review 仅 code)。 */
-export const DISPATCH: Record<string, { skill: string; when: "always" | "code" }[]> = {
-  autoplan: [
-    { skill: "plan-review", when: "always" },
-    { skill: "tech-review", when: "code" },
-    { skill: "case-review", when: "code" },
-  ],
-};
-
-/** 有界回退边(SC-15):每条都有硬上限 + 用户出口,无无限环。 */
-export const BACKWARD_EDGES = [
-  { from: "review", to: "implement", reason: "review-fix tasks (bounded ≤3)" },
-  { from: "review", to: "autoplan", reason: "option C: change SC/scope (backbone)" },
-];
 
 /** SC-6 对账:routing 名册 vs on-disk frontmatter skill 集是否一致。 */
 export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: string[]; extra: string[] } {

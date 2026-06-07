@@ -4,7 +4,7 @@
 //   非法 JSON / 未知 event → stderr 报错 + exit 1(不写半条脏数据)。
 // timeline schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
 import { timelinePath } from "../lib/paths.ts";
-import { appendJsonl, readJsonl } from "../lib/store.ts";
+import { appendJsonl } from "../lib/store.ts";
 
 export interface GateEvent {
   ts: string;
@@ -25,11 +25,6 @@ export type TimelineRecord = GateEvent | ReviewAudit;
 /** 追加一条 timeline 记录(gate-event 或 review-audit)。 */
 export function appendTimeline(file: string, rec: TimelineRecord): void {
   appendJsonl(file, rec);
-}
-
-/** 读全部 timeline 记录。 */
-export function readTimeline(file: string): TimelineRecord[] {
-  return readJsonl(file) as TimelineRecord[];
 }
 
 /** 合法 event 白名单(判别联合的 tag)。 */

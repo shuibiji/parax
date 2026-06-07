@@ -3,7 +3,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
-import { expandTilde, readText, writeText, readJsonl, appendJsonl, upsertSection } from "../lib/store.ts";
+import { expandTilde, readText, writeText, readJsonl, appendJsonl } from "../lib/store.ts";
 import { slugify } from "../bin/sf-slug.ts";
 
 let dir: string;
@@ -42,23 +42,11 @@ describe("store.appendJsonl roundtrip", () => {
   });
 });
 
-describe("store text + upsertSection", () => {
+describe("store text", () => {
   test("writeText then readText roundtrip", () => {
     const p = join(dir, "d.md");
     writeText(p, "# Doc\n");
     expect(readText(p)).toBe("# Doc\n");
-  });
-  test("upsertSection appends when header absent", () => {
-    const out = upsertSection("# Doc\n\n## A\nbody\n", "## B", "new b");
-    expect(out).toContain("## B\nnew b");
-    expect(out).toContain("## A\nbody");
-  });
-  test("upsertSection replaces body when header present (no duplicate header)", () => {
-    const out = upsertSection("## A\nold\n\n## C\nc\n", "## A", "fresh");
-    expect(out).toContain("## A\nfresh");
-    expect(out).not.toContain("old");
-    expect((out.match(/^## A$/gm) ?? []).length).toBe(1);
-    expect(out).toContain("## C\nc"); // 不动其它段
   });
 });
 

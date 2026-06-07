@@ -1,6 +1,6 @@
 // I9 routing(DAG/roster/reconcile)+ I10 cli/sf-hook 测试。
 import { describe, expect, test } from "bun:test";
-import { SKILL_ROSTER, PIPELINE, DISPATCH, BACKWARD_EDGES, reconcileRouting } from "../lib/routing.ts";
+import { SKILL_ROSTER, reconcileRouting } from "../lib/routing.ts";
 import { verdictToExit } from "../bin/sf-gate.ts";
 import { freezeDecision, carefulDecision } from "../bin/sf-hook.ts";
 
@@ -10,21 +10,6 @@ describe("I9 routing", () => {
     expect(SKILL_ROSTER).toHaveLength(15);
     expect(SKILL_ROSTER).toContain("case-review");
     expect(SKILL_ROSTER).not.toContain("case");
-  });
-  test("pipeline: code path autoplan→implement; noncode autoplan→reflect", () => {
-    expect(PIPELINE.find((e) => e.from === "autoplan" && e.when === "code")!.to).toBe("implement");
-    expect(PIPELINE.find((e) => e.from === "autoplan" && e.when === "noncode")!.to).toBe("reflect");
-  });
-  test("dispatch: tech-review/case-review only when code", () => {
-    const d = DISPATCH.autoplan!;
-    expect(d.find((x) => x.skill === "plan-review")!.when).toBe("always");
-    expect(d.find((x) => x.skill === "tech-review")!.when).toBe("code");
-    expect(d.find((x) => x.skill === "case-review")!.when).toBe("code");
-  });
-  test("backward edges declared (review→implement, review→autoplan)", () => {
-    expect(BACKWARD_EDGES.map((e) => `${e.from}->${e.to}`)).toEqual(
-      expect.arrayContaining(["review->implement", "review->autoplan"]),
-    );
   });
   test("reconcile: identical → ok; missing/extra reported", () => {
     expect(reconcileRouting([...SKILL_ROSTER]).ok).toBe(true);

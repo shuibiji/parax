@@ -83,4 +83,13 @@ describe("I6 tasks", () => {
     expect(out).toHaveLength(2);
     expect(out.find((t) => t.id === "T1")!.title).toBe("from-fix");
   });
+  test("aggregateFromFiles: 非法 phase 的记录被丢弃,合法/无 phase 的保留(isValidPhase 接入)", () => {
+    const f = join(dir, "tasks-mixed-1.jsonl");
+    appendJsonl(f, { id: "T1", phase: "review-fix", title: "valid" }); // 合法 phase → 留
+    appendJsonl(f, { id: "T2", phase: "bogus", title: "bad" });        // 非法字符串 phase → 丢
+    appendJsonl(f, { id: "T3", title: "no-phase" });                   // 无 phase → 留
+    appendJsonl(f, { id: "T4", phase: 123, title: "nonstring" });      // 非字符串 phase → 丢
+    const out = aggregateFromFiles([f]);
+    expect(out.map((t) => t.id).sort()).toEqual(["T1", "T3"]);
+  });
 });

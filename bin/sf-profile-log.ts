@@ -3,7 +3,7 @@
 // 消费方契约:JSON 解析成功 → 追加到 projects/{slug}/profile.jsonl(exit 0);非法 JSON → stderr + exit 1。
 // profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
 import { profilePath } from "../lib/paths.ts";
-import { appendJsonl, readJsonl } from "../lib/store.ts";
+import { appendJsonl } from "../lib/store.ts";
 
 export interface ProfileRecord {
   date: string;
@@ -18,11 +18,6 @@ export interface ProfileRecord {
 /** 追加一条 profile 记录(file = 已解析的 profilePath)。 */
 export function appendProfile(file: string, rec: ProfileRecord): void {
   appendJsonl(file, rec);
-}
-
-/** 读全部 profile 记录(缺/坏行由 store 兜底)。 */
-export function readProfiles(file: string): ProfileRecord[] {
-  return readJsonl(file) as ProfileRecord[];
 }
 
 function main(): void {

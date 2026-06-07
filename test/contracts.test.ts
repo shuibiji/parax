@@ -7,10 +7,7 @@ import {
   tracesCoverage,
   parseJsonlLines,
   GATE_VERDICTS,
-  gateVerdict,
-  hasSection,
   SECTION_SET,
-  REQUIRED_SECTIONS,
   TASK_PHASES,
   dedupTasks,
   failPrompt,
@@ -103,12 +100,6 @@ describe("SC-10 parseJsonlLines", () => {
 
 // ── SC-9 gate verdict enum ──────────────────────────────────────────────
 describe("SC-9 gate verdict", () => {
-  test("S9.1 prereq present → PASS", () => {
-    expect(gateVerdict(hasSection("...\n## Implementation Notes\n...", "## Implementation Notes"))).toBe("PASS");
-  });
-  test("S9.2 missing prereq → FAIL", () => {
-    expect(gateVerdict(hasSection("no notes here", "## Implementation Notes"))).toBe("FAIL");
-  });
   test("S9.3 verdict set is exactly {PASS, FAIL}", () => {
     expect([...GATE_VERDICTS].sort()).toEqual(["FAIL", "PASS"]);
   });
@@ -122,11 +113,6 @@ describe("SC-14 failPrompt", () => {
 
 // ── SC-1 section set + required matrix ──────────────────────────────────
 describe("SC-1 sections", () => {
-  test("S1.1 implement gate required sections", () => {
-    expect(REQUIRED_SECTIONS.implement).toEqual(
-      expect.arrayContaining(["## Approach Assessment", "## Scenarios"]),
-    );
-  });
   test("S1.2 Review Audit Trail not in set", () => expect(SECTION_SET.has("## Review Audit Trail")).toBe(false));
   test("S1.3 Decision Audit Trail in set", () => expect(SECTION_SET.has("## Decision Audit Trail")).toBe(true));
 });

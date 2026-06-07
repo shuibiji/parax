@@ -4,7 +4,6 @@ import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/safety.ts";
 import { parseRefs } from "../lib/contracts.ts";
 import { effectiveConfidence, type Learning } from "../bin/sf-learnings.ts";
-import { upsertSection } from "../lib/store.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
   test("sibling dir with shared prefix is DENIED (/p/src vs /p/src-evil)", () => {
@@ -53,12 +52,6 @@ describe("review-fix LOW: effectiveConfidence guards invalid/future ts", () => {
   });
 });
 
-describe("review-fix LOW: upsertSection no leading blank on empty doc", () => {
-  test("empty doc → no leading newline", () => {
-    expect(upsertSection("", "## A", "body")).toBe("## A\nbody\n");
-  });
-});
-
 describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
   test("diffNameOnly with bogus base → [] (degraded, no dirty fallback)", async () => {
     const { diffNameOnly } = await import("../lib/git.ts");
@@ -74,19 +67,6 @@ describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
 })
 
 describe("skill-review drift fixes: engine backs the skills", () => {
-  test("store.remove deletes file, idempotent on missing", async () => {
-    const { writeText, remove, readText } = await import("../lib/store.ts");
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = mkdtempSync(join(tmpdir(), "sf-rm-"));
-    const p = join(dir, "freeze-dir.txt");
-    writeText(p, "/x");
-    remove(p);
-    expect(readText(p)).toBe("");
-    remove(p); // no throw on missing
-    rmSync(dir, { recursive: true, force: true });
-  });
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
     const { statsLearnings, exportMarkdown } = await import("../bin/sf-learnings.ts");
     const { appendJsonl } = await import("../lib/store.ts");

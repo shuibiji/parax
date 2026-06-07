@@ -1,12 +1,15 @@
 // I2 git + I3 records(profile/timeline/learnings 四道闸)测试。
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isGitRepo, currentBranch, diffNameOnly } from "../lib/git.ts";
-import { appendProfile, readProfiles } from "../bin/sf-profile-log.ts";
-import { appendTimeline, readTimeline } from "../bin/sf-timeline-log.ts";
+import { diffNameOnly } from "../lib/git.ts";
+import { appendProfile } from "../bin/sf-profile-log.ts";
+import { appendTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl } from "../lib/store.ts";
+
+/** 读 jsonl 文件 → 解析后的对象数组(替代已退役的 readProfiles/readTimeline,测试侧自给)。 */
+const readLines = (f: string): any[] => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 import { logLearning, loadLearnings, effectiveConfidence, searchLearnings, pruneLearnings, type Learning } from "../bin/sf-learnings.ts";
 
 let dir: string;
@@ -19,32 +22,29 @@ afterEach(() => {
 
 // ── I2 git (D2 graceful degrade) ────────────────────────────────────────
 describe("I2 git", () => {
-  test("repo root is a git repo", () => expect(isGitRepo(process.cwd())).toBe(true));
-  test("temp dir is not a git repo → false (no throw)", () => expect(isGitRepo(dir)).toBe(false));
-  test("currentBranch in non-git → 'unknown'", () => expect(currentBranch(dir)).toBe("unknown"));
   test("diffNameOnly in non-git → [] (degrade)", () => expect(diffNameOnly("main", dir)).toEqual([]));
 });
 
 // ── I3 profile ──────────────────────────────────────────────────────────
 describe("I3 profile", () => {
-  test("append then read roundtrip", () => {
+  test("appendProfile writes a parseable jsonl record", () => {
     const f = join(dir, "profile.jsonl");
     appendProfile(f, { date: "2026-06-05", project_slug: "x", session_count: 1, topic: "t", design_doc: "d.md", type: "new", challenged: true });
-    const r = readProfiles(f);
+    const r = readLines(f);
     expect(r).toHaveLength(1);
-    expect(r[0]!.type).toBe("new");
+    expect(r[0].type).toBe("new");
   });
 });
 
 // ── I3 timeline (discriminated union) ───────────────────────────────────
 describe("I3 timeline", () => {
-  test("gate-event + review-audit roundtrip", () => {
+  test("appendTimeline writes gate-event + review-audit", () => {
     const f = join(dir, "timeline.jsonl");
     appendTimeline(f, { ts: "2026-06-05T00:00:00Z", event: "gate-event", branch: "main", decisions: "d", remaining: "r" });
     appendTimeline(f, { ts: "2026-06-05T00:01:00Z", event: "review-audit", skill: "review", phase: "code-review", mode: "pipeline" });
-    const r = readTimeline(f);
+    const r = readLines(f);
     expect(r).toHaveLength(2);
-    expect(r[1]!.event).toBe("review-audit");
+    expect(r[1].event).toBe("review-audit");
   });
 });
 

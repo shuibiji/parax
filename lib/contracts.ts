@@ -147,13 +147,8 @@ export function parseJsonlLines(content: string): { records: unknown[]; warnings
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
 
-/** 前置就绪 → PASS,缺失 → FAIL。门禁只回这两个值。 */
-export function gateVerdict(prereqPresent: boolean): GateVerdict {
-  return prereqPresent ? "PASS" : "FAIL";
-}
-
 // ───────────────────────────────────────────────────────────────────────
-// SC-1 段名集 + 每门禁必填段矩阵
+// SC-1 段名集
 // ───────────────────────────────────────────────────────────────────────
 
 /** 设计文档全部合法段名(含 Decision Audit Trail;不含已删的 Review Audit Trail)。 */
@@ -176,15 +171,6 @@ export const SECTION_SET: ReadonlySet<string> = new Set([
   "## Code Review",
   "## Retrospective",
 ]);
-
-/** 各门禁解锁所需的段(SC-1 必填矩阵;reflect 条件门禁分代码/非代码)。 */
-export const REQUIRED_SECTIONS: Record<string, string[]> = {
-  "case-review": ["## Approach Assessment"],
-  implement: ["## Approach Assessment", "## Scenarios"],
-  review: ["## Implementation Notes"],
-  "reflect-code": ["## Code Review"],
-  "reflect-noncode": ["## Approach Assessment"],
-};
 
 /** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
 export function hasSection(text: string, header: string): boolean {
@@ -215,7 +201,6 @@ export function presentSections(text: string): string[] {
 // ───────────────────────────────────────────────────────────────────────
 
 export const TASK_PHASES = ["tech-review", "autoplan", "review-fix"] as const;
-export type TaskPhase = (typeof TASK_PHASES)[number];
 
 export interface TaskRecord {
   id: string;
