@@ -51,7 +51,7 @@ doc present, proceed; exit 1 = FAIL, show prompt; exit 2 = unreadable path). The
 scenarios whose SC changed, found via Traces). These are skill modes, not gate verdicts.
 
 ## Step 2 — Generate (BDD)
-Read each SC-N and the design `type` from the YAML header. For `type=new|change`, write behavior scenarios: `### title` + Given/When/Then + Traces row `| Traces | SC-1 | CN-1 |`. For `type=refactor`, write characterization/invariant scenarios that pin preserved behavior and verification targets; do not invent new behavior.
+Read each SC-N and the design `type` from the YAML header. For `type=new|change`, write behavior scenarios: `### title` + Given/When/Then + Traces row `| Traces | SC-1 | CN-1 |`. For `type=change|refactor`, use /codegraph to explore the existing code structure as context for scenarios (degrade to Read/grep when unavailable). For `type=refactor`, write characterization/invariant scenarios that pin preserved behavior and verification targets; do not invent new behavior.
 Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts scenarios <datetime> <pid> <user> <branch>`, write `*-scenarios.md`
 + a `## Scenarios` pointer in the design doc.
 

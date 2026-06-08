@@ -39,8 +39,8 @@ Need a design doc. Sub-type (frontend/backend/script) from
 patterns, deterministic) — not LLM.
 
 ## Step 2 — Review sections (each → assessment + Concern)
-- S1 architecture
-- S2 code quality
+- S1 architecture — use /codegraph for coupling facts (callers/callees/impact) when available; degrade to Read/grep
+- S2 code quality — use /codegraph for structure facts when available
 - S3 security
 - S4 test strategy — **if existing behavior changes and is not covered, a regression test
   is MANDATORY (no AskUserQuestion override).**

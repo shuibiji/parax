@@ -49,7 +49,7 @@ continue it as baseline (new doc supersedes) or start fresh.
 - Bare `/plan` (no args) → ask "what do you want to build"; with args → skip.
 - Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
 - Detect design type: `new` (new capability), `change` (user-visible behavior/rule changes), or `refactor` (behavior-preserving structure work). If mixed or ambiguous, ask the user; every new design doc must end with one valid type.
-- Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only.
+- Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only. When code-scanning, use /codegraph for code structure facts when available (degrade to Read/grep when unavailable).
 - Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` keyword pre-detect → `{code,...}`. This is the `track` signal: confident → use it; ambiguous → ask the user code vs non-code. Render a direction verdict: viable / adjust / problematic.
 - Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
 

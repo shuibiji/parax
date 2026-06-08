@@ -50,6 +50,7 @@ Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Read `type`
 ## Step 3 — Implement per minimal unit (loop)
 Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks
 (non-overlapping `files[]`; use `sf-diff-scope` for change-area, `sf-tasks-aggregate` for the task list) → parallel sub-agents.
+For `type=change|refactor`, use /codegraph to explore existing code structure before making changes (degrade to Read/grep when unavailable).
 Per task:
 1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id). For `track=non-code`, pair task ↔ SC ↔ the deliverable section it satisfies (there are no scenarios).
 2. `track=code`, `type=new|change`: RED — translate the scenario's Given/When/Then into a failing test (review-fix task →

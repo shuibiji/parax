@@ -40,7 +40,7 @@ Need a design doc. Standalone: self-check it exists and the plan sections are wr
 Ask the review scope: full or incremental.
 
 ## Step 3 — Decision checklist (each item → a Concern or pass)
-- D0 existing-code leverage (avoid reinventing)
+- D0 existing-code leverage (avoid reinventing) — use /codegraph to check for duplicates; degrade to Read/grep when unavailable
 - D0-bis approach re-validation (does the direction still hold)
 - D1 error-path coverage
 - D2 edges / boundaries

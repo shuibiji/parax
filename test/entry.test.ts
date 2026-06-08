@@ -6,10 +6,11 @@ import { freezeDecision, carefulDecision } from "../bin/sf-hook.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
-  test("roster has 16 skills incl case-review (not bare case) + health", () => {
-    expect(SKILL_ROSTER).toHaveLength(16);
+  test("roster has 17 skills incl case-review + health + codegraph", () => {
+    expect(SKILL_ROSTER).toHaveLength(17);
     expect(SKILL_ROSTER).toContain("case-review");
     expect(SKILL_ROSTER).toContain("health");
+    expect(SKILL_ROSTER).toContain("codegraph");
     expect(SKILL_ROSTER).not.toContain("case");
   });
   test("reconcile: identical → ok; missing/extra reported", () => {
