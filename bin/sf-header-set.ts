@@ -4,7 +4,7 @@
 //   status value 必须 ∈ STATUS_VALUES 闭集;type/sourceMode 也必须属于各自闭集。
 // 消费方契约:exit 0 = 写入成功;exit 1 = 非法字段/值;exit 2 = 路径读不了。
 import { readFileSync, writeFileSync } from "node:fs";
-import { upsertYamlHeader, STATUS_VALUES, DESIGN_TYPES, SOURCE_MODES } from "../lib/design-header.ts";
+import { upsertYamlHeader, STATUS_VALUES, DESIGN_TYPES, TRACK_VALUES, SOURCE_MODES } from "../lib/design-header.ts";
 
 function main(): void {
   const field = process.argv[2] ?? "";
@@ -36,6 +36,14 @@ function main(): void {
       patch = { type: value };
       break;
     }
+    case "track": {
+      if (!(TRACK_VALUES as readonly string[]).includes(value)) {
+        process.stderr.write(`sf-header-set: illegal track "${value}" (allowed: ${TRACK_VALUES.join("|")})\n`);
+        process.exit(1);
+      }
+      patch = { track: value };
+      break;
+    }
     case "sourceMode": {
       if (!(SOURCE_MODES as readonly string[]).includes(value)) {
         process.stderr.write(`sf-header-set: illegal sourceMode "${value}" (allowed: ${SOURCE_MODES.join("|")})\n`);
@@ -59,7 +67,7 @@ function main(): void {
       break;
     }
     default:
-      process.stderr.write(`sf-header-set: unknown field "${field}" (status|type|supersedes|sourceMode|artifacts|verdicts)\n`);
+      process.stderr.write(`sf-header-set: unknown field "${field}" (status|type|track|supersedes|sourceMode|artifacts|verdicts)\n`);
       process.exit(1);
   }
 

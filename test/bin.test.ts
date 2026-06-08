@@ -73,6 +73,18 @@ describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
     const { code } = await run("sf-phase-gate.ts", ["implement", headless, "--code"]);
     expect(code).toBe(1);
   });
+
+  // track 驱动 code-ness:非代码文档无需 --code、无需场景即可过 implement 门禁
+  const nonCode = join(dir, "noncode.md");
+  writeFileSync(nonCode, "---\nstatus: reviewed\ntype: new\ntrack: non-code\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  test("implement track=non-code, status=reviewed, 无 --code → exit 0(非代码不需场景)", async () => {
+    const { code } = await run("sf-phase-gate.ts", ["implement", nonCode]);
+    expect(code).toBe(0);
+  });
+  test("implement track=non-code 但 --code override → exit 1(强制代码路径需场景)", async () => {
+    const { code } = await run("sf-phase-gate.ts", ["implement", nonCode, "--code"]);
+    expect(code).toBe(1);
+  });
 });
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────

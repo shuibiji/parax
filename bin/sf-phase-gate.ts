@@ -7,7 +7,7 @@
 //     读不了文档时 stdout 吐 {"verdict":"ERROR","error":{"code":"doc-unreadable"}}。
 import { type GateVerdict, presentSections } from "../lib/sections.ts";
 import { failPrompt, type FailReason } from "../lib/gate-contract.ts";
-import { parseDesignHeader, STATUS_VALUES, type DesignHeader } from "../lib/design-header.ts";
+import { parseDesignHeader, deriveCode, STATUS_VALUES, type DesignHeader } from "../lib/design-header.ts";
 import { readFileSync } from "node:fs";
 
 export interface GateResult {
@@ -162,7 +162,7 @@ export function buildContext(phase: string, doc: string, code: boolean): GateCon
 function main(): void {
   const phase = process.argv[2] ?? "";
   const docPath = process.argv[3] ?? "";
-  const code = process.argv.includes("--code");
+  const codeFlag = process.argv.includes("--code");
   const json = process.argv.includes("--json");
 
   // 读文档失败 → exit 2。带 --json 时错误也吐 JSON,否则走 stderr。
@@ -177,6 +177,9 @@ function main(): void {
     }
     process.exit(2);
   }
+
+  // code-ness 单源:头里的 track 为权威,--code 为显式 override,缺省 fail-safe 取 code。
+  const code = deriveCode(parseDesignHeader(doc), codeFlag);
 
   const { result } = resolveGate(phase, doc, code); // 与 --json 路径同一判据
   if (json) {

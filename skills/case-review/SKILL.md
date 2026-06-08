@@ -30,7 +30,8 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 <!-- /PREAMBLE -->
 
 Consume the already-reviewed SCs, write Gherkin, then challenge what you wrote.
-Always BDD. Dispatched = dual-voice validation + buckets; standalone = single voice, ask each.
+BDD for code work (`track=code`); **`track=non-code` has no scenarios phase** — the plan
+SCs stand as the acceptance criteria. Dispatched = dual-voice validation + buckets; standalone = single voice, ask each.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -42,7 +43,9 @@ before committing the file. Fixes overwrite the target `### block` in place; nev
 corrected block leaving the wrong one.
 
 ## Step 1 — Gate (I1: no FAIL on existing scenarios)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <designDoc>` (exit 0 = reviewed
+First read `track` from the YAML header. **If `track=non-code`: explain that non-code work has
+no scenarios phase (plan SCs are the acceptance criteria) and exit gracefully — no error, no
+write.** Otherwise run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <designDoc>` (exit 0 = reviewed
 doc present, proceed; exit 1 = FAIL, show prompt; exit 2 = unreadable path). Then branch on
 `## Scenarios`: absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
 scenarios whose SC changed, found via Traces). These are skill modes, not gate verdicts.

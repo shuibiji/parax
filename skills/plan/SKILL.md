@@ -50,7 +50,7 @@ continue it as baseline (new doc supersedes) or start fresh.
 - Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
 - Detect design type: `new` (new capability), `change` (user-visible behavior/rule changes), or `refactor` (behavior-preserving structure work). If mixed or ambiguous, ask the user; every new design doc must end with one valid type.
 - Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only.
-- Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
+- Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` keyword pre-detect → `{code,...}`. This is the `track` signal: confident → use it; ambiguous → ask the user code vs non-code. Render a direction verdict: viable / adjust / problematic.
 - Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
 
 ## Step 3 — Boil: how to do it (D-boil)
@@ -73,6 +73,7 @@ verification, and structural targets rather than invented new behavior.
 After writing, stamp the YAML header:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> planning`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <designDoc> <new|change|refactor>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <designDoc> <code|non-code>` (from the Step 2 signal; omit only if left to the gate's code default)
 Record provenance:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <profileJson>` and
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <gate-event json>`.

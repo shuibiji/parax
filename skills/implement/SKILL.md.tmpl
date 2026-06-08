@@ -21,8 +21,10 @@ preamble-tier: 3
 
 {{PREAMBLE}}
 
-Implement the verified design, always TDD. The whole design is the map; you build
-one task at a time. No methodology choice — TDD is fixed.
+Implement the verified design one task at a time; the whole design is the map.
+Methodology follows the header `track`: **code → TDD** (RED→GREEN→REFACTOR, fixed for
+code work); **non-code → no test cycle** — produce the deliverable and trace each SC to a
+section of it. Non-code traceability is LLM-judged, not script-verified.
 
 {{PRIOR_LEARNINGS}}
 
@@ -34,18 +36,19 @@ not be read, fix the path. Gate keys on the YAML header `status` (needs ≥revie
 needs ≥scenarios-ready). No header → FAIL (run /plan to regenerate).
 
 ## Step 2 — Load (whole design = map)
-Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Read the design `type` from the YAML header. Verify git presence
+Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Read `type` and `track` from the YAML header. Verify git presence
 (`lib/git.ts`; absent → graceful degrade, do not block).
 
 ## Step 3 — Implement per minimal unit (loop)
 Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks
 (non-overlapping `files[]`; use `sf-diff-scope` for change-area, `sf-tasks-aggregate` for the task list) → parallel sub-agents.
 Per task:
-1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id).
-2. For `type=new|change`: RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
+1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id). For `track=non-code`, pair task ↔ SC ↔ the deliverable section it satisfies (there are no scenarios).
+2. `track=code`, `type=new|change`: RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
    write a test that reproduces the bug = regression), then GREEN, then REFACTOR.
-3. For `type=refactor`: start from a passing baseline, add characterization tests only when the existing behavior is not pinned, then apply one small structural change and re-run verification before the next change. This is GREEN→REFACTOR→GREEN, not invented new behavior.
-4. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
+3. `track=code`, `type=refactor`: start from a passing baseline, add characterization tests only when the existing behavior is not pinned, then apply one small structural change and re-run verification before the next change. This is GREEN→REFACTOR→GREEN, not invented new behavior.
+4. `track=non-code`: write/revise the deliverable for this task, no test cycle; record which SC each section satisfies (LLM-judged, not script-verified).
+5. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
    on resume, skip rows already Completed.
 
 ## Step 4 — Write back

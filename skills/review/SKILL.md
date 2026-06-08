@@ -43,9 +43,10 @@ Find a design doc. **No design doc or explicit audit request → audit mode**: r
 `## Implementation Notes` + git diff (`lib/git.ts`, degrade if absent) + scenarios. In audit mode, resolve slug (`sf-slug.ts`) and read the newest `health-report-*.json` under `~/.strictest-father/projects/<slug>/` (pick by mtime; the filename pid is the producer's, not this process's), then read relevant code; if a design doc/scenarios can be found, use them as intent sources before judging code.
 
 ## Step 3 — Judge on two lines (sub-agents may parallelize)
-- **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-trace-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
-  scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
-- **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
+Read `track` from the header first; it gates Line A and dimension 3 below.
+- **Line A (by scenario/SC)**: for `track=code`, traceability via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-trace-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
+  scenario compliance (impl meets each Given/When/Then? — BDD); stray-change check. For `track=non-code`, there are no tests/scenarios: skip trace-coverage and scenario-compliance; instead judge SC coverage by reading (each SC ↔ a deliverable section), LLM-judged not script-verified; keep the stray-change check.
+- **Line B (by dimension)**: 1 quality · 2 security (critical pass) · 3 test quality (`track=code` only; skip for non-code) ·
   4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice).
   In audit mode, classify each finding: A mechanical-fix (behavior-preserving), B intent-change (route to /plan), or C observation (report only). If unsure, do not classify as A.
 

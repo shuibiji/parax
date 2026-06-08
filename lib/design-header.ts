@@ -14,6 +14,7 @@ export interface CnEntry { id: string; desc: string; }
 export interface DesignHeader {
   status: string;
   type: DesignType;
+  track?: Track;
   supersedes?: string;
   sourceMode?: SourceMode;
   verdicts: Record<string, string | null>;
@@ -29,6 +30,19 @@ export type DesignType = typeof DESIGN_TYPES[number];
 /** 需求来源闭集:计划内设计或现有代码审计触发。 */
 export const SOURCE_MODES = ["planned", "legacy"] as const;
 export type SourceMode = typeof SOURCE_MODES[number];
+
+/** 工作轨道闭集:代码型(测试可追溯)或非代码型(论文/文档,LLM 判)。可选,缺省按 code 处理。 */
+export const TRACK_VALUES = ["code", "non-code"] as const;
+export type Track = typeof TRACK_VALUES[number];
+
+/** 推导某文档是否走代码路径:--code 显式强制 > 头里的 track > 缺省 fail-safe 取更严的 code。
+ *  @param header 已解析的设计头(可为 null)
+ *  @param codeFlag CLI 是否传了 --code(显式 override) */
+export function deriveCode(header: DesignHeader | null, codeFlag: boolean): boolean {
+  if (codeFlag) {return true;}
+  if (header?.track) {return header.track === "code";}
+  return true;
+}
 
 /** status 枚举闭集(6 态,全生命周期)。 */
 export const STATUS_VALUES = [
@@ -98,6 +112,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
     const header = {
       status: (raw["status"] ?? "").trim(),
       type: (raw["type"] ?? "").trim() as DesignType,
+      track: raw["track"]?.trim() as Track | undefined,
       supersedes: raw["supersedes"]?.trim(),
       sourceMode: raw["sourceMode"]?.trim() as SourceMode | undefined,
       verdicts: parseMap(raw["verdicts"] ?? ""),
@@ -109,6 +124,8 @@ export function parseDesignHeader(text: string): DesignHeader | null {
     if (!(STATUS_VALUES as readonly string[]).includes(header.status)) {return null;}
     if (!(DESIGN_TYPES as readonly string[]).includes(header.type)) {return null;}
     if (header.sourceMode && !(SOURCE_MODES as readonly string[]).includes(header.sourceMode)) {return null;}
+    // track 可选;给了就必须在闭集内,越界视为坏头(返回 null)。
+    if (header.track && !(TRACK_VALUES as readonly string[]).includes(header.track)) {return null;}
     return header;
   } catch {
     return null;
@@ -122,7 +139,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 // ───────────────────────────────────────────────────────────────────────
 
 /** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
-const ALLOWED_HEADER_KEYS = new Set(["status", "type", "supersedes", "sourceMode", "verdicts", "artifacts", "sc", "cn"]);
+const ALLOWED_HEADER_KEYS = new Set(["status", "type", "track", "supersedes", "sourceMode", "verdicts", "artifacts", "sc", "cn"]);
 
 /** YAML 纯量值转义:换行先折叠为空格(轻量解析器只认单行),再按需双引号括起并转义 `"` `\`。 */
 function yamlValue(v: string): string {
@@ -138,6 +155,7 @@ function serializeHeader(h: DesignHeader): string {
   const lines = ["---"];
   lines.push(`status: ${h.status}`);
   lines.push(`type: ${h.type}`);
+  if (h.track) {lines.push(`track: ${h.track}`);}
   if (h.supersedes) {lines.push(`supersedes: ${yamlValue(h.supersedes)}`);}
   if (h.sourceMode) {lines.push(`sourceMode: ${h.sourceMode}`);}
   if (Object.keys(h.verdicts).length) {
@@ -169,7 +187,7 @@ function serializeHeader(h: DesignHeader): string {
 /** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
-export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "supersedes" | "sourceMode" | "verdicts" | "artifacts">>): string {
+export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "track" | "supersedes" | "sourceMode" | "verdicts" | "artifacts">>): string {
   for (const k of Object.keys(patch)) {
     if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
@@ -179,6 +197,7 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
   };
   if (patch.status !== undefined) {header.status = patch.status;}
   if (patch.type !== undefined) {header.type = patch.type;}
+  if (patch.track !== undefined) {header.track = patch.track;}
   if (patch.supersedes !== undefined) {header.supersedes = patch.supersedes;}
   if (patch.sourceMode !== undefined) {header.sourceMode = patch.sourceMode;}
   if (patch.verdicts !== undefined) {Object.assign(header.verdicts, patch.verdicts);}

@@ -33,6 +33,7 @@ Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{cod
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
 `code` only decides what is dispatched. plan-review runs full either way.
+Reconcile the header `track` with this signal: if unset or disagreeing with the adjudicated result, stamp it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <designDoc> <code|non-code>` so downstream gates read one authority.
 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
