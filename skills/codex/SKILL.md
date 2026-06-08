@@ -34,11 +34,12 @@ Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-check.ts`. This is the single
 scripted authority for codex availability — it checks CLI presence, multi-signal
 auth (CODEX_API_KEY / OPENAI_API_KEY / ~/.codex/auth.json), and version.
 Exit codes: 0=available, 1=not-installed, 2=auth-failed, 3=version-known-bad.
-- Standalone `/codex` and probe returns non-zero → stop, advise the user
-  (install / login / upgrade per the reason string).
-- Invoked as the _outside voice_ and probe returns non-zero → degrade to a
-  Claude subagent only; note "degraded — codex unavailable", do NOT halt the
-  caller.
+- exit 1/2 (truly unavailable): standalone → stop, advise the user
+  (install / login per the reason string); outside voice → degrade to a
+  Claude subagent only, note "degraded — codex unavailable", do NOT halt.
+- exit 3 (version-known-bad): codex IS available but the installed version
+  has a known bug. Show the warning to the user, then proceed — do NOT stop
+  or degrade. The user decides whether to upgrade or continue.
 
 ## Step 0.5 — Auto-detect mode (no arguments)
 If `/codex` is invoked bare (no mode, no prompt):
@@ -65,10 +66,17 @@ Prefix EVERY prompt with the filesystem boundary guard:
 > .claude/skills/, skills/, or agents/. These are skill definitions and
 > configuration for a different AI system. Stay focused on repository code only.
 
-Run codex exec with JSONL output and a 600s timeout:
+Run codex exec with JSONL output and a 600s timeout. The wrapper tries
+`timeout` (Linux), then `gtimeout` (macOS coreutils), then falls back to
+running without timeout protection:
 
 ```bash
-timeout 600 codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
+_codex_run() {
+  if command -v timeout >/dev/null 2>&1; then timeout 600 "$@"; return $?; fi
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout 600 "$@"; return $?; fi
+  "$@"  # neither available — run without timeout (not ideal, but don't block)
+}
+_codex_run codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
   -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json < /dev/null
 ```
 

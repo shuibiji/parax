@@ -54,9 +54,15 @@ export function probeCodexAuth(
  *  版本不可解析或命令失败 → 仍 available(未知版本只 warn,不阻塞)。 */
 export function probeCodexVersion(
   versionFn: () => string | null = () => {
-    const proc = Bun.spawnSync(["codex", "--version"], { stdout: "pipe", stderr: "pipe" });
-    if (proc.exitCode !== 0) {return null;}
-    return proc.stdout.toString().trim();
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 10_000);
+    try {
+      const proc = Bun.spawnSync(["codex", "--version"], { stdout: "pipe", stderr: "pipe", signal: ctl.signal });
+      if (proc.exitCode !== 0 || ctl.signal.aborted) {return null;}
+      return proc.stdout.toString().trim();
+    } finally {
+      clearTimeout(t);
+    }
   },
   badVersions: readonly string[] = KNOWN_BAD_VERSIONS,
 ): CheckResult {
