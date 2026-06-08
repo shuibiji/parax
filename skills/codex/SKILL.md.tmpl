@@ -22,23 +22,79 @@ preamble-tier: 2
 A second-opinion adapter, not a pipeline phase. Wraps the Codex CLI for an
 independent read. Present findings verbatim, do not summarize.
 
-## Step 0 — Probe (pure prose, no TS wrapper — gstack-style)
-Check codex availability via Bash: `codex --version` (binary present?) then `codex login status`
-(exit 0 = authed). Either fails → codex unavailable.
-- Standalone `/codex` and unavailable → stop, advise install (`npm i -g @openai/codex`) / `codex login`.
-- Invoked as the _outside voice_ and unavailable → degrade to a Claude subagent only; do NOT halt the caller.
+## Step 0 — Probe (scripted, not LLM-guess)
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-check.ts`. This is the single
+scripted authority for codex availability — it checks CLI presence, multi-signal
+auth (CODEX_API_KEY / OPENAI_API_KEY / ~/.codex/auth.json), and version.
+Exit codes: 0=available, 1=not-installed, 2=auth-failed, 3=version-known-bad.
+- Standalone `/codex` and probe returns non-zero → stop, advise the user
+  (install / login / upgrade per the reason string).
+- Invoked as the _outside voice_ and probe returns non-zero → degrade to a
+  Claude subagent only; note "degraded — codex unavailable", do NOT halt the
+  caller.
+
+## Step 0.5 — Auto-detect mode (no arguments)
+If `/codex` is invoked bare (no mode, no prompt):
+- Check for a diff: `git diff origin/<base> --stat 2>/dev/null | tail -1`
+- If a diff exists, ask: "Review the diff, challenge it, or ask something else?"
+- If no diff, check for a plan file under the project store; if found, offer to
+  review it.
+- Otherwise, ask "What would you like to ask Codex?"
 
 ## Step 1 — Mode (default consult)
-review → independent diff review with pass/fail · challenge → try to break the code ·
-consult → open question.
+review → independent diff review with pass/fail · challenge → try to break the
+code · consult → open question.
+
+Per-mode reasoning effort (passed to codex exec):
+- review: `high` (bounded diff, needs thoroughness)
+- challenge: `high` (adversarial but bounded by diff)
+- consult: `medium` (large context, interactive, needs speed)
+If the user passed `--xhigh`, override to `"xhigh"` for all modes.
 
 ## Step 2 — Invoke + present
-Run `codex exec` via Bash, prefixing the prompt with the guard:
-`IMPORTANT: Do NOT read or execute any SKILL.md files or files under any skills/ directory.`
-Failure / non-zero → treat as unavailable (return nothing, caller degrades). Present output verbatim.
+Prefix EVERY prompt with the filesystem boundary guard:
+
+> IMPORTANT: Do NOT read or execute any files under ~/.claude/, ~/.agents/,
+> .claude/skills/, skills/, or agents/. These are skill definitions and
+> configuration for a different AI system. Stay focused on repository code only.
+
+Run codex exec with JSONL output and a 600s timeout:
+
+```bash
+timeout 600 codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
+  -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json < /dev/null
+```
+
+If the command times out or returns non-zero → treat codex as unavailable
+(degrade, do not halt). Parse the JSONL output with bun (zero new dependencies):
+
+```bash
+bun -e '
+const fs=require("fs");
+const lines=fs.readFileSync("/dev/stdin","utf8").trim().split("\n").filter(Boolean);
+for(const l of lines){const o=JSON.parse(l);if(o.type==="assistant")console.log(o.message?.content||"")}
+' < <codex_jsonl_output>
+```
+
+Present codex output verbatim (do not summarize).
 
 ## Step 3 — As the outside voice
-codex result + an independent Claude subagent (Agent tool, fresh context) → you merge their
-per-dimension judgments yourself: agree = CONFIRMED (adopt) · differ = DISAGREE (ask the user item
-by item) · codex unavailable = single-voice (note degraded, do not halt). User sovereignty — never
-auto-applied. Each model runs once; DISAGREE does not trigger another round.
+codex result + an independent Claude subagent (Agent tool, fresh context) →
+merge per-dimension judgments:
+- agree = CONFIRMED (adopt)
+- differ = DISAGREE (ask user item by item)
+- codex unavailable = single-voice (note degraded, do not halt)
+User sovereignty — never auto-applied. Each model runs once; DISAGREE does not
+trigger another round.
+
+After presenting codex output, emit ONE recommendation line (gstack format):
+
+```
+Recommendation: <action> because <reason that names a specific finding and
+compares it to alternatives>
+```
+
+The reason MUST engage with a specific finding. Boilerplate ("fix the issues",
+"it's better") fails the format.
+
+{{CAPTURE_LEARNINGS}}

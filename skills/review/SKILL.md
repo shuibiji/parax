@@ -48,6 +48,7 @@ Read `track` from the header first; it gates Line A and dimension 3 below.
   scenario compliance (impl meets each Given/When/Then? — BDD); stray-change check. For `track=non-code`, there are no tests/scenarios: skip trace-coverage and scenario-compliance; instead judge SC coverage by reading (each SC ↔ a deliverable section), LLM-judged not script-verified; keep the stray-change check.
 - **Line B (by dimension)**: 1 quality · 2 security (critical pass) · 3 test quality (`track=code` only; skip for non-code) ·
   4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice).
+When codex returns findings, the codex skill delivers a clean conclusion (never grep raw codex text — decoupled). P1-grade findings (two models agree) elevate Concern confidence. If codex unavailable, note degradation; review continues single-voice, do not halt.
   In audit mode, classify each finding: A mechanical-fix (behavior-preserving), B intent-change (route to /plan), or C observation (report only). If unsure, do not classify as A.
 
 ## Step 4 — Grade findings (reviews only, never edits code)
