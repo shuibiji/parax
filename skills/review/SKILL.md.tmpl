@@ -43,7 +43,7 @@ Read `track` from the header first; it gates Line A and dimension 3 below.
   In audit mode, classify each finding: A mechanical-fix (behavior-preserving), B intent-change (route to /plan), or C observation (report only). If unsure, do not classify as A.
 
 ## Step 4 — Grade findings (reviews only, never edits code)
-- A mechanical-fix in pipeline mode → emit a review-fix task into `tasks-aggregated` (phase="review-fix", `source_finding`, `behavior_change=false`, `files[]`, `verify[]`) → bounce to implement → re-review. Review itself still never edits code.
+- A mechanical-fix in pipeline mode → emit a review-fix task into `tasks-aggregated` (phase="review-fix", `source_finding`, `behavior_change=false`, `files[]`, `verify[]`); validate the task object with `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-review-fix-validate.ts <taskJson>` (exit 0 = valid, exit 1 = print errors and fix before emitting) → bounce to implement → re-review. Review itself still never edits code.
 - Blocking intent-change (critical/high) → do not auto-fix; route to /plan or ask the user to change SC/scope.
 - Other blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
   `source_finding`, still traces SC/scenario) → bounce to implement (TDD regression) → re-review.
