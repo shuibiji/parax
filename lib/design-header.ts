@@ -184,6 +184,13 @@ function serializeHeader(h: DesignHeader): string {
   return lines.join("\n");
 }
 
+/** 判断文本是否含一个闭合的 frontmatter 块(首行 `---` 且后续有闭合 `---`)。 */
+function hasClosedFrontmatter(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  if ((lines[0] ?? "").trim() !== "---") {return false;}
+  return lines.slice(1).some((l) => l.trim() === "---");
+}
+
 /** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
@@ -192,6 +199,10 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
     if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
   const existing = parseDesignHeader(text);
+  // 有 frontmatter 块却解析失败(非法 status/type 等):拒绝当无头重建,否则会静默丢掉 sc/cn/verdicts。
+  if (!existing && hasClosedFrontmatter(text)) {
+    throw new RangeError("upsertYamlHeader: frontmatter present but unparseable — refusing to rebuild and drop existing fields");
+  }
   const header: DesignHeader = existing ?? {
     status: "planning", type: "new", verdicts: {}, artifacts: {}, sc: [], cn: []
   };

@@ -52,6 +52,12 @@ describe("upsertYamlHeader", () => {
   test("字段名非法 → 抛错,不产出损坏文档", () => {
     expect(() => upsertYamlHeader(EXISTING, { bogus: "x" } as any)).toThrow();
   });
+
+  // 有 frontmatter 但解析失败(如非法 status)→ 抛错,绝不静默重建丢掉 sc/verdicts
+  test("坏头(有 frontmatter 但 parse 失败)→ 抛错,不静默重建", () => {
+    const BAD = `---\nstatus: bogus\ntype: new\nsc:\n  - id: SC-1\n    desc: keep me\n---\n## Problem & Context\nbody\n`;
+    expect(() => upsertYamlHeader(BAD, { status: "reviewed" })).toThrow();
+  });
 });
 
 // ── bin 命令:sf-header-set ──
