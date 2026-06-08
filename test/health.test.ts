@@ -65,4 +65,20 @@ describe("orphan scan", () => {
       expect(result?.kind).toBe("unknown");
     } finally { cleanup(); }
   });
+
+  // 真生产调用 + 测试文件里把符号当字符串提及:动态计数只算生产域,不应把真用到的符号拖成 unknown
+  test("生产里真调用 + 测试里字符串提及 → 仍 prod-used", () => {
+    const { dir, cleanup } = tmpRepo();
+    try {
+      mkdirSync(join(dir, "lib"));
+      mkdirSync(join(dir, "test"));
+      writeFileSync(join(dir, "lib", "core.ts"), "export function realUse() { return 1; }\n", "utf8");
+      // 生产里恰好 1 次真引用;测试里把名字当字符串提 1 次。
+      // 旧逻辑:concreteProd = max(0, 1 - 1) = 0 → 误判 unknown。
+      writeFileSync(join(dir, "consumer.ts"), "realUse();\n", "utf8");
+      writeFileSync(join(dir, "test", "core.test.ts"), "const label = 'realUse';\n", "utf8");
+      const result = scanOrphanExports(dir).find((s) => s.name === "realUse");
+      expect(result?.kind).toBe("prod-used");
+    } finally { cleanup(); }
+  });
 });

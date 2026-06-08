@@ -69,11 +69,12 @@ export function classifySymbolReachability(root: string, symbol: ExportSymbol, f
     const text = readFileSync(file, "utf8");
     let refs = (text.match(wb) ?? []).length;
     if (rel === symbol.file) {refs = Math.max(0, refs - 1);}
-    dynamicRefs += dynamicReferenceCount(text, symbol.name);
     if (isTestFile(rel)) {
       testRefs += refs;
     } else {
       prodRefs += refs;
+      // 动态(字符串)引用只在生产域计:它只用来抵消 prodRefs,跨域统计会把测试里的字符串提及误扣到生产上。
+      dynamicRefs += dynamicReferenceCount(text, symbol.name);
     }
   }
   const concreteProdRefs = Math.max(0, prodRefs - dynamicRefs);
