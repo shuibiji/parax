@@ -9,10 +9,12 @@ A clean rebuild of `../tailor`'s business logic following best practices.
 
 **Scope (honest):** SF is **primarily for code work** — the full pipeline
 (plan→autoplan→case-review→implement→review→reflect) assumes a git repo, TDD,
-and test-based traceability. **Non-code work (papers/docs/copy) is supported
-only through the planning phases (plan + autoplan)**; the implement/review
-middle is code-shaped (TDD, git diff, test coverage) and has no non-code branch
-yet. Do not claim non-code is fully supported end-to-end.
+and test-based traceability. **Non-code work (papers/docs/copy) now flows through
+the whole pipeline too**, branched on the header `track` (code|non-code, derived
+from `sf-code-detect`): non-code skips the test cycle and case-review, and traces
+each SC to a deliverable section instead of a test. That non-code path is
+**LLM-judged, not test-enforced** — it is deliberately weaker than the code path,
+so do not claim the same rigor for it.
 
 **Language rule:** code & output in English; comments in Chinese, detailed.
 
