@@ -12,7 +12,7 @@ export const ROUTING_PHASES = [
 export const SKILL_ROSTER = [
   // 8 pipeline
   "plan", "autoplan", "plan-review", "tech-review", "case-review", "implement", "review", "reflect",
-  // 7 auxiliary
+  // 8 auxiliary
   "learn", "health", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
 
