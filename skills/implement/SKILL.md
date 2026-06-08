@@ -42,7 +42,7 @@ not be read, fix the path. Gate keys on the YAML header `status` (needs ≥revie
 needs ≥scenarios-ready). No header → FAIL (run /plan to regenerate).
 
 ## Step 2 — Load (whole design = map)
-Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Verify git presence
+Design doc + `tasks-aggregated` + scenarios + the tdd skill's rules. Read the design `type` from the YAML header. Verify git presence
 (`lib/git.ts`; absent → graceful degrade, do not block).
 
 ## Step 3 — Implement per minimal unit (loop)
@@ -50,11 +50,10 @@ Unit = one task (initial, or a review-fix task with `source_finding`). Independe
 (non-overlapping `files[]`; use `sf-diff-scope` for change-area, `sf-tasks-aggregate` for the task list) → parallel sub-agents.
 Per task:
 1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id).
-2. RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
-   write a test that reproduces the bug = regression).
-3. GREEN — minimum code to pass.
-4. REFACTOR.
-5. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
+2. For `type=new|change`: RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
+   write a test that reproduces the bug = regression), then GREEN, then REFACTOR.
+3. For `type=refactor`: start from a passing baseline, add characterization tests only when the existing behavior is not pinned, then apply one small structural change and re-run verification before the next change. This is GREEN→REFACTOR→GREEN, not invented new behavior.
+4. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
    on resume, skip rows already Completed.
 
 ## Step 4 — Write back

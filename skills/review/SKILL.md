@@ -35,23 +35,24 @@ become fix-tasks routed back to implement.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate / entry split
-Find a design doc. **No design doc → cold mode** (gstack-style): Line B only on the git
-diff, skip Line A traceability (no SCs), report-only — no design-doc write, no bounce, no
-reflect unlock; timeline mode=cold. With a design doc → pipeline mode: needs header
+Find a design doc. **No design doc or explicit audit request → audit mode**: read the latest `/health` report when present, inspect code, classify findings A/B/C, report-only in v1 — no design-doc write, no bounce, no reflect unlock. With a design doc → pipeline mode: needs header
 `status` ≥ implemented via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <designDoc>`
 (exit 0 = PASS, proceed; exit 1 = FAIL, prompt /implement; exit 2 = unreadable path; no header → FAIL).
 
 ## Step 2 — Load (consume 3 precisely)
-`## Implementation Notes` + git diff (`lib/git.ts`, degrade if absent) + scenarios.
+`## Implementation Notes` + git diff (`lib/git.ts`, degrade if absent) + scenarios. In audit mode, read `health-report-{pid}.json` if available, then read relevant code; if a design doc/scenarios can be found, use them as intent sources before judging code.
 
 ## Step 3 — Judge on two lines (sub-agents may parallelize)
 - **Line A (by scenario/SC)**: traceability via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-trace-coverage.ts <designDoc> <scenariosFile>` → JSON `{covered,uncovered}` (every SC/CN covered?);
   scenario compliance (impl meets each Given/When/Then? always — BDD); stray-change check.
 - **Line B (by dimension)**: 1 code quality · 2 security (critical pass) · 3 test quality ·
   4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice).
+  In audit mode, classify each finding: A mechanical-fix (behavior-preserving), B intent-change (route to /plan), or C observation (report only). If unsure, do not classify as A.
 
 ## Step 4 — Grade findings (reviews only, never edits code)
-- Blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
+- A mechanical-fix in pipeline mode → emit a review-fix task into `tasks-aggregated` (phase="review-fix", `source_finding`, `behavior_change=false`, `files[]`, `verify[]`) → bounce to implement → re-review. Review itself still never edits code.
+- Blocking intent-change (critical/high) → do not auto-fix; route to /plan or ask the user to change SC/scope.
+- Other blocking (critical/high) → emit a fix-task into `tasks-aggregated` (phase="review-fix",
   `source_finding`, still traces SC/scenario) → bounce to implement (TDD regression) → re-review.
   Re-review scope: **Line A recomputed FULL** (global invariant); Line B only the changed range.
 - Non-blocking → record/defer.

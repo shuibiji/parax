@@ -9,6 +9,7 @@ const BIN = join(import.meta.dir, "..", "bin", "sf-header-set.ts");
 
 const EXISTING = `---
 status: planning
+type: new
 verdicts: {}
 artifacts: {}
 sc:

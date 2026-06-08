@@ -1,10 +1,10 @@
 // sf-header-set.ts — 往 design doc 的 YAML frontmatter 写入字段。
 // 用法:bun sf-header-set.ts <field> <docPath> <value>
-//   field ∈ status | artifacts(JSON) | verdicts(JSON)
-//   status value 必须 ∈ STATUS_VALUES 闭集。
+//   field ∈ status | type | supersedes | sourceMode | artifacts(JSON) | verdicts(JSON)
+//   status value 必须 ∈ STATUS_VALUES 闭集;type/sourceMode 也必须属于各自闭集。
 // 消费方契约:exit 0 = 写入成功;exit 1 = 非法字段/值;exit 2 = 路径读不了。
 import { readFileSync, writeFileSync } from "node:fs";
-import { upsertYamlHeader, STATUS_VALUES } from "../lib/design-header.ts";
+import { upsertYamlHeader, STATUS_VALUES, DESIGN_TYPES, SOURCE_MODES } from "../lib/design-header.ts";
 
 function main(): void {
   const field = process.argv[2] ?? "";
@@ -28,6 +28,26 @@ function main(): void {
       patch = { status: value };
       break;
     }
+    case "type": {
+      if (!(DESIGN_TYPES as readonly string[]).includes(value)) {
+        process.stderr.write(`sf-header-set: illegal type "${value}" (allowed: ${DESIGN_TYPES.join("|")})\n`);
+        process.exit(1);
+      }
+      patch = { type: value };
+      break;
+    }
+    case "sourceMode": {
+      if (!(SOURCE_MODES as readonly string[]).includes(value)) {
+        process.stderr.write(`sf-header-set: illegal sourceMode "${value}" (allowed: ${SOURCE_MODES.join("|")})\n`);
+        process.exit(1);
+      }
+      patch = { sourceMode: value };
+      break;
+    }
+    case "supersedes": {
+      patch = { supersedes: value };
+      break;
+    }
     case "artifacts":
     case "verdicts": {
       try {
@@ -39,7 +59,7 @@ function main(): void {
       break;
     }
     default:
-      process.stderr.write(`sf-header-set: unknown field "${field}" (status|artifacts|verdicts)\n`);
+      process.stderr.write(`sf-header-set: unknown field "${field}" (status|type|supersedes|sourceMode|artifacts|verdicts)\n`);
       process.exit(1);
   }
 

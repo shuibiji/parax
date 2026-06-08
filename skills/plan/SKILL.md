@@ -48,6 +48,7 @@ continue it as baseline (new doc supersedes) or start fresh.
 ## Step 2 — Search: is the direction right (D-search)
 - Bare `/plan` (no args) → ask "what do you want to build"; with args → skip.
 - Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
+- Detect design type: `new` (new capability), `change` (user-visible behavior/rule changes), or `refactor` (behavior-preserving structure work). If mixed or ambiguous, ask the user; every new design doc must end with one valid type.
 - Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only.
 - Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` keyword pre-detect. Render a direction verdict: viable / adjust / problematic.
 - Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
@@ -67,9 +68,11 @@ Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design <dat
 (stdout = filename), then write the content there.
 Sections: Problem & Context / Goals & Non-goals / Approaches & Alternatives /
 Risks & Drawbacks / Success Criteria (SC-N) / Constraints (CN-N) / Dependencies /
-Open Questions.
+Open Questions. For `type=refactor`, Success Criteria must describe preserved behavior,
+verification, and structural targets rather than invented new behavior.
 After writing, stamp the YAML header:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> planning`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <designDoc> <new|change|refactor>`
 Record provenance:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <profileJson>` and
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <gate-event json>`.

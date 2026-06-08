@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_VALUES } from "../lib/design-header.ts";
+import { scanOrphanExports } from "../lib/orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -24,6 +25,7 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   implement: ["sf-phase-gate", "sf-header-set"],
   review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
   reflect: ["sf-phase-gate", "sf-header-set", "sf-learnings-log"],
+  health: ["sf-slug", "sf-health"],
   learn: ["sf-learnings-search"],
 };
 
@@ -76,42 +78,10 @@ export function commentBanHits(text: string): string[] {
 
 // 导出符号 vs 生产引用扫描:防"测试在测但实际没人用"的假活跃函数(孤儿方法)。
 // 只扫 lib/(共享库最容易被测试骗),不扫 bin/(main() 就是消费方)。
-// 原理:对每个 export 符号,看它在 bin/scripts/lib/ 里的引用次数(扣掉自己的声明行)。
-// prod=0 即"没有任何运行时路径调用",记作孤儿。测试里的引用不抵消。
 export function orphanExports(): string[] {
-  const { readdirSync, readFileSync } = require("node:fs") as typeof import("node:fs");
-  const { join } = require("node:path") as typeof import("node:path");
-  const orphans: string[] = [];
-  const libDir = join(ROOT, "lib");
-  for (const f of readdirSync(libDir)) {
-    if (!f.endsWith(".ts")) {continue;}
-    const path = join(libDir, f);
-    const text = readFileSync(path, "utf8");
-    // 抽导出符号
-    const exports: { name: string; file: string }[] = [];
-    const re = /export (?:function|const|interface|type|class) ([A-Za-z0-9_]+)/g;
-    let m;
-    while ((m = re.exec(text))) {exports.push({ name: m[1]!, file: f });}
-    // 读所有生产源文件(排除 test/,排除本文件自引)
-    const prodTexts: string[] = [];
-    for (const d of ["bin", "lib", "scripts"]) {
-      for (const pf of readdirSync(join(ROOT, d))) {
-        if (!pf.endsWith(".ts")) {continue;}
-        prodTexts.push(readFileSync(join(ROOT, d, pf), "utf8"));
-      }
-    }
-    const wb = (n: string) => new RegExp("\\b" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g");
-    for (const { name, file } of exports) {
-      let prod = 0;
-      for (const pt of prodTexts) {
-        const c = (pt.match(wb(name)) || []).length;
-        // 定义文件里扣掉自己的 export 行本身(声明不算"使用")
-        prod += (pt === text) ? Math.max(0, c - 1) : c;
-      }
-      if (prod === 0) {orphans.push(`${file}:${name}`);}
-    }
-  }
-  return orphans;
+  return scanOrphanExports(ROOT)
+    .filter((s) => s.kind === "orphan" || s.kind === "test-only")
+    .map((s) => `${s.file}:${s.name}`);
 }
 
 // 状态闭环:门禁的判据是 header.status 的单调档位,各 skill 收尾用 sf-header-set 盖档。

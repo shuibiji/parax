@@ -1,0 +1,49 @@
+---
+name: health
+version: 1.0.0
+description: |
+  Deterministic project health facts. Runs available test/typecheck/lint commands
+  and structural reachability scans, writes JSON + markdown reports. Does not
+  modify design docs or pipeline status.
+allowed-tools:
+  - Bash
+  - Read
+triggers:
+  - health
+  - code health
+  - 代码健康
+preamble-tier: 2
+---
+
+{{PREAMBLE}}
+
+Collect machine-checkable health facts before review audit. This is a side-channel,
+not a pipeline phase: it never writes design-doc status and never fixes code.
+
+{{PRIOR_LEARNINGS}}
+
+## Step 1 — Resolve target
+Resolve slug once via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"`.
+Use the current git repository root as the target root. If there is no git repository,
+use the current working directory and state the degraded scope.
+
+## Step 2 — Run deterministic health command
+Run:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-health.ts <slug> <repoRoot>`.
+
+Consumer contract:
+- stdout is JSON with `{json, markdown, report}`.
+- missing test/typecheck/lint command is a `SKIP` item, not a process failure.
+- failing test/typecheck/lint command is a `FAIL` item in the report.
+- unsupported runtime degrades structural scan; do not claim full coverage.
+
+## Step 3 — Present report
+Show:
+- report file paths
+- check status summary
+- orphan/test-only/unknown counts
+- next step: `/review` audit can consume the latest health report.
+
+No code edits. No design-doc edits. No status transition.
+
+{{CAPTURE_LEARNINGS}}

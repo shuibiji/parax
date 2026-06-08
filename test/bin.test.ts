@@ -57,8 +57,8 @@ describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
   const noScen = join(dir, "missing.md");
   const headless = join(dir, "headless.md");
   // 判据走 YAML 头的 status:scenarios-ready 才满足 implement(code) 门禁
-  writeFileSync(withScen, "---\nstatus: scenarios-ready\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
-  writeFileSync(noScen, "---\nstatus: reviewed\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(withScen, "---\nstatus: scenarios-ready\ntype: new\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(noScen, "---\nstatus: reviewed\ntype: new\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
   writeFileSync(headless, "## Approach Assessment\nx\n## Scenarios\ny\n"); // 无头
 
   test("implement code=true, status=scenarios-ready → exit 0", async () => {

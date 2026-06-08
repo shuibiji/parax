@@ -19,6 +19,7 @@ function tmpDoc(body: string): { dir: string; path: string } {
 // 已审 + Scenarios 段 + Artifacts JSON 清单(带 frontmatter,新 schema)
 const REVIEWED = `---
 status: implemented
+type: new
 verdicts: {implement: accepted}
 artifacts: {scenarios: x-scenarios.md, tasks: null}
 ---
@@ -35,6 +36,7 @@ declared
 // Artifacts 段在但 JSON 围栏损坏(SC-5, frontmatter 里 artifacts 也无效)
 const REVIEWED_BAD_JSON = `---
 status: implemented
+type: new
 verdicts: {implement: accepted}
 artifacts: {}
 ---

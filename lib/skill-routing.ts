@@ -1,19 +1,19 @@
 // routing.ts — 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileRouting)。
 
 /**
- * 用户面可直接触发的 7 个 skill(非前缀名;渲染进全局 `## Skill routing` 块)。
+ * 用户面可直接触发的 8 个 skill(非前缀名;渲染进全局 `## Skill routing` 块)。
  * 其余 skill 是内部派发(plan-review/tech-review)、规则集(bdd/tdd)或 hook(careful/freeze),不在此。
  */
 export const ROUTING_PHASES = [
-  "plan", "autoplan", "case-review", "implement", "review", "reflect", "learn",
+  "plan", "autoplan", "case-review", "implement", "review", "reflect", "health", "learn",
 ] as const;
 
-/** 15 个 skill 名册(roster)。reconcile 用它对账 routing 与磁盘上的 frontmatter。 */
+/** 16 个 skill 名册(roster)。reconcile 用它对账 routing 与磁盘上的 frontmatter。 */
 export const SKILL_ROSTER = [
   // 8 pipeline
   "plan", "autoplan", "plan-review", "tech-review", "case-review", "implement", "review", "reflect",
   // 7 auxiliary
-  "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
+  "learn", "health", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex",
 ] as const;
 
 /**

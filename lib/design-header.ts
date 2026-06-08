@@ -13,11 +13,22 @@ export interface CnEntry { id: string; desc: string; }
 /** YAML frontmatter 结构化头。字段名 camelCase。 */
 export interface DesignHeader {
   status: string;
+  type: DesignType;
+  supersedes?: string;
+  sourceMode?: SourceMode;
   verdicts: Record<string, string | null>;
   artifacts: { scenarios?: string; tasks?: string };
   sc: ScEntry[];
   cn: CnEntry[];
 }
+
+/** design doc 类型闭集:新能力、行为变更、保行为重构。 */
+export const DESIGN_TYPES = ["new", "change", "refactor"] as const;
+export type DesignType = typeof DESIGN_TYPES[number];
+
+/** 需求来源闭集:计划内设计或现有代码审计触发。 */
+export const SOURCE_MODES = ["planned", "legacy"] as const;
+export type SourceMode = typeof SOURCE_MODES[number];
 
 /** status 枚举闭集(6 态,全生命周期)。 */
 export const STATUS_VALUES = [
@@ -86,13 +97,18 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 
     const header = {
       status: (raw["status"] ?? "").trim(),
+      type: (raw["type"] ?? "").trim() as DesignType,
+      supersedes: raw["supersedes"]?.trim(),
+      sourceMode: raw["sourceMode"]?.trim() as SourceMode | undefined,
       verdicts: parseMap(raw["verdicts"] ?? ""),
       artifacts: parseMap(raw["artifacts"] ?? "") as { scenarios?: string; tasks?: string },
       sc: parseItems(raw["sc"] ?? ""),
       cn: parseItems(raw["cn"] ?? ""),
     };
-    // status 必须属于闭集,否则视为无头(返回 null,门禁据此判 FAIL)
+    // status/type 必须属于闭集,否则视为无头(返回 null,门禁据此判 FAIL)
     if (!(STATUS_VALUES as readonly string[]).includes(header.status)) {return null;}
+    if (!(DESIGN_TYPES as readonly string[]).includes(header.type)) {return null;}
+    if (header.sourceMode && !(SOURCE_MODES as readonly string[]).includes(header.sourceMode)) {return null;}
     return header;
   } catch {
     return null;
@@ -106,7 +122,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 // ───────────────────────────────────────────────────────────────────────
 
 /** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
-const ALLOWED_HEADER_KEYS = new Set(["status", "verdicts", "artifacts", "sc", "cn"]);
+const ALLOWED_HEADER_KEYS = new Set(["status", "type", "supersedes", "sourceMode", "verdicts", "artifacts", "sc", "cn"]);
 
 /** YAML 纯量值转义:换行先折叠为空格(轻量解析器只认单行),再按需双引号括起并转义 `"` `\`。 */
 function yamlValue(v: string): string {
@@ -121,6 +137,9 @@ function yamlValue(v: string): string {
 function serializeHeader(h: DesignHeader): string {
   const lines = ["---"];
   lines.push(`status: ${h.status}`);
+  lines.push(`type: ${h.type}`);
+  if (h.supersedes) {lines.push(`supersedes: ${yamlValue(h.supersedes)}`);}
+  if (h.sourceMode) {lines.push(`sourceMode: ${h.sourceMode}`);}
   if (Object.keys(h.verdicts).length) {
     const v = Object.entries(h.verdicts).map(([k, val]) => `${k}: ${val}`).join(", ");
     lines.push(`verdicts: {${v}}`);
@@ -150,15 +169,18 @@ function serializeHeader(h: DesignHeader): string {
 /** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
-export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "verdicts" | "artifacts">>): string {
+export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "supersedes" | "sourceMode" | "verdicts" | "artifacts">>): string {
   for (const k of Object.keys(patch)) {
     if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
   const existing = parseDesignHeader(text);
   const header: DesignHeader = existing ?? {
-    status: "planning", verdicts: {}, artifacts: {}, sc: [], cn: []
+    status: "planning", type: "new", verdicts: {}, artifacts: {}, sc: [], cn: []
   };
   if (patch.status !== undefined) {header.status = patch.status;}
+  if (patch.type !== undefined) {header.type = patch.type;}
+  if (patch.supersedes !== undefined) {header.supersedes = patch.supersedes;}
+  if (patch.sourceMode !== undefined) {header.sourceMode = patch.sourceMode;}
   if (patch.verdicts !== undefined) {Object.assign(header.verdicts, patch.verdicts);}
   if (patch.artifacts !== undefined) {Object.assign(header.artifacts, patch.artifacts);}
 

@@ -15,6 +15,7 @@ const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 function doc(status: string, extra = ""): string {
   return `---
 status: ${status}
+type: new
 verdicts: {}
 artifacts: {scenarios: s.md, tasks: null}
 ---
@@ -27,6 +28,7 @@ ${extra}`;
 function docNoScenarios(status: string): string {
   return `---
 status: ${status}
+type: new
 verdicts: {}
 artifacts: {}
 ---
