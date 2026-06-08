@@ -80,7 +80,7 @@ If the command times out or returns non-zero → treat codex as unavailable
 bun -e '
 const fs=require("fs");
 const lines=fs.readFileSync("/dev/stdin","utf8").trim().split("\n").filter(Boolean);
-for(const l of lines){const o=JSON.parse(l);if(o.type==="assistant")console.log(o.message?.content||"")}
+for(const l of lines){try{const o=JSON.parse(l);if(o.type==="assistant")console.log(o.message?.content||"")}catch{/* skip malformed line */}}
 ' < <codex_jsonl_output>
 ```
 
