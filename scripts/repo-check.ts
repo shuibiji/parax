@@ -3,6 +3,7 @@
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { STATUS_VALUES } from "../lib/design-header.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -22,7 +23,7 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
   implement: ["sf-phase-gate", "sf-header-set"],
   review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
-  reflect: ["sf-phase-gate", "sf-learnings-log"],
+  reflect: ["sf-phase-gate", "sf-header-set", "sf-learnings-log"],
   learn: ["sf-learnings-search"],
 };
 
@@ -113,6 +114,33 @@ export function orphanExports(): string[] {
   return orphans;
 }
 
+// 状态闭环:门禁的判据是 header.status 的单调档位,各 skill 收尾用 sf-header-set 盖档。
+// 闭环要成立,枚举里每个档都得有 skill 真盖(否则是死档,如曾经的 done),
+// 且没有 skill 盖出枚举外的档(否则是拼错,门禁永远判不到)。两头都查,把闭环焊成机器可验。
+/** 扫所有 SKILL.md,收集 `sf-header-set ... status <doc> X` 实际盖过的档值集。 */
+export function stampedStatuses(skillContents: string[]): Set<string> {
+  const stamped = new Set<string>();
+  const re = /sf-header-set\.ts status \S+ ([a-z][a-z-]*)/g;
+  for (const c of skillContents) {
+    let m;
+    while ((m = re.exec(c))) {stamped.add(m[1]!);}
+  }
+  return stamped;
+}
+
+/** 纯逻辑:枚举档与实盖档的双向差集。dead = 枚举有没人盖;stray = 盖了不在枚举。空 = 闭环一致。 */
+export function lifecycleGaps(enumStatuses: readonly string[], stamped: Set<string>): string[] {
+  const enumSet = new Set<string>(enumStatuses);
+  const out: string[] = [];
+  for (const s of enumSet) {
+    if (!stamped.has(s)) {out.push(`dead-status:${s}`);}
+  }
+  for (const s of stamped) {
+    if (!enumSet.has(s)) {out.push(`stray-status:${s}`);}
+  }
+  return out;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -198,6 +226,14 @@ function main(): void {
     name: "no orphan exports (lib symbols reachable from prod)",
     ok: orphans.length === 0,
     note: orphans.length ? orphans.join(", ") : undefined,
+  });
+
+  // ⑨ 状态闭环:枚举档 ↔ 各 skill 实盖档,双向无差。防死档(枚举有没人盖)与拼错档(盖了不在枚举)。
+  const lcGaps = lifecycleGaps(STATUS_VALUES, stampedStatuses(skillContents));
+  results.push({
+    name: "status lifecycle closed (enum ↔ stamped, both directions)",
+    ok: lcGaps.length === 0,
+    note: lcGaps.length ? lcGaps.join(", ") : undefined,
   });
 
   // 汇总

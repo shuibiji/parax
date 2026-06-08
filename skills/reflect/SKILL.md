@@ -58,6 +58,8 @@ filler. Both code paths produce learnings (non-code leans investigation/operatio
 ## Step 5 — Write back
 `## Retrospective` (4 fixed sections, content adaptive): Planned vs Delivered / What Went Well /
 What To Improve / Learnings Captured. Append learnings.jsonl.
+Then stamp the pipeline terminal state (both code paths):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> done`.
 
 Closes the pipeline. learnings → next initiative's Prior-Learnings load.
 
