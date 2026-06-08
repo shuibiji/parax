@@ -3,8 +3,54 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildHealthReport, detectCommands, detectRuntime, renderHealthMarkdown } from "../lib/repo-health.ts";
+import { buildHealthReport, computeHealthDelta, detectCommands, detectRuntime, renderHealthMarkdown, type HealthReport } from "../lib/repo-health.ts";
 import { classifySymbolReachability, extractExports, scanOrphanExports } from "../lib/orphan-scan.ts";
+
+function report(over: Partial<HealthReport> = {}): HealthReport {
+  return {
+    schemaVersion: 1, runtime: "node",
+    checks: [{ name: "test", status: "PASS" }, { name: "typecheck", status: "PASS" }, { name: "lint", status: "SKIP" }],
+    structure: { orphanExports: [], testOnlySymbols: [], unknownSymbols: [] },
+    ...over,
+  } as HealthReport;
+}
+
+describe("health factual trend (no score)", () => {
+  test("无上一份 → previousFound false, 计数从 0 起", () => {
+    const d = computeHealthDelta(null, report());
+    expect(d.previousFound).toBe(false);
+    expect(d.checkChanges).toEqual([]);
+  });
+
+  test("检查状态变化被记录 (PASS→FAIL)", () => {
+    const prev = report();
+    const cur = report({ checks: [{ name: "test", status: "FAIL" }, { name: "typecheck", status: "PASS" }, { name: "lint", status: "SKIP" }] });
+    const d = computeHealthDelta(prev, cur);
+    expect(d.previousFound).toBe(true);
+    expect(d.checkChanges).toContainEqual({ name: "test", from: "PASS", to: "FAIL" });
+    expect(d.checkChanges.find((c) => c.name === "typecheck")).toBeUndefined();
+  });
+
+  test("结构计数变化:orphan 0→2", () => {
+    const cur = report({ structure: { orphanExports: [{} as never, {} as never], testOnlySymbols: [], unknownSymbols: [] } });
+    const d = computeHealthDelta(report(), cur);
+    expect(d.structure.orphanExports).toEqual([0, 2]);
+  });
+
+  test("无变化 → checkChanges 空, 计数相等", () => {
+    const d = computeHealthDelta(report(), report());
+    expect(d.checkChanges).toEqual([]);
+    expect(d.structure.orphanExports).toEqual([0, 0]);
+  });
+
+  test("trend 渲进 markdown(事实, 无分数)", () => {
+    const cur = report({ checks: [{ name: "test", status: "FAIL" }, { name: "typecheck", status: "PASS" }, { name: "lint", status: "SKIP" }] });
+    const md = renderHealthMarkdown(cur, computeHealthDelta(report(), cur));
+    expect(md).toContain("Trend");
+    expect(md).toContain("test: PASS → FAIL");
+    expect(md).not.toMatch(/\b\d+\/10\b/); // 不出现 N/10 分数
+  });
+});
 
 function tmpRepo(): { dir: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "sf-health-"));

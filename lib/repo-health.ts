@@ -75,8 +75,40 @@ export function buildHealthReport(root: string): HealthReport {
   };
 }
 
-/** 人读 markdown 报告。保持事实口径,不做分数和趋势判断。 */
-export function renderHealthMarkdown(report: HealthReport): string {
+/** 相邻两次 health 的事实级差异(无分数、无加权,只摆变化)。 */
+export interface HealthDelta {
+  previousFound: boolean;
+  checkChanges: { name: string; from: HealthStatus; to: HealthStatus }[];
+  structure: {
+    orphanExports: [number, number];
+    testOnlySymbols: [number, number];
+    unknownSymbols: [number, number];
+  };
+}
+
+/** 计算本次相对上一份报告的事实差异。无上一份时 previousFound=false、旧计数按 0 起。 */
+export function computeHealthDelta(prev: HealthReport | null, cur: HealthReport): HealthDelta {
+  const checkChanges: HealthDelta["checkChanges"] = [];
+  for (const c of cur.checks) {
+    const before = prev?.checks.find((p) => p.name === c.name);
+    if (before && before.status !== c.status) {
+      checkChanges.push({ name: c.name, from: before.status, to: c.status });
+    }
+  }
+  const pair = (a: number | undefined, b: number): [number, number] => [a ?? 0, b];
+  return {
+    previousFound: prev !== null,
+    checkChanges,
+    structure: {
+      orphanExports: pair(prev?.structure.orphanExports.length, cur.structure.orphanExports.length),
+      testOnlySymbols: pair(prev?.structure.testOnlySymbols.length, cur.structure.testOnlySymbols.length),
+      unknownSymbols: pair(prev?.structure.unknownSymbols.length, cur.structure.unknownSymbols.length),
+    },
+  };
+}
+
+/** 人读 markdown 报告。保持事实口径,不做分数判断;给了 delta 则附事实级趋势。 */
+export function renderHealthMarkdown(report: HealthReport, delta?: HealthDelta): string {
   const lines = ["# Health Report", "", `Runtime: ${report.runtime}`, "", "## Checks"];
   for (const c of report.checks) {
     lines.push(`- ${c.name}: ${c.status}${c.command ? ` (${c.command})` : ""}${c.reason ? ` — ${c.reason}` : ""}`);
@@ -85,5 +117,19 @@ export function renderHealthMarkdown(report: HealthReport): string {
   lines.push(`- orphan exports: ${report.structure.orphanExports.length}`);
   lines.push(`- test-only symbols: ${report.structure.testOnlySymbols.length}`);
   lines.push(`- unknown symbols: ${report.structure.unknownSymbols.length}`);
+  if (delta) {
+    lines.push("", "## Trend");
+    if (!delta.previousFound) {
+      lines.push("- no previous report (first run)");
+    } else {
+      for (const c of delta.checkChanges) {
+        lines.push(`- ${c.name}: ${c.from} → ${c.to}`);
+      }
+      const struct = (label: string, p: [number, number]): string => `- ${label}: ${p[0]} → ${p[1]}`;
+      lines.push(struct("orphan exports", delta.structure.orphanExports));
+      lines.push(struct("test-only symbols", delta.structure.testOnlySymbols));
+      lines.push(struct("unknown symbols", delta.structure.unknownSymbols));
+    }
+  }
   return lines.join("\n") + "\n";
 }
