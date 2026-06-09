@@ -26,20 +26,23 @@ describe("probeCodexBinary (CLI 存在性)", () => {
 });
 
 describe("probeCodexAuth (认证检测)", () => {
-  test("CODEX_API_KEY 有值 → authed", () => {
+  test("CODEX_API_KEY 有值 → authed, 标注 not live-verified", () => {
     const r = probeCodexAuth({ CODEX_API_KEY: "sk-test" });
     expect(r.available).toBe(true);
     expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
+    expect(r.reason).toContain("not live-verified");
   });
 
   test("OPENAI_API_KEY 有值 → authed", () => {
     const r = probeCodexAuth({ OPENAI_API_KEY: "sk-test" });
     expect(r.available).toBe(true);
+    expect(r.reason).toContain("not live-verified");
   });
 
-  test("auth.json 存在 → authed", () => {
+  test("auth.json 存在 → authed, 标注 not live-verified", () => {
     const r = probeCodexAuth({}, () => true);
     expect(r.available).toBe(true);
+    expect(r.reason).toContain("not live-verified");
   });
 
   test("全没有 → auth-failed", () => {

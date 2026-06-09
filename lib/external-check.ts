@@ -70,10 +70,10 @@ export function probeCodexAuth(
   },
 ): CheckResult {
   if (env["CODEX_API_KEY"] || env["OPENAI_API_KEY"]) {
-    return { available: true, exitCode: CHECK_RESULT.AVAILABLE };
+    return { available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth configured (not live-verified)" };
   }
   if (authFileCheck()) {
-    return { available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth.json found" };
+    return { available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth configured (not live-verified)" };
   }
   return { available: false, exitCode: CHECK_RESULT.AUTH_FAILED, reason: "no auth: set CODEX_API_KEY / OPENAI_API_KEY or run codex login" };
 }
