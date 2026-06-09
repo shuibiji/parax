@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
 import { verdictToExit } from "../bin/sf-phase-gate.ts";
-import { freezeDecision, carefulDecision } from "../bin/sf-hook.ts";
+import { freezeDecision, carefulDecision } from "../lib/write-guard.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
@@ -30,8 +30,8 @@ describe("I10 cli verdictToExit", () => {
   });
 });
 
-// ── I10 sf-hook ────────────────────────────────────────────────────────
-describe("I10 sf-hook", () => {
+// ── I10 write-guard ────────────────────────────────────────────────────────
+describe("I10 write-guard", () => {
   test("freeze: outside boundary → deny; inside → {}", () => {
     const deny = freezeDecision("/p/src", "/p/other.ts");
     expect((deny as any).permissionDecision).toBe("deny");

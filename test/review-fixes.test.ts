@@ -58,7 +58,7 @@ describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
     expect(diffNameOnly("nonexistent-ref-xyz", process.cwd())).toEqual([]);
   });
   test("freezeDecision corrupt boundary → deny message without literal 'null'", async () => {
-    const { freezeDecision } = await import("../bin/sf-hook.ts");
+    const { freezeDecision } = await import("../lib/write-guard.ts");
     const d = freezeDecision("/", null) as any;
     expect(d.permissionDecision).toBe("deny");
     expect(d.message).not.toContain("null");
@@ -89,7 +89,7 @@ describe("skill-review drift fixes: engine backs the skills", () => {
 describe("install-fix: sf-hook CLI entry (real subprocess, as hooks.json calls it)", () => {
   test("careful-check: destructive command on stdin → ask decision", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["bin/sf-hook.ts", "careful-check"], {
+    const r = spawnSync("bun", ["skills/careful/scripts/check-careful.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "git push --force origin main" } }),
       encoding: "utf8", cwd: process.cwd(),
     });
@@ -97,7 +97,7 @@ describe("install-fix: sf-hook CLI entry (real subprocess, as hooks.json calls i
   });
   test("careful-check: benign command → empty (allow)", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["bin/sf-hook.ts", "careful-check"], {
+    const r = spawnSync("bun", ["skills/careful/scripts/check-careful.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "ls -la" } }),
       encoding: "utf8", cwd: process.cwd(),
     });

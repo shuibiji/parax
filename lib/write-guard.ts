@@ -1,7 +1,31 @@
-// safety.ts — 安全防线(I8)。freeze(边界 deny,fail-closed)+ careful(破坏性命令 ask)。两套清晰分区。
-// 纯判定函数;sf-hook.ts 负责解析 hook JSON 并把 verdict 交给 Claude Code。
+// write-guard.ts — 安全防线(I8)。freeze(边界 deny,fail-closed)+ careful(破坏性命令 ask)。
+// 纯判定 + 决策包装:check* 是核心逻辑,freezeDecision/carefulDecision 是 hook 消费方的一站式入口。
 
 import { isAbsolute, resolve, relative } from "node:path";
+
+/** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
+export type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
+
+/**
+ * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
+ * @param boundary 冻结边界绝对路径;null = 未冻结
+ * @param filePath 本次写入的目标文件;null = 非文件操作
+ * @param stateFile 状态文件自身路径(始终放行,否则无法解冻)
+ */
+export function freezeDecision(boundary: string | null, filePath: string | null, stateFile?: string): HookDecision {
+  if (checkFreeze(boundary, filePath, stateFile) !== "DENY") { return {}; }
+  const message = filePath
+    ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
+    : `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid or the hook payload is malformed. Use /unfreeze to lift.`;
+  return { permissionDecision: "deny", message };
+}
+
+/** careful hook(Bash):破坏性命令弹确认(软,可继续),否则放行。 */
+export function carefulDecision(command: string | null): HookDecision {
+  return checkCareful(command) === "ASK"
+    ? { permissionDecision: "ask", message: `[careful] potentially destructive command: ${command}. Confirm to proceed.` }
+    : {};
+}
 
 // ── freeze:目录写边界(Write/Edit),硬拦,fail-closed ───────────────────
 /**

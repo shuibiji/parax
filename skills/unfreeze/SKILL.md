@@ -47,10 +47,10 @@ else
 fi
 ```
 
-Tell the user the result. The /freeze hook is still registered in `hooks/hooks.json`
+Tell the user the result. The /freeze hook is still registered in the freeze skill's frontmatter `hooks` field
 — it will simply allow everything since no state file exists (PASS on all paths). To
 re-freeze, run `/freeze` again.
 
-The enforcement chain: PreToolUse(Write|Edit) → `bin/sf-hook.ts freeze-check` →
+The enforcement chain: PreToolUse(Write|Edit) → `skills/freeze/scripts/check-freeze.ts` →
 `lib/write-guard.ts checkFreeze()`. Unfreeze removes the state file; the hook's
 existing logic handles "no state = no restriction" without any change.
