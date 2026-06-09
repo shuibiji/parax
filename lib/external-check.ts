@@ -20,6 +20,33 @@ export interface CheckResult {
 /** codex 已知坏版本列表。先在运行时留空;遇到真实 bug 版本再往里填。 */
 export const KNOWN_BAD_VERSIONS: string[] = [];
 
+// 认证失败的 stderr 特征(出处:openai/codex issues #6036/#15754/#5456 等)。
+// 强标记:单独命中即判认证失败。
+const AUTH_STRONG_MARKERS = [
+  "401 unauthorized",
+  "failed to refresh token",
+  "invalid_grant",
+  "invalid_api_key",
+  "not authenticated",
+];
+// 弱标记:这些串在网络/限流(429)时也会出现,故只在同时存在 auth 上下文时才算认证失败。
+const AUTH_WEAK_MARKERS = ["refresh_token", "exceeded retry limit"];
+// 注意:上下文不含裸 "token"——弱标记 refresh_token 自身含它会自我命中;真实认证失败均带 401/unauthorized。
+const AUTH_CONTEXT = ["401", "unauthorized", "auth"];
+
+/** 判 codex stderr 是否表示认证失败。
+ *  先剥 ANSI 控制码再小写匹配;强标记直接命中,弱标记需配 auth 上下文(避免把 429 限流误判成认证)。 */
+export function detectAuthFailure(stderr: string): boolean {
+  // 剥 ANSI:CSI 序列 ESC [ ... 字母
+  const clean = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").toLowerCase();
+  if (AUTH_STRONG_MARKERS.some((m) => clean.includes(m))) {
+    return true;
+  }
+  const hasWeak = AUTH_WEAK_MARKERS.some((m) => clean.includes(m));
+  const hasContext = AUTH_CONTEXT.some((m) => clean.includes(m));
+  return hasWeak && hasContext;
+}
+
 /** 探测 codex CLI 是否存在(可注入 which 参数供测试,默认用 Bun.which)。 */
 export function probeCodexBinary(
   whichFn: (name: string) => string | null = (n) => Bun.which(n),

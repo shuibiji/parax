@@ -182,22 +182,26 @@ _codex_run() {
   if command -v gtimeout >/dev/null 2>&1; then gtimeout 600 "$@"; return $?; fi
   "$@"  # neither available — run without timeout (not ideal, but don't block)
 }
+TMPOUT=$(mktemp); TMPERR=$(mktemp)
 _codex_run codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
-  -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json < /dev/null
+  -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json \
+  </dev/null 1>"$TMPOUT" 2>"$TMPERR"
+CODEX_EXIT=$?
+bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/parse-output.ts "$TMPERR" <"$TMPOUT"
+PARSE_EXIT=$?
 ```
 
-After codex exec, analyze output with bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/parse-output.ts <stderrPath>. If the command times out or returns non-zero → treat codex as unavailable
-(degrade, do not halt). Parse the JSONL output with bun (zero new dependencies):
+Consume the parser's JSON {has_content, assistant_messages, has_p1,
+recommendation_valid, auth_failed, stderr, exitCode}:
+- **auth_failed=true** (or CODEX_EXIT non-zero with auth markers) → tell the user:
+  "Codex auth failed — re-authenticate (run `codex login`, or verify your API key)."
+  Then degrade: outside-voice → fall back to the Claude subagent; standalone → stop with that advice.
+- **CODEX_EXIT non-zero / parser exitCode=2 (no content)** but NOT auth_failed → generic
+  degrade ("codex unavailable — proceeding without it"). Fail-safe: any non-zero codex exit
+  degrades regardless of marker match.
+- **exitCode=0** → present the agent_message text verbatim (do not summarize).
 
-```bash
-bun -e '
-const fs=require("fs");
-const lines=fs.readFileSync("/dev/stdin","utf8").trim().split("\n").filter(Boolean);
-for(const l of lines){try{const o=JSON.parse(l);if(o.type==="assistant")console.log(o.message?.content||"")}catch{/* skip malformed line */}}
-' < <codex_jsonl_output>
-```
-
-Present codex output verbatim (do not summarize).
+Clean up the temp files (`rm -f "$TMPOUT" "$TMPERR"`) at the end.
 
 ## Step 3 — As the outside voice
 codex result + an independent Claude subagent (Agent tool, fresh context) →
