@@ -25,7 +25,7 @@ async function run(args: string[]): Promise<{ code: number; out: string; err: st
 
 const WITH_HEAD = `---
 status: implemented
-type: new
+type: feature
 verdicts: {plan: accepted, review: passed, implement: accepted}
 artifacts: {scenarios: x-scenarios.md, tasks: null}
 sc:
@@ -123,7 +123,7 @@ describe("SECTION_SET (SC-5)", () => {
 describe("codex fix #1: verdict/exit consistent", () => {
   const HEADER_PASS_NO_SEC = `---
 status: implemented
-type: new
+type: feature
 verdicts: {implement: accepted}
 ---
 # Design
@@ -147,7 +147,7 @@ describe("codex fix #3: invalid status rejected", () => {
   test("status 不在闭集 → parseDesignHeader 返回 null", () => {
     const h = parseDesignHeader(`---
 status: bogus_value
-type: new
+type: feature
 verdicts: {implement: accepted}
 ---
 `);

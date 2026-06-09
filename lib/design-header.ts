@@ -23,8 +23,8 @@ export interface DesignHeader {
   cn: CnEntry[];
 }
 
-/** design doc 类型闭集:新能力、行为变更、保行为重构。 */
-export const DESIGN_TYPES = ["new", "change", "refactor"] as const;
+/** design doc 类型闭集:新功能、行为变更、保行为重构。 */
+export const DESIGN_TYPES = ["feature", "change", "refactor"] as const;
 export type DesignType = typeof DESIGN_TYPES[number];
 
 /** 需求来源闭集:计划内设计或现有代码审计触发。 */
@@ -204,7 +204,7 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
     throw new RangeError("upsertYamlHeader: frontmatter present but unparseable — refusing to rebuild and drop existing fields");
   }
   const header: DesignHeader = existing ?? {
-    status: "planning", type: "new", verdicts: {}, artifacts: {}, sc: [], cn: []
+    status: "planning", type: "feature", verdicts: {}, artifacts: {}, sc: [], cn: []
   };
   if (patch.status !== undefined) {header.status = patch.status;}
   if (patch.type !== undefined) {header.type = patch.type;}
