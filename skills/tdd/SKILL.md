@@ -1,21 +1,25 @@
 ---
 name: tdd
 description: |
+  Test-driven development discipline: RED (failing test first) → GREEN (minimal
+  code) → REFACTOR. Language/framework agnostic; reads the project build config
+  to find the test command, asks when uncertain, never guesses. Read by implement,
+  or used standalone in any code-writing context.
+  Use when asked to "write tests first", "TDD", 测试驱动.
 allowed-tools:
   - Bash
   - Read
 triggers:
-- Bash
-- Read
-- write tests first
-- TDD
-- 测试驱动
+  - write tests first
+  - TDD
+  - 测试驱动
 preamble-tier: 1
 metadata:
   sf-type: auxiliary
   sf-module: tdd
   version: "1.0.0"
 ---
+
 # Test-Driven Development (TDD)
 
 ## Overview

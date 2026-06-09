@@ -1,21 +1,24 @@
 ---
 name: learn
 description: |
+  Learnings query/maintenance interface over learnings.jsonl. Browse / search /
+  stats / export / prune. The read side of the cross-session learning loop that
+  reflect writes. Not a pipeline phase.
+  Use when asked to "search learnings", "what have we learned", "prune learnings".
 allowed-tools:
   - Bash
   - Read
 triggers:
-- Bash
-- Read
-- search learnings
-- what have we learned
-- 查经验 / 清理经验
+  - search learnings
+  - what have we learned
+  - 查经验 / 清理经验
 preamble-tier: 1
 metadata:
   sf-type: auxiliary
   sf-module: learn
   version: "1.0.0"
 ---
+
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).

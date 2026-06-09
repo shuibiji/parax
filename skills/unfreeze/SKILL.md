@@ -1,20 +1,22 @@
 ---
 name: unfreeze
 description: |
+  Lift the directory freeze set by /freeze. Deletes the state file; takes effect
+  immediately. Idempotent (no active freeze = no-op).
+  Use when asked to "unfreeze", "unlock dir", 解冻, 取消冻结.
 allowed-tools:
   - Bash
   - Read
 triggers:
-- Bash
-- Read
-- unfreeze / unlock dir
-- 解冻 / 取消冻结
+  - unfreeze / unlock dir
+  - 解冻 / 取消冻结
 preamble-tier: 1
 metadata:
   sf-type: auxiliary
   sf-module: unfreeze
   version: "1.0.0"
 ---
+
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
