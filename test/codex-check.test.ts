@@ -1,4 +1,4 @@
-// codex-check.test.ts — sf-codex-check 探活:CLI 在不在/认证/版本。
+// codex-check.test.ts — skills/codex/scripts/check.ts 探活测试。
 import { describe, expect, test } from "bun:test";
 import {
   probeCodexAuth,
