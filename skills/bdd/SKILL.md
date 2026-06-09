@@ -1,20 +1,20 @@
 ---
 name: bdd
 description: |
-  BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
-  documentation. A reference rule-set read on demand by case-review during scenario
-  generation, or consulted directly. Available in any code-writing context.
-  Use when asked about "BDD rules", "Gherkin scenario quality", "scenario anti-patterns".
 allowed-tools:
+  - Bash
   - Read
 triggers:
-  - BDD rules
-  - Gherkin quality
-  - 场景规则 / BDD 规范
+- Read
+- BDD rules
+- Gherkin quality
+- 场景规则 / BDD 规范
+preamble-tier: 1
 metadata:
+  sf-type: auxiliary
+  sf-module: bdd
   version: "1.0.0"
 ---
-
 A reference rule-set, not a flow. Read by case-review during Step 2 (Generate) and Step 3
 (adversarial validation), and consultable directly. Scenarios are concrete examples of behavior —
 specification by example, readable as living documentation.

@@ -1,21 +1,20 @@
 ---
 name: careful
 description: |
-  Safety guard. Before every Bash command, inspect for destructive patterns
-  (rm -rf, DROP TABLE, force push, git reset --hard, kubectl/docker delete) and
-  ask the user to confirm (soft, may proceed). Always active once installed.
-  Use when asked to "be careful", "safety mode", "prod mode", 小心一点.
 allowed-tools:
   - Bash
+  - Read
 triggers:
-  - be careful
-  - safety mode / prod mode
-  - 小心一点 / 安全模式
+- Bash
+- be careful
+- safety mode / prod mode
+- 小心一点 / 安全模式
 preamble-tier: 1
 metadata:
+  sf-type: auxiliary
+  sf-module: careful
   version: "1.0.0"
 ---
-
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).

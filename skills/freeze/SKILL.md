@@ -1,22 +1,22 @@
 ---
 name: freeze
 description: |
-  Directory write-freeze. Sets a directory boundary; every later Write/Edit
-  outside it is hard-denied until /unfreeze. Fail-closed. Always active once set.
-  Use when asked to "freeze dir", "lock dir", "restrict writes", 冻结目录.
 allowed-tools:
   - Bash
   - Read
-  - Write
 triggers:
-  - freeze dir / lock dir
-  - restrict writes
-  - 冻结目录 / 只允许改
+- Bash
+- Read
+- Write
+- freeze dir / lock dir
+- restrict writes
+- 冻结目录 / 只允许改
 preamble-tier: 1
 metadata:
+  sf-type: auxiliary
+  sf-module: freeze
   version: "1.0.0"
 ---
-
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).
