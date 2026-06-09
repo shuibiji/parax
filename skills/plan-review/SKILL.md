@@ -60,4 +60,4 @@ Write `## Approach Assessment` to the design doc. Return Concerns to autoplan.
 Standalone + you edited backbone (SC/CN/scope) per user approval → stamp the affected
 downstream sections "stale, re-review recommended" (I5); do not auto-re-run.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

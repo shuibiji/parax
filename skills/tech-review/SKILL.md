@@ -56,4 +56,4 @@ Emit JSONL tasks to `tasks-tech-review-{pid}.jsonl` (SC-8 schema, fixed semantic
 buckets. Return Concerns + the task file to autoplan (which aggregates it via sf-tasks-aggregate).
 Standalone + backbone edited → stamp affected sections stale (I5).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

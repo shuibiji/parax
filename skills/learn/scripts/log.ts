@@ -1,8 +1,8 @@
-// sf-learnings-log.ts — 写入一条经验(闸1:校验 + 盖 ts + 追加 jsonl)。
-// 用法:bun sf-learnings-log.ts <slug> <json>
-import { learningsPath } from "../lib/paths.ts";
-import { appendJsonl } from "../lib/file-helpers.ts";
-import { type Learning, LEARNING_TYPES, LEARNING_SOURCES } from "../lib/learnings-types.ts";
+// learn 模块:写侧(log)。校验 + 反注入 + 盖 ts + 追加 jsonl。
+// 用法:bun skills/learn/scripts/log.ts <slug> <json>
+import { learningsPath } from "../../../lib/paths.ts";
+import { appendJsonl, hasInjection } from "../../../lib/file-helpers.ts";
+import { type Learning, LEARNING_TYPES, LEARNING_SOURCES } from "../../../lib/learnings-types.ts";
 export { type Learning, LEARNING_TYPES, LEARNING_SOURCES };
 
 function validate(rec: Omit<Learning, "ts">): void {
@@ -11,6 +11,8 @@ function validate(rec: Omit<Learning, "ts">): void {
   if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10) {throw new RangeError("learning: confidence must be int 1-10");}
   if (!rec.insight || rec.insight.trim().length === 0) {throw new RangeError("learning: insight required");}
   if (rec.source && !LEARNING_SOURCES.includes(rec.source)) {throw new RangeError("learning: illegal source");}
+  // insight 含指令样注入片段 → 拒写(库内容会被注入未来 agent 上下文)
+  if (hasInjection(rec.insight)) {throw new RangeError("learning: insight contains instruction-like content, rejected");}
 }
 
 export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
