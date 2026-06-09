@@ -18,7 +18,15 @@ export interface DesignHeader {
   supersedes?: string;
   sourceMode?: SourceMode;
   verdicts: Record<string, string | null>;
-  artifacts: { scenarios?: string; tasks?: string };
+  /** 回指:本产物属于哪个 design doc(非 design-docs 自身的文件用它关联)。 */
+  design_doc?: string;
+  artifacts: {
+    scenarios?: string;
+    "implement-tasks"?: string;
+    "plan-review-tasks"?: string;
+    "tech-review-tasks"?: string;
+    "builder-tasks"?: string;
+  };
   sc: ScEntry[];
   cn: CnEntry[];
 }
@@ -114,6 +122,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
       type: (raw["type"] ?? "").trim() as DesignType,
       track: raw["track"]?.trim() as Track | undefined,
       supersedes: raw["supersedes"]?.trim(),
+      design_doc: raw["design_doc"]?.trim(),
       sourceMode: raw["sourceMode"]?.trim() as SourceMode | undefined,
       verdicts: parseMap(raw["verdicts"] ?? ""),
       artifacts: parseMap(raw["artifacts"] ?? "") as { scenarios?: string; tasks?: string },
@@ -139,7 +148,7 @@ export function parseDesignHeader(text: string): DesignHeader | null {
 // ───────────────────────────────────────────────────────────────────────
 
 /** header 写入:允许 top-level 更新的字段名(白名单,防 typo)。 */
-const ALLOWED_HEADER_KEYS = new Set(["status", "type", "track", "supersedes", "sourceMode", "verdicts", "artifacts", "sc", "cn"]);
+const ALLOWED_HEADER_KEYS = new Set(["status", "type", "track", "supersedes", "sourceMode", "verdicts", "artifacts", "sc", "cn", "design_doc"]);
 
 /** YAML 纯量值转义:换行先折叠为空格(轻量解析器只认单行),再按需双引号括起并转义 `"` `\`。 */
 function yamlValue(v: string): string {
@@ -157,6 +166,7 @@ function serializeHeader(h: DesignHeader): string {
   lines.push(`type: ${h.type}`);
   if (h.track) {lines.push(`track: ${h.track}`);}
   if (h.supersedes) {lines.push(`supersedes: ${yamlValue(h.supersedes)}`);}
+  if (h.design_doc) {lines.push(`design_doc: ${yamlValue(h.design_doc)}`);}
   if (h.sourceMode) {lines.push(`sourceMode: ${h.sourceMode}`);}
   if (Object.keys(h.verdicts).length) {
     const v = Object.entries(h.verdicts).map(([k, val]) => `${k}: ${val}`).join(", ");
@@ -164,13 +174,17 @@ function serializeHeader(h: DesignHeader): string {
   } else {
     lines.push("verdicts: {}");
   }
-  if (h.artifacts.scenarios || h.artifacts.tasks) {
+  {
     const a: string[] = [];
     if (h.artifacts.scenarios) {a.push(`scenarios: ${yamlValue(h.artifacts.scenarios)}`);}
-    if (h.artifacts.tasks) {a.push(`tasks: ${yamlValue(h.artifacts.tasks)}`);}
-    lines.push(`artifacts: {${a.join(", ")}}`);
-  } else {
-    lines.push("artifacts: {}");
+    if (h.artifacts["implement-tasks"]) {a.push(`implement-tasks: ${yamlValue(h.artifacts["implement-tasks"])}`);}
+    if (h.artifacts["plan-review-tasks"]) {a.push(`plan-review-tasks: ${yamlValue(h.artifacts["plan-review-tasks"])}`);}
+    if (h.artifacts["tech-review-tasks"]) {a.push(`tech-review-tasks: ${yamlValue(h.artifacts["tech-review-tasks"])}`);}
+    if (a.length) {
+      lines.push(`artifacts: {${a.join(", ")}}`);
+    } else {
+      lines.push("artifacts: {}");
+    }
   }
   if (h.sc.length) {
     lines.push("sc:");
@@ -194,7 +208,7 @@ function hasClosedFrontmatter(text: string): boolean {
 /** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
-export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "track" | "supersedes" | "sourceMode" | "verdicts" | "artifacts">>): string {
+export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "track" | "supersedes" | "sourceMode" | "verdicts" | "artifacts" | "design_doc">>): string {
   for (const k of Object.keys(patch)) {
     if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
@@ -210,6 +224,7 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
   if (patch.type !== undefined) {header.type = patch.type;}
   if (patch.track !== undefined) {header.track = patch.track;}
   if (patch.supersedes !== undefined) {header.supersedes = patch.supersedes;}
+  if (patch.design_doc !== undefined) {header.design_doc = patch.design_doc;}
   if (patch.sourceMode !== undefined) {header.sourceMode = patch.sourceMode;}
   if (patch.verdicts !== undefined) {Object.assign(header.verdicts, patch.verdicts);}
   if (patch.artifacts !== undefined) {Object.assign(header.artifacts, patch.artifacts);}

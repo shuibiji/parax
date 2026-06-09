@@ -44,13 +44,13 @@ describe("bin/sf-slug (S4.1/S4.2)", () => {
 });
 
 describe("bin/sf-artifact-name (S2.2)", () => {
-  test("design slots → type-last filename", async () => {
-    const { code, out } = await run("sf-artifact-name.ts", ["design", "20260605T120000", "289103", "wjq", "feat"]);
+  test("design-docs slots → {user}-{branch}-{type}-{datetime}.md", async () => {
+    const { code, out } = await run("sf-artifact-name.ts", ["design-docs", "wjq", "feat", "20260605T120000"]);
     expect(code).toBe(0);
-    expect(out).toBe("20260605T120000-289103-wjq-feat-design.md");
+    expect(out).toBe("wjq-feat-design-docs-20260605T120000.md");
   });
   test("illegal type → non-zero exit", async () => {
-    const { code } = await run("sf-artifact-name.ts", ["report", "20260605T120000", "289103", "wjq", "feat"]);
+    const { code } = await run("sf-artifact-name.ts", ["report", "wjq", "feat", "20260605T120000"]);
     expect(code).not.toBe(0);
   });
 });
