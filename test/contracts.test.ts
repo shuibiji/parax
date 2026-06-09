@@ -7,25 +7,27 @@ import { parseJsonlLines } from "../lib/jsonl.ts";
 import { GATE_VERDICTS, SECTION_SET } from "../lib/sections.ts";
 import { TASK_PHASES, dedupTasks, failPrompt } from "../lib/gate-contract.ts";
 
-// ── SC-3 buildArtifactName ──────────────────────────────────────────────
+// ── SC-3 buildArtifactName(去 pid,统一命名 {user}-{branch}-{type}-{datetime}{ext}) ──
 describe("SC-3 buildArtifactName", () => {
-  const base = { datetime: "20260605T001500", pid: "468136", user: "wjq", branch: "main", type: "design" as const };
+  const base = { datetime: "20260605T001500", user: "wjq", branch: "main", type: "design-docs" as const };
 
-  test("S3.1 all slots present → type-last name", () => {
-    expect(buildArtifactName(base)).toBe("20260605T001500-468136-wjq-main-design.md");
+  test("S3.1 all slots present → {user}-{branch}-{type}-{datetime}.md", () => {
+    expect(buildArtifactName(base)).toBe("wjq-main-design-docs-20260605T001500.md");
   });
-  test("S3.2 datetime has no internal dash → splits into exactly 5 fields", () => {
+  test("S3.2 user-branch-type-datetime order, type may contain dashes", () => {
     const name = buildArtifactName(base).replace(/\.md$/, "");
-    expect(name.split("-")).toHaveLength(5);
+    expect(name.startsWith("wjq-main-")).toBe(true);
+    expect(name.endsWith("-20260605T001500")).toBe(true);
   });
   test("S3.3 empty user → anon", () => {
-    expect(buildArtifactName({ ...base, user: "", type: "scenarios" })).toBe("20260605T001500-468136-anon-main-scenarios.md");
+    expect(buildArtifactName({ ...base, user: "" })).toBe("anon-main-design-docs-20260605T001500.md");
   });
   test("S3.4 empty branch → nobranch", () => {
-    expect(buildArtifactName({ ...base, branch: "" })).toBe("20260605T001500-468136-wjq-nobranch-design.md");
+    expect(buildArtifactName({ ...base, branch: "" })).toBe("wjq-nobranch-design-docs-20260605T001500.md");
   });
-  test("S3.5 missing pid → nopid", () => {
-    expect(buildArtifactName({ ...base, pid: "" })).toBe("20260605T001500-nopid-wjq-main-design.md");
+  test("S3.5 jsonl types get .jsonl extension", () => {
+    expect(buildArtifactName({ ...base, type: "implement-tasks" })).toContain(".jsonl");
+    expect(buildArtifactName({ ...base, type: "plan-review-tasks" })).toContain(".jsonl");
   });
   test("S3.6 illegal type → throws RangeError mentioning type", () => {
     expect(() => buildArtifactName({ ...base, type: "report" as any })).toThrow(RangeError);
@@ -43,7 +45,7 @@ describe("SC-3 buildArtifactName", () => {
     expect(buildArtifactName({ ...base, user: "ada_lovelace" })).toContain("ada_lovelace");
   });
   test("S3.10 never trailing dash, never --", () => {
-    const name = buildArtifactName({ ...base, user: "", branch: "" }).replace(/\.md$/, "");
+    const name = buildArtifactName({ ...base, user: "", branch: "" }).replace(/\.(md|jsonl)$/, "");
     expect(name.endsWith("-")).toBe(false);
     expect(name).not.toContain("--");
   });

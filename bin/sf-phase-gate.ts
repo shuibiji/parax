@@ -152,7 +152,7 @@ export function buildContext(phase: string, doc: string, code: boolean): GateCon
   if (header) {
     const artifactsFromBody = parseArtifacts(doc);
     scenariosFile = header.artifacts.scenarios ?? (artifactsFromBody?.scenarios ?? null);
-    tasksSource = header.artifacts.tasks ?? (artifactsFromBody?.tasks ?? null);
+    tasksSource = header.artifacts["implement-tasks"] ?? (artifactsFromBody?.tasks ?? null);
   }
 
   return { verdict, sections, scenariosFile, tasksSource, warnings };

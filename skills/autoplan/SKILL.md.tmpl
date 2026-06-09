@@ -58,7 +58,7 @@ tech-review emits JSONL tasks (SC-8 schema; aggregated by `sf-tasks-aggregate`) 
 ## Step 3 — Wrap up (D2)
 Write `## Reviewer Concerns`; aggregate the per-phase task files via
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
-(dedup by id), saved as `tasks-aggregated-{pid}.jsonl` (the file implement Step 2 reads).
+(dedup by id), saved as `implement-tasks-{datetime}.jsonl` (the file implement Step 2 reads).
 Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
 SC/CN/scope are now user-finalized.
 Stamp `status: reviewed` **now** (the approach is reviewed; case-review's gate in Step 4 requires it):
