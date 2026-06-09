@@ -17,8 +17,9 @@ export interface CheckResult {
   version?: string;
 }
 
-/** codex 已知坏版本列表。先在运行时留空;遇到真实 bug 版本再往里填。 */
-export const KNOWN_BAD_VERSIONS: string[] = [];
+// codex 已知坏版本:这几个版本有 stdin 死锁。
+// 与 SF 直接相关——run.ts 用 stdin('-')传 prompt,装到这些版本会卡死。遇新坏版本往里加。
+export const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
 // 认证失败的 stderr 特征(出处:openai/codex issues #6036/#15754/#5456 等)。
 // 强标记:单独命中即判认证失败。
@@ -104,7 +105,7 @@ export function probeCodexVersion(
   }
   const version = m[1];
   if (badVersions.includes(version)) {
-    return { available: true, exitCode: CHECK_RESULT.VERSION_KNOWN_BAD, reason: `known-bad version ${version}`, version };
+    return { available: true, exitCode: CHECK_RESULT.VERSION_KNOWN_BAD, reason: `known-bad version ${version} (stdin deadlock) — consider running \`codex update\``, version };
   }
   return { available: true, exitCode: CHECK_RESULT.AVAILABLE, version };
 }

@@ -63,6 +63,23 @@ describe("probeCodexVersion (版本检查)", () => {
     expect(r.reason).toContain("known-bad version");
   });
 
+  test("默认黑名单含 stdin 死锁版本 0.120.0/.1/.2 → 各自 known-bad", () => {
+    for (const v of ["0.120.0", "0.120.1", "0.120.2"]) {
+      const r = probeCodexVersion(() => v); // 用默认 KNOWN_BAD_VERSIONS
+      expect(r.exitCode).toBe(CHECK_RESULT.VERSION_KNOWN_BAD);
+    }
+  });
+
+  test("干净版本(默认名单)→ available", () => {
+    const r = probeCodexVersion(() => "0.137.0");
+    expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
+  });
+
+  test("known-bad 提示可执行(提示 codex update)", () => {
+    const r = probeCodexVersion(() => "0.120.1");
+    expect(r.reason).toContain("codex update");
+  });
+
   test("版本输出无法解析 → warn, 仍 available", () => {
     const r = probeCodexVersion(() => "garbage output");
     expect(r.available).toBe(true);
@@ -78,9 +95,10 @@ describe("probeCodexVersion (版本检查)", () => {
   });
 });
 
-describe("KNOWN_BAD_VERSIONS (初始为空)", () => {
-  test("初始黑名单为空", () => {
-    // 注:当前 SF 运行中可能已被前面的测试修改,检查类型即可
-    expect(Array.isArray(KNOWN_BAD_VERSIONS)).toBe(true);
+describe("KNOWN_BAD_VERSIONS", () => {
+  test("含 stdin 死锁版本 0.120.0/.1/.2", () => {
+    expect(KNOWN_BAD_VERSIONS).toContain("0.120.0");
+    expect(KNOWN_BAD_VERSIONS).toContain("0.120.1");
+    expect(KNOWN_BAD_VERSIONS).toContain("0.120.2");
   });
 });
