@@ -30,7 +30,67 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Collect machine-checkable health facts before review audit. This is a side-channel,
 not a pipeline phase: it never writes design-doc status and never fixes code.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+## Core Principles
+- Deterministic, not diagnostic: runs available test/typecheck/lint + structural reachability
+  scan, reports facts. Does not interpret, score, or recommend.
+- Side-channel only: never modifies design docs, pipeline status, or code. Consumed by
+  /review audit as input.
+- Missing tool (no test/typecheck/lint command) is a SKIP item, not a process failure.
+  Unsupported runtime degrades structural scan gracefully — do not claim full coverage.
+
+## Usage Scope
+- Before /review audit: collect machine-checkable facts for the auditor to consume.
+- Manual invocation: `/health` for a quick project snapshot.
+- Not applicable: code fixes, design-doc updates, status transitions, scoring/ranking.
+
+## Task Routing
+- Called by: user directly (`/health`); review skill (as audit input).
+- Does NOT call other SF skills.
+- health report is consumed by /review audit as a factual input (not a pipeline dependency).
+
+## Module Index
+- skills/health/scripts/health.ts — deterministic health command (tests + typecheck + lint + scan)
+- lib/repo-health.ts — shared report building + delta computation + markdown rendering
+- skills/health/SKILL.md.tmpl — this template
+
+## Trigger Mechanism
+- Manual: user types `/health` or trigger phrases (health / code health / 代码健康).
+- Review audit: /review reads the latest health report as factual input.
+- No automatic activation — not a hook.
+
+## File Structure
+```
+skills/health/
+├── SKILL.md.tmpl          — template source
+├── SKILL.md               — built artifact
+└── scripts/
+    └── health.ts           — deterministic health command
+lib/repo-health.ts          — shared report logic
+```
+bin/sf-health.ts is removed — the script now lives under skills/health/scripts/.
+
+## On-demand Loading
+Follows Agent Skills progressive disclosure (agentskills.io/specification):
+1. Metadata tier (~100 tokens): name + description loaded at startup
+2. Instructions tier (<5000 tokens): this SKILL.md body, loaded when skill activates
+3. Resources tier: scripts/health.ts spawned on demand; lib/repo-health.ts read on demand
+
+SF extension: preamble-tier:2.
+
+## Resource Layering
+- Script layer: skills/health/scripts/health.ts + lib/repo-health.ts (machine judgment —
+  test/typecheck/lint exit codes + structural reachability, no LLM dependency).
+- Template layer: skills/health/SKILL.md.tmpl (LLM guidance — resolve target, present report).
+- External dependency: project's own test/typecheck/lint commands (user-configured).
+
+## Script Fallback
+scripts/health.ts exit codes + degrade:
+- exit 0: report generated (may contain FAIL items — that is factual, not a process error).
+- missing test/typecheck/lint command → SKIP item in the report (not a failure).
+- unsupported runtime → structural scan degraded; report notes the limitation.
+- failing test/typecheck/lint → FAIL item in the report (fact, not process abort).
+
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Resolve target
 Resolve slug once via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"`.
@@ -39,7 +99,7 @@ use the current working directory and state the degraded scope.
 
 ## Step 2 — Run deterministic health command
 Run:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-health.ts <slug> <repoRoot>`.
+`bun ${CLAUDE_PLUGIN_ROOT}/skills/health/scripts/health.ts <slug> <repoRoot>`.
 
 Consumer contract:
 - stdout is JSON with `{json, markdown, report}`.

@@ -36,7 +36,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc (`lib/store.ts`; none → stop, prompt `/plan`).

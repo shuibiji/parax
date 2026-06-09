@@ -34,7 +34,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Technical critique of a code-bearing design. Dispatched = dual voices + buckets;
 standalone = single voice, ask each finding.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (dual mode)
 Need a design doc. Sub-type (frontend/backend/script) from

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 import { parseRefs } from "../lib/traceability.ts";
-import { effectiveConfidence, type Learning } from "../bin/sf-learnings-search.ts";
+import { effectiveConfidence, type Learning } from "../skills/learn/scripts/search.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
   test("sibling dir with shared prefix is DENIED (/p/src vs /p/src-evil)", () => {
@@ -68,7 +68,7 @@ describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
 
 describe("skill-review drift fixes: engine backs the skills", () => {
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
-    const { statsLearnings, exportMarkdown } = await import("../bin/sf-learnings-search.ts");
+    const { statsLearnings, exportMarkdown } = await import("../skills/learn/scripts/search.ts");
     const { appendJsonl } = await import("../lib/file-helpers.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");

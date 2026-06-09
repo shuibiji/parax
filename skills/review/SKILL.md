@@ -35,7 +35,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Review the implementation. Reviews only — never edits code. Blocking findings
 become fix-tasks routed back to implement.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate / entry split
 Find a design doc. **No design doc or explicit audit request → audit mode**: read the latest `/health` report when present, inspect code, classify findings A/B/C, report-only in v1 — no design-doc write, no bounce, no reflect unlock. With a design doc → pipeline mode: needs header

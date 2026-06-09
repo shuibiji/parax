@@ -36,7 +36,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Turn a fuzzy request into a design doc with verifiable Success Criteria. This is
 the single source every later phase reads. No code is written here.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write a half-broken design doc to disk
 Build the doc in memory, validate section names + SC/CN format against `contracts.ts`,

@@ -25,8 +25,8 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   implement: ["sf-phase-gate", "sf-header-set"],
   review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
   reflect: ["sf-phase-gate", "sf-header-set", "sf-learnings-log"],
-  health: ["sf-slug", "sf-health"],
-  learn: ["sf-learnings-search"],
+  health: ["sf-slug", "skills/health/scripts/health.ts"],
+  learn: ["skills/learn/scripts/search.ts"],
 };
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。
@@ -38,7 +38,8 @@ export function missingRequiredCalls(
   const gaps: { skill: string; missing: string[] }[] = [];
   for (const [skill, cmds] of Object.entries(required)) {
     const content = getContent(skill);
-    const missing = cmds.filter((c) => !content.includes(`bin/${c}`));
+    // 匹配两种路径:传统 bin/<cmd> 或迁移后的 skills/<name>/scripts/<name>.ts 直接文本
+    const missing = cmds.filter((c) => !content.includes(`bin/${c}`) && !content.includes(c));
     if (missing.length) {gaps.push({ skill, missing });}
   }
   return gaps;

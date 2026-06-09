@@ -1,11 +1,11 @@
-// sf-learnings-search.ts — 经验检索/统计/导出/清理(读侧)。
-// 用法:bun sf-learnings-search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
+// skills/learn/scripts/search.ts — 经验检索/统计/导出/清理(读侧)。
+// 用法:bun skills/learn/scripts/search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 用法:bun sf-learnings.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/file-helpers.ts。
-import { learningsPath } from "../lib/paths.ts";
-import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/file-helpers.ts";
-import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../lib/learnings-types.ts";
+import { learningsPath } from "../../../lib/paths.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde } from "../../../lib/file-helpers.ts";
+import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../../../lib/learnings-types.ts";
 export { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES };
 
 /** 校验一条 learning(非法 → 抛,挡住污染库)。 */
