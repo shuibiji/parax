@@ -130,10 +130,14 @@ Probe exit codes (skills/codegraph/scripts/check.ts):
 
 | Exit | Condition | Consumer behavior |
 |------|-----------|-------------------|
-| 0 | db exists + fresh + language recognized | may use codegraph MCP |
+| 0 | db exists + fresh | may use codegraph MCP |
 | 1 | .codegraph/ missing or db not found | warn; fallback to Read/grep |
 | 2 | db exists but older than git HEAD | warn "run codegraph sync"; use with caution |
-| 3 | language not in grammar list | warn; basic queries may still work; fallback Read/grep for structural |
+
+The probe reports `languages` (detected grammars) for information only; it does
+not judge whether the project's language is covered. An unsupported language
+degrades naturally at query time (codegraph MCP returns empty results → fall
+back to Read/grep), so the probe does not emit a separate verdict for it.
 
 All non-zero exits are ADVISORY — the probe never blocks the pipeline (Constraint C1).
 JSON: {available, exitCode, reason, dbExists, stale, languages}.
