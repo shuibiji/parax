@@ -86,4 +86,4 @@ After the user approves, stamp the plan verdict (provenance; status:reviewed was
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
 Closes to: implement (gate reads header + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

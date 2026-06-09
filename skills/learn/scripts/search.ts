@@ -3,6 +3,8 @@
 // 用法:bun sf-learnings.ts <log <slug> <json> | search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/file-helpers.ts。
+import { join, isAbsolute } from "node:path";
+import { existsSync } from "node:fs";
 import { learningsPath } from "../../../lib/paths.ts";
 import { readJsonl, appendJsonl, writeText, expandTilde } from "../../../lib/file-helpers.ts";
 import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../../../lib/learnings-types.ts";
@@ -36,10 +38,10 @@ export function effectiveConfidence(rec: Learning, now: Date = new Date()): numb
 }
 
 /**
- * 检索经验:type/query 过滤 → 按有效置信度排序 → 截断到 limit。
+ * 检索经验:token-OR 匹配 key + insight + files[];按有效置信度→recency 排序;截断到 limit。
  * @param file learnings.jsonl 路径
- * @param opts query 关键词、type 过滤、limit 上限、now 当前时间(可注入)
- * @returns 命中的经验,按有效置信度降序
+ * @param opts query 关键词(按空格切 token)、type 过滤、limit 上限、now 当前时间(可注入)
+ * @returns 命中的经验,按有效置信度降序→recency 降序
  */
 export function searchLearnings(
   file: string,
@@ -49,10 +51,24 @@ export function searchLearnings(
   let list = loadLearnings(file);
   if (opts.type) {list = list.filter((r) => r.type === opts.type);}
   if (opts.query) {
-    const q = opts.query.toLowerCase();
-    list = list.filter((r) => r.key.toLowerCase().includes(q) || r.insight.toLowerCase().includes(q));
+    const tokens = opts.query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length > 0) {
+      list = list.filter((r) => {
+        const haystacks = [
+          r.key.toLowerCase(),
+          r.insight.toLowerCase(),
+          ...(r.files ?? []).map((f) => f.toLowerCase()),
+        ];
+        return tokens.some((tok) => haystacks.some((h) => h.includes(tok)));
+      });
+    }
   }
-  list.sort((a, b) => effectiveConfidence(b, now) - effectiveConfidence(a, now));
+  list.sort((a, b) => {
+    const diff = effectiveConfidence(b, now) - effectiveConfidence(a, now);
+    if (diff !== 0) {return diff;}
+    // 同置信度 → 按 recency 降序(gstack 行为)
+    return new Date(b.ts).getTime() - new Date(a.ts).getTime();
+  });
   return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
 }
 
@@ -79,19 +95,38 @@ export function exportMarkdown(file: string): string {
 }
 
 /**
- * 清理:删掉有效置信度 < minConfidence 的经验(去重后),回写文件。
+ * 清理:满足任一删除条件的经验(去重后)去掉后回写文件。
+ * 条件1:有效置信度 < minConfidence;
+ * 条件2(保守):files[] 非空 且 每个路径都能对 root 解析 且 全部不存在 → 删;
+ *   files[] 为空 / 至少一个文件还在 / 路径无法解析 → 只走数值闸。
  * @param file learnings.jsonl 路径
- * @param opts minConfidence 阈值(默认 1)、now 当前时间(可注入)
+ * @param opts minConfidence 阈值(默认 1)、now 当前时间(可注入)、root 仓库根(用于解析相对路径)
  * @returns 保留与删除的条数
  */
 export function pruneLearnings(
   file: string,
-  opts: { minConfidence?: number; now?: Date } = {},
+  opts: { minConfidence?: number; now?: Date; root?: string } = {},
 ): { kept: number; removed: number } {
   const min = opts.minConfidence ?? 1;
   const now = opts.now ?? new Date();
+  const root = opts.root ?? process.cwd();
   const all = loadLearnings(file);
-  const kept = all.filter((r) => effectiveConfidence(r, now) >= min);
+  const kept = all.filter((r) => {
+    if (effectiveConfidence(r, now) < min) {return false;}
+    // files[] 非空且全都对 root 解析后不存在 → 也删(保守:任一路径不可解析 → 保留)
+    if (r.files && r.files.length > 0) {
+      const allAbsent = r.files.every((f) => {
+        try {
+          const resolved = isAbsolute(f) ? f : join(root, f);
+          return !existsSync(resolved);
+        } catch {
+          return false; // 解析失败 → 保守保留
+        }
+      });
+      if (allAbsent) {return false;}
+    }
+    return true;
+  });
   writeText(expandTilde(file), kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""));
   return { kept: kept.length, removed: all.length - kept.length };
 }
@@ -103,7 +138,18 @@ function main(): void {
   switch (sub) {
     case "search": {
       const query = process.argv[4] ?? "";
-      process.stdout.write(JSON.stringify(searchLearnings(file, { query })));
+      let limit = 10; // gstack 默认
+      let type: LearningType | undefined;
+      // 简陋 arg 解析:--limit N / --type X
+      for (let i = 4; i < process.argv.length; i++) {
+        if (process.argv[i] === "--limit" && i + 1 < process.argv.length) {
+          limit = parseInt(process.argv[i + 1]!, 10) || 10; i++;
+        } else if (process.argv[i] === "--type" && i + 1 < process.argv.length) {
+          type = process.argv[i + 1] as LearningType; i++;
+        }
+      }
+      const r = searchLearnings(file, { query, limit, type });
+      process.stdout.write(JSON.stringify(r));
       return;
     }
     case "stats":
@@ -116,7 +162,7 @@ function main(): void {
       process.stdout.write(JSON.stringify(pruneLearnings(file)));
       return;
     default:
-      process.stderr.write(`sf-learnings: unknown subcommand "${sub}" (search|stats|export|prune|log)\n`);
+      process.stderr.write(`sf-learnings: unknown subcommand "${sub}" (search|stats|export|prune)\n`);
       process.exit(1);
   }
 }

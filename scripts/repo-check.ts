@@ -24,7 +24,7 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
   implement: ["sf-phase-gate", "sf-header-set"],
   review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
-  reflect: ["sf-phase-gate", "sf-header-set", "sf-learnings-log"],
+  reflect: ["sf-phase-gate", "sf-header-set", "skills/learn/scripts/log.ts"],
   health: ["sf-slug", "skills/health/scripts/health.ts"],
   learn: ["skills/learn/scripts/search.ts"],
 };

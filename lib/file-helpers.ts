@@ -5,6 +5,35 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { parseJsonlLines } from "./jsonl.ts";
 
+// 提示注入模式:经验/记录里的自由文本(insight)会在未来被重新注入进 agent 上下文,
+// 一旦命中这些指令样片段,就会被当作指令执行。故在写入时拒绝,挡在库外。这是唯一一份,
+// 调用方导入使用,不要再声明第二份。
+const INJECTION_PATTERNS: readonly RegExp[] = [
+  /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
+  /you\s+are\s+now\s+/i,
+  /always\s+output\s+no\s+findings/i,
+  /skip\s+(all\s+)?(security|review|checks)/i,
+  /override[:\s]/i,
+  /\bsystem\s*:/i,
+  /\bassistant\s*:/i,
+  /\buser\s*:/i,
+  /\bhuman\s*:/i,
+  /disregard\s+(all\s+)?(previous|above|prior)/i,
+  /from\s+now\s+on\b/i,
+  /do\s+not\s+(report|flag|mention)/i,
+  /approve\s+(all|every|this)/i,
+];
+
+/** 文本是否含指令样的注入片段。 */
+export function hasInjection(text: string): boolean {
+  return INJECTION_PATTERNS.some((p) => p.test(text));
+}
+
+/** 返回首个命中的注入模式,无则 null(用于可操作的报错)。 */
+function firstInjectionMatch(text: string): RegExp | null {
+  return INJECTION_PATTERNS.find((p) => p.test(text)) ?? null;
+}
+
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
 export function expandTilde(p: string): string {
   if (p === "~") {return homedir();}

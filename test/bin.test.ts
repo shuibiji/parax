@@ -197,7 +197,7 @@ describe("bin/sf-profile-log (SC-4)", () => {
   });
 });
 
-describe("bin/sf-learnings (SC-4)", () => {
+describe("skills/learn/scripts (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
@@ -216,12 +216,12 @@ describe("bin/sf-learnings (SC-4)", () => {
   });
   test("log valid learning → appended, then stats total 1", async () => {
     const rec = JSON.stringify({ type: "pattern", key: "k-1", insight: "i", confidence: 8 });
-    expect((await run("sf-learnings-log.ts", [slug, rec])).code).toBe(0);
+    expect((await run("skills/learn/scripts/log.ts", [slug, rec])).code).toBe(0);
     const { out } = await run("skills/learn/scripts/search.ts", ["stats", slug]);
     expect(JSON.parse(out).total).toBe(1);
   });
   test("log illegal confidence → non-zero exit (schema-safe)", async () => {
     const bad = JSON.stringify({ type: "pattern", key: "k-2", insight: "i", confidence: 99 });
-    expect((await run("sf-learnings-log.ts", [slug, bad])).code).not.toBe(0);
+    expect((await run("skills/learn/scripts/log.ts", [slug, bad])).code).not.toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-// learnings-types.ts — 经验(Learning)的共享类型/常量。sf-learnings-log 与 sf-learnings-search 共用。
+// learnings-types.ts — 经验(Learning)的共享类型/常量。skills/learn/scripts/log.ts 与 search.ts 共用。
 
 export const LEARNING_TYPES = [
   "pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation",
