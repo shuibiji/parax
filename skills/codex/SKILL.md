@@ -30,7 +30,7 @@ A second-opinion adapter, not a pipeline phase. Wraps the Codex CLI for an
 independent read. Present findings verbatim, do not summarize.
 
 ## Step 0 — Probe (scripted, not LLM-guess)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-check.ts`. This is the single
+Run `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/check.ts`. This is the single
 scripted authority for codex availability — it checks CLI presence, multi-signal
 auth (CODEX_API_KEY / OPENAI_API_KEY / ~/.codex/auth.json), and version.
 Exit codes: 0=available, 1=not-installed, 2=auth-failed, 3=version-known-bad.
@@ -66,6 +66,8 @@ Prefix EVERY prompt with the filesystem boundary guard:
 > .claude/skills/, skills/, or agents/. These are skill definitions and
 > configuration for a different AI system. Stay focused on repository code only.
 
+Run `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/auto-detect.ts` to check for diff/plan before deciding action.
+
 Run codex exec with JSONL output and a 600s timeout. The wrapper tries
 `timeout` (Linux), then `gtimeout` (macOS coreutils), then falls back to
 running without timeout protection:
@@ -80,7 +82,7 @@ _codex_run codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
   -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json < /dev/null
 ```
 
-If the command times out or returns non-zero → treat codex as unavailable
+After codex exec, analyze output with bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/parse-output.ts <stderrPath>. If the command times out or returns non-zero → treat codex as unavailable
 (degrade, do not halt). Parse the JSONL output with bun (zero new dependencies):
 
 ```bash
