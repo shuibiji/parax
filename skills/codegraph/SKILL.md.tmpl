@@ -34,9 +34,10 @@ for deterministic code structure facts. Present output verbatim; do not summariz
   architecture verdicts.
 - Prefer codegraph when available; degrade to Read/grep when unavailable;
   never block the pipeline.
-- Edges are approximate (cross-file resolution 73.8–100%, TypeScript not
-  at 100%). Synthesized edges are marked provenance:heuristic — treat as
-  clues, not proof.
+- Edges are approximate — cross-file resolution is language-dependent and
+  below 100% for most languages (TypeScript ~95.8% per codegraph's published
+  benchmark; lowest is Liquid at 73.8%). Synthesized edges are marked
+  provenance:heuristic — treat as clues, not proof.
 - Source code from codegraph_explore is Read-equivalent (read from disk
   byte-for-byte). Do NOT Read files codegraph already showed.
 
