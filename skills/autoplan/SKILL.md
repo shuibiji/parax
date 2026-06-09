@@ -1,6 +1,5 @@
 ---
 name: autoplan
-version: 1.0.0
 description: |
   Review orchestrator. Reads a verified design doc, dispatches sub-reviews
   (plan-review always; tech-review + case-review only when code), each with
@@ -18,6 +17,8 @@ triggers:
   - autoplan
   - 计划评审
 preamble-tier: 3
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->

@@ -1,6 +1,5 @@
 ---
 name: unfreeze
-version: 1.0.0
 description: |
   Lift the directory freeze set by /freeze. Deletes the state file; takes effect
   immediately. Idempotent (no active freeze = no-op).
@@ -12,6 +11,8 @@ triggers:
   - unfreeze / unlock dir
   - 解冻 / 取消冻结
 preamble-tier: 1
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 1) -->

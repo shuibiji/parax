@@ -1,6 +1,5 @@
 ---
 name: learn
-version: 1.0.0
 description: |
   Learnings query/maintenance interface over learnings.jsonl. Browse / search /
   stats / export / prune. The read side of the cross-session learning loop that
@@ -14,6 +13,8 @@ triggers:
   - what have we learned
   - 查经验 / 清理经验
 preamble-tier: 1
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 1) -->

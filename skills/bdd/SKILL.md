@@ -1,6 +1,5 @@
 ---
 name: bdd
-version: 1.0.0
 description: |
   BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
   documentation. A reference rule-set read on demand by case-review during scenario
@@ -12,6 +11,8 @@ triggers:
   - BDD rules
   - Gherkin quality
   - 场景规则 / BDD 规范
+metadata:
+  version: "1.0.0"
 ---
 
 A reference rule-set, not a flow. Read by case-review during Step 2 (Generate) and Step 3

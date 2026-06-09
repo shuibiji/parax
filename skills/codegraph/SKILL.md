@@ -1,6 +1,5 @@
 ---
 name: codegraph
-version: 1.0.0
 description: |
   Code structure fact accelerator over the external codegraph MCP
   (npx @colbymchenry/codegraph). Provides deterministic callers/callees/
@@ -19,6 +18,7 @@ preamble-tier: 2
 metadata:
   sf-type: adapter
   sf-module: codegraph
+  version: "1.0.0"
 compatibility:
   requires: codegraph MCP (npx @colbymchenry/codegraph), .codegraph/ index
 ---

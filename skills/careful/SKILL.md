@@ -1,6 +1,5 @@
 ---
 name: careful
-version: 1.0.0
 description: |
   Safety guard. Before every Bash command, inspect for destructive patterns
   (rm -rf, DROP TABLE, force push, git reset --hard, kubectl/docker delete) and
@@ -13,6 +12,8 @@ triggers:
   - safety mode / prod mode
   - 小心一点 / 安全模式
 preamble-tier: 1
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 1) -->

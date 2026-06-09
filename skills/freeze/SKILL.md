@@ -1,6 +1,5 @@
 ---
 name: freeze
-version: 1.0.0
 description: |
   Directory write-freeze. Sets a directory boundary; every later Write/Edit
   outside it is hard-denied until /unfreeze. Fail-closed. Always active once set.
@@ -14,6 +13,8 @@ triggers:
   - restrict writes
   - 冻结目录 / 只允许改
 preamble-tier: 1
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 1) -->

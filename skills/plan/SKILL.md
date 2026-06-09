@@ -1,6 +1,5 @@
 ---
 name: plan
-version: 1.0.0
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed design
   doc (Success Criteria + Constraints) that every downstream gate reads. Search
@@ -18,6 +17,8 @@ triggers:
   - break down the requirement
   - 规划 / 需求拆解
 preamble-tier: 3
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->

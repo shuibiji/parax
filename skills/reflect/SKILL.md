@@ -1,6 +1,5 @@
 ---
 name: reflect
-version: 1.0.0
 description: |
   Post-delivery retrospective. Compare planned vs delivered across the design
   doc's lifecycle, capture durable learnings for future sessions. Per-initiative
@@ -15,6 +14,8 @@ triggers:
   - reflect
   - 复盘 / 收尾
 preamble-tier: 2
+metadata:
+  version: "1.0.0"
 ---
 
 <!-- PREAMBLE (tier 2) -->

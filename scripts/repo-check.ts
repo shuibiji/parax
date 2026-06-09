@@ -111,6 +111,87 @@ export function lifecycleGaps(enumStatuses: readonly string[], stamped: Set<stri
   return out;
 }
 
+// adapter 名册:硬编码,不靠 skill 自我声明 sf-type 标记。
+// 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
+export const ADAPTER_ROSTER: readonly string[] = ["codex", "codegraph"];
+
+// adapter 必备的 9 段(单一事实源,codex/codegraph 共用)。
+export const REQUIRED_ADAPTER_SECTIONS: readonly string[] = [
+  "Core Principles",
+  "Usage Scope",
+  "Task Routing",
+  "Module Index",
+  "Trigger Mechanism",
+  "File Structure",
+  "On-demand Loading",
+  "Resource Layering",
+  "Script Fallback",
+];
+
+/** 剥掉 ``` 围栏代码块,避免代码块里举例的标题骗过段落检查。 */
+function stripFences(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "");
+}
+
+/** adapter 段落检查:名册内每个 skill 必须有 sf-type:adapter 标记 + 9 段且都在首个 Step 之前。
+ *  入参带 skill 名,便于报告"哪个 skill 缺哪段"。返回每个有缺口的 skill 及其缺失项。 */
+export function adapterSectionGaps(
+  skills: { skill: string; content: string }[],
+): { skill: string; missing: string[] }[] {
+  const out: { skill: string; missing: string[] }[] = [];
+  for (const name of ADAPTER_ROSTER) {
+    const entry = skills.find((s) => s.skill === name);
+    if (!entry) {
+      out.push({ skill: name, missing: ["<skill not found>"] });
+      continue;
+    }
+    const missing: string[] = [];
+    // frontmatter 必须声明 adapter 标记(名册已定身份,这里查标记是否随之落到文件里)
+    if (!/sf-type:\s*adapter/.test(entry.content)) {
+      missing.push("sf-type:adapter");
+    }
+    // 段落判定:剥代码块 → 取首个 "## Step " 之前的区段 → 逐段精确匹配(trim 尾空格)
+    const body = stripFences(entry.content);
+    const stepIdx = body.search(/^## Step /m);
+    const beforeSteps = stepIdx === -1 ? body : body.slice(0, stepIdx);
+    const headers = new Set(
+      beforeSteps
+        .split("\n")
+        .filter((l) => l.startsWith("## "))
+        .map((l) => l.slice(3).trim()),
+    );
+    for (const sec of REQUIRED_ADAPTER_SECTIONS) {
+      if (!headers.has(sec)) {
+        missing.push(sec);
+      }
+    }
+    if (missing.length > 0) {
+      out.push({ skill: name, missing });
+    }
+  }
+  return out;
+}
+
+/** 顶层 version 检查:只解析 frontmatter 块(首个与第二个 --- 之间),
+ *  返回有顶层 version 键的 skill。正文里的 version: 示例不算(避免 false-red)。 */
+export function topLevelVersionOffenders(
+  skills: { skill: string; content: string }[],
+): string[] {
+  const out: string[] = [];
+  for (const { skill, content } of skills) {
+    const m = content.match(/^---\n([\s\S]*?)\n---/);
+    if (!m) {
+      continue;
+    }
+    const fm = m[1] ?? "";
+    // 顶层键 = frontmatter 内不带前导空格的 "version:" 行(metadata.version 有缩进,不命中)
+    if (/^version:/m.test(fm)) {
+      out.push(skill);
+    }
+  }
+  return out;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -155,6 +236,33 @@ function main(): void {
     });
   const dead = deadCommands(binNames, skillContents);
   results.push({ name: "no dead commands", ok: dead.length === 0, note: dead.length ? `dead: ${dead.join(", ")}` : undefined });
+
+  // 带名字的 skill 正文(读构建产物 SKILL.md),供 adapter 段落 / 顶层 version 两道关用。
+  const skillEntries = readdirSync(skillsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => {
+      try {
+        return { skill: d.name, content: readFileSync(join(skillsDir, d.name, "SKILL.md"), "utf8") };
+      } catch {
+        return { skill: d.name, content: "" };
+      }
+    });
+
+  // ⑤b adapter 段落:名册内 adapter 必须有标记 + 9 段(都在首个 Step 之前)。
+  const secGaps = adapterSectionGaps(skillEntries);
+  results.push({
+    name: "adapter skills have all 9 sections",
+    ok: secGaps.length === 0,
+    note: secGaps.length ? secGaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+  });
+
+  // ⑤c frontmatter 卫生:任何 skill 顶层 version 字段都不允许(应在 metadata 下)。
+  const verOffenders = topLevelVersionOffenders(skillEntries);
+  results.push({
+    name: "no top-level version in frontmatter (use metadata.version)",
+    ok: verOffenders.length === 0,
+    note: verOffenders.length ? `offenders: ${verOffenders.join(", ")}` : undefined,
+  });
 
   // ⑥ 流程符合性:主链 skill 是否仍调用其契约命令(防散文化/脱钩漂移)。
   const getContent = (skill: string): string => {

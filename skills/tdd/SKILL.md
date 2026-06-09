@@ -1,6 +1,5 @@
 ---
 name: tdd
-version: 1.0.0
 description: |
   Test-driven development discipline: RED (failing test first) → GREEN (minimal
   code) → REFACTOR. Language/framework agnostic; reads the project build config
@@ -14,6 +13,8 @@ triggers:
   - write tests first
   - TDD
   - 测试驱动
+metadata:
+  version: "1.0.0"
 ---
 
 # Test-Driven Development (TDD)
