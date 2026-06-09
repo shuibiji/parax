@@ -12,6 +12,7 @@ export interface CodexOutputAnalysis {
   has_content: boolean;
   assistant_messages: number;
   malformed_lines: number;
+  agent_text: string;
   has_p1: boolean;
   has_recommendation: boolean;
   has_because: boolean;
@@ -21,9 +22,9 @@ export interface CodexOutputAnalysis {
   exitCode: number;
 }
 
-/** 收集 agent_message 文本,排除 ``` 代码块后做 P1/recommendation 检查;stderr 判认证失败。 */
-export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutputAnalysis {
-  const lines = stdin.split("\n").filter((l) => l.trim() !== "");
+/** 纯核心:输入 stdout + stderr 字符串(供 run.ts 进程内复用,不读文件)。 */
+export function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutputAnalysis {
+  const lines = stdout.split("\n").filter((l) => l.trim() !== "");
   let assistant_messages = 0;
   let malformed_lines = 0;
   const contents: string[] = [];
@@ -31,12 +32,10 @@ export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutp
   for (const line of lines) {
     let obj: Record<string, unknown>;
     try { obj = JSON.parse(line); } catch { malformed_lines++; continue; }
-    // 只认 item.completed + agent_message;其余事件/item 类型(thread/turn.*、reasoning、未来 delta)忽略。
     if (obj["type"] !== "item.completed") { continue; }
     const item = obj["item"] as Record<string, unknown> | undefined;
     if (!item || item["type"] !== "agent_message") { continue; }
     const text = item["text"];
-    // 缺/空/非字符串 text → 不计正文,也不算 malformed(是结构合法但无内容)。
     if (typeof text === "string" && text.length > 0) {
       assistant_messages++;
       contents.push(text);
@@ -44,11 +43,10 @@ export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutp
   }
 
   const has_content = assistant_messages > 0;
-  // 排除 ``` ... ``` 代码块,只在非代码部分搜 P1
-  const textNoFences = contents.join("\n").replace(/```[\s\S]*?```/g, "");
+  const agent_text = contents.join("\n");
+  const textNoFences = agent_text.replace(/```[\s\S]*?```/g, "");
   const has_p1 = /\[P1\]/.test(textNoFences);
 
-  // 逐行查:非代码块的 assistant 内容中,有 ^Recommendation: 的行,该行含 because
   let has_recommendation = false;
   let has_because = false;
   for (const c of contents) {
@@ -60,19 +58,22 @@ export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutp
     }
   }
   const recommendation_valid = has_recommendation && has_because;
-
-  // stderr 原文用于认证判定;trim 后非空才回填到结果(供调用方展示)。
-  let rawStderr = "";
-  try { rawStderr = readFileSync(stderrPath, "utf8"); } catch { /* missing OK */ }
-  const stderr: string | null = rawStderr.trim() ? rawStderr.trim() : null;
-  const auth_failed = detectAuthFailure(rawStderr);
+  const auth_failed = detectAuthFailure(stderrContent);
+  const stderr: string | null = stderrContent.trim() ? stderrContent.trim() : null;
 
   let exitCode: number;
   if (!has_content) { exitCode = 2; }
   else if (!recommendation_valid) { exitCode = 1; }
   else { exitCode = 0; }
 
-  return { has_content, assistant_messages, malformed_lines, has_p1, has_recommendation, has_because, recommendation_valid, auth_failed, stderr, exitCode };
+  return { has_content, assistant_messages, malformed_lines, agent_text, has_p1, has_recommendation, has_because, recommendation_valid, auth_failed, stderr, exitCode };
+}
+
+/** 文件版:读 stderr 文件后委托给 analyzeCodexStreams(CLI/旧调用方用)。 */
+export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutputAnalysis {
+  let rawStderr = "";
+  try { rawStderr = readFileSync(stderrPath, "utf8"); } catch { /* missing OK */ }
+  return analyzeCodexStreams(stdin, rawStderr);
 }
 
 function main(): void {

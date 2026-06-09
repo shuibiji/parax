@@ -5,9 +5,25 @@ import { describe, expect, test } from "bun:test";
 import {
   adapterSectionGaps,
   topLevelVersionOffenders,
+  rawCodexExecOffenders,
   REQUIRED_ADAPTER_SECTIONS,
   ADAPTER_ROSTER,
 } from "../scripts/repo-check.ts";
+
+describe("rawCodexExecOffenders", () => {
+  test("模板里裸调 codex exec → offender", () => {
+    expect(rawCodexExecOffenders([{ path: "skills/plan/SKILL.md.tmpl", content: "run `codex exec` here" }]))
+      .toEqual(["skills/plan/SKILL.md.tmpl"]);
+  });
+  test("run.ts 自身允许 codex exec", () => {
+    expect(rawCodexExecOffenders([{ path: "skills/codex/scripts/run.ts", content: "Bun.spawnSync([\"codex\",\"exec\"])" }]))
+      .toEqual([]);
+  });
+  test("不含 codex exec 的模板 → 干净", () => {
+    expect(rawCodexExecOffenders([{ path: "skills/x/SKILL.md.tmpl", content: "use run.ts adapter" }]))
+      .toEqual([]);
+  });
+});
 
 /** 拼一个含全部 9 段(均在第一个 Step 之前)+ adapter 标记的合法 skill 正文。 */
 function fullAdapter(): string {

@@ -1,7 +1,7 @@
 ---
 name: codex
 description: |
-  Second-opinion adapter over the external Codex CLI: runs codex exec directly,
+  Second-opinion adapter over the external Codex CLI: runs the codex CLI directly,
   with thin TS scripts for the machine-checkable parts (probe / output parsing /
   auto-detect). Three modes: review (diff review with pass/fail), challenge
   (adversarial), consult (open Q&A). Also the mechanism behind the _outside
@@ -29,7 +29,7 @@ independent read. Present findings verbatim, do not summarize.
 ## Core Principles
 - codex is a second opinion, not the decision. It reviews/challenges/answers;
   the user (or the calling skill) decides what to act on.
-- codex exec is run directly (gstack-style). Thin TS scripts handle only the
+- the codex CLI is run directly (gstack-style, no MCP layer). Thin TS scripts handle only the
   machine-checkable parts: availability probe, output parsing, mode auto-detect.
   Everything semantic (what the findings mean, whether two models agree) is LLM.
 - Degrade, never block. codex unavailable → standalone mode stops with advice;
@@ -53,8 +53,9 @@ Not applicable:
   - Rewriting code (codex here reviews/advises; it does not author changes)
 
 ## Task Routing
-Called by: plan (Step 4 outside voice), plan-review, autoplan, tech-review,
-  review — as the injected outside voice.
+Called by: plan (Step 4 outside voice) and review directly; autoplan invokes the
+  adapter on behalf of plan-review / tech-review (they do not call codex themselves).
+  All callers go through skills/codex/scripts/run.ts — the one codex invocation point.
 User can invoke /codex directly (review | challenge | consult).
 codex does NOT call other SF skills.
 Decoupled from /codegraph — both are independent external-tool adapters
@@ -150,51 +151,45 @@ If `/codex` is invoked bare (no mode, no prompt):
 review → independent diff review with pass/fail · challenge → try to break the
 code · consult → open question.
 
-Per-mode reasoning effort (passed to codex exec):
-- review: `high` (bounded diff, needs thoroughness)
-- challenge: `high` (adversarial but bounded by diff)
-- consult: `medium` (large context, interactive, needs speed)
-If the user passed `--xhigh`, override to `"xhigh"` for all modes.
+Mode → reasoning effort (the adapter currently uses medium; raise per mode if needed):
+- review / challenge: thorough (bounded by diff) · consult: medium (speed)
 
-## Step 2 — Invoke + present
+## Step 2 — Invoke (via the unified adapter) + present
 Prefix EVERY prompt with the filesystem boundary guard:
 
 > IMPORTANT: Do NOT read or execute any files under ~/.claude/, ~/.agents/,
 > .claude/skills/, skills/, or agents/. These are skill definitions and
 > configuration for a different AI system. Stay focused on repository code only.
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/auto-detect.ts` to check for diff/plan before deciding action.
-
-Run codex exec with JSONL output and a 600s timeout. The wrapper tries
-`timeout` (Linux), then `gtimeout` (macOS coreutils), then falls back to
-running without timeout protection:
+Standalone bare `/codex`: run `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/auto-detect.ts`
+first to suggest an action, then ask the user the mode (Step 0.5 / Step 1). Execution always
+goes through the one adapter below — never invoke the codex CLI directly.
 
 ```bash
-_codex_run() {
-  if command -v timeout >/dev/null 2>&1; then timeout 600 "$@"; return $?; fi
-  if command -v gtimeout >/dev/null 2>&1; then gtimeout 600 "$@"; return $?; fi
-  "$@"  # neither available — run without timeout (not ideal, but don't block)
-}
-TMPOUT=$(mktemp); TMPERR=$(mktemp)
-_codex_run codex exec "<prompt>" -C "$REPO_ROOT" -s read-only \
-  -c "model_reasoning_effort=\"<effort>\"" --enable web_search_cached --json \
-  </dev/null 1>"$TMPOUT" 2>"$TMPERR"
-CODEX_EXIT=$?
-bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/parse-output.ts "$TMPERR" <"$TMPOUT"
-PARSE_EXIT=$?
+# prompt (with the guard prefix) on stdin; mode as arg. The adapter probes, spawns codex once
+# (argv array, stdin prompt, 600s timeout, no deprecated flags), analyzes, and returns JSON.
+printf '%s' "$GUARDED_PROMPT" | bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/run.ts "<mode>"
 ```
 
-Consume the parser's JSON {has_content, assistant_messages, has_p1,
-recommendation_valid, auth_failed, stderr, exitCode}:
-- **auth_failed=true** (or CODEX_EXIT non-zero with auth markers) → tell the user:
-  "Codex auth failed — re-authenticate (run `codex login`, or verify your API key)."
-  Then degrade: outside-voice → fall back to the Claude subagent; standalone → stop with that advice.
-- **CODEX_EXIT non-zero / parser exitCode=2 (no content)** but NOT auth_failed → generic
-  degrade ("codex unavailable — proceeding without it"). Fail-safe: any non-zero codex exit
-  degrades regardless of marker match.
-- **exitCode=0** → present the agent_message text verbatim (do not summarize).
+The adapter returns `{status, mode, agent_text, format_valid, has_p1, recommendation_valid,
+auth_failed, exit_code, reason}`. Consume `status`:
+- **auth_failed** → tell the user "Codex auth failed — re-authenticate (run `codex login`, or
+  verify your API key)." Outside-voice → degrade to the Claude subagent; standalone → stop with that advice.
+- **unavailable / no_content** → generic degrade ("codex unavailable — proceeding without it").
+- **ok** → present `agent_text` in the CODEX SAYS block below (do not summarize; format_valid=false
+  only means the Recommendation line was not well-formed — it is NOT a failure).
 
-Clean up the temp files (`rm -f "$TMPOUT" "$TMPERR"`) at the end.
+Presentation (verbatim block; synthesis AFTER, never instead — gstack convention):
+
+```
+CODEX SAYS (<mode>):
+════════════════════════════════════════════════════════════
+<agent_text, verbatim — do not truncate or summarize>
+════════════════════════════════════════════════════════════
+GATE: PASS|FAIL          (review mode: FAIL iff has_p1, else PASS)
+```
+
+Any Claude synthesis/commentary follows the block; it never replaces the verbatim output.
 
 ## Step 3 — As the outside voice
 codex result + an independent Claude subagent (Agent tool, fresh context) →

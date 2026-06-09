@@ -47,8 +47,10 @@ Reconcile the header `track` with this signal: if unset or disagreeing with the 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
 - **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
-  codex (run `codex exec` directly), each apply the review's rubric → you merge per-dimension
-  (agree=CONFIRMED / differ=DISAGREE / codex down=single-voice degrade). **Each model reviews once.
+  codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/run.ts review`
+  (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — never invoke the codex CLI directly),
+  each apply the review's rubric → you merge per-dimension
+  (agree=CONFIRMED / differ=DISAGREE / status≠ok=single-voice degrade). **Each model reviews once.
   DISAGREE never triggers another round — it is classified once and handed to the user.**
 - Bucket each finding:
   - touches the SC/CN/scope backbone (LLM judgment on the finding, not a tool call)? → bucket B: ask the user

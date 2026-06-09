@@ -108,3 +108,13 @@ export function probeCodexVersion(
   }
   return { available: true, exitCode: CHECK_RESULT.AVAILABLE, version };
 }
+
+/** 组合探活:CLI 在不在 → 认证配没配 → 版本。任一硬失败(binary/auth)即返回;
+ *  版本已知坏(exit 3)是 advisory,仍 available。check.ts 与 run.ts 共用,避免重复链。 */
+export function probeCodex(): CheckResult {
+  const binary = probeCodexBinary();
+  if (!binary.available) { return binary; }
+  const auth = probeCodexAuth();
+  if (!auth.available) { return auth; }
+  return probeCodexVersion();
+}

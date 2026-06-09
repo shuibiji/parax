@@ -62,7 +62,7 @@ source/precedent/known-issues → present for the user to choose.
 Restate understanding (problem / direction / first-verifiable-unit / risks / chosen
 approach / what is out of scope) and ask for success criteria, hard constraints, deps.
 
-_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex (run `codex exec` with the guard prefix); you merge their judgments (agree=CONFIRMED / differ=DISAGREE→ask user / codex down=single voice, do not halt). Each runs once; never auto-applied.
+_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
 
 ## Step 5 — Write the design doc (D-write)
 Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design <datetime> <pid> <user> <branch>`

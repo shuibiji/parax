@@ -172,6 +172,22 @@ export function adapterSectionGaps(
   return out;
 }
 
+/** 不变量:除 run.ts 外,任何模板/构建占位符不得直接调 `codex exec`。
+ *  统一适配器 run.ts 是唯一的 codex 调用点;裸调会绕过探活/解析/认证加固。
+ *  files = {path, content}[]。返回违规文件路径(含裸 codex exec 的非 run.ts 文件)。 */
+export function rawCodexExecOffenders(files: { path: string; content: string }[]): string[] {
+  const out: string[] = [];
+  for (const { path, content } of files) {
+    if (path.endsWith("run.ts")) { continue; } // 适配器自身是唯一允许点
+    // 命中独立的 `codex exec`(命令调用),不误伤 "codex exec --json" 这类说明里对 run.ts 的描述?
+    // 仅匹配作为命令出现的 `codex exec`(行内反引号或 shell):直接搜子串即可,run.ts 已排除。
+    if (/\bcodex exec\b/.test(content)) {
+      out.push(path);
+    }
+  }
+  return out;
+}
+
 /** 顶层 version 检查:只解析 frontmatter 块(首个与第二个 --- 之间),
  *  返回有顶层 version 键的 skill。正文里的 version: 示例不算(避免 false-red)。 */
 export function topLevelVersionOffenders(
@@ -262,6 +278,21 @@ function main(): void {
     name: "no top-level version in frontmatter (use metadata.version)",
     ok: verOffenders.length === 0,
     note: verOffenders.length ? `offenders: ${verOffenders.join(", ")}` : undefined,
+  });
+
+  // ⑤d 不变量:除 run.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
+  const codexScanFiles: { path: string; content: string }[] = [];
+  for (const d of readdirSync(skillsDir, { withFileTypes: true })) {
+    if (!d.isDirectory()) { continue; }
+    const tmpl = join(skillsDir, d.name, "SKILL.md.tmpl");
+    try { codexScanFiles.push({ path: `skills/${d.name}/SKILL.md.tmpl`, content: readFileSync(tmpl, "utf8") }); } catch { /* none */ }
+  }
+  try { codexScanFiles.push({ path: "scripts/build-skills.ts", content: readFileSync(join(ROOT, "scripts/build-skills.ts"), "utf8") }); } catch { /* none */ }
+  const rawExec = rawCodexExecOffenders(codexScanFiles);
+  results.push({
+    name: "no raw codex exec outside run.ts (use the unified adapter)",
+    ok: rawExec.length === 0,
+    note: rawExec.length ? `offenders: ${rawExec.join(", ")}` : undefined,
   });
 
   // ⑥ 流程符合性:主链 skill 是否仍调用其契约命令(防散文化/脱钩漂移)。
