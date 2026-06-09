@@ -48,27 +48,38 @@ describe("probeCodegraphDb (DB existence)", () => {
   });
 });
 
-describe("probeCodegraphStaleness (freshness)", () => {
-  test("db newer than git HEAD → not stale", () => {
+describe("probeCodegraphStaleness (freshness via newest source mtime)", () => {
+  // 第二参 = newestSrcMtimeFn(工作区最新源文件 mtime), 第三参 = dbMtimeFn(索引 mtime)。
+
+  test("db newer than newest source → not stale", () => {
     const r = probeCodegraphStaleness("/tmp",
-      () => 1000n,
-      () => 2000n,
+      () => 1000n,  // newest source mtime
+      () => 2000n,  // db mtime
     );
     expect(r.stale).toBe(false);
     expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
   });
 
-  test("db older than git HEAD → stale (exit 2)", () => {
+  test("a source file newer than db → stale (exit 2)", () => {
     const r = probeCodegraphStaleness("/tmp",
-      () => 2000n,
-      () => 1000n,
+      () => 2000n,  // newest source mtime
+      () => 1000n,  // db mtime
     );
     expect(r.available).toBe(true);
     expect(r.stale).toBe(true);
     expect(r.exitCode).toBe(2);
   });
 
-  test("no git repo → skip staleness, stale=undefined", () => {
+  test("db mtime equals newest source → not stale", () => {
+    const r = probeCodegraphStaleness("/tmp",
+      () => 2000n,
+      () => 2000n,
+    );
+    expect(r.stale).toBe(false);
+    expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
+  });
+
+  test("newestSrcMtimeFn returns null (no git / empty) → skip, exit 0", () => {
     const r = probeCodegraphStaleness("/tmp",
       () => null,
       () => 2000n,
@@ -78,12 +89,23 @@ describe("probeCodegraphStaleness (freshness)", () => {
     expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
   });
 
-  test("db mtime equals HEAD → not stale", () => {
+  test("newestSrcMtimeFn throws → skip, exit 0, not propagated", () => {
     const r = probeCodegraphStaleness("/tmp",
-      () => 2000n,
+      () => { throw new Error("git boom"); },
       () => 2000n,
     );
-    expect(r.stale).toBe(false);
+    expect(r.available).toBe(true);
+    expect(r.stale).toBeUndefined();
+    expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
+  });
+
+  test("dbMtimeFn throws (missing db) → skip, exit 0, not thrown", () => {
+    const r = probeCodegraphStaleness("/tmp",
+      () => 2000n,
+      () => { throw new Error("db missing"); },
+    );
+    expect(r.available).toBe(true);
+    expect(r.stale).toBeUndefined();
     expect(r.exitCode).toBe(CHECK_RESULT.AVAILABLE);
   });
 });
