@@ -147,12 +147,21 @@ Exit codes: 0=available, 1=not-installed, 2=auth-failed, 3=version-known-bad.
   or degrade. The user decides whether to upgrade or continue.
 
 ## Step 0.5 — Auto-detect mode (no arguments)
-If `/codex` is invoked bare (no mode, no prompt):
-- Check for a diff: `git diff origin/<base> --stat 2>/dev/null | tail -1`
-- If a diff exists, ask: "Review the diff, challenge it, or ask something else?"
-- If no diff, check for a plan file under the project store; if found, offer to
-  review it.
-- Otherwise, ask "What would you like to ask Codex?"
+If `/codex` is invoked bare (no mode, no prompt), run the detector (single source —
+do not re-detect inline):
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/auto-detect.ts
+```
+
+It returns `{diff_exists, plan_exists, plan_file, suggested_mode}` where
+`suggested_mode ∈ review | consult | ask`:
+- **review** (a diff exists) → offer: "Review the diff, or challenge it?"
+- **consult** (no diff, a plan exists) → offer to consult on that plan.
+- **ask** (neither) → ask "What would you like to ask Codex?"
+
+challenge is never auto-suggested (deliberate adversarial choice); offer it alongside
+review, but the user picks it explicitly.
 
 ## Step 1 — Mode (default consult)
 review → independent diff review with pass/fail · challenge → try to break the

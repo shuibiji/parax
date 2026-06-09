@@ -1,7 +1,8 @@
-// auto-detect.ts — 检测 git diff + plan 文件, 建议 codex 该做什么。
+// auto-detect.ts — 检测 git diff + plan 文件, 建议 codex 模式。
 // 用法: bun auto-detect.ts [root]
-// stdout: JSON {diff_exists, plan_exists, plan_file, suggested_action}
-// suggested_action ∈ {"review", "review-plan", "ask-user"}
+// stdout: JSON {diff_exists, plan_exists, plan_file, suggested_mode}
+// suggested_mode ∈ {"review", "consult", "ask"}:与真实模式对齐(review/challenge/consult);
+//   "ask" 表示无建议、让用户选。challenge 不自动建议(对抗是用户主动选择,无法从仓库状态推断)。
 
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -12,7 +13,7 @@ export interface AutoDetectResult {
   diff_exists: boolean;
   plan_exists: boolean;
   plan_file: string | null;
-  suggested_action: "review" | "review-plan" | "ask-user";
+  suggested_mode: "review" | "consult" | "ask";
 }
 
 /** 解析 slug(轻量版,跟 sf-slug.ts 保持一致)。 */
@@ -52,12 +53,13 @@ export function autoDetectAction(
   try { plan_file = planFn(); } catch { /* plan lookup failed */ }
   const plan_exists = plan_file !== null && plan_file.trim().length > 0;
 
-  let suggested_action: AutoDetectResult["suggested_action"];
-  if (diff_exists) suggested_action = "review";
-  else if (plan_exists) suggested_action = "review-plan";
-  else suggested_action = "ask-user";
+  // 对齐真实模式:有 diff → review;无 diff 有 plan → consult(开放讨论 plan);都没有 → ask。
+  let suggested_mode: AutoDetectResult["suggested_mode"];
+  if (diff_exists) { suggested_mode = "review"; }
+  else if (plan_exists) { suggested_mode = "consult"; }
+  else { suggested_mode = "ask"; }
 
-  return { diff_exists, plan_exists, plan_file, suggested_action };
+  return { diff_exists, plan_exists, plan_file, suggested_mode };
 }
 
 function main(): void {
