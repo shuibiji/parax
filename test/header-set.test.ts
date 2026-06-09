@@ -9,7 +9,7 @@ const BIN = join(import.meta.dir, "..", "bin", "sf-header-set.ts");
 
 const EXISTING = `---
 status: planning
-type: new
+type: feature
 verdicts: {}
 artifacts: {}
 sc:
@@ -55,7 +55,7 @@ describe("upsertYamlHeader", () => {
 
   // 有 frontmatter 但解析失败(如非法 status)→ 抛错,绝不静默重建丢掉 sc/verdicts
   test("坏头(有 frontmatter 但 parse 失败)→ 抛错,不静默重建", () => {
-    const BAD = `---\nstatus: bogus\ntype: new\nsc:\n  - id: SC-1\n    desc: keep me\n---\n## Problem & Context\nbody\n`;
+    const BAD = `---\nstatus: bogus\ntype: feature\nsc:\n  - id: SC-1\n    desc: keep me\n---\n## Problem & Context\nbody\n`;
     expect(() => upsertYamlHeader(BAD, { status: "reviewed" })).toThrow();
   });
 });

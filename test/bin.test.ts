@@ -61,8 +61,8 @@ describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
   const noScen = join(dir, "missing.md");
   const headless = join(dir, "headless.md");
   // 判据走 YAML 头的 status:scenarios-ready 才满足 implement(code) 门禁
-  writeFileSync(withScen, "---\nstatus: scenarios-ready\ntype: new\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
-  writeFileSync(noScen, "---\nstatus: reviewed\ntype: new\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(withScen, "---\nstatus: scenarios-ready\ntype: feature\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(noScen, "---\nstatus: reviewed\ntype: feature\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
   writeFileSync(headless, "## Approach Assessment\nx\n## Scenarios\ny\n"); // 无头
 
   test("implement code=true, status=scenarios-ready → exit 0", async () => {
@@ -80,7 +80,7 @@ describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
 
   // track 驱动 code-ness:非代码文档无需 --code、无需场景即可过 implement 门禁
   const nonCode = join(dir, "noncode.md");
-  writeFileSync(nonCode, "---\nstatus: reviewed\ntype: new\ntrack: non-code\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
+  writeFileSync(nonCode, "---\nstatus: reviewed\ntype: feature\ntrack: non-code\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
   test("implement track=non-code, status=reviewed, 无 --code → exit 0(非代码不需场景)", async () => {
     const { code } = await run("sf-phase-gate.ts", ["implement", nonCode]);
     expect(code).toBe(0);

@@ -8,7 +8,7 @@ import {
 } from "../lib/design-header.ts";
 
 const HEAD = (extra: string): string =>
-  `---\nstatus: reviewed\ntype: new\n${extra}verdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nok\n`;
+  `---\nstatus: reviewed\ntype: feature\n${extra}verdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nok\n`;
 
 describe("track field parse/serialize (SC-1)", () => {
   test("声明 track:non-code → 解析出 non-code,回写保留", () => {
