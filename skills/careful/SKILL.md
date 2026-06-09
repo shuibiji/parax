@@ -30,78 +30,52 @@ Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 <!-- /PREAMBLE -->
 
-A safety guard, not a pipeline phase. Every Bash command is inspected; destructive
-patterns prompt a confirmation the user can accept. careful = ask (soft); freeze = deny (hard).
+Warns before destructive bash commands. User can override each warning — this is a
+soft guard (unlike /freeze which hard-denies). Always active once installed.
 
-## Core Principles
-- Soft guard: destructive patterns prompt confirmation (user may proceed), unlike
-  /freeze which hard-denies writes outside the boundary.
-- Non-blocking: non-Bash tools and benign commands pass immediately (`{}`).
-- Respects intent: `--force-with-lease` is NOT flagged (known safe git pattern);
-  build-artifact paths (node_modules/dist/.next/build/…) are whitelisted for rm -rf.
+## When to invoke this skill
 
-## Usage Scope
-- Always active once installed (registered as a PreToolUse(Bash) hook).
-- Covers: rm -rf (non-whitelist), DROP TABLE, force push, git reset --hard,
-  kubectl/docker delete.
-- Not applicable: non-Bash tools, git force-with-lease, build-artifact cleanup.
-- How to disable: remove the matching PreToolUse entry from this skill's frontmatter `hooks` field.
+Warns before rm -rf, DROP TABLE, force-push, git reset --hard, kubectl delete,
+docker rm -f, and similar destructive operations. Use when touching production,
+debugging, or working in a shared environment. Use when asked to "be careful",
+"safety mode", "prod mode", or "小心一点".
 
-## Task Routing
-- Called by: the hook system (this skill's frontmatter `hooks` field PreToolUse Bash), triggered on every Bash command.
-- Does NOT call other SF skills.
-- Paired with /freeze — careful asks, freeze denies. They complement, don't overlap.
+The hook is registered in this skill's frontmatter `hooks` field:
+`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/skills/careful/scripts/check-careful.ts`.
+It fires on every Bash command automatically — no need to keep the skill loaded.
 
-## Module Index
-- bin/sf-hook.ts — hook dispatcher (careful-check + freeze-check, shared)
-- lib/write-guard.ts — checkCareful / checkFreeze logic (shared with freeze)
-- this skill's frontmatter `hooks` field — PreToolUse hook registration (shared)
-- skills/careful/SKILL.md.tmpl — this template
+## What's protected
 
-## Trigger Mechanism
-- Hook-based: registered in this skill's frontmatter `hooks` field as PreToolUse(Bash) → sf-hook.ts careful-check.
-- Manual: user can invoke `/careful` for the skill description, but the guard runs
-  automatically on every Bash command — not just when the skill is loaded.
-- Frontmatter triggers: "be careful" / "safety mode" / "小心一点" load the skill doc.
+| Pattern | Risk |
+|---------|------|
+| `rm -rf` / `rm -r` / `rm --recursive` (non-whitelist targets) | Recursive delete |
+| `DROP TABLE` / `DROP DATABASE` / `TRUNCATE` | Data loss |
+| `git push --force` / `-f` (excluding `--force-with-lease`) | History rewrite |
+| `git reset --hard` | Uncommitted work loss |
+| `git checkout .` / `git restore .` | Uncommitted work loss |
+| `kubectl delete` | Production impact |
+| `docker rm -f` / `docker system prune` / `docker rmi -f` | Container/image loss |
 
-## File Structure
-```
-skills/careful/
-├── SKILL.md.tmpl    — template source
-└── SKILL.md         — built artifact
-```
-No scripts/ directory — careful shares bin/sf-hook.ts and lib/write-guard.ts with freeze.
+## Safe exceptions
 
-## On-demand Loading
-Follows Agent Skills progressive disclosure (agentskills.io/specification):
-1. Metadata tier (~100 tokens): name + description loaded at startup
-2. Instructions tier (<5000 tokens): this SKILL.md body, loaded when skill activates
-3. Resources tier: lib/write-guard.ts + this skill's frontmatter `hooks` field read on demand
+These are allowed without warning:
+- `rm -rf node_modules` / `.next` / `dist` / `build` / `.turbo` / `coverage` / `__pycache__` / `.cache` / `target`
 
-SF extension: preamble-tier:1.
+## How it works
 
-## Resource Layering
-- Hook layer: this skill's frontmatter `hooks` field + bin/sf-hook.ts (machine judgment — runs on every Bash,
-  checks command string against destructive patterns, no LLM dependency).
-- Script layer: lib/write-guard.ts (checkCareful logic — PASS or ASK, deterministic regex).
-- Template layer: skills/careful/SKILL.md.tmpl (LLM guidance — how to configure/disable).
-- External dependency: none.
+The hook script (`skills/careful/scripts/check-careful.ts`) reads the Bash command from
+the hook JSON payload, then calls `checkCareful()` in `lib/write-guard.ts`:
 
-## Script Fallback
-The hook + checkCareful degrade paths:
-- no command / non-Bash → PASS (`{}`) — guard is silent.
-- matched destructive pattern → ASK (`{ permissionDecision: "ask", message }`).
-- rm -rf on whitelisted build-artifact dirs → PASS.
-- unparseable command → PASS (fail-open — the hook must not block normal operation).
-- How to disable: remove the matching PreToolUse entry from this skill's frontmatter `hooks` field.
+- no command / empty → `{}` (PASS, silent)
+- matched destructive pattern → `{ permissionDecision: "ask", message: "..." }` (warn, user can proceed)
+- build-artifact whitelist match → `{}` (PASS, no warning)
+- unparseable command → `{}` (PASS, fail-open — never block normal work)
 
-## Enforcement (runs on every Bash via the plugin hook in `this skill's frontmatter `hooks` field`)
-The plugin registers a PreToolUse(Bash) hook → `bun ${CLAUDE_PLUGIN_ROOT}/skills/careful/scripts/check-careful.ts`,
-which parses the hook JSON and calls `checkCareful` (lib/write-guard.ts):
-- no command / non-Bash → PASS (`{}`)
-- matched destructive pattern → `{ permissionDecision: "ask", message }` (user may proceed)
-rm -rf only passes for build-artifact whitelist (node_modules/dist/.next/build/...); any real
-path, `..`, or shell operator → ask. `--force-with-lease` is not flagged.
+The enforcement logic is pure (unit-tested via `lib/write-guard.ts`). The hook script
+is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
-Implementation note: `sf-hook.ts` + `write-guard.ts` stay minimal — no heavy engine import (this
-runs once per command). How to disable: remove the matching PreToolUse entry from `this skill's frontmatter `hooks` field`.
+## Notes
+
+- `--force-with-lease` is intentionally NOT flagged (safe git pattern).
+- Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
+- To disable: remove the `PreToolUse` entry from the `hooks` field in this skill's frontmatter.
