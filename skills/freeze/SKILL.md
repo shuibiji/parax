@@ -39,6 +39,6 @@ Confirm boundary + the Bash-bypass limit + how to lift.
 
 ## Enforcement (every Write/Edit via the plugin hook in `hooks/hooks.json`)
 PreToolUse(Write|Edit) → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts freeze-check`
-→ `lib/safety.checkFreeze(boundary, filePath, stateFile)`:
+→ `checkFreeze` (lib/write-guard.ts):
 no state → PASS; corrupt/`/`/relative boundary → DENY (fail-closed); state file itself → PASS;
 inside boundary → PASS; outside → DENY (user cannot override).

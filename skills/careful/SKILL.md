@@ -29,7 +29,7 @@ patterns prompt a confirmation the user can accept. careful = ask (soft); freeze
 
 ## Enforcement (runs on every Bash via the plugin hook in `hooks/hooks.json`)
 The plugin registers a PreToolUse(Bash) hook → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-hook.ts careful-check`,
-which parses the hook JSON and calls `lib/safety.checkCareful(command)`:
+which parses the hook JSON and calls `checkCareful` (lib/write-guard.ts):
 - no command / non-Bash → PASS (`{}`)
 - matched destructive pattern → `{ permissionDecision: "ask", message }` (user may proceed)
 rm -rf only passes for build-artifact whitelist (node_modules/dist/.next/build/...); any real
