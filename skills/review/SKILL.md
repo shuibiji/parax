@@ -17,6 +17,8 @@ triggers:
   - 代码评审
 preamble-tier: 3
 metadata:
+  sf-type: pipeline
+  sf-module: review
   version: "1.0.0"
 ---
 

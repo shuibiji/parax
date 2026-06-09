@@ -15,6 +15,8 @@ triggers:
   - 复盘 / 收尾
 preamble-tier: 2
 metadata:
+  sf-type: pipeline
+  sf-module: reflect
   version: "1.0.0"
 ---
 

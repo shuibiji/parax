@@ -16,6 +16,8 @@ triggers:
   - 方案评审
 preamble-tier: 2
 metadata:
+  sf-type: pipeline
+  sf-module: plan-review
   version: "1.0.0"
 ---
 

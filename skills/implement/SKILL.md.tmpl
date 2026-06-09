@@ -17,6 +17,8 @@ triggers:
   - 编码 / 实现
 preamble-tier: 3
 metadata:
+  sf-type: pipeline
+  sf-module: implement
   version: "1.0.0"
 ---
 

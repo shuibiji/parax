@@ -18,6 +18,8 @@ triggers:
   - 计划评审
 preamble-tier: 3
 metadata:
+  sf-type: pipeline
+  sf-module: autoplan
   version: "1.0.0"
 ---
 

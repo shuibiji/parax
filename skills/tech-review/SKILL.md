@@ -16,6 +16,8 @@ triggers:
   - 技术评审
 preamble-tier: 3
 metadata:
+  sf-type: pipeline
+  sf-module: tech-review
   version: "1.0.0"
 ---
 

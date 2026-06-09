@@ -18,6 +18,8 @@ triggers:
   - 用例设计 / 场景生成
 preamble-tier: 2
 metadata:
+  sf-type: pipeline
+  sf-module: case-review
   version: "1.0.0"
 ---
 
