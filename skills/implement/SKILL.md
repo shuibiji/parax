@@ -48,7 +48,7 @@ needs ≥scenarios-ready). No header → FAIL (run /plan to regenerate).
 
 ## Step 2 — Load (whole design = map)
 Design doc + `implement-tasks` + scenarios + the tdd skill's rules. Read `type` and `track` from the YAML header. Verify git presence
-(`lib/git.ts`; absent → graceful degrade, do not block).
+(`lib/git-diff.ts`; absent → graceful degrade, do not block).
 
 ## Step 3 — Implement per minimal unit (loop)
 Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks

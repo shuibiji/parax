@@ -29,11 +29,6 @@ export function hasInjection(text: string): boolean {
   return INJECTION_PATTERNS.some((p) => p.test(text));
 }
 
-/** 返回首个命中的注入模式,无则 null(用于可操作的报错)。 */
-function firstInjectionMatch(text: string): RegExp | null {
-  return INJECTION_PATTERNS.find((p) => p.test(text)) ?? null;
-}
-
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
 export function expandTilde(p: string): string {
   if (p === "~") {return homedir();}

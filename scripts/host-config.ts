@@ -1,0 +1,38 @@
+// host-config.ts — 多 host 构建的配置中心(dev 工具,build 期用)。
+// host 之间的差异焊在 build 层:渲染出通用文本后,按 host 抑制宏 + 改工具名。
+// 不让差异渗进 generate 函数 —— 它们只产出与 host 无关的通用文本。
+// 今天只有 claude 真用(全恒等,输出不变);codex 为已知的近期需求占位。
+
+/**
+ * 一个 host 的构建配置。字段只放当前/近期用得上的;
+ * 新 host 落地时按实际差异扩字段,不预先堆砌。
+ */
+export interface HostConfig {
+  /** host 标识。 */
+  name: string;
+  /** 这个 host 要清空的宏:值 = build BODY 里的占位符(如 "{{OUTSIDE_VOICE}}")。空 = 不抑制。 */
+  suppressedMacros: string[];
+  /** 渲染后的工具名替换:claude 工具名 → 这个 host 的对应名。空 = 不改。 */
+  toolRewrites: Record<string, string>;
+}
+
+// claude:恒等配置(不抑制宏、不替换工具名),保证产出与单 host 时完全一致。
+const CLAUDE: HostConfig = {
+  name: "claude",
+  suppressedMacros: [],
+  toolRewrites: {},
+};
+
+// codex:占位。工具面与差异尚未确定;集成时填 suppressedMacros + toolRewrites。
+const CODEX: HostConfig = {
+  name: "codex",
+  suppressedMacros: [],
+  toolRewrites: {},
+};
+
+const HOSTS: Record<string, HostConfig> = { claude: CLAUDE, codex: CODEX };
+
+/** 取 host 配置;未知名回退 claude。 */
+export function getHostConfig(name: string): HostConfig {
+  return HOSTS[name] ?? CLAUDE;
+}

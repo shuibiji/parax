@@ -2,7 +2,7 @@
 // extension 由 type 决定:.md 或 .jsonl。槽位 sanitize 后无内部 `-`,故 `-` 只可能是字段分隔符。
 
 /** 产物类型闭集。 */
-export const ARTIFACT_TYPES = [
+  export const ARTIFACT_TYPES = [
   "design-docs", "case-scenarios", "implement-tasks",
   "plan-review-tasks", "tech-review-tasks",
 ] as const;

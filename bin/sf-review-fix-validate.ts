@@ -1,7 +1,7 @@
 // sf-review-fix-validate.ts — 校验 review→implement 整改任务的字段契约(门禁式)。
 // 用法:bun sf-review-fix-validate.ts <taskJsonPath>
 // 消费方契约:stdout = {valid, errors[]} JSON;不合契约 → exit 1,合法 → exit 0;路径/JSON 读不了 → exit 2。
-import { readFileOrExit } from "../lib/file-helpers.ts";
+import { readFileOrExit } from "../lib/store.ts";
 import { validateReviewFixTask } from "../lib/review-fix.ts";
 
 function main(): void {

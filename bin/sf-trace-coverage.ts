@@ -4,7 +4,7 @@
 // 可追溯逻辑内联(单消费者);共享正则走 lib/traceability.ts。
 import { parseRefs, tracesCoverage } from "../lib/traceability.ts";
 import { extractSection } from "../lib/sections.ts";
-import { readFileOrExit } from "../lib/file-helpers.ts";
+import { readFileOrExit } from "../lib/store.ts";
 
 /** 从设计文档声明处抽 SC/CN id(## Success Criteria + ## Constraints 段,用 traceability 的正则)。 */
 export function declaredIds(designText: string): string[] {

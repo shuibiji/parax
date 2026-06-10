@@ -25,7 +25,6 @@ export interface DesignHeader {
     "implement-tasks"?: string;
     "plan-review-tasks"?: string;
     "tech-review-tasks"?: string;
-    "builder-tasks"?: string;
   };
   sc: ScEntry[];
   cn: CnEntry[];

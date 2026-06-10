@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildHealthReport, computeHealthDelta, renderHealthMarkdown, type HealthReport } from "../../../lib/repo-health.ts";
-import { expandTilde } from "../lib/file-helpers.ts";
+import { expandTilde } from "../lib/store.ts";
 import { projectDir } from "../lib/paths.ts";
 
 /** 读项目库里最新的一份既有 health 报告(本次写入前的"上一份");无或损坏 → null。 */

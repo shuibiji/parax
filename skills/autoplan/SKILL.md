@@ -39,7 +39,7 @@ sub-reviews; never reviews in parallel; the user decides on every taste call.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
-Find the latest design doc (`lib/store.ts`; none → stop, prompt `/plan`).
+Find the latest design doc by listing `~/.strictest-father/projects/<slug>/*-design-docs-*.md` (none → stop, prompt `/plan`).
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
