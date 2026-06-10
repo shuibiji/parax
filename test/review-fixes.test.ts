@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/write-guard.ts";
 import { parseRefs } from "../lib/traceability.ts";
-import { effectiveConfidence, type Learning } from "../skills/learn/scripts/search.ts";
+import { effectiveConfidence, type Learning } from "../bin/sf-learnings-search.ts";
 
 describe("review-fix HIGH: checkFreeze path-prefix safety", () => {
   test("sibling dir with shared prefix is DENIED (/p/src vs /p/src-evil)", () => {
@@ -68,7 +68,7 @@ describe("review-fix round 2: git.diffNameOnly + sf-hook message", () => {
 
 describe("skill-review drift fixes: engine backs the skills", () => {
   test("learnings stats + exportMarkdown back the learn skill's modes", async () => {
-    const { statsLearnings, exportMarkdown } = await import("../skills/learn/scripts/search.ts");
+    const { statsLearnings, exportMarkdown } = await import("../bin/sf-learnings-search.ts");
     const { appendJsonl } = await import("../lib/store.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -89,7 +89,7 @@ describe("skill-review drift fixes: engine backs the skills", () => {
 describe("install-fix: sf-hook CLI entry (real subprocess, as hooks.json calls it)", () => {
   test("careful-check: destructive command on stdin → ask decision", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["skills/careful/scripts/check-careful.ts", "careful-check"], {
+    const r = spawnSync("bun", ["bin/sf-careful-check.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "git push --force origin main" } }),
       encoding: "utf8", cwd: process.cwd(),
     });
@@ -97,7 +97,7 @@ describe("install-fix: sf-hook CLI entry (real subprocess, as hooks.json calls i
   });
   test("careful-check: benign command → empty (allow)", () => {
     const { spawnSync } = require("node:child_process");
-    const r = spawnSync("bun", ["skills/careful/scripts/check-careful.ts", "careful-check"], {
+    const r = spawnSync("bun", ["bin/sf-careful-check.ts", "careful-check"], {
       input: JSON.stringify({ tool_input: { command: "ls -la" } }),
       encoding: "utf8", cwd: process.cwd(),
     });

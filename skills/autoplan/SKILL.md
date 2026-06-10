@@ -36,7 +36,7 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 Orchestrate review of a design doc and emit implementation tasks. Dispatches
 sub-reviews; never reviews in parallel; the user decides on every taste call.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
 Find the latest design doc by listing `~/.strictest-father/projects/<slug>/*-design-docs-*.md` (none → stop, prompt `/plan`).
@@ -49,7 +49,7 @@ Reconcile the header `track` with this signal: if unset or disagreeing with the 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
 - **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
-  codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/run.ts review`
+  codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts review`
   (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — never invoke the codex CLI directly),
   each apply the review's rubric → you merge per-dimension
   (agree=CONFIRMED / differ=DISAGREE / status≠ok=single-voice degrade). **Each model reviews once.
@@ -86,4 +86,4 @@ After the user approves, stamp the plan verdict (provenance; status:reviewed was
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
 Closes to: implement (gate reads header + scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -17,7 +17,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/skills/careful/scripts/check-careful.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-careful-check.ts"
 metadata:
   sf-type: auxiliary
   sf-module: careful
@@ -41,7 +41,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/skills/careful/scripts/check-careful.ts`.
+`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-careful-check.ts`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected
@@ -63,7 +63,7 @@ These are allowed without warning:
 
 ## How it works
 
-The hook script (`skills/careful/scripts/check-careful.ts`) reads the Bash command from
+The hook script (`bin/sf-careful-check.ts`) reads the Bash command from
 the hook JSON payload, then calls `checkCareful()` in `lib/write-guard.ts`:
 
 - no command / empty → `{}` (PASS, silent)

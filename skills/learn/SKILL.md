@@ -26,7 +26,7 @@ Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DON
 <!-- /PREAMBLE -->
 
 Query and maintain the project's learnings store. reflect (and each skill's capture
-step) writes it via `skills/learn/scripts/log.ts`; this reads/maintains it.
+step) writes it via `bin/sf-learnings-log.ts`; this reads/maintains it.
 
 ## When to invoke this skill
 
@@ -36,15 +36,15 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 The learnings store is at `~/.strictest-father/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence fields). Read operations go through the
 search script; write operations use the log script:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts <sub> <slug> [arg]
+bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>
 ```
 
 ## Operations
@@ -70,13 +70,13 @@ append):
 
 ## Script details
 
-`skills/learn/scripts/search.ts` — read side (search/stats/export/prune):
+`bin/sf-learnings-search.ts` — read side (search/stats/export/prune):
 - exit 0 → results on stdout
 - invalid subcommand → exit 1
 - missing learnings file → search/stats/export return empty (not an error);
   prune returns `{kept:0, removed:0}`
 
-`skills/learn/scripts/log.ts` — write side (schema-validated append, shared with reflect):
+`bin/sf-learnings-log.ts` — write side (schema-validated append, shared with reflect):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 

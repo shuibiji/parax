@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { analyzeCodexOutput } from "../skills/codex/scripts/parse-output.ts";
+import { analyzeCodexOutput } from "../bin/sf-codex-parse.ts";
 
 function jl(lines: string[]): string { return lines.join("\n") + "\n"; }
 /** 真实 agent_message 行。 */

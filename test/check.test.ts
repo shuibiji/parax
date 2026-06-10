@@ -1,4 +1,4 @@
-// check.test.ts — scripts/check.ts 的纯逻辑测试(死命令判定)。
+// check.test.ts — scripts/repo-check.ts 的纯逻辑测试(死命令判定)。
 // 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的 deadCommands。
 import { describe, expect, test } from "bun:test";
 import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS } from "../scripts/repo-check.ts";

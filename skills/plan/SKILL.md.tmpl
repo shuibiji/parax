@@ -36,9 +36,10 @@ the single source every later phase reads. No code is written here.
 
 ## Iron contract — never write a half-broken design doc to disk
 
-Build the doc in memory, validate section names + SC/CN format, and only write the
-final file on (a) validation pass and (b) explicit user approval. On either failure,
-write nothing. There is no almost-shipped state.
+Build the doc in memory, validate section names + SC/CN format via
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>` (Step 6.3),
+and only write the final file on (a) validation pass and (b) explicit user approval.
+On either failure, write nothing. There is no almost-shipped state.
 
 ---
 
@@ -48,7 +49,7 @@ write nothing. There is no almost-shipped state.
    missing file = empty, do not error).
 
 2. Load Prior Learnings:
-   `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -56,7 +57,7 @@ write nothing. There is no almost-shipped state.
    `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
    If any exist → "Continue from last design doc (supersede) or start fresh?"
 
-4. Check design-tasks.md (project-level: ~/.strictest-father/projects/<slug>/design-tasks.md):
+4. Check design-tasks.jsonl (project-level: ~/.strictest-father/projects/<slug>/design-tasks.jsonl):
    └─ File doesn't exist → no unfinished initiatives
    └─ File exists + has rows with `design_doc:null` →
       "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
@@ -281,6 +282,11 @@ B5. User picks one
 
 ### 6.3 Write body (10 sections, see above for content)
 
+After writing, validate the doc structure (script, the Iron-contract gate — not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>`
+(exit 0 = section names + required sections + SC-N/CN-N format all valid;
+ exit 1 = fix the printed errors before continuing; exit 2 = path unreadable).
+
 ### 6.4 Artifact pointers
 
 YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
@@ -288,9 +294,9 @@ YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
 
 ### 6.5 Split scenario
 
-If scope split: update design-tasks.md — set this initiative's `design_doc`
+If scope split: update design-tasks.jsonl — set this initiative's `design_doc`
 to the new artifact path. New rows get max id+1. Not-doing → delete row.
-Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.md>`
+Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
 (exit 1 → fix the printed errors before continuing).
 
 ### 6.6 Record

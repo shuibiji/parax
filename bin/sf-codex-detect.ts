@@ -1,4 +1,4 @@
-// auto-detect.ts — 检测 git diff + plan 文件, 建议 codex 模式。
+// sf-codex-detect.ts — 检测 git diff + plan 文件, 建议 codex 模式。
 // 用法: bun auto-detect.ts [root]
 // stdout: JSON {diff_exists, plan_exists, plan_file, suggested_mode}
 // suggested_mode ∈ {"review", "consult", "ask"}:与真实模式对齐(review/challenge/consult);
@@ -21,7 +21,7 @@ function resolveSlug(root: string): string {
   try {
     const url = execSync("git remote get-url origin", { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const m = url.match(/[:/]([^/]+)\/([^/]+?)(?:\.git)?$/);
-    if (m) return `${m[1]}-${m[2]}`;
+    if (m) {return `${m[1]}-${m[2]}`;}
   } catch { /* no remote */ }
   return root.split("/").pop() ?? "unknown";
 }
@@ -36,7 +36,7 @@ export function autoDetectAction(
   planFn: () => string | null = () => {
     const slug = resolveSlug(process.cwd());
     const dir = join(homedir(), ".strictest-father", "projects", slug);
-    if (!existsSync(dir)) return null;
+    if (!existsSync(dir)) {return null;}
     const files = readdirSync(dir)
       .filter((f) => f.endsWith("-design-") || f.includes("-design-"))
       .filter((f) => !f.includes("review-restore"))

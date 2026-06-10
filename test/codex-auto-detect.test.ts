@@ -1,6 +1,6 @@
 // codex-auto-detect.test.ts — detect git diff + plan files for action suggestion.
 import { describe, expect, test } from "bun:test";
-import { autoDetectAction } from "../skills/codex/scripts/auto-detect.ts";
+import { autoDetectAction } from "../bin/sf-codex-detect.ts";
 
 describe("autoDetectAction", () => {
   const MODES = ["review", "consult", "ask"];

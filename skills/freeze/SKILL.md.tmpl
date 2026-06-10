@@ -18,7 +18,7 @@ hooks:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/skills/freeze/scripts/check-freeze.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-freeze-check.ts"
 metadata:
   sf-type: auxiliary
   sf-module: freeze
@@ -70,7 +70,7 @@ or end the session."
 ## How it works
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
-`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/skills/freeze/scripts/check-freeze.ts` →
+`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-freeze-check.ts` →
 `lib/write-guard.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then

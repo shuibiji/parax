@@ -35,7 +35,7 @@ Per-type mapping:
 
 ### If User Agrees to Split
 
-Record in design-tasks.md (project-level: ~/.strictest-father/projects/{slug}/):
+Record in design-tasks.jsonl (project-level: ~/.strictest-father/projects/{slug}/):
 
 \`\`\`jsonl
 {"id":"I1","title":"mooncocoon-web — delete directly","design_doc":null}
@@ -47,7 +47,7 @@ Record in design-tasks.md (project-level: ~/.strictest-father/projects/{slug}/):
 - New rows → max id+1
 - Decided-not-to-do → delete the row
 - After every write/update, validate the file (script, not by eye):
-  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.md>\`
+  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>\`
   (exit 0 = ok; exit 1 = fix the printed errors before proceeding; exit 2 = path unreadable)
 
 ### If User Refuses

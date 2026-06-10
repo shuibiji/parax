@@ -1,4 +1,4 @@
-// sf-design-tasks-validate.ts — 校验 design-tasks.md(拆分清单)的结构(门禁式)。
+// sf-design-tasks-validate.ts — 校验 design-tasks.jsonl(拆分清单)的结构(门禁式)。
 // 用法:bun sf-design-tasks-validate.ts <designTasksPath>
 // 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
 // 拆分清单逻辑内联(单消费者:仅本命令);jsonl 解析走 lib/jsonl.ts,读文件走 lib/store.ts。

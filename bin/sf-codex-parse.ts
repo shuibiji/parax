@@ -1,4 +1,4 @@
-// parse-output.ts — 解析 codex --json 真实输出 + stderr, 出结构化结论。
+// sf-codex-parse.ts — 解析 codex --json 真实输出 + stderr, 出结构化结论。
 // 用法: bun parse-output.ts <stderrPath> < stdin_jsonl
 // 真实 schema(实测):正文 = type==="item.completed" 且 item.type==="agent_message",文本在 item.text;
 //   thread.started / turn.started / turn.completed 无正文;其他 type/item.type 一律忽略。
@@ -6,7 +6,7 @@
 // exit 0=有内容+格式OK, 1=格式fail, 2=无内容
 
 import { readFileSync } from "node:fs";
-import { detectAuthFailure } from "../../../lib/external-check.ts";
+import { detectAuthFailure } from "../lib/external-check.ts";
 
 export interface CodexOutputAnalysis {
   has_content: boolean;

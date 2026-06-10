@@ -207,7 +207,7 @@ function hasClosedFrontmatter(text: string): boolean {
 /** 向 markdown 文本的 YAML frontmatter 写入/更新字段。
  *  有头→更新;无头→创建。只允许 ALLOWED_HEADER_KEYS 内的字段。
  *  正文(头之后的内容)原样保留。纯函数,不碰 fs。 */
-export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "track" | "supersedes" | "sourceMode" | "verdicts" | "artifacts" | "design_doc">>): string {
+export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader, "status" | "type" | "track" | "supersedes" | "sourceMode" | "verdicts" | "artifacts" | "design_doc" | "sc" | "cn">>): string {
   for (const k of Object.keys(patch)) {
     if (!ALLOWED_HEADER_KEYS.has(k)) {throw new RangeError(`upsertYamlHeader: illegal key "${k}"`);}
   }
@@ -227,6 +227,8 @@ export function upsertYamlHeader(text: string, patch: Partial<Pick<DesignHeader,
   if (patch.sourceMode !== undefined) {header.sourceMode = patch.sourceMode;}
   if (patch.verdicts !== undefined) {Object.assign(header.verdicts, patch.verdicts);}
   if (patch.artifacts !== undefined) {Object.assign(header.artifacts, patch.artifacts);}
+  if (patch.sc !== undefined) {header.sc = patch.sc;}
+  if (patch.cn !== undefined) {header.cn = patch.cn;}
 
   const yaml = serializeHeader(header);
   // 正文起点 = frontmatter 结束之后(不能用首个 ## 定位,否则会吞掉标题 # Design: 与元信息)。

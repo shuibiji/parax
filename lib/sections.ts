@@ -10,16 +10,20 @@ export type GateVerdict = (typeof GATE_VERDICTS)[number];
 // 段名集
 // ───────────────────────────────────────────────────────────────────────
 
-/** 设计文档全部合法段名(含 Decision Audit Trail)。 */
+/** 设计文档全部合法段名。前 10 段为 plan 产出(plan v2),其余为下游阶段回填。 */
 export const SECTION_SET: ReadonlySet<string> = new Set([
-  "## Problem & Direction",
+  // ── plan 写的 10 段(顺序见 gen-doc-sections)──
+  "## Problem & Context",
+  "## Existing Architecture",
   "## Premises",
-  "## Evidence Trail",
-  "## Approaches Considered",
+  "## Goals & Non-goals",
   "## Success Criteria",
   "## Constraints",
+  "## Approaches & Alternatives",
+  "## Risks & Drawbacks",
   "## Dependencies",
   "## Open Questions",
+  // ── 下游阶段回填 ──
   "## Approach Assessment",
   "## Technical Assessment",
   "## Test Plan",
@@ -55,9 +59,9 @@ export function presentSections(text: string): string[] {
   return out;
 }
 
-/** 从 SECTION_SET 移除 Premises + Evidence Trail(构建新 Set,ReadonlySet 不可变)。 */
+/** 从 SECTION_SET 移除 Premises(构建新 Set,ReadonlySet 不可变)。 */
 export const SECTION_SET_TRIMMED: ReadonlySet<string> = new Set(
-  [...SECTION_SET].filter((s) => s !== "## Premises" && s !== "## Evidence Trail")
+  [...SECTION_SET].filter((s) => s !== "## Premises")
 );
 
 

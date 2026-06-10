@@ -50,7 +50,7 @@ declared
 { not valid json
 \`\`\`
 `;
-const BARE = `# Design: x\n## Problem & Direction\nx\n`;
+const BARE = `# Design: x\n## Problem & Context\nx\n`;
 
 async function run(args: string[]): Promise<{ code: number; out: string; err: string }> {
   const proc = Bun.spawn(["bun", BIN, ...args], { stdout: "pipe", stderr: "pipe" });

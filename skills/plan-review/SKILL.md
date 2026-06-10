@@ -34,7 +34,7 @@ Critique the design doc's approach before any code. Dispatched = dual voices +
 buckets (autoplan owns that); standalone = single voice, ask the user per finding,
 never auto-edit.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate
 Need a design doc. Standalone: self-check it exists and the plan sections are written.
@@ -60,4 +60,4 @@ Write `## Approach Assessment` to the design doc. Return Concerns to autoplan.
 Standalone + you edited backbone (SC/CN/scope) per user approval → stamp the affected
 downstream sections "stale, re-review recommended" (I5); do not auto-re-run.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

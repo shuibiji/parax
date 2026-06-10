@@ -39,5 +39,5 @@ Hard-consumed sections: Premises, SC, CN. The rest are prose for LLM and human r
 - Name via \`sf-artifact-name.ts design-docs <user> <branch> <datetime>\`
 - Stamp YAML header via \`sf-header-set.ts\`
 - Build content in memory; validate SC/CN format; write ONLY on user approval
-- On split scenario: update design-tasks.md with the artifact path`;
+- On split scenario: update design-tasks.jsonl with the artifact path`;
 }

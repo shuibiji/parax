@@ -102,13 +102,14 @@ problem with it?
 
 No assumptions, no conclusions before asking. One question at a time.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write a half-broken design doc to disk
 
-Build the doc in memory, validate section names + SC/CN format, and only write the
-final file on (a) validation pass and (b) explicit user approval. On either failure,
-write nothing. There is no almost-shipped state.
+Build the doc in memory, validate section names + SC/CN format via
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>` (Step 6.3),
+and only write the final file on (a) validation pass and (b) explicit user approval.
+On either failure, write nothing. There is no almost-shipped state.
 
 ---
 
@@ -118,7 +119,7 @@ write nothing. There is no almost-shipped state.
    missing file = empty, do not error).
 
 2. Load Prior Learnings:
-   `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -126,7 +127,7 @@ write nothing. There is no almost-shipped state.
    `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
    If any exist → "Continue from last design doc (supersede) or start fresh?"
 
-4. Check design-tasks.md (project-level: ~/.strictest-father/projects/<slug>/design-tasks.md):
+4. Check design-tasks.jsonl (project-level: ~/.strictest-father/projects/<slug>/design-tasks.jsonl):
    └─ File doesn't exist → no unfinished initiatives
    └─ File exists + has rows with `design_doc:null` →
       "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
@@ -469,7 +470,7 @@ Per-type mapping:
 
 ### If User Agrees to Split
 
-Record in design-tasks.md (project-level: ~/.strictest-father/projects/{slug}/):
+Record in design-tasks.jsonl (project-level: ~/.strictest-father/projects/{slug}/):
 
 ```jsonl
 {"id":"I1","title":"mooncocoon-web — delete directly","design_doc":null}
@@ -481,7 +482,7 @@ Record in design-tasks.md (project-level: ~/.strictest-father/projects/{slug}/):
 - New rows → max id+1
 - Decided-not-to-do → delete the row
 - After every write/update, validate the file (script, not by eye):
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.md>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
   (exit 0 = ok; exit 1 = fix the printed errors before proceeding; exit 2 = path unreadable)
 
 ### If User Refuses
@@ -565,7 +566,7 @@ Hard-consumed sections: Premises, SC, CN. The rest are prose for LLM and human r
 - Name via `sf-artifact-name.ts design-docs <user> <branch> <datetime>`
 - Stamp YAML header via `sf-header-set.ts`
 - Build content in memory; validate SC/CN format; write ONLY on user approval
-- On split scenario: update design-tasks.md with the artifact path
+- On split scenario: update design-tasks.jsonl with the artifact path
 
 ### 6.1 Name
 
@@ -579,6 +580,11 @@ Hard-consumed sections: Premises, SC, CN. The rest are prose for LLM and human r
 
 ### 6.3 Write body (10 sections, see above for content)
 
+After writing, validate the doc structure (script, the Iron-contract gate — not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>`
+(exit 0 = section names + required sections + SC-N/CN-N format all valid;
+ exit 1 = fix the printed errors before continuing; exit 2 = path unreadable).
+
 ### 6.4 Artifact pointers
 
 YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
@@ -586,9 +592,9 @@ YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
 
 ### 6.5 Split scenario
 
-If scope split: update design-tasks.md — set this initiative's `design_doc`
+If scope split: update design-tasks.jsonl — set this initiative's `design_doc`
 to the new artifact path. New rows get max id+1. Not-doing → delete row.
-Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.md>`
+Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
 (exit 1 → fix the printed errors before continuing).
 
 ### 6.6 Record
@@ -605,6 +611,6 @@ Both fail-closed: any missing/illegal field → exit 1, nothing written.
 
 → autoplan (gate reads this doc + YAML header).
 
-_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/skills/codex/scripts/run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
+_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

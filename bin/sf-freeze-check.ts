@@ -1,16 +1,16 @@
-// check-freeze.ts — /freeze 的 PreToolUse hook 脚本。
+// sf-freeze-check.ts — /freeze 的 PreToolUse hook 脚本。
 // 由 hooks/hooks.json 在每次 Write/Edit 时调用,读 hook JSON payload 判是否在冻结边界内。
-// 用法: bun skills/freeze/scripts/check-freeze.ts (从 stdin 读 hook JSON)
+// 用法: bun bin/sf-freeze-check.ts (从 stdin 读 hook JSON)
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { checkFreeze } from "../../../lib/write-guard.ts";
+import { checkFreeze } from "../lib/write-guard.ts";
 
 /** freeze 状态文件(~/.strictest-father/freeze-dir.txt)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
 
 /** 读当前冻结边界(文件不存在 → null)。 */
 function readBoundary(): string | null {
-  if (!existsSync(FREEZE_STATE)) return null;
+  if (!existsSync(FREEZE_STATE)) {return null;}
   return readFileSync(FREEZE_STATE, "utf8").trim() || null;
 }
 

@@ -7,7 +7,7 @@ import {
   probeCodegraphDb,
   probeCodegraphStaleness,
   probeCodegraphLanguages,
-} from "../skills/codegraph/scripts/check.ts";
+} from "../bin/sf-codegraph-check.ts";
 import { CHECK_RESULT } from "../lib/external-check.ts";
 
 function tmpRepo(): { dir: string; cleanup: () => void } {

@@ -1,6 +1,6 @@
 // sf-header-set.ts — 往 design doc 的 YAML frontmatter 写入字段。
 // 用法:bun sf-header-set.ts <field> <docPath> <value>
-//   field ∈ status | type | supersedes | sourceMode | artifacts(JSON) | verdicts(JSON)
+//   field ∈ status | type | track | supersedes | sourceMode | artifacts(JSON) | verdicts(JSON) | sc(JSON) | cn(JSON)
 //   status value 必须 ∈ STATUS_VALUES 闭集;type/sourceMode 也必须属于各自闭集。
 // 消费方契约:exit 0 = 写入成功;exit 1 = 非法字段/值;exit 2 = 路径读不了。
 import { readFileSync, writeFileSync } from "node:fs";
@@ -57,7 +57,9 @@ function main(): void {
       break;
     }
     case "artifacts":
-    case "verdicts": {
+    case "verdicts":
+    case "sc":
+    case "cn": {
       try {
         patch = { [field]: JSON.parse(value) };
       } catch {
@@ -67,7 +69,7 @@ function main(): void {
       break;
     }
     default:
-      process.stderr.write(`sf-header-set: unknown field "${field}" (status|type|track|supersedes|sourceMode|artifacts|verdicts)\n`);
+      process.stderr.write(`sf-header-set: unknown field "${field}" (status|type|track|supersedes|sourceMode|artifacts|verdicts|sc|cn)\n`);
       process.exit(1);
   }
 

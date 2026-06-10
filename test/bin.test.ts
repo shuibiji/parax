@@ -197,31 +197,31 @@ describe("bin/sf-profile-log (SC-4)", () => {
   });
 });
 
-describe("skills/learn/scripts (log+search)", () => {
+describe("sf-learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
   test("stats on empty store → total 0", async () => {
-    const { code, out } = await run("skills/learn/scripts/search.ts", ["stats", slug]);
+    const { code, out } = await run("sf-learnings-search.ts", ["stats", slug]);
     expect(code).toBe(0);
     expect(JSON.parse(out).total).toBe(0);
   });
   test("search on empty store → []", async () => {
-    const { code, out } = await run("skills/learn/scripts/search.ts", ["search", slug, "anything"]);
+    const { code, out } = await run("sf-learnings-search.ts", ["search", slug, "anything"]);
     expect(code).toBe(0);
     expect(JSON.parse(out)).toEqual([]);
   });
   test("unknown subcommand → exit 1", async () => {
-    expect((await run("skills/learn/scripts/search.ts", ["bogus", slug])).code).toBe(1);
+    expect((await run("sf-learnings-search.ts", ["bogus", slug])).code).toBe(1);
   });
   test("log valid learning → appended, then stats total 1", async () => {
     const rec = JSON.stringify({ type: "pattern", key: "k-1", insight: "i", confidence: 8 });
-    expect((await run("skills/learn/scripts/log.ts", [slug, rec])).code).toBe(0);
-    const { out } = await run("skills/learn/scripts/search.ts", ["stats", slug]);
+    expect((await run("sf-learnings-log.ts", [slug, rec])).code).toBe(0);
+    const { out } = await run("sf-learnings-search.ts", ["stats", slug]);
     expect(JSON.parse(out).total).toBe(1);
   });
   test("log illegal confidence → non-zero exit (schema-safe)", async () => {
     const bad = JSON.stringify({ type: "pattern", key: "k-2", insight: "i", confidence: 99 });
-    expect((await run("skills/learn/scripts/log.ts", [slug, bad])).code).not.toBe(0);
+    expect((await run("sf-learnings-log.ts", [slug, bad])).code).not.toBe(0);
   });
 });

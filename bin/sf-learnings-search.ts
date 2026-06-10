@@ -1,12 +1,12 @@
-// skills/learn/scripts/search.ts — 经验检索/统计/导出/清理(读侧)。
-// 用法:bun skills/learn/scripts/search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
+// sf-learnings-search.ts — 经验检索/统计/导出/清理(读侧)。
+// 用法:bun bin/sf-learnings-search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
 // 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
 // 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { learningsPath } from "../../../lib/paths.ts";
-import { readJsonl, appendJsonl, writeText, expandTilde } from "../../../lib/store.ts";
-import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../../../lib/learnings.ts";
+import { learningsPath } from "../lib/paths.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde } from "../lib/store.ts";
+import { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES } from "../lib/learnings.ts";
 export { type Learning, type LearningType, LEARNING_TYPES, type LearningSource, LEARNING_SOURCES };
 
 /** 一条记录是否字段齐全(挡住"合法 JSON 但缺字段"的坏行,防下游搜索对 undefined 取 .toLowerCase 崩)。 */
@@ -77,7 +77,7 @@ export function searchLearnings(
   list.sort((a, b) => {
     const diff = effectiveConfidence(b, now) - effectiveConfidence(a, now);
     if (diff !== 0) {return diff;}
-    // 同置信度 → 按 recency 降序(gstack 行为)
+    // 同置信度 → 按 recency 降序
     return new Date(b.ts).getTime() - new Date(a.ts).getTime();
   });
   return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
@@ -149,7 +149,7 @@ function main(): void {
   switch (sub) {
     case "search": {
       const query = process.argv[4] ?? "";
-      let limit = 10; // gstack 默认
+      let limit = 10; // 默认 10
       let type: LearningType | undefined;
       // 简陋 arg 解析:--limit N / --type X
       for (let i = 4; i < process.argv.length; i++) {

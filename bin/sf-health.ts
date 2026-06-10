@@ -1,9 +1,9 @@
-// skills/health/scripts/health.ts — 项目健康事实报告:测试/类型/lint + 结构可达性扫描。
-// 用法:bun skills/health/scripts/health.ts <slug> [root]
+// sf-health.ts — 项目健康事实报告:测试/类型/lint + 结构可达性扫描。
+// 用法:bun bin/sf-health.ts <slug> [root]
 // 消费方契约:stdout 输出 JSON 摘要;报告落盘到 ~/.strictest-father/projects/{slug}/health-report-{pid}.{json,md}。
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildHealthReport, computeHealthDelta, renderHealthMarkdown, type HealthReport } from "../../../lib/repo-health.ts";
+import { buildHealthReport, computeHealthDelta, renderHealthMarkdown, type HealthReport } from "../lib/repo-health.ts";
 import { expandTilde } from "../lib/store.ts";
 import { projectDir } from "../lib/paths.ts";
 
