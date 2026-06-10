@@ -3,7 +3,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
-import { expandTilde, readText, writeText, readJsonl, appendJsonl } from "../lib/file-helpers.ts";
+import { expandTilde, readText, writeText, readJsonl, appendJsonl } from "../lib/store.ts";
 import { slugify } from "../bin/sf-slug.ts";
 
 let dir: string;

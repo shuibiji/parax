@@ -71,8 +71,20 @@ function main(): void {
       process.exit(1);
   }
 
-  const updated = upsertYamlHeader(doc, patch as any);
-  writeFileSync(docPath, updated, "utf8");
+  let updated: string;
+  try {
+    updated = upsertYamlHeader(doc, patch as any);
+  } catch (e) {
+    // upsertYamlHeader 会在"已有 frontmatter 却解析失败"等情况抛 RangeError;干净退出而非裸栈
+    process.stderr.write(`sf-header-set: ${(e as Error).message}\n`);
+    process.exit(1);
+  }
+  try {
+    writeFileSync(docPath, updated, "utf8");
+  } catch {
+    process.stderr.write(`sf-header-set: cannot write "${docPath}"\n`);
+    process.exit(2);
+  }
   process.exit(0);
 }
 

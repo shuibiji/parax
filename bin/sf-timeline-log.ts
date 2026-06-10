@@ -2,23 +2,28 @@
 // 用法:bun sf-timeline-log.ts <slug> <json>
 // 消费方契约:event ∈ {gate-event, review-audit} → 追加到 projects/{slug}/timeline.jsonl(exit 0);
 //   非法 JSON / 未知 event → stderr 报错 + exit 1(不写半条脏数据)。
-// timeline schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/file-helpers.ts。
+// timeline schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
 import { timelinePath } from "../lib/paths.ts";
-import { appendJsonl } from "../lib/file-helpers.ts";
+import { appendJsonl } from "../lib/store.ts";
 
+// 软日志:无代码消费任何字段,仅会话恢复时由 agent 读最近几条还原"走到哪、定了啥、剩啥"。
+// event 只在写入时校验白名单,没有读取方按它分支。
+
+// 阶段完成打点(plan 写)。
 export interface GateEvent {
-  ts: string;
-  event: "gate-event";
-  branch: string;
-  decisions: string;
-  remaining: string;
+  ts: string;          // 时间戳(ISO)
+  event: "gate-event"; // 类型:阶段完成
+  branch: string;      // 当时的 git 分支
+  decisions: string;   // 这阶段的关键决定
+  remaining: string;   // 还剩什么没做
 }
+// 评审发生记录(autoplan/review 写)。
 export interface ReviewAudit {
-  ts: string;
-  event: "review-audit";
-  skill: string;
-  phase: string;
-  mode?: "cold" | "pipeline";
+  ts: string;            // 时间戳(ISO)
+  event: "review-audit"; // 类型:发生了一次评审
+  skill: string;         // 哪个 skill 评审
+  phase: string;         // 评审环节(如 code-review)
+  mode?: "cold" | "pipeline"; // cold=独立/审计模式;pipeline=管线内
 }
 export type TimelineRecord = GateEvent | ReviewAudit;
 
@@ -59,7 +64,12 @@ function main(): void {
       process.exit(1);
     }
   }
-  appendTimeline(timelinePath(slug), rec as TimelineRecord);
+  try {
+    appendTimeline(timelinePath(slug), rec as TimelineRecord);
+  } catch {
+    process.stderr.write(`sf-timeline-log: cannot write timeline for "${slug}"\n`);
+    process.exit(2);
+  }
 }
 
 if (import.meta.main) {main();}

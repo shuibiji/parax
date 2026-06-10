@@ -2,20 +2,21 @@
 // 用法:bun sf-profile-log.ts <slug> <json>
 // 消费方契约:校验通过 → 追加到 projects/{slug}/profile.jsonl(exit 0);
 //   非法 JSON 或字段不合法 → stderr 报错 + exit 1(fail-closed,不落坏数据)。
-// profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/file-helpers.ts。
+// profile schema + 读写内联(单消费者);路径走 lib/paths.ts,jsonl 走 lib/store.ts。
 import { profilePath } from "../lib/paths.ts";
-import { appendJsonl } from "../lib/file-helpers.ts";
+import { appendJsonl } from "../lib/store.ts";
+import { DESIGN_TYPES, type DesignType } from "../lib/design-header.ts";
 
-export const PROFILE_TYPES = ["new", "expand", "refactor", "bugfix"] as const;
-
+// 软日志:无代码消费任何字段,仅会话恢复时由 agent 读最近几条回顾上下文。
+// 校验只为挡脏数据,不驱动任何门禁。
 export interface ProfileRecord {
-  date: string;
-  project_slug: string;
-  session_count: number;
-  topic: string;
-  design_doc: string;
-  type: (typeof PROFILE_TYPES)[number];
-  challenged: boolean;
+  date: string;          // 这次会话日期
+  project_slug: string;  // 项目标识(slug)
+  session_count: number; // 该项目第几次会话(累计)
+  topic: string;         // 这次干啥,一句话
+  design_doc: string;    // 关联/产出的设计文档文件名(可空串)
+  type: DesignType;      // 工作性质,与 design 头同一套(feature/change/refactor),单一来源
+  challenged: boolean;   // 这次有没有走质疑前提那步
 }
 
 /**
@@ -40,8 +41,8 @@ export function validateProfile(rec: ProfileRecord): void {
   if (typeof rec.design_doc !== "string") {
     throw new RangeError("profile: design_doc must be a string");
   }
-  if (!(PROFILE_TYPES as readonly string[]).includes(rec.type)) {
-    throw new RangeError(`profile: illegal type "${rec.type}" (allowed: ${PROFILE_TYPES.join("|")})`);
+  if (!(DESIGN_TYPES as readonly string[]).includes(rec.type)) {
+    throw new RangeError(`profile: illegal type "${rec.type}" (allowed: ${DESIGN_TYPES.join("|")})`);
   }
   if (typeof rec.challenged !== "boolean") {
     throw new RangeError("profile: challenged must be a boolean");

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { extractScenarios, validateScenario } from "../bin/sf-scenario-validate.ts";
 import { declaredIds, coverageReport } from "../bin/sf-trace-coverage.ts";
 import { isValidPhase, aggregate, aggregateFromFiles } from "../bin/sf-tasks-aggregate.ts";
-import { appendJsonl } from "../lib/file-helpers.ts";
+import { appendJsonl } from "../lib/store.ts";
 
 // ── I5 scenario ─────────────────────────────────────────────────────────
 describe("I5 scenario", () => {

@@ -1,8 +1,8 @@
 // learn 模块:写侧(log)。校验 + 反注入 + 盖 ts + 追加 jsonl。
 // 用法:bun skills/learn/scripts/log.ts <slug> <json>
 import { learningsPath } from "../../../lib/paths.ts";
-import { appendJsonl, hasInjection } from "../../../lib/file-helpers.ts";
-import { type Learning, LEARNING_TYPES, LEARNING_SOURCES } from "../../../lib/learnings-types.ts";
+import { appendJsonl, hasInjection } from "../../../lib/store.ts";
+import { type Learning, LEARNING_TYPES, LEARNING_SOURCES } from "../../../lib/learnings.ts";
 export { type Learning, LEARNING_TYPES, LEARNING_SOURCES };
 
 function validate(rec: Omit<Learning, "ts">): void {
@@ -23,8 +23,20 @@ export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
 
 function main(): void {
   const slug = process.argv[2] ?? "";
-  const rec = JSON.parse(process.argv[3] ?? "{}") as Omit<Learning, "ts">;
-  logLearning(learningsPath(slug), rec);
+  let rec: Omit<Learning, "ts">;
+  try {
+    rec = JSON.parse(process.argv[3] ?? "{}") as Omit<Learning, "ts">;
+  } catch {
+    process.stderr.write("learn-log: invalid JSON\n");
+    process.exit(1);
+  }
+  try {
+    logLearning(learningsPath(slug), rec);
+  } catch (e) {
+    // validate 非法(type/key/confidence/insight/source/注入)→ 干净退出,不抛裸栈
+    process.stderr.write(`learn-log: ${(e as Error).message}\n`);
+    process.exit(1);
+  }
 }
 
 if (import.meta.main) {main();}

@@ -190,7 +190,7 @@ describe("bin/sf-profile-log (SC-4)", () => {
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
 
   test("appends a profile record", async () => {
-    const rec = JSON.stringify({ date: "2026-06-05", project_slug: slug, session_count: 1, topic: "t", design_doc: "d.md", type: "new", challenged: true });
+    const rec = JSON.stringify({ date: "2026-06-05", project_slug: slug, session_count: 1, topic: "t", design_doc: "d.md", type: "feature", challenged: true });
     const { code } = await run("sf-profile-log.ts", [slug, rec]);
     expect(code).toBe(0);
     expect(existsSync(join(projDir(slug), "profile.jsonl"))).toBe(true);

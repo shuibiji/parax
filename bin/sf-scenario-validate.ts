@@ -3,7 +3,7 @@
 // 消费方契约:stdout = {ok, errors[]} JSON;任一块结构非法 → exit 1,否则 exit 0;路径读不了 → exit 2。
 // 场景结构逻辑内联(单消费者);共享正则走 lib/traceability.ts。
 import { parseRefs } from "../lib/traceability.ts";
-import { readFileOrExit } from "../lib/file-helpers.ts";
+import { readFileOrExit } from "../lib/store.ts";
 
 export interface ScenarioBlock {
   title: string;

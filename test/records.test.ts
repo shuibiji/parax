@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { diffNameOnly } from "../lib/git-diff.ts";
 import { appendProfile } from "../bin/sf-profile-log.ts";
 import { appendTimeline } from "../bin/sf-timeline-log.ts";
-import { appendJsonl, hasInjection } from "../lib/file-helpers.ts";
+import { appendJsonl, hasInjection } from "../lib/store.ts";
 
 /** 读 jsonl 文件 → 解析后的对象数组(测试侧自给的小工具)。 */
 const readLines = (f: string): any[] => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -30,10 +30,10 @@ describe("I2 git", () => {
 describe("I3 profile", () => {
   test("appendProfile writes a parseable jsonl record", () => {
     const f = join(dir, "profile.jsonl");
-    appendProfile(f, { date: "2026-06-05", project_slug: "x", session_count: 1, topic: "t", design_doc: "d.md", type: "new", challenged: true });
+    appendProfile(f, { date: "2026-06-05", project_slug: "x", session_count: 1, topic: "t", design_doc: "d.md", type: "feature", challenged: true });
     const r = readLines(f);
     expect(r).toHaveLength(1);
-    expect(r[0].type).toBe("new");
+    expect(r[0].type).toBe("feature");
   });
 });
 

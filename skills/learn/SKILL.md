@@ -80,5 +80,5 @@ append):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 
-Shared libs: `lib/file-helpers.ts` (JSONL I/O + injection sanitization),
-`lib/learnings-types.ts` (types).
+Shared libs: `lib/store.ts` (JSONL I/O + injection sanitization),
+`lib/learnings.ts` (types).

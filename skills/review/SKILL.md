@@ -43,7 +43,7 @@ Find a design doc. **No design doc or explicit audit request → audit mode**: r
 (exit 0 = PASS, proceed; exit 1 = FAIL, prompt /implement; exit 2 = unreadable path; no header → FAIL).
 
 ## Step 2 — Load (consume 3 precisely)
-`## Implementation Notes` + git diff (`lib/git.ts`, degrade if absent) + scenarios. In audit mode, resolve slug (`sf-slug.ts`) and read the newest `health-report-*.json` under `~/.strictest-father/projects/<slug>/` (pick by mtime; the filename pid is the producer's, not this process's), then read relevant code (use /codegraph for structure facts when available; degrade to Read/grep when unavailable); if a design doc/scenarios can be found, use them as intent sources before judging code.
+`## Implementation Notes` + git diff (`lib/git-diff.ts`, degrade if absent) + scenarios. In audit mode, resolve slug (`sf-slug.ts`) and read the newest `health-report-*.json` under `~/.strictest-father/projects/<slug>/` (pick by mtime; the filename pid is the producer's, not this process's), then read relevant code (use /codegraph for structure facts when available; degrade to Read/grep when unavailable); if a design doc/scenarios can be found, use them as intent sources before judging code.
 
 ## Step 3 — Judge on two lines (sub-agents may parallelize)
 Read `track` from the header first; it gates Line A and dimension 3 below.

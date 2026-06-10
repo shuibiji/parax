@@ -20,7 +20,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: plan
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 {{PREAMBLE}}
@@ -28,51 +28,285 @@ metadata:
 Turn a fuzzy request into a design doc with verifiable Success Criteria. This is
 the single source every later phase reads. No code is written here.
 
+{{ASK_USER_FORMAT}}
+
+{{SEARCH_BEFORE_BUILDING}}
+
 {{PRIOR_LEARNINGS}}
 
 ## Iron contract — never write a half-broken design doc to disk
-Build the doc in memory, validate section names + SC/CN format against `contracts.ts`,
-and only write the final file on (a) validation pass and (b) explicit user approval.
-On either failure, write nothing. There is no almost-shipped state.
 
-## Step 1 — Load context (D-gate)
-Read CLAUDE.md and the latest `profile.jsonl` directly (missing file = empty, F1).
-List existing design docs (`lib/store.ts` + `lib/paths.ts`). If one exists, ask the user:
-continue it as baseline (new doc supersedes) or start fresh.
+Build the doc in memory, validate section names + SC/CN format, and only write the
+final file on (a) validation pass and (b) explicit user approval. On either failure,
+write nothing. There is no almost-shipped state.
 
-## Step 2 — Search: is the direction right (D-search)
-- Bare `/plan` (no args) → ask "what do you want to build"; with args → skip.
-- Classify the ask (gave-a-solution / need-only / pain-point / vague) and ask one sharpening question.
-- Detect design type: `feature` (new capability), `change` (user-visible behavior/rule changes), or `refactor` (behavior-preserving structure work). If mixed or ambiguous, ask the user; every new design doc must end with one valid type.
-- Privacy gate: ask "search with generalized terms, no project name?" → if yes WebSearch, else code-scan only. When code-scanning, use /codegraph for code structure facts when available (degrade to Read/grep when unavailable).
-- Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` keyword pre-detect → `{code,...}`. This is the `track` signal: confident → use it; ambiguous → ask the user code vs non-code. Render a direction verdict: viable / adjust / problematic.
-- Challenge 3-5 premises, each → ✅ confirmed / ⚠️ revised / ❌ rejected.
+---
 
-## Step 3 — Boil: how to do it (D-boil)
-Status-quo cost → smallest verifiable unit → top risks → 2-3 solutions each with
-source/precedent/known-issues → present for the user to choose.
+## Step 0 — Pre-check
 
-## Step 4 — Sovereignty: the user decides (D-sov)
-Restate understanding (problem / direction / first-verifiable-unit / risks / chosen
-approach / what is out of scope) and ask for success criteria, hard constraints, deps.
+1. Read CLAUDE.md (project rules) and profile.jsonl (recent session;
+   missing file = empty, do not error).
+
+2. Load Prior Learnings:
+   `bun ${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/search.ts search <slug> <query>`
+   (query = plan + requirements gathering). If matched → "Prior learning applied:
+   [key] (conf N, date)".
+
+3. List existing design docs:
+   `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
+   If any exist → "Continue from last design doc (supersede) or start fresh?"
+
+4. Check design-tasks.md (project-level: ~/.strictest-father/projects/<slug>/design-tasks.md):
+   └─ File doesn't exist → no unfinished initiatives
+   └─ File exists + has rows with `design_doc:null` →
+      "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
+         Continue → that row is THIS initiative, scope read from file
+         Start new → proceed normally, old rows untouched
+   Only check ONCE at Step 0. Do not force.
+
+---
+
+## Step 1 — Code Investigation
+
+All facts come from codegraph or Read. LLM does not fabricate.
+
+{{CODE_INVESTIGATION}}
+
+### 1.1 Call /codegraph
+
+Call /codegraph skill (external adapter — it owns the availability probe; the caller degrades).
+- Available → use all codegraph structured data
+- Unavailable → degrade to Glob + Read + grep (as defined above)
+- Do not re-run codegraph's own probe (but do execute the fallback)
+
+### 1.2 Get module structure
+
+Priority: codegraph files → output: module name (N files, N symbols)
+Degrade: Glob top-level dirs + build files. Mark source.
+
+### 1.3 Find relevant code
+
+Extract class/method/module names from user's description.
+Priority: codegraph explore → relevant symbol source
+Degrade: Grep keywords + Read key files. Mark source.
+
+### 1.4 Check caller relationships
+
+(Only if 1.3 found relevant code.)
+Priority: codegraph callers → list all callers
+Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispatch."
+
+### 1.5 Determine type + track
+
+**Type** — from code evidence, NOT user's wording:
+- No trace in code → **feature**
+- Functionality exists, user wants different behavior → **change**
+- Functionality exists, structure to change or code rotting → **refactor**
+Uncertain → ask user, show code evidence.
+
+**Track** — from what Step 1 actually found:
+- Code must be written or changed → **code**
+- Pure writing / docs / copy, no code to touch → **non-code**
+Uncertain → ask user (code vs non-code).
+Both values are held in memory now and stamped into the YAML header at Step 6.2.
+Track is the switch for the whole downstream test cycle, so do not guess it.
+
+### 1.6 Deepen by type
+
+- **feature** → sufficient; proceed to Step 2
+
+- **change** → deep-read the target chain:
+  codegraph explore full chain (entry → core → exit)
+  Output: "N files: A (entry, called by X, file:line) → B (core, N branches,
+  file:line) → C (output, file:line)"
+
+- **refactor** → deep-read all modules:
+  codegraph callers → dependency matrix (per module, how many external callers)
+  codegraph impact → blast radius of each core entry point
+  codegraph explore → source (branches/exceptions/closed loops)
+  Output: full module map + call graph + blast radius
+  Reverse-engineered requirements from code: each branch → business rule /
+    each exception → closed loop or swallowed / dead code → tagged
+
+---
+
+## Step 2 — Challenge the Premise
+
+Stop the impulse. One question at a time. Wait for answer.
+Can't answer → 🟡 label "unverified premise", do NOT block. Write into Open Questions.
+
+{{QUESTION_FORMAT}}
+
+### feature
+
+Q1: Is this requirement real or do you just think it should exist?
+  🟢 Pass: can name the source (issue/user feedback/data) — "Operations reported
+    manual export takes 2 hours daily"
+  🔴 Red flag: "Feels like we should have it" / "Other products have it" / "Might need it someday"
+  Example:
+    BAD: "OK, let me plan that" → starts immediately
+    GOOD: "Who asked for this? How do they work around it now?"
+
+Q2: What happens if we don't do this?
+  🟢 Pass: can name specific cost (time/money/complaints/outages)
+  🔴 Red flag: "Nothing really, just want to improve it"
+  Example:
+    BAD: "It works without it, just want to complete the feature set"
+    GOOD: "Every 'improvement' costs someone code, test, and debug cycles.
+      Whose specific action does this save?"
+
+### change
+
+Q1: Who asked for this change? When? Is the original context still valid?
+  🟢 Pass: can name source + date — "Product decided 6 months ago, rule changed
+    from A to B, issue #123"
+  🔴 Red flag: "I think it should work differently" (no source = may not be true)
+  Example:
+    BAD: "OK, let's see how to change it"
+    GOOD: "A requirement from 6 months ago — is the business still the same?
+      If the business changed, the old requirement should be discarded, not changed."
+
+Q2: Who is affected? (Downstream blast radius)
+  🟢 Pass: list all callers from codegraph, confirm each can tolerate the change
+  🔴 Red flag: "Should only affect the order module" (didn't check, guessing)
+  Example:
+    BAD: "Just a field rename, won't affect externals"
+    GOOD: "Let me check who reads this field... Frontend A, Report B, External API C,
+      Notification D. All four must change. Can you test all four?"
+
+### refactor
+
+Q1: What forces you to change this?
+  🟢 Pass: specific incident — "Last time I added a field, 17 files changed,
+    3 days, staging exploded once"
+  🔴 Red flag: "Code is terrible" / "Doesn't follow best practices" / "Bad architecture"
+  Example:
+    BAD: "OK, let me see how to refactor" → no evidence asked
+    GOOD: "Where exactly does it hurt? Last time this caused overtime or an outage?
+      If it's just 'ugly to look at', not refactoring might be the better choice."
+
+Q2: What must absolutely NOT change?
+  🟢 Pass: lists external contracts + codegraph callers, confirms each:
+    "Can this method signature change? Can this return type change?"
+  🔴 Red flag: "Internal changes, won't affect externals" (almost certainly false)
+  Example:
+    BAD: "Refactoring won't affect anything outside"
+    GOOD: "OrderService is called by 4 modules. Are all 4 maintained by you?
+      If not, those interfaces cannot change. Agreed?"
+
+### Common Exit
+
+- 🟢 Pass → continue
+- Vague → push once for specificity
+- 🟡 Can't answer → label "unverified premise", write to Open Questions, don't block
+- All unanswerable → "I won't block you. But if things go wrong halfway,
+  these are the first premises to be doubted. They go in the design doc. Continue?"
+
+---
+
+## Step 3 — Conversational Requirements
+
+NOT a checklist. One question at a time. Direction determined by previous answer.
+LLM holds: fixed dimensions (must cover) + dynamic dimensions (search results).
+
+### 3.1 Fixed Dimensions
+
+{{FIXED_DIMENSIONS}}
+
+### 3.2 Dynamic Dimensions
+
+{{DYNAMIC_DIMENSIONS}}
+
+### 3.3 Interaction Modes
+
+- User vague → push for specificity. "You said X — is it A or B? Any data?"
+- User doesn't know → give 2-3 options, take a stance.
+  Each: fits scenario / doesn't fit / which one recommended + why.
+- User clear → 🟢 advance to next gap.
+
+### 3.4 Scope Split Judgment
+
+{{SCOPE_SPLIT}}
+
+### 3.5 Stop Conditions
+
+- All fixed dimensions covered + no critical dynamic gaps
+- User says "that's enough, let's make a plan"
+- Proactively: "We still haven't covered X and Y. Discuss now or proceed to solutions?"
+
+---
+
+## Step 4 — How To Do It
+
+B1. Cost of status quo
+B2. Smallest independently verifiable unit
+B3. Top risks
+B4. 2-3 solutions, each with: source / precedent / known issues
+B5. User picks one
+
+**Machine gate:** fewer than 2 solutions → stop.
+  "I only thought of 1 solution. Think of at least one more: the opposite direction,
+  or the simplified version. Two side by side lets you see the difference."
+  0 solutions → return to B4.
+
+---
+
+## Step 5 — User Sovereignty
+
+5.1 Restate understanding: problem / direction / smallest verifiable unit / risks /
+    chosen approach / what is out of scope.
+    "Correct? How will you know it's done right? What can't I touch? What dependencies
+    aren't ready yet?"
+
+5.2 (Optional) outside voice:
+    Concurrent: Claude subagent (Agent tool) + codex (run.ts).
+    Per dimension: agree = CONFIRMED / differ = DISAGREE → ask user.
+    Codex unavailable → single voice, do not block.
+
+---
+
+## Step 6 — Write
+
+{{DOC_SECTIONS}}
+
+### 6.1 Name
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design-docs <user> <branch> <datetime>`
+
+### 6.2 Stamp header
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <doc> planning`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <doc> <feature|change|refactor>` (the type from Step 1.5)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <doc> <code|non-code>` (the track from Step 1.5)
+
+### 6.3 Write body (10 sections, see above for content)
+
+### 6.4 Artifact pointers
+
+YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
+  tech-review-tasks → backfilled by downstream phases.
+
+### 6.5 Split scenario
+
+If scope split: update design-tasks.md — set this initiative's `design_doc`
+to the new artifact path. New rows get max id+1. Not-doing → delete row.
+Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.md>`
+(exit 1 → fix the printed errors before continuing).
+
+### 6.6 Record
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <json>` → profile.jsonl
+  json = `{date, project_slug, session_count(int≥0), topic, design_doc, type(feature|change|refactor — same as the header type), challenged(bool)}`
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <json>` → timeline.jsonl
+  json = `{ts(ISO), event:"gate-event", branch, decisions, remaining}`
+
+Both fail-closed: any missing/illegal field → exit 1, nothing written.
+
+### 6.7 Exit
+
+→ autoplan (gate reads this doc + YAML header).
 
 {{OUTSIDE_VOICE}}
-
-## Step 5 — Write the design doc (D-write)
-Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design-docs <user> <branch> <datetime>`
-(stdout = filename), then write the content there.
-Sections: Problem & Context / Goals & Non-goals / Approaches & Alternatives /
-Risks & Drawbacks / Success Criteria (SC-N) / Constraints (CN-N) / Dependencies /
-Open Questions. For `type=refactor`, Success Criteria must describe preserved behavior,
-verification, and structural targets rather than invented new behavior.
-After writing, stamp the YAML header:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> planning`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <designDoc> <feature|change|refactor>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <designDoc> <code|non-code>` (from the Step 2 signal; omit only if left to the gate's code default)
-Record provenance:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <profileJson>` and
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <gate-event json>`.
-
-Closes to: autoplan (its gate reads this doc + header).
 
 {{CAPTURE_LEARNINGS}}
