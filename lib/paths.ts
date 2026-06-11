@@ -29,3 +29,8 @@ export function timelinePath(slug: string): string {
 export function learningsPath(slug: string): string {
   return `${projectDir(slug)}/learnings.jsonl`;
 }
+
+/** 每项目 plan-tasks.jsonl(总台账:关联 + 进度 + 拆分)。 */
+export function planTasksPath(slug: string): string {
+  return `${projectDir(slug)}/plan-tasks.jsonl`;
+}
