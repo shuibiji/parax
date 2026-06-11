@@ -1,127 +1,80 @@
-// contracts.ts 的 BDD 场景测试。每个 test 对应 main-468136-scenarios 的一个场景(标 SC/Sx.y)。
+// 共享契约纯函数测试:产物命名 / jsonl 解析 / 门禁判决枚举 / 冻结段名集。
 // 纯函数 → Then = 返回值 / 抛异常,可直接断言。
 import { describe, expect, test } from "bun:test";
-import { buildArtifactName } from "../lib/artifact-name.ts";
-import { parseRefs, tracesCoverage } from "../lib/traceability.ts";
+import { buildArtifactName, ARTIFACT_TYPES } from "../lib/artifact-name.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { GATE_VERDICTS, SECTION_SET } from "../lib/sections.ts";
-import { TASK_PHASES, dedupTasks, failPrompt } from "../lib/gate-contract.ts";
 
-// ── SC-3 buildArtifactName(去 pid,统一命名 {user}-{branch}-{type}-{datetime}{ext}) ──
-describe("SC-3 buildArtifactName", () => {
+// ── buildArtifactName(统一命名 {user}-{branch}-{type}-{datetime}{ext}) ──
+describe("buildArtifactName", () => {
   const base = { datetime: "20260605T001500", user: "wjq", branch: "main", type: "design-docs" as const };
 
-  test("S3.1 all slots present → {user}-{branch}-{type}-{datetime}.md", () => {
+  test("all slots present → {user}-{branch}-{type}-{datetime}.md", () => {
     expect(buildArtifactName(base)).toBe("wjq-main-design-docs-20260605T001500.md");
   });
-  test("S3.2 user-branch-type-datetime order, type may contain dashes", () => {
+  test("user-branch-type-datetime order, type may contain dashes", () => {
     const name = buildArtifactName(base).replace(/\.md$/, "");
     expect(name.startsWith("wjq-main-")).toBe(true);
     expect(name.endsWith("-20260605T001500")).toBe(true);
   });
-  test("S3.3 empty user → anon", () => {
+  test("empty user → anon;empty branch → nobranch", () => {
     expect(buildArtifactName({ ...base, user: "" })).toBe("anon-main-design-docs-20260605T001500.md");
-  });
-  test("S3.4 empty branch → nobranch", () => {
     expect(buildArtifactName({ ...base, branch: "" })).toBe("wjq-nobranch-design-docs-20260605T001500.md");
   });
-  test("S3.5 jsonl types get .jsonl extension", () => {
-    expect(buildArtifactName({ ...base, type: "implement-tasks" })).toContain(".jsonl");
-    expect(buildArtifactName({ ...base, type: "plan-review-tasks" })).toContain(".jsonl");
+  test("类型闭集只剩 md 产物(per-phase task 的 jsonl 类型已随任务层废弃)", () => {
+    expect([...ARTIFACT_TYPES]).toEqual(["design-docs", "case-scenarios"]);
+    expect(buildArtifactName({ ...base, type: "case-scenarios" })).toContain(".md");
   });
-  test("S3.6 illegal type → throws RangeError mentioning type", () => {
-    expect(() => buildArtifactName({ ...base, type: "report" as any })).toThrow(RangeError);
-    expect(() => buildArtifactName({ ...base, type: "report" as any })).toThrow(/type/);
+  test("illegal type(含已废弃的 implement-tasks)→ throws RangeError mentioning type", () => {
+    expect(() => buildArtifactName({ ...base, type: "report" as never })).toThrow(RangeError);
+    expect(() => buildArtifactName({ ...base, type: "implement-tasks" as never })).toThrow(/type/);
   });
-  test("S3.7 internal dash → underscore, no --", () => {
+  test("internal dash → underscore, no --", () => {
     const name = buildArtifactName({ ...base, branch: "feat-login-rate-limit" });
     expect(name).toContain("feat_login_rate_limit");
     expect(name).not.toContain("--");
   });
-  test("S3.8 slash and space → underscore", () => {
+  test("slash and space → underscore;underscore allowed", () => {
     expect(buildArtifactName({ ...base, branch: "feature/new login" })).toContain("feature_new_login");
-  });
-  test("S3.9 underscore is allowed output", () => {
     expect(buildArtifactName({ ...base, user: "ada_lovelace" })).toContain("ada_lovelace");
   });
-  test("S3.10 never trailing dash, never --", () => {
+  test("never trailing dash, never --", () => {
     const name = buildArtifactName({ ...base, user: "", branch: "" }).replace(/\.(md|jsonl)$/, "");
     expect(name.endsWith("-")).toBe(false);
     expect(name).not.toContain("--");
   });
 });
 
-// ── SC-2 parseRefs (anchored) ───────────────────────────────────────────
-describe("SC-2 parseRefs", () => {
-  test("S2.1 single SC", () => expect(parseRefs("covered by SC-1 here")).toEqual(["SC-1"]));
-  test("S2.2 CN ref", () => expect(parseRefs("constraint CN-2 applies")).toEqual(["CN-2"]));
-  test("S2.3 SC-1 does NOT match inside SC-10", () => {
-    const r = parseRefs("see SC-10 only");
-    expect(r).toEqual(["SC-10"]);
-    expect(r).not.toContain("SC-1");
-  });
-  test("S2.4 no match inside a word (DISC-1)", () => expect(parseRefs("DISC-1 is unrelated")).toEqual([]));
-  test("S2.5 multiple refs in a Traces row", () => expect(parseRefs("| Traces | SC-1 | CN-1 |")).toEqual(["SC-1", "CN-1"]));
-});
-
-// ── SC-4 coverage counts only Traces rows, same regex ───────────────────
-describe("SC-4 tracesCoverage", () => {
-  test("S4.1 prose mention of SC-1 not counted; Traces row SC-2 counted", () => {
-    const text = "SC-1 matters in prose.\n\n### S\n| Traces | SC-2 |\n";
-    const cov = tracesCoverage(["SC-1", "SC-2"], text);
-    expect(cov.uncovered).toContain("SC-1");
-    expect(cov.covered).toContain("SC-2");
-  });
-  test("S4.2 a Traces row covers its SC", () => {
-    expect(tracesCoverage(["SC-3"], "| Traces | SC-3 |").covered).toContain("SC-3");
-  });
-  test("S4.3 SC-1 row does not cover SC-10", () => {
-    expect(tracesCoverage(["SC-10"], "| Traces | SC-1 |").uncovered).toContain("SC-10");
-  });
-});
-
-// ── SC-10 parseJsonlLines (malformed line skipped) ──────────────────────
-describe("SC-10 parseJsonlLines", () => {
-  test("S10.2 empty content → empty", () => {
+// ── parseJsonlLines (malformed line skipped) ──────────────────────
+describe("parseJsonlLines", () => {
+  test("empty content → empty", () => {
     expect(parseJsonlLines("")).toEqual({ records: [], warnings: [] });
   });
-  test("S10.3 malformed line skipped, rest returned, warning names the line", () => {
+  test("malformed line skipped, rest returned, warning names the line", () => {
     const r = parseJsonlLines('{"a":1}\n{not valid\n{"b":2}');
     expect(r.records).toEqual([{ a: 1 }, { b: 2 }]);
     expect(r.warnings).toHaveLength(1);
     expect(r.warnings[0]).toContain("2");
   });
-  // S10.1 (missing file → []) is fs-bound → store.ts (I1), tested there.
 });
 
-// ── SC-9 gate verdict enum ──────────────────────────────────────────────
-describe("SC-9 gate verdict", () => {
-  test("S9.3 verdict set is exactly {PASS, FAIL}", () => {
+// ── gate verdict enum ──────────────────────────────────────────────
+describe("gate verdict", () => {
+  test("verdict set is exactly {PASS, FAIL}", () => {
     expect([...GATE_VERDICTS].sort()).toEqual(["FAIL", "PASS"]);
   });
 });
 
-// ── SC-14 FAIL → prompt mapping ─────────────────────────────────────────
-describe("SC-14 failPrompt", () => {
-  test("S14.1 missing design doc → /plan", () => expect(failPrompt("design-doc")).toContain("/plan"));
-  test("S14.2 reviewed but no scenarios → /autoplan", () => expect(failPrompt("scenarios")).toContain("/autoplan"));
-});
-
-// ── SC-1 section set + required matrix ──────────────────────────────────
-describe("SC-1 sections", () => {
-  test("S1.2 Review Audit Trail not in set", () => expect(SECTION_SET.has("## Review Audit Trail")).toBe(false));
-  test("S1.3 Decision Audit Trail in set", () => expect(SECTION_SET.has("## Decision Audit Trail")).toBe(true));
-});
-
-// ── SC-8 tasks dedup + phase ────────────────────────────────────────────
-describe("SC-8 tasks", () => {
-  test("S8.1 dedup by id keeps the later record", () => {
-    const out = dedupTasks([
-      { id: "T1", title: "old" },
-      { id: "T1", title: "new" },
-    ]);
-    expect(out).toHaveLength(1);
-    expect(out[0]!.title).toBe("new");
+// ── 冻结段名集:plan 专属,无下游回填段 ──────────────────────────────
+describe("sections", () => {
+  test("回填段(Implementation Notes / Code Review / Retrospective)不在集内", () => {
+    expect(SECTION_SET.has("## Implementation Notes")).toBe(false);
+    expect(SECTION_SET.has("## Code Review")).toBe(false);
+    expect(SECTION_SET.has("## Retrospective")).toBe(false);
   });
-  test("S8.2 review-fix is a valid phase", () => expect(TASK_PHASES).toContain("review-fix"));
+  test("Problem & Direction 在集内(目标融入此段,无独立验收章节)", () => {
+    expect(SECTION_SET.has("## Problem & Direction")).toBe(true);
+    expect(SECTION_SET.has("## Success Criteria")).toBe(false);
+    expect(SECTION_SET.has("## Goals & Non-goals")).toBe(false);
+  });
 });

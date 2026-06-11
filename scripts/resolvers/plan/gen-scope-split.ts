@@ -35,19 +35,19 @@ Per-type mapping:
 
 ### If User Agrees to Split
 
-Record in design-tasks.jsonl (project-level: ~/.strictest-father/projects/{slug}/):
+Record in plan-tasks.jsonl (the ledger, project-level:
+~/.strictest-father/projects/{slug}/) — one row per sub-initiative:
 
-\`\`\`jsonl
-{"id":"I1","title":"mooncocoon-web — delete directly","design_doc":null}
-{"id":"I2","title":"mooncocoon-jdbc — migrate to mybatis","design_doc":null}
+\`\`\`
+bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add {slug} '{"id":"I2","title":"mooncocoon-jdbc — migrate to mybatis","dt":"<datetime>","status":"todo","artifacts":{}}'
 \`\`\`
 
 - First plan = first item; scope narrows to that sub-component
-- On Step 6 write: update that row's design_doc to the new artifact path
-- New rows → max id+1
-- Decided-not-to-do → delete the row
-- After every write/update, validate the file (script, not by eye):
-  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>\`
+- On Step 6 write: that row gets \`design_doc\` via set-artifact and advances to planning
+- New rows → max id+1, status "todo"
+- Decided-not-to-do → close the row (set-status … close)
+- After every write/update, validate the ledger (script, not by eye):
+  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate {slug}\`
   (exit 0 = ok; exit 1 = fix the printed errors before proceeding; exit 2 = path unreadable)
 
 ### If User Refuses

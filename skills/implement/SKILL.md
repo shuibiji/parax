@@ -1,9 +1,10 @@
 ---
 name: implement
 description: |
-  Implementation phase. Read the reviewed design + tasks + scenarios; build the
-  verified design as code, always TDD, traceable to SC/CN. Loop per minimal unit
-  (one task), not the whole plan at once. Writes Implementation Notes.
+  Implementation phase. Read the frozen design + autoplan tasks + scenarios
+  (three sources); build the verified design as code, always TDD, every scenario
+  honored. Loop per minimal unit (one task), not the whole plan at once.
+  Writes its own work notes artifact; the design doc stays frozen.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -33,41 +34,54 @@ Project env: TypeScript + Bun (bun test). Search before building; on test failur
 <!-- /PREAMBLE -->
 
 Implement the verified design one task at a time; the whole design is the map.
-Methodology follows the header `track`: **code → TDD** (RED→GREEN→REFACTOR, fixed for
-code work); **non-code → no test cycle** — produce the deliverable and trace each SC to a
-section of it. Non-code traceability is LLM-judged, not script-verified.
+Methodology follows the ledger `track`: **code → TDD** (RED→GREEN→REFACTOR, fixed for
+code work); **non-code → no test cycle** — produce the deliverable and note which design
+requirement each section satisfies. Non-code is LLM-judged, not script-verified.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Step 1 — Gate (FAIL prompts via SC-14; implement has no cold mode)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <designDoc> [--code]`.
+## Step 1 — Gate (implement has no cold mode)
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <slug> <id> [--code]`.
 Consumer contract: **exit 0** = PASS, proceed; **exit 1** = FAIL, stop and show the printed
-prompt (no doc → /plan; unreviewed or no scenarios → /autoplan); **exit 2** = the doc path could
-not be read, fix the path. Gate keys on the YAML header `status` (needs ≥reviewed; code=true
-needs ≥scenarios-ready). No header → FAIL (run /plan to regenerate).
+prompt (unreviewed or no scenarios → /autoplan); **exit 2** = ledger/row unreadable, fix that.
+Gate keys on the ledger row: code track needs status ≥scenarios-ready + scenarios artifact
+on disk; non-code needs ≥reviewed + autoplan artifact.
 
-## Step 2 — Load (whole design = map)
-Design doc + `implement-tasks` + scenarios + the tdd skill's rules. Read `type` and `track` from the YAML header. Verify git presence
+## Step 2 — Load three sources (whole design = map)
+From the ledger row's `artifacts`: ① frozen design doc (`design_doc`, why/constraints — read
+only, never write) + the autoplan review artifact (`autoplan`: resolutions + `## Implementation
+Tasks`, the execution order); ② scenarios (`scenarios`; each scenario must be honored — they
+are the acceptance standard); ③ /codegraph for existing structure and reuse (degrade to
+Read/grep when unavailable). Plus the tdd skill's rules. Verify git presence
 (`lib/git-diff.ts`; absent → graceful degrade, do not block).
 
 ## Step 3 — Implement per minimal unit (loop)
-Unit = one task (initial, or a review-fix task with `source_finding`). Independent tasks
-(non-overlapping `files[]`; use `sf-diff-scope` for change-area, `sf-tasks-aggregate` for the task list) → parallel sub-agents.
-For `type=change|refactor`, use /codegraph to explore existing code structure before making changes (degrade to Read/grep when unavailable).
+Unit = one task from the autoplan artifact's Implementation Tasks. Independent tasks
+(non-overlapping `files[]`; use `sf-diff-scope` for change-area) → parallel sub-agents.
+For `type=change|refactor`, use /codegraph to explore existing code structure before making
+changes (degrade to Read/grep when unavailable).
 Per task:
-1. Pair task ↔ SC ↔ scenario (Traces / SC-8 id). For `track=non-code`, pair task ↔ SC ↔ the deliverable section it satisfies (there are no scenarios).
-2. `track=code`, `type=new|change`: RED — translate the scenario's Given/When/Then into a failing test (review-fix task →
-   write a test that reproduces the bug = regression), then GREEN, then REFACTOR.
-3. `track=code`, `type=refactor`: start from a passing baseline, add characterization tests only when the existing behavior is not pinned, then apply one small structural change and re-run verification before the next change. This is GREEN→REFACTOR→GREEN, not invented new behavior.
-4. `track=non-code`: write/revise the deliverable for this task, no test cycle; record which SC each section satisfies (LLM-judged, not script-verified).
-5. Update `## Implementation Notes` per task ROW (not whole-section rewrite) → resumable;
+1. Pair task ↔ the scenarios it realizes. For `track=non-code`, pair task ↔ the design
+   requirement its deliverable section satisfies (there are no scenarios).
+2. `track=code`, `type=feature|change`: RED — translate the scenario's Given/When/Then into a
+   failing test, then GREEN, then REFACTOR.
+3. `track=code`, `type=refactor`: start from a passing baseline, add characterization tests
+   only when the existing behavior is not pinned, then apply one small structural change and
+   re-run verification before the next change. This is GREEN→REFACTOR→GREEN, not invented
+   new behavior.
+4. `track=non-code`: write/revise the deliverable for this task, no test cycle; record which
+   requirement each section satisfies (LLM-judged, not script-verified).
+5. Update the work notes artifact per task ROW (not whole-file rewrite) → resumable;
    on resume, skip rows already Completed.
 
 ## Step 4 — Write back
-Code + tests into the git repo. `## Implementation Notes` (Completed / Test Results /
-Deferred), updated per task. Touch only Implementation Notes; never SC/CN (backbone frozen here).
+Code + tests into the git repo. Work notes go to a NEW artifact
+`work/<designDocBase>-implement.md` (under the project dir): Completed / Test Results / Deferred,
+updated per task. The design doc is frozen — never write it.
 
-After code, stamp header: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> implemented`.
-Closes to: review (gate reads header + Implementation Notes).
+Advance the ledger row when work starts, register the notes artifact when done:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> implementing` (first task begins)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> implement <workNotesFilename>` (all tasks done)
+Closes to: review (gate reads the ledger row: status + implement artifact).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

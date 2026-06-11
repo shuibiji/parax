@@ -1,13 +1,15 @@
 ---
 name: reflect
 description: |
-  Post-delivery retrospective. Compare planned vs delivered across the design
-  doc's lifecycle, capture durable learnings for future sessions. Per-initiative
-  closer (not a periodic git report). Graceful-degrade by what sections exist.
-  Use when asked to "retrospective", "reflect", "wrap up the initiative".
+  Post-delivery retrospective. Compare planned vs delivered across the
+  initiative's artifact chain (frozen design doc → autoplan → scenarios →
+  implement notes → review), capture durable learnings for future sessions.
+  Per-initiative closer (not a periodic git report). Graceful-degrade by what
+  artifacts exist. Use when asked to "retrospective", "reflect", "wrap up".
 allowed-tools:
   - Bash
   - Read
+  - Write
   - Edit
 triggers:
   - retrospective
@@ -27,29 +29,31 @@ This is a per-initiative retro, not a periodic engineering report.
 
 {{PRIOR_LEARNINGS}}
 
-## Step 1 — Conditional gate (FAIL prompts via SC-14)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts reflect <designDoc> [--code]` (exit 0 = PASS;
-exit 1 = FAIL, show prompt; exit 2 = unreadable path). Gate keys on header `status`:
-code=true needs ≥review-passed; code=false needs ≥reviewed. No header → FAIL.
+## Step 1 — Gate
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts reflect <slug> <id> [--code]` (exit 0 = PASS;
+exit 1 = FAIL, show prompt /review; exit 2 = ledger/row unreadable). Gate keys on the ledger
+row: status ≥reviewing + review artifact on disk.
 
-## Step 2 — Gather (graceful-skip by what exists; gstack-retro pattern)
-Always read: Problem / Approaches / SC-CN / Approach Assessment.
-Read-if-present-else-skip silently: Technical Assessment / Decision Audit Trail /
-Implementation Notes / Code Review (with any A-waivers) / timeline review-audit.
-code=false → code-only sections are absent → auto-skipped, no error.
+## Step 2 — Gather (graceful-skip by what exists; the ledger row is the artifact index)
+Always read: the frozen design doc (`artifacts.design_doc`: problem/approaches/constraints)
++ the autoplan review artifact (`artifacts.autoplan`: resolutions + tasks).
+Read-if-present-else-skip silently: scenarios / implement work notes / review artifact
+(with any waived findings) / timeline review-audit.
+non-code track → scenario artifacts absent → auto-skipped, no error.
 
-## Step 3 — Compare (delivered depends on code)
-- code=true: delivered = Implementation Notes + Code Review + test results → which SC met
-  (tests pass?), scope drift, direction, premises in hindsight (did the challenged premises hold).
-- code=false: delivered = `## Approach Assessment` → did the chosen approach hold, were premises
-  validated, did scope drift (no "tests passed" axis).
-Optionally surface A-waived blockers from Code Review into What To Improve.
+## Step 3 — Compare (delivered depends on track)
+- code: delivered = implement work notes + review artifact + test results → which scenarios
+  met (tests pass?), scope drift, direction, premises in hindsight (did the challenged
+  premises hold).
+- non-code: delivered = the deliverable judged against the design → did the chosen approach
+  hold, were premises validated, did scope drift (no "tests passed" axis).
+Optionally surface waived blockers from the review artifact into What To Improve.
 
 ## Step 4 — Capture learnings (the cross-session write side)
 Distill genuine, reusable learnings, append each via
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <learningJson>` (validates
 type/key/confidence; illegal → non-zero exit; dedup key+type latest). Skip "correct but generic"
-filler. Both code paths produce learnings (non-code leans investigation/operational/architecture).
+filler. Both tracks produce learnings (non-code leans investigation/operational/architecture).
 
 **Confidence calibration:** be honest, not generous. observed (verified in code)
 → 8-9; inferred (AI deduction, uncertain) → 4-5; user-stated (user told you
@@ -63,10 +67,12 @@ files are later deleted, preventing dead but high-confidence learnings from
 persisting forever.
 
 ## Step 5 — Write back
-`## Retrospective` (4 fixed sections, content adaptive): Planned vs Delivered / What Went Well /
-What To Improve / Learnings Captured. Append learnings.jsonl.
-Then stamp the pipeline terminal state (both code paths):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> done`.
+Write the retro artifact `retro/<designDocBase>-retro.md` (under the project dir; 4 fixed sections,
+content adaptive): Planned vs Delivered / What Went Well / What To Improve / Learnings
+Captured. The design doc stays frozen — the retro is its own artifact.
+Then register it and stamp the pipeline terminal state:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> retro <retroArtifactFilename>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> done`
 
 Closes the pipeline. learnings → next initiative's Prior-Learnings load.
 

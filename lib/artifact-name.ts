@@ -1,20 +1,16 @@
-// artifact-name.ts — 构造产物文件名。去掉 pid,统一命名: {user}-{branch}-{type}-{datetime}.{ext}。
-// extension 由 type 决定:.md 或 .jsonl。槽位 sanitize 后无内部 `-`,故 `-` 只可能是字段分隔符。
+// artifact-name.ts — 构造产物文件名。统一命名: {user}-{branch}-{type}-{datetime}.{ext}。
+// 槽位 sanitize 后无内部 `-`,故 `-` 只可能是字段分隔符。
 
-/** 产物类型闭集。 */
-  export const ARTIFACT_TYPES = [
-  "design-docs", "case-scenarios", "implement-tasks",
-  "plan-review-tasks", "tech-review-tasks",
+/** 产物类型闭集(任务/进度类数据统一进 plan-tasks.jsonl 总台账,不再有独立 jsonl 产物)。 */
+export const ARTIFACT_TYPES = [
+  "design-docs", "case-scenarios",
 ] as const;
 export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 
-/** 按 type 映射扩展名(.md 或 .jsonl)。 */
+/** 按 type 映射扩展名。 */
 const EXT: Record<ArtifactType, string> = {
   "design-docs": ".md",
   "case-scenarios": ".md",
-  "implement-tasks": ".jsonl",
-  "plan-review-tasks": ".jsonl",
-  "tech-review-tasks": ".jsonl",
 };
 
 export interface ArtifactNameParts {

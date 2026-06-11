@@ -22,34 +22,31 @@ A reference rule-set, not a flow. Read by case-review during Step 2 (Generate) a
 (adversarial validation), and consultable directly. Scenarios are concrete examples of behavior —
 specification by example, readable as living documentation.
 
-## Two levels — apply abstraction rules to the SC's level
+## Two levels — apply abstraction rules to the requirement's level
 
 Given/When/Then ≡ Arrange/Act/Assert and is valid at every level. But a scenario may sit at one of
 two levels, and that decides which rules bind:
 
-- **Contract / function level** (an SC specifying a pure function, parser, gate — e.g. `buildArtifactName`):
+- **Contract / function level** (a requirement specifying a pure function, parser, gate — e.g. `buildArtifactName`):
   the behavior *is* at the code layer. Steps name the function and its inputs/outputs directly.
   Writing Gherkin here is intentionally lightweight — do NOT force business prose, user stories, or
   "state over navigation" onto it (that is overkill at this level).
-- **Feature / acceptance level** (an SC specifying user-facing behavior): use business language,
+- **Feature / acceptance level** (a requirement specifying user-facing behavior): use business language,
   prefer state over navigation, keep implementation/UI/API/DB mechanics out of the steps.
 
 The **universal rules** below bind at BOTH levels. The rules tagged **(acceptance)** bind only when
-the SC is feature/acceptance level. When unsure, match the abstraction of the SC being traced.
+the requirement is feature/acceptance level. When unsure, match the abstraction of the requirement covered.
 
 ## Format contract (our machine shape — do not change)
 
-Scenarios live in a `*-scenarios.md` artifact. The **validated unit is the `### title` block**;
-`## SC-N:` headings are OPTIONAL cosmetic grouping (the validator ignores them — they become inert
-text between blocks, never a scenario boundary). This matches case-review's flat `### title` rule.
-Each scenario is:
+Scenarios live in a `*-scenarios.md` artifact. The scenarios file IS the acceptance standard —
+there is no separate numbered criteria list it points back to. The **validated unit is the
+`### title` block**; `## ` headings are OPTIONAL cosmetic grouping (the validator ignores them —
+they become inert text between blocks, never a scenario boundary). This matches case-review's
+flat `### title` rule. Each scenario is:
 
 - a `### title` block (markdown H3; `###` is the only block delimiter — what `sf-scenario-validate` splits on),
-- containing `Given` / `When` / `Then` (strict order),
-- plus a Traces row `| Traces | SC-N | CN-N |`.
-
-Coverage counts ONLY Traces rows, never prose mentions (validated by `sf-scenario-validate` + `sf-trace-coverage`).
-A scenario with no Traces row does not exist as far as coverage is concerned.
+- containing `Given` / `When` / `Then` (strict order).
 
 ## Guiding principles (universal)
 
@@ -122,14 +119,13 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 ## Quick checklist (before finalizing a scenario)
 
 - [ ] One behavior; runs independently
-- [ ] Abstraction matches the traced SC's level (contract vs acceptance)
+- [ ] Abstraction matches the covered requirement's level (contract vs acceptance)
 - [ ] Stable vocabulary (no synonym swapping)
 - [ ] Minimal but sufficient `Given`
 - [ ] Concrete, realistic data (no `foo`/`bar`)
 - [ ] Third-person present tense; no conjunction-stuffed steps
 - [ ] Strict Given → When → Then; `Then` is an observable terminal state
 - [ ] Error path has exception type + message fragment (when applicable)
-- [ ] Has a `| Traces | SC-N | CN-N |` row (else it does not count)
 - [ ] Short (ideally < 10 steps); any table fits one screen
 
 ---
@@ -138,5 +134,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's `### + Given/When/Then + Traces` artifact and Traces-only coverage
-contract (`sf-scenario-validate` + `sf-trace-coverage`).
+Reconciled to this project's `### + Given/When/Then` artifact contract (`sf-scenario-validate`).

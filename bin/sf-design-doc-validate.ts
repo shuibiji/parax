@@ -1,17 +1,16 @@
-// sf-design-doc-validate.ts — 校验 plan 落盘的设计文档正文结构(门禁式)。
+// sf-design-doc-validate.ts — 校验 plan 落盘的设计文档结构(门禁式)。
 // 用法:bun sf-design-doc-validate.ts <designDocPath>
 // 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
-// 段名集走 lib/sections.ts,SC/CN 正则走 lib/traceability.ts,读文件走 lib/store.ts。
+// 文档是冻结快照:落盘这一刻校验一次,此后只读 —— 这里是它一生唯一的结构关卡。
+// 段名集走 lib/sections.ts,冻结头解析走 lib/design-header.ts,读文件走 lib/store.ts。
 import { readFileOrExit } from "../lib/store.ts";
-import { SECTION_SET, hasSection, extractSection } from "../lib/sections.ts";
-import { parseRefs } from "../lib/traceability.ts";
+import { SECTION_SET, hasSection } from "../lib/sections.ts";
+import { parseDesignHeader } from "../lib/design-header.ts";
 
 // plan 落盘时必须在场的段(Existing Architecture 仅 change/refactor 用,不强制)。
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [
-  "## Problem & Context",
+  "## Problem & Direction",
   "## Premises",
-  "## Goals & Non-goals",
-  "## Success Criteria",
   "## Constraints",
   "## Approaches & Alternatives",
   "## Risks & Drawbacks",
@@ -20,17 +19,22 @@ const PLAN_REQUIRED_SECTIONS: readonly string[] = [
 ];
 
 /**
- * 纯逻辑:校验设计文档正文结构。
- * ① 文档里每个 `## ` 段标题都得在 SECTION_SET(合法段名集)内 —— 防写错段名。
- * ② plan 必备段必须在场。
- * ③ Success Criteria 段至少 1 条 SC-N;Constraints 段至少 1 条 CN-N(格式正确)。
+ * 纯逻辑:校验设计文档结构。
+ * ① 冻结头必须在场且合法(type 必填闭集;track/sourceMode 给了须合法)。
+ * ② 文档里每个 `## ` 段标题都得在 SECTION_SET 内 —— 防写错段名,也防旧模板的回填段混入。
+ * ③ plan 必备段必须在场。
  * @param doc 设计文档全文
  * @returns 错误列表(空 = 全合法)
  */
 export function validateDesignDoc(doc: string): string[] {
   const errors: string[] = [];
 
-  // ① 非法段名:逐个 `## ` 标题行比对 SECTION_SET
+  // ① 冻结头:缺头/坏头都拒(头是文档身份的一部分,落盘后不可补救)
+  if (parseDesignHeader(doc) === null) {
+    errors.push("missing or invalid YAML header (required: type; optional: track/supersedes/sourceMode)");
+  }
+
+  // ② 非法段名:逐个 `## ` 标题行比对 SECTION_SET
   for (const line of doc.split("\n")) {
     const m = line.match(/^(##\s+.+?)\s*$/);
     if (m && !SECTION_SET.has(m[1]!)) {
@@ -38,24 +42,10 @@ export function validateDesignDoc(doc: string): string[] {
     }
   }
 
-  // ② 必备段缺失
+  // ③ 必备段缺失
   for (const sec of PLAN_REQUIRED_SECTIONS) {
     if (!hasSection(doc, sec)) {
       errors.push(`missing required section: "${sec}"`);
-    }
-  }
-
-  // ③ SC/CN 格式:对应段里至少有一条合法 id
-  if (hasSection(doc, "## Success Criteria")) {
-    const scRefs = parseRefs(extractSection(doc, "## Success Criteria")).filter((r) => r.startsWith("SC-"));
-    if (scRefs.length === 0) {
-      errors.push("Success Criteria section has no valid SC-N entry");
-    }
-  }
-  if (hasSection(doc, "## Constraints")) {
-    const cnRefs = parseRefs(extractSection(doc, "## Constraints")).filter((r) => r.startsWith("CN-"));
-    if (cnRefs.length === 0) {
-      errors.push("Constraints section has no valid CN-N entry");
     }
   }
 
