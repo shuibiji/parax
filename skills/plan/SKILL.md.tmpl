@@ -54,7 +54,7 @@ On either failure, write nothing. There is no almost-shipped state.
    [key] (conf N, date)".
 
 3. List existing design docs:
-   `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
+   `ls ~/.strictest-father/projects/<slug>/design-docs/*.md`
    If any exist → "Continue from last design doc (supersede) or start fresh?"
 
 4. Check plan-tasks.jsonl (the ledger, project-level: ~/.strictest-father/projects/<slug>/plan-tasks.jsonl):
@@ -276,6 +276,7 @@ B5. User picks one
 
 ### 6.2 Write the frozen doc (header inline + sections, see above for content)
 
+Write to `~/.strictest-father/projects/<slug>/design-docs/<filename>`.
 The YAML frontmatter (type/track from Step 1.5; supersedes if this doc replaces
 an older one) is written INLINE as part of the doc text — there is no header
 tool, and nothing downstream may rewrite this file. The doc is frozen on write.
@@ -291,7 +292,8 @@ New initiative → add a row, then advance it and point it at the doc:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> '{"id":"<I-next>","title":"<title>","dt":"<datetime>","status":"todo","track":"<code|non-code>","artifacts":{}}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> planning`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> design_doc <designDocFilename>`
-(artifact paths are relative to ~/.strictest-father/projects/<slug>/)
+(pass the bare filename — set-artifact prefixes the per-key subdirectory
+ automatically; pointers are relative to ~/.strictest-father/projects/<slug>/)
 
 Mid-stream requirement change (supersede): never edit the frozen doc — write a
 NEW design doc whose header carries `supersedes: <oldDoc>`, add a NEW ledger row

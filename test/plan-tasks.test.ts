@@ -9,7 +9,10 @@ import {
   gateVerdict,
   phaseRequirement,
   deriveCode,
+  artifactDir,
+  artifactPointer,
   GATE_PHASES,
+  ARTIFACT_KEYS,
   type PlanTask,
 } from "../lib/plan-tasks.ts";
 
@@ -92,6 +95,29 @@ describe("phaseRequirement（phase → 最低档 + 前置产物 映射）", () =
   });
   test("未知 phase → RangeError", () => {
     expect(() => phaseRequirement("bogus", true)).toThrow(RangeError);
+  });
+});
+
+describe("artifactDir（产物键 → 子目录映射）", () => {
+  test("五个子目录:design-docs/plan-reviews/scenarios/work/retro", () => {
+    expect(artifactDir("design_doc")).toBe("design-docs");
+    expect(artifactDir("scenarios")).toBe("scenarios");
+    expect(artifactDir("plan_review")).toBe("plan-reviews");
+    expect(artifactDir("tech_review")).toBe("plan-reviews");
+    expect(artifactDir("autoplan")).toBe("plan-reviews");
+    expect(artifactDir("implement")).toBe("work");
+    expect(artifactDir("review")).toBe("work");
+    expect(artifactDir("retro")).toBe("retro");
+  });
+  test("每个合法产物键都有子目录(映射全覆盖)", () => {
+    for (const k of ARTIFACT_KEYS) {
+      expect(artifactDir(k).length).toBeGreaterThan(0);
+    }
+  });
+  test("artifactPointer:裸文件名 → 加子目录前缀;已带路径 → 原样", () => {
+    expect(artifactPointer("design_doc", "x.md")).toBe("design-docs/x.md");
+    expect(artifactPointer("autoplan", "x-autoplan.md")).toBe("plan-reviews/x-autoplan.md");
+    expect(artifactPointer("implement", "work/x-implement.md")).toBe("work/x-implement.md");
   });
 });
 

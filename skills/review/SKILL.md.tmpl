@@ -71,7 +71,7 @@ unavailable, note degradation; review continues single-voice, do not halt.
 No re-review round, no fix-task artifact: what is not fixed here is a finding the user sees.
 
 ## Step 5 — Wrap up
-Write the review artifact `<designDocBase>-review.md` in pipeline mode (findings, applied
+Write the review artifact `work/<designDocBase>-review.md` in pipeline mode (findings, applied
 auto-fixes, verdict line approve/blocked) — standalone mode reports inline instead and skips
 the ledger. Record provenance both modes when a slug exists:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>`.

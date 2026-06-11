@@ -3,7 +3,7 @@
 //   add <slug> <json>                       新增一个 initiative 行(校验 + id 唯一)
 //   set-status <slug> <id> <status>         推进 status(校验单调,后退/非法档拒)
 //   set-track <slug> <id> <code|non-code>   修正工作轨道(autoplan 仲裁后对齐)
-//   set-artifact <slug> <id> <key> <path>   回填某阶段产物指针
+//   set-artifact <slug> <id> <key> <path>   回填某阶段产物指针(裸文件名自动加子目录前缀)
 //   get <slug> <id>                         读某 initiative → stdout JSON
 //   validate <slug>                         校验整文件 → {ok,errors};坏 → exit 1
 //   gate <slug> <id> <minStatus> [key]      SC-8 门禁:status 达标 + 产物存在 → exit 0/1/2
@@ -14,7 +14,7 @@ import { planTasksPath, projectDir } from "../lib/paths.ts";
 import { readText, writeText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import {
-  validatePlanTask, validatePlanTasks, canTransition, gateVerdict, isValidStatus,
+  validatePlanTask, validatePlanTasks, canTransition, gateVerdict, isValidStatus, artifactPointer,
   ARTIFACT_KEYS, type PlanTask, type PlanStatus, type ArtifactKey,
 } from "../lib/plan-tasks.ts";
 import { TRACK_VALUES, type Track } from "../lib/design-header.ts";
@@ -86,7 +86,8 @@ function main(): void {
       const rows = readTable(slug);
       const t = rows.find((r) => r.id === id);
       if (!t) { die(`initiative "${id}" not found`, 1); }
-      t.artifacts[key as ArtifactKey] = path;
+      // 裸文件名自动归入该键的子目录(布局单一事实源在 lib,模板只传文件名)
+      t.artifacts[key as ArtifactKey] = artifactPointer(key as ArtifactKey, path);
       writeTable(slug, rows);
       return;
     }

@@ -74,7 +74,7 @@ files are later deleted, preventing dead but high-confidence learnings from
 persisting forever.
 
 ## Step 5 — Write back
-Write the retro artifact `<designDocBase>-retro.md` (same project dir; 4 fixed sections,
+Write the retro artifact `retro/<designDocBase>-retro.md` (under the project dir; 4 fixed sections,
 content adaptive): Planned vs Delivered / What Went Well / What To Improve / Learnings
 Captured. The design doc stays frozen — the retro is its own artifact.
 Then register it and stamp the pipeline terminal state:

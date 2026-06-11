@@ -76,7 +76,7 @@ Per task:
 
 ## Step 4 — Write back
 Code + tests into the git repo. Work notes go to a NEW artifact
-`<designDocBase>-implement.md` (same project dir): Completed / Test Results / Deferred,
+`work/<designDocBase>-implement.md` (under the project dir): Completed / Test Results / Deferred,
 updated per task. The design doc is frozen — never write it.
 
 Advance the ledger row when work starts, register the notes artifact when done:

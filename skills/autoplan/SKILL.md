@@ -64,7 +64,7 @@ For plan-review (always) and tech-review (code=true):
 tech-review returns its Concerns + implementation tasks inline only after its buckets are resolved.
 
 ## Step 3 — Wrap up (D2)
-Compose ONE review artifact `<designDocBase>-autoplan.md` (same project dir;
+Compose ONE review artifact `plan-reviews/<designDocBase>-autoplan.md` (under the project dir;
 `<designDocBase>` = design doc filename minus `.md`): Reviewer Concerns +
 resolutions/adjustments (bucket A/B) + the merged `## Implementation Tasks`
 list (dedup by task id; the list implement reads).

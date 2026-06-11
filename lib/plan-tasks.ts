@@ -15,6 +15,26 @@ export const ARTIFACT_KEYS = [
 ] as const;
 export type ArtifactKey = (typeof ARTIFACT_KEYS)[number];
 
+/** 产物键 → projects/{slug}/ 下的子目录。评审类(plan/tech/autoplan)共住 plan-reviews;
+ *  实现与代码评审是同一件工作的两面,共住 work。 */
+export function artifactDir(key: ArtifactKey): string {
+  switch (key) {
+    case "design_doc": return "design-docs";
+    case "scenarios": return "scenarios";
+    case "plan_review":
+    case "tech_review":
+    case "autoplan": return "plan-reviews";
+    case "implement":
+    case "review": return "work";
+    case "retro": return "retro";
+  }
+}
+
+/** 产物指针规范化:裸文件名补上该键的子目录前缀;已带路径的原样保留。 */
+export function artifactPointer(key: ArtifactKey, filename: string): string {
+  return filename.includes("/") ? filename : `${artifactDir(key)}/${filename}`;
+}
+
 /** 台账一行:一个 initiative。 */
 export interface PlanTask {
   id: string;                                   // 唯一主键(如 I1)
