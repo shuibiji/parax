@@ -31,12 +31,12 @@ sub-reviews; never reviews in parallel; the user decides on every taste call.
 {{PRIOR_LEARNINGS}}
 
 ## Step 1 — Intake + product-type (D0)
-Find the latest design doc by listing `~/.strictest-father/projects/<slug>/*-design-docs-*.md` (none → stop, prompt `/plan`).
+Read this initiative's ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>` → its `artifacts.design_doc` is THE design doc (none → stop, prompt `/plan`). The doc is a frozen snapshot: read it as source of truth, never write it.
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
-- `code=false`: skip tech-review/case-review/implement/review; may go straight to reflect.
+- `code=false`: skip tech-review/case-review; implement/review still run on the non-code path.
 `code` only decides what is dispatched. plan-review runs full either way.
-Reconcile the header `track` with this signal: if unset or disagreeing with the adjudicated result, stamp it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <designDoc> <code|non-code>` so downstream gates read one authority.
+Reconcile the ledger `track` with this signal: if unset or disagreeing with the adjudicated result, correct it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-track <slug> <id> <code|non-code>` so downstream gates read one authority.
 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
@@ -46,36 +46,38 @@ For plan-review (always) and tech-review (code=true):
   each apply the review's rubric → you merge per-dimension
   (agree=CONFIRMED / differ=DISAGREE / status≠ok=single-voice degrade). **Each model reviews once.
   DISAGREE never triggers another round — it is classified once and handed to the user.**
-- Bucket each finding:
-  - touches the SC/CN/scope backbone (LLM judgment on the finding, not a tool call)? → bucket B: ask the user
-    mid-flow → on approval rewrite the section in place, else record a concern.
-  - else unambiguous → bucket A: auto-rewrite in place + append a `## Decision Audit Trail`
-    row (before→after for veto).
+- Bucket each finding (the design doc is frozen — nothing is ever rewritten in place;
+  every resolution lands in the autoplan review artifact, which downstream reads ON TOP of the doc):
+  - touches the scope/approach backbone (LLM judgment on the finding, not a tool call)? → bucket B: ask the user
+    mid-flow → record the user's resolution in the review artifact, else record a concern.
+  - else unambiguous → bucket A: record the adjustment (before→after for veto) in the review artifact.
   - else reasonable-people-differ → taste: hold with a recommendation for the final gate.
 - User-Challenge (both voices say the user's direction should change) → ask mid-flow.
-tech-review emits JSONL tasks (SC-8 schema; aggregated by `sf-tasks-aggregate`) only after its buckets are resolved.
+tech-review returns its Concerns + implementation tasks inline only after its buckets are resolved.
 
 ## Step 3 — Wrap up (D2)
-Write `## Reviewer Concerns`; aggregate the per-phase task files via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks-aggregate.ts <tasks-*-{pid}.jsonl ...>` → JSON array
-(dedup by id), saved as `implement-tasks-{datetime}.jsonl` (the file implement Step 2 reads).
-Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan; no `## Review Audit Trail` section).
-SC/CN/scope are now user-finalized.
-Stamp `status: reviewed` **now** (the approach is reviewed; case-review's gate in Step 4 requires it):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <designDoc> reviewed`.
+Compose ONE review artifact `<designDocBase>-autoplan.md` (same project dir;
+`<designDocBase>` = design doc filename minus `.md`): Reviewer Concerns +
+resolutions/adjustments (bucket A/B) + the merged `## Implementation Tasks`
+list (dedup by task id; the list implement reads).
+Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan).
+Scope/approach are now user-finalized. Register and advance the ledger row **now**
+(case-review's gate in Step 4 requires both):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> autoplan <reviewArtifactFilename>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewed`
 
 ## Step 4 — Dispatch case-review (D3; code=true only)
 With Approach Assessment landed, dispatch case-review (generate + adversarial validation).
 If `## Scenarios` already exists → it enters VALIDATE/REFRESH mode (not skipped).
 
 ## Step 5 — Final approval gate (D4)
-Present to the user: (a) taste decisions with recommendations; (b) the Decision Audit Trail
-(bucket-A auto-changes) for per-row veto (revert from the before-text). User may accept /
-override / re-run affected phases. Changing backbone here re-runs case-review. All re-runs
-share one global cap of 3 cycles (`routing.ts`); at the cap with blockers left, hand to user.
+Present to the user: (a) taste decisions with recommendations; (b) the bucket-A
+adjustment list (from the review artifact) for per-row veto (revert from the
+before-text). User may accept / override / re-run affected phases. Changing
+backbone here re-runs case-review. All re-runs share one global cap of 3 cycles
+(`routing.ts`); at the cap with blockers left, hand to user.
 
-After the user approves, stamp the plan verdict (provenance; status:reviewed was already set in Step 3):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts verdicts <designDoc> '{"plan":"accepted"}'`.
-Closes to: implement (gate reads header + scenarios).
+After the user approves, record the approval in the review artifact's verdict line.
+Closes to: implement (gate reads the ledger row: status + scenarios artifact).
 
 {{CAPTURE_LEARNINGS}}

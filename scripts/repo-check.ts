@@ -3,7 +3,7 @@
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { STATUS_VALUES } from "../lib/design-header.ts";
+import { PLAN_STATUS } from "../lib/plan-tasks.ts";
 import { scanOrphanExports } from "../lib/orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -18,13 +18,13 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["sf-artifact-name", "sf-header-set", "sf-profile-log", "sf-timeline-log"],
-  autoplan: ["sf-code-detect", "sf-tasks-aggregate", "sf-header-set", "sf-timeline-log"],
+  plan: ["sf-artifact-name", "sf-design-doc-validate", "sf-plan-tasks", "sf-profile-log", "sf-timeline-log"],
+  autoplan: ["sf-code-detect", "sf-plan-tasks", "sf-timeline-log"],
   "tech-review": ["sf-diff-scope"],
-  "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-header-set"],
-  implement: ["sf-phase-gate", "sf-header-set"],
-  review: ["sf-phase-gate", "sf-trace-coverage", "sf-header-set", "sf-timeline-log"],
-  reflect: ["sf-phase-gate", "sf-header-set", "bin/sf-learnings-log.ts"],
+  "case-review": ["sf-phase-gate", "sf-artifact-name", "sf-scenario-validate", "sf-plan-tasks"],
+  implement: ["sf-phase-gate", "sf-plan-tasks"],
+  review: ["sf-phase-gate", "sf-plan-tasks", "sf-timeline-log"],
+  reflect: ["sf-phase-gate", "sf-plan-tasks", "bin/sf-learnings-log.ts"],
   health: ["sf-slug", "bin/sf-health.ts"],
   learn: ["bin/sf-learnings-search.ts"],
 };
@@ -85,16 +85,19 @@ export function orphanExports(): string[] {
     .map((s) => `${s.file}:${s.name}`);
 }
 
-// 状态闭环:门禁的判据是 header.status 的单调档位,各 skill 收尾用 sf-header-set 盖档。
-// 闭环要成立,枚举里每个档都得有 skill 真盖(否则是死档,如曾经的 done),
+// 状态闭环:门禁的判据是台账行 status 的单调档位,各 skill 用 sf-plan-tasks set-status 盖档。
+// 闭环要成立,枚举里每个档都得有 skill 真盖(否则是死档),
 // 且没有 skill 盖出枚举外的档(否则是拼错,门禁永远判不到)。两头都查,把闭环焊成机器可验。
-/** 扫所有 SKILL.md,收集 `sf-header-set ... status <doc> X` 实际盖过的档值集。 */
+/** 扫所有 SKILL.md,收集实盖的档值集:
+ *  ① `sf-plan-tasks.ts set-status <slug> <id> X` 的 X;
+ *  ② `sf-plan-tasks.ts add` 且 JSON 带 "status":"todo" → 记 todo(新行的初始档由 add 盖)。 */
 export function stampedStatuses(skillContents: string[]): Set<string> {
   const stamped = new Set<string>();
-  const re = /sf-header-set\.ts status \S+ ([a-z][a-z-]*)/g;
+  const re = /sf-plan-tasks\.ts set-status \S+ \S+ ([a-z][a-z-]*)/g;
   for (const c of skillContents) {
     let m;
     while ((m = re.exec(c))) {stamped.add(m[1]!);}
+    if (/sf-plan-tasks\.ts add /.test(c) && /"status":\s*"todo"/.test(c)) {stamped.add("todo");}
   }
   return stamped;
 }
@@ -338,8 +341,9 @@ function main(): void {
     note: orphans.length ? orphans.join(", ") : undefined,
   });
 
-  // ⑨ 状态闭环:枚举档 ↔ 各 skill 实盖档,双向无差。防死档(枚举有没人盖)与拼错档(盖了不在枚举)。
-  const lcGaps = lifecycleGaps(STATUS_VALUES, stampedStatuses(skillContents));
+  // ⑨ 状态闭环:枚举档(单调档 + close 终态)↔ 各 skill 实盖档,双向无差。
+  //    防死档(枚举有没人盖)与拼错档(盖了不在枚举)。
+  const lcGaps = lifecycleGaps([...PLAN_STATUS, "close"], stampedStatuses(skillContents));
   results.push({
     name: "status lifecycle closed (enum ↔ stamped, both directions)",
     ok: lcGaps.length === 0,

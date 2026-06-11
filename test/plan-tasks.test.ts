@@ -1,4 +1,4 @@
-// plan-tasks 台账纯逻辑测试:status 枚举/转换、单行+整文件校验、门禁判定。
+// plan-tasks 台账纯逻辑测试:status 枚举/转换、单行+整文件校验、门禁判定、phase 映射、code 推导。
 import { describe, expect, test } from "bun:test";
 import {
   PLAN_STATUS,
@@ -7,6 +7,9 @@ import {
   validatePlanTask,
   validatePlanTasks,
   gateVerdict,
+  phaseRequirement,
+  deriveCode,
+  GATE_PHASES,
   type PlanTask,
 } from "../lib/plan-tasks.ts";
 
@@ -59,6 +62,49 @@ describe("validatePlanTask（单行）", () => {
   });
   test("非对象 → 报错", () => {
     expect(validatePlanTask("nope").length).toBeGreaterThan(0);
+  });
+  test("track 合法值通过,越界值报错,缺省不报", () => {
+    expect(validatePlanTask(ok({ track: "code" }))).toEqual([]);
+    expect(validatePlanTask(ok({ track: "non-code" }))).toEqual([]);
+    expect(validatePlanTask(ok({ track: "paper" as any })).some((e) => e.includes("track"))).toBe(true);
+    expect(validatePlanTask(ok())).toEqual([]);
+  });
+});
+
+describe("phaseRequirement（phase → 最低档 + 前置产物 映射）", () => {
+  test("GATE_PHASES 闭集为四个主链门禁", () => {
+    expect([...GATE_PHASES]).toEqual(["case-review", "implement", "review", "reflect"]);
+  });
+  test("case-review:须 reviewed 档 + autoplan 产物", () => {
+    expect(phaseRequirement("case-review", true)).toEqual({ minStatus: "reviewed", artifactKey: "autoplan" });
+  });
+  test("implement 代码型:须 scenarios-ready 档 + scenarios 产物", () => {
+    expect(phaseRequirement("implement", true)).toEqual({ minStatus: "scenarios-ready", artifactKey: "scenarios" });
+  });
+  test("implement 非代码型:跳过场景档,须 reviewed 档 + autoplan 产物", () => {
+    expect(phaseRequirement("implement", false)).toEqual({ minStatus: "reviewed", artifactKey: "autoplan" });
+  });
+  test("review:须 implementing 档 + implement 产物(产物在场 = 实现已收尾)", () => {
+    expect(phaseRequirement("review", true)).toEqual({ minStatus: "implementing", artifactKey: "implement" });
+  });
+  test("reflect:须 reviewing 档 + review 产物", () => {
+    expect(phaseRequirement("reflect", true)).toEqual({ minStatus: "reviewing", artifactKey: "review" });
+  });
+  test("未知 phase → RangeError", () => {
+    expect(() => phaseRequirement("bogus", true)).toThrow(RangeError);
+  });
+});
+
+describe("deriveCode（code-ness 推导:flag > track > fail-safe code）", () => {
+  test("--code 显式 override 恒为 true", () => {
+    expect(deriveCode("non-code", true)).toBe(true);
+  });
+  test("track=code → true;track=non-code → false", () => {
+    expect(deriveCode("code", false)).toBe(true);
+    expect(deriveCode("non-code", false)).toBe(false);
+  });
+  test("无 track → fail-safe 取 code(true)", () => {
+    expect(deriveCode(undefined, false)).toBe(true);
   });
 });
 

@@ -51,9 +51,9 @@ patterns, deterministic) — not LLM.
 Calibrate confidence (1-10) per finding. Pre-emit gate: self-check before emitting.
 
 ## Step 3 — Wrap up
-Resolve buckets first (dispatched), then write `## Technical Assessment` + `## Test Plan`.
-Emit JSONL tasks to `tasks-tech-review-{pid}.jsonl` (SC-8 schema, fixed semantic name) — after
-buckets. Return Concerns + the task file to autoplan (which aggregates it via sf-tasks-aggregate).
-Standalone + backbone edited → stamp affected sections stale (I5).
+Resolve buckets first (dispatched), then compose the technical assessment + test plan
++ implementation task list (id/title/files/verify per task) and return them to autoplan,
+which merges everything into its single review artifact. The design doc is frozen —
+never write it; standalone runs report inline.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

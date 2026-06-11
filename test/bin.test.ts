@@ -55,41 +55,7 @@ describe("bin/sf-artifact-name (S2.2)", () => {
   });
 });
 
-describe("bin/sf-phase-gate (S3.1/S3.2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-phase-gate-"));
-  const withScen = join(dir, "ok.md");
-  const noScen = join(dir, "missing.md");
-  const headless = join(dir, "headless.md");
-  // 判据走 YAML 头的 status:scenarios-ready 才满足 implement(code) 门禁
-  writeFileSync(withScen, "---\nstatus: scenarios-ready\ntype: feature\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
-  writeFileSync(noScen, "---\nstatus: reviewed\ntype: feature\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
-  writeFileSync(headless, "## Approach Assessment\nx\n## Scenarios\ny\n"); // 无头
-
-  test("implement code=true, status=scenarios-ready → exit 0", async () => {
-    const { code } = await run("sf-phase-gate.ts", ["implement", withScen, "--code"]);
-    expect(code).toBe(0);
-  });
-  test("implement code=true, status=reviewed(场景未就绪)→ exit 1", async () => {
-    const { code } = await run("sf-phase-gate.ts", ["implement", noScen, "--code"]);
-    expect(code).toBe(1);
-  });
-  test("无头文档(即便有段落)→ exit 1(header 强制)", async () => {
-    const { code } = await run("sf-phase-gate.ts", ["implement", headless, "--code"]);
-    expect(code).toBe(1);
-  });
-
-  // track 驱动 code-ness:非代码文档无需 --code、无需场景即可过 implement 门禁
-  const nonCode = join(dir, "noncode.md");
-  writeFileSync(nonCode, "---\nstatus: reviewed\ntype: feature\ntrack: non-code\nverdicts: {}\nartifacts: {}\n---\n## Approach Assessment\nx\n");
-  test("implement track=non-code, status=reviewed, 无 --code → exit 0(非代码不需场景)", async () => {
-    const { code } = await run("sf-phase-gate.ts", ["implement", nonCode]);
-    expect(code).toBe(0);
-  });
-  test("implement track=non-code 但 --code override → exit 1(强制代码路径需场景)", async () => {
-    const { code } = await run("sf-phase-gate.ts", ["implement", nonCode, "--code"]);
-    expect(code).toBe(1);
-  });
-});
+// (sf-phase-gate 的 CLI golden 已随台账化迁至 test/gate-json.test.ts,此处只留纯函数。)
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────
 describe("bin/sf-code-detect (SC-2)", () => {
@@ -122,34 +88,11 @@ describe("bin/sf-scenario-validate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-trace-coverage (SC-2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-cov-"));
-  const doc = join(dir, "d.md");
-  const scen = join(dir, "s.md");
-  writeFileSync(doc, "## Success Criteria\n- **SC-1**: a\n- **SC-2**: b\n## Constraints\n");
-  writeFileSync(scen, "### S1\n| Traces | SC-1 |\n|--|--|\nGiven x\nWhen y\nThen z\n");
-  test("reports covered + uncovered", async () => {
-    const { code, out } = await run("sf-trace-coverage.ts", [doc, scen]);
-    expect(code).toBe(0);
-    const r = JSON.parse(out);
-    expect(r.covered).toContain("SC-1");
-    expect(r.uncovered).toContain("SC-2");
-  });
-});
-
 describe("bin/sf-diff-scope (SC-2)", () => {
   test("bad base → empty file set → all-false scope", async () => {
     const { code, out } = await run("sf-diff-scope.ts", ["nonexistent-ref-xyz"]);
     expect(code).toBe(0);
     expect(JSON.parse(out).frontend).toBe(false);
-  });
-});
-
-describe("bin/sf-tasks-aggregate (SC-2)", () => {
-  test("no input files → empty array", async () => {
-    const { code, out } = await run("sf-tasks-aggregate.ts", []);
-    expect(code).toBe(0);
-    expect(JSON.parse(out)).toEqual([]);
   });
 });
 

@@ -1,171 +1,156 @@
-// gate-json.test.ts — sf-phase-gate `--json` 输出的表达能力。
-// 产物引用走 ## Artifacts 结构化 JSON 清单;纯函数单测 + spawn golden(三态 × 带/不带 --json)。
+// gate-json.test.ts — sf-phase-gate(台账驱动)的纯逻辑 + CLI golden(三态 × 带/不带 --json)。
+// CLI 用例通过覆盖 HOME 指向临时台账,不碰真实数据。
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit, buildContext, parseArtifacts } from "../bin/sf-phase-gate.ts";
-import { presentSections } from "../lib/sections.ts";
+import { verdictToExit, resolveGate, buildContext } from "../bin/sf-phase-gate.ts";
+import type { PlanTask } from "../lib/plan-tasks.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
+const SLUG = "gate-json-proj";
 
-function tmpDoc(body: string): { dir: string; path: string } {
-  const dir = mkdtempSync(join(tmpdir(), "sf-phase-gate-json-"));
-  const path = join(dir, "design.md");
-  writeFileSync(path, body, "utf8");
-  return { dir, path };
+const row = (over: Partial<PlanTask> = {}): PlanTask => ({
+  id: "I1", title: "x", dt: "20260611", status: "scenarios-ready",
+  artifacts: { autoplan: "autoplan.md", scenarios: "scenarios.md" }, ...over,
+});
+
+/** 建临时 HOME + 台账(+ 在场产物文件),返回 HOME 与清理句柄。 */
+function tmpHome(rows: PlanTask[], artifactFiles: string[]): string {
+  const home = mkdtempSync(join(tmpdir(), "sf-gate-home-"));
+  const proj = join(home, ".strictest-father", "projects", SLUG);
+  mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "plan-tasks.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+  for (const f of artifactFiles) { writeFileSync(join(proj, f), "x", "utf8"); }
+  return home;
 }
 
-// 已审 + Scenarios 段 + Artifacts JSON 清单(带 frontmatter,新 schema)
-const REVIEWED = `---
-status: implemented
-type: feature
-verdicts: {implement: accepted}
-artifacts: {scenarios: x-scenarios.md, tasks: null}
----
-# Design: x
-## Approach Assessment
-ok
-## Scenarios
-declared
-## Artifacts
-\`\`\`json
-{ "scenarios": "x-scenarios.md" }
-\`\`\`
-`;
-// Artifacts 段在但 JSON 围栏损坏(SC-5, frontmatter 里 artifacts 也无效)
-const REVIEWED_BAD_JSON = `---
-status: implemented
-type: feature
-verdicts: {implement: accepted}
-artifacts: {}
----
-# Design: x
-## Approach Assessment
-ok
-## Scenarios
-declared
-## Artifacts
-\`\`\`json
-{ not valid json
-\`\`\`
-`;
-const BARE = `# Design: x\n## Problem & Context\nx\n`;
-
-async function run(args: string[]): Promise<{ code: number; out: string; err: string }> {
-  const proc = Bun.spawn(["bun", BIN, ...args], { stdout: "pipe", stderr: "pipe" });
+async function run(home: string, args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const proc = Bun.spawn(["bun", BIN, ...args], {
+    stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, HOME: home },
+  });
   const out = await new Response(proc.stdout).text();
   const err = await new Response(proc.stderr).text();
   const code = await proc.exited;
   return { code, out: out.trim(), err: err.trim() };
 }
 
-// ── 纯函数:section id 集(SC-2/SC-6) ──
-describe("presentSections (SC-2/SC-6)", () => {
-  test("返回存在段的小写-连字符 id", () => {
-    const ids = presentSections(REVIEWED);
-    expect(ids).toContain("approach-assessment");
-    expect(ids).toContain("scenarios");
+// ── 纯函数:resolveGate(判决唯一入口,fs 注入) ──
+describe("resolveGate", () => {
+  const exists = (p: string): boolean => ["autoplan.md", "scenarios.md", "implement.md", "review.md"].includes(p);
+
+  test("implement(code):scenarios-ready 档 + scenarios 在场 → PASS", () => {
+    const r = resolveGate([row()], "implement", "I1", false, exists);
+    expect(r.result.verdict).toBe("PASS");
+    expect(r.reason).toBeNull();
   });
-  test("每个 id 都是小写-连字符,绝不含 '## '", () => {
-    for (const id of presentSections(REVIEWED)) {expect(id).toMatch(/^[a-z][a-z0-9-]*$/);}
+  test("implement(code):档不够 → FAIL + prompt + reason", () => {
+    const r = resolveGate([row({ status: "reviewed" })], "implement", "I1", false, exists);
+    expect(r.result.verdict).toBe("FAIL");
+    expect(r.result.prompt).toContain("/autoplan");
+    expect(r.reason).toContain("below required");
+  });
+  test("implement(non-code):track=non-code 跳过场景档,reviewed + autoplan 即 PASS", () => {
+    const r = resolveGate([row({ status: "reviewed", track: "non-code", artifacts: { autoplan: "autoplan.md" } })], "implement", "I1", false, exists);
+    expect(r.result.verdict).toBe("PASS");
+    expect(r.code).toBe(false);
+  });
+  test("--code 显式 override 压过 track=non-code", () => {
+    const r = resolveGate([row({ status: "reviewed", track: "non-code" })], "implement", "I1", true, exists);
+    expect(r.code).toBe(true);
+    expect(r.result.verdict).toBe("FAIL"); // code 路径要求 scenarios-ready
+  });
+  test("产物指针在但文件不存在 → FAIL(双校验的第二半)", () => {
+    const r = resolveGate([row({ artifacts: { autoplan: "autoplan.md", scenarios: "missing.md" } })], "implement", "I1", false, exists);
+    expect(r.result.verdict).toBe("FAIL");
+    expect(r.reason).toContain("not found");
+  });
+  test("initiative 不存在 → row=null(调用方按 exit 2 处理)", () => {
+    expect(resolveGate([row()], "implement", "I9", false, exists).row).toBeNull();
+  });
+  test("未知 phase → RangeError", () => {
+    expect(() => resolveGate([row()], "bogus", "I1", false, exists)).toThrow(RangeError);
   });
 });
 
-// ── 纯函数:## Artifacts JSON 清单解析(SC-4/SC-5) ──
-describe("parseArtifacts (SC-4/SC-5)", () => {
-  test("清单存在 → 返回结构化对象", () => {
-    expect(parseArtifacts(REVIEWED)).toEqual({ scenarios: "x-scenarios.md" });
-  });
-  test("没有 ## Artifacts 段 → null", () => {
-    expect(parseArtifacts(BARE)).toBeNull();
-  });
-  test("段在但 JSON 损坏 → null(SC-5)", () => {
-    expect(parseArtifacts(REVIEWED_BAD_JSON)).toBeNull();
-  });
-});
-
-// ── 纯函数:buildContext(SC-2/SC-5/SC-6) ──
-describe("buildContext (SC-2/SC-5/SC-6)", () => {
-  test("PASS:字段齐、scenariosFile 来自清单、tasksSource=null(无键)、warnings 空", () => {
-    const ctx = buildContext("implement", REVIEWED, true);
+// ── 纯函数:buildContext(--json 上下文,与判决同源) ──
+describe("buildContext", () => {
+  const exists = (): boolean => true;
+  test("PASS:字段齐(verdict/status/track/artifacts/reason)", () => {
+    const resolved = resolveGate([row()], "implement", "I1", false, exists);
+    const ctx = buildContext(resolved as Parameters<typeof buildContext>[0]);
     expect(ctx.verdict).toBe("PASS");
-    expect(ctx.scenariosFile).toBe("x-scenarios.md");
-    expect(ctx.tasksSource).toBeNull();
-    expect(ctx.warnings).toEqual([]);
-    expect(Object.keys(ctx)).toEqual(["verdict", "sections", "scenariosFile", "tasksSource", "warnings"]);
+    expect(ctx.status).toBe("scenarios-ready");
+    expect(ctx.track).toBe("code");
+    expect(ctx.artifacts).toEqual({ autoplan: "autoplan.md", scenarios: "scenarios.md" });
+    expect(ctx.reason).toBeNull();
+    expect(Object.keys(ctx)).toEqual(["verdict", "status", "track", "artifacts", "reason"]);
   });
-  test("SC-5:Artifacts 缺 → scenariosFile=null(tasksSource 也是 null),verdict 不受影响", () => {
-    const ctx = buildContext("implement", REVIEWED_BAD_JSON, true);
-    expect(ctx.scenariosFile).toBeNull();
-    expect(ctx.tasksSource).toBeNull();
-    expect(ctx.verdict).toBe("PASS"); // status=implemented(rank≥scenarios-ready),判据走 status 单调序
-  });
-  test("SC-6:verdict 全大写闭集", () => {
-    expect(buildContext("implement", REVIEWED, true).verdict).toBe("PASS");
-    expect(buildContext("implement", BARE, true).verdict).toBe("FAIL");
+  test("FAIL:reason 透出", () => {
+    const resolved = resolveGate([row({ status: "planning" })], "implement", "I1", false, exists);
+    const ctx = buildContext(resolved as Parameters<typeof buildContext>[0]);
+    expect(ctx.verdict).toBe("FAIL");
+    expect(ctx.reason).toContain("below required");
   });
 });
 
-// ── golden:三态 × 带/不带 --json(SC-1/SC-2/SC-3/SC-7) ──
-describe("golden: PASS (SC-1/SC-2)", () => {
-  test("不带 --json → exit 0, stdout 空, stderr 空", async () => {
-    const { dir, path } = tmpDoc(REVIEWED);
+// ── golden:PASS / FAIL / ERROR × 带/不带 --json ──
+describe("golden: PASS", () => {
+  test("不带 --json → exit 0, stdout 空;带 --json → JSON 上下文", async () => {
+    const home = tmpHome([row()], ["autoplan.md", "scenarios.md"]);
     try {
-      const r = await run(["implement", path, "--code"]);
-      expect(r.code).toBe(0);
-      expect(r.out).toBe("");
-      expect(r.err).toBe("");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
-  test("带 --json → exit 0, stdout JSON(verdict PASS + scenariosFile), stderr 空", async () => {
-    const { dir, path } = tmpDoc(REVIEWED);
-    try {
-      const r = await run(["implement", path, "--code", "--json"]);
-      expect(r.code).toBe(0);
-      const j = JSON.parse(r.out);
+      const r1 = await run(home, ["implement", SLUG, "I1"]);
+      expect(r1.code).toBe(0);
+      expect(r1.out).toBe("");
+      const r2 = await run(home, ["implement", SLUG, "I1", "--json"]);
+      expect(r2.code).toBe(0);
+      const j = JSON.parse(r2.out);
       expect(j.verdict).toBe("PASS");
-      expect(j.scenariosFile).toBe("x-scenarios.md");
-      expect(r.err).toBe("");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+      expect(j.artifacts.scenarios).toBe("scenarios.md");
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });
 
-describe("golden: FAIL (SC-1/SC-2/SC-3)", () => {
-  test("不带 --json → exit 1, 人类 prompt 在 stdout", async () => {
-    const { dir, path } = tmpDoc(BARE);
+describe("golden: FAIL", () => {
+  test("不带 --json → exit 1, prompt 在 stdout;带 --json → JSON 在 stdout, prompt 落 stderr", async () => {
+    const home = tmpHome([row({ status: "planning" })], []);
     try {
-      const r = await run(["implement", path]);
-      expect(r.code).toBe(1);
-      expect(r.out.length).toBeGreaterThan(0);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+      const r1 = await run(home, ["implement", SLUG, "I1"]);
+      expect(r1.code).toBe(1);
+      expect(r1.out.length).toBeGreaterThan(0);
+      const r2 = await run(home, ["implement", SLUG, "I1", "--json"]);
+      expect(r2.code).toBe(1);
+      expect(JSON.parse(r2.out).verdict).toBe("FAIL");
+      expect(r2.err.length).toBeGreaterThan(0);
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
-  test("带 --json → exit 1, stdout JSON(verdict FAIL), prompt 落 stderr", async () => {
-    const { dir, path } = tmpDoc(BARE);
+});
+
+describe("golden: ERROR(exit 2)", () => {
+  test("台账不存在 → exit 2;--json 吐 ledger-unreadable", async () => {
+    const home = mkdtempSync(join(tmpdir(), "sf-gate-nohome-"));
     try {
-      const r = await run(["implement", path, "--json"]);
-      expect(r.code).toBe(1);
-      expect(JSON.parse(r.out).verdict).toBe("FAIL");
-      expect(r.err.length).toBeGreaterThan(0);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+      const r1 = await run(home, ["implement", SLUG, "I1"]);
+      expect(r1.code).toBe(2);
+      const r2 = await run(home, ["implement", SLUG, "I1", "--json"]);
+      expect(r2.code).toBe(2);
+      expect(JSON.parse(r2.out)).toEqual({ verdict: "ERROR", error: { code: "ledger-unreadable" } });
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  test("initiative 不存在 → exit 2;--json 吐 initiative-not-found", async () => {
+    const home = tmpHome([row()], []);
+    try {
+      const r = await run(home, ["implement", SLUG, "I9", "--json"]);
+      expect(r.code).toBe(2);
+      expect(JSON.parse(r.out)).toEqual({ verdict: "ERROR", error: { code: "initiative-not-found" } });
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });
 
-describe("golden: doc-unreadable (SC-1/SC-3)", () => {
-  test("不带 --json → exit 2", async () => {
-    const r = await run(["implement", "/no/such/design.md"]);
-    expect(r.code).toBe(2);
-  });
-  test("带 --json → exit 2 + stdout 最小错误 JSON", async () => {
-    const r = await run(["implement", "/no/such/design.md", "--json"]);
-    expect(r.code).toBe(2);
-    expect(JSON.parse(r.out)).toEqual({ verdict: "ERROR", error: { code: "doc-unreadable" } });
-  });
-});
-
-// ── 退出码不受 --json 影响(SC-3) ──
-describe("exit codes independent of --json (SC-3)", () => {
-  test("verdictToExit 仍 PASS→0 / FAIL→1", () => {
+// ── 退出码不受 --json 影响 ──
+describe("verdictToExit", () => {
+  test("PASS→0 / FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
   });

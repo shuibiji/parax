@@ -56,8 +56,9 @@ Ask the review scope: full or incremental.
 These are agent judgments (semantic), not scriptable.
 
 ## Step 4 — Wrap up
-Write `## Approach Assessment` to the design doc. Return Concerns to autoplan.
-Standalone + you edited backbone (SC/CN/scope) per user approval → stamp the affected
-downstream sections "stale, re-review recommended" (I5); do not auto-re-run.
+Compose the approach assessment and return it + Concerns to autoplan, which folds them
+into its single review artifact. The design doc is frozen — never write it; standalone
+runs report inline. Backbone problems found standalone → recommend /plan supersede
+(a new doc), never edit the frozen one.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

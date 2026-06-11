@@ -1,6 +1,7 @@
 // plan-tasks.ts — 总台账(plan-tasks.jsonl)的 schema + 纯校验/转换逻辑。
 // 一行 = 一个 initiative;承载:关联同需求的所有产物(artifacts 指针)、进度(status)、大需求拆分(多行)。
 // 被所有主流程 skill 读(真共享件),故逻辑落 lib;CLI 在 bin/sf-plan-tasks.ts。
+import { TRACK_VALUES, type Track } from "./design-header.ts";
 
 /** 进度单调档(顺序即推进方向)。close 不在此列:它是终态,任意档可转入。 */
 export const PLAN_STATUS = [
@@ -20,6 +21,7 @@ export interface PlanTask {
   title: string;                                // 这个需求/子需求是啥
   dt: string;                                   // 创建时间(基本-ISO)
   status: PlanStatus;                           // 进度档
+  track?: Track;                                // 工作轨道(code|non-code);缺省按 code 处理
   artifacts: Partial<Record<ArtifactKey, string>>; // 各阶段产物路径指针
   supersedes?: string;                          // C7:中途变更时指向被取代的旧 design doc / initiative
 }
@@ -72,6 +74,9 @@ export function validatePlanTask(rec: unknown): string[] {
   if (r["supersedes"] !== undefined && typeof r["supersedes"] !== "string") {
     errors.push("supersedes must be a string when present");
   }
+  if (r["track"] !== undefined && !(TRACK_VALUES as readonly string[]).includes(r["track"] as string)) {
+    errors.push(`track must be one of ${TRACK_VALUES.join("|")} when present`);
+  }
   return errors;
 }
 
@@ -93,6 +98,47 @@ export function validatePlanTasks(records: unknown[], malformedLines: string[]):
     }
   });
   return errors;
+}
+
+/** 主链门禁的 phase 闭集(与 skill 同名)。 */
+export const GATE_PHASES = ["case-review", "implement", "review", "reflect"] as const;
+
+/** 某 phase 的放行前置:status 最低档 + 必须在场的上一阶段产物。 */
+export interface PhaseRequirement {
+  minStatus: PlanStatus;
+  artifactKey: ArtifactKey;
+}
+
+/**
+ * phase → 前置 的唯一映射表。判据 = "上一阶段已完成":
+ * status 达档说明阶段已开动,该阶段产物已落盘说明阶段已收尾——双校验缺一不可
+ * (status 档区分不了"进行中"和"做完",产物存在性补上这一半)。
+ * @param phase 门禁阶段
+ * @param code 是否代码型(非代码型 implement 跳过场景档,直接以 autoplan 评审为前置)
+ * @returns 该 phase 的前置;未知 phase 抛 RangeError
+ */
+export function phaseRequirement(phase: string, code: boolean): PhaseRequirement {
+  switch (phase) {
+    case "case-review":
+      return { minStatus: "reviewed", artifactKey: "autoplan" };
+    case "implement":
+      return code
+        ? { minStatus: "scenarios-ready", artifactKey: "scenarios" }
+        : { minStatus: "reviewed", artifactKey: "autoplan" };
+    case "review":
+      return { minStatus: "implementing", artifactKey: "implement" };
+    case "reflect":
+      return { minStatus: "reviewing", artifactKey: "review" };
+    default:
+      throw new RangeError(`unknown phase "${phase}" (${GATE_PHASES.join("|")})`);
+  }
+}
+
+/** 推导是否走代码路径:--code 显式强制 > 台账行的 track > 缺省 fail-safe 取更严的 code。 */
+export function deriveCode(track: string | undefined, codeFlag: boolean): boolean {
+  if (codeFlag) { return true; }
+  if (track) { return track === "code"; }
+  return true;
 }
 
 /** 门禁判定结果。 */

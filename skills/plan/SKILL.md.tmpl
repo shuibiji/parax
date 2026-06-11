@@ -57,9 +57,9 @@ On either failure, write nothing. There is no almost-shipped state.
    `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
    If any exist → "Continue from last design doc (supersede) or start fresh?"
 
-4. Check design-tasks.jsonl (project-level: ~/.strictest-father/projects/<slug>/design-tasks.jsonl):
+4. Check plan-tasks.jsonl (the ledger, project-level: ~/.strictest-father/projects/<slug>/plan-tasks.jsonl):
    └─ File doesn't exist → no unfinished initiatives
-   └─ File exists + has rows with `design_doc:null` →
+   └─ File exists + has rows with `status:"todo"` →
       "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
          Continue → that row is THIS initiative, scope read from file
          Start new → proceed normally, old rows untouched
@@ -274,32 +274,39 @@ B5. User picks one
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design-docs <user> <branch> <datetime>`
 
-### 6.2 Stamp header
+### 6.2 Write the frozen doc (header inline + sections, see above for content)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <doc> planning`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <doc> <feature|change|refactor>` (the type from Step 1.5)
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <doc> <code|non-code>` (the track from Step 1.5)
-
-### 6.3 Write body (10 sections, see above for content)
+The YAML frontmatter (type/track from Step 1.5; supersedes if this doc replaces
+an older one) is written INLINE as part of the doc text — there is no header
+tool, and nothing downstream may rewrite this file. The doc is frozen on write.
 
 After writing, validate the doc structure (script, the Iron-contract gate — not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>`
-(exit 0 = section names + required sections + SC-N/CN-N format all valid;
+(exit 0 = header + section names + required sections all valid;
  exit 1 = fix the printed errors before continuing; exit 2 = path unreadable).
 
-### 6.4 Artifact pointers
+### 6.3 Register in the ledger (plan-tasks.jsonl)
 
-YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
-  tech-review-tasks → backfilled by downstream phases.
+New initiative → add a row, then advance it and point it at the doc:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> '{"id":"<I-next>","title":"<title>","dt":"<datetime>","status":"todo","track":"<code|non-code>","artifacts":{}}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> planning`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> design_doc <designDocFilename>`
+(artifact paths are relative to ~/.strictest-father/projects/<slug>/)
 
-### 6.5 Split scenario
+Mid-stream requirement change (supersede): never edit the frozen doc — write a
+NEW design doc whose header carries `supersedes: <oldDoc>`, add a NEW ledger row
+with `"supersedes":"<oldId>"`, and close the old row:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldId> close`
 
-If scope split: update design-tasks.jsonl — set this initiative's `design_doc`
-to the new artifact path. New rows get max id+1. Not-doing → delete row.
-Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
+### 6.4 Split scenario
+
+If scope split: one ledger row per sub-initiative (`add`, status "todo", max id+1);
+THIS initiative's row gets `design_doc` via set-artifact. Not-doing → close that row.
+Then validate the ledger (script, not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug>`
 (exit 1 → fix the printed errors before continuing).
 
-### 6.6 Record
+### 6.5 Record
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <json>` → profile.jsonl
   json = `{date, project_slug, session_count(int≥0), topic, design_doc, type(feature|change|refactor — same as the header type), challenged(bool)}`
@@ -309,9 +316,9 @@ Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <desig
 
 Both fail-closed: any missing/illegal field → exit 1, nothing written.
 
-### 6.7 Exit
+### 6.6 Exit
 
-→ autoplan (gate reads this doc + YAML header).
+→ autoplan (reads the frozen doc; gates read the ledger row).
 
 {{OUTSIDE_VOICE}}
 

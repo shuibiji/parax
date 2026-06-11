@@ -127,9 +127,9 @@ On either failure, write nothing. There is no almost-shipped state.
    `ls ~/.strictest-father/projects/<slug>/*-design-docs-*.md`
    If any exist → "Continue from last design doc (supersede) or start fresh?"
 
-4. Check design-tasks.jsonl (project-level: ~/.strictest-father/projects/<slug>/design-tasks.jsonl):
+4. Check plan-tasks.jsonl (the ledger, project-level: ~/.strictest-father/projects/<slug>/plan-tasks.jsonl):
    └─ File doesn't exist → no unfinished initiatives
-   └─ File exists + has rows with `design_doc:null` →
+   └─ File exists + has rows with `status:"todo"` →
       "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
          Continue → that row is THIS initiative, scope read from file
          Start new → proceed normally, old rows untouched
@@ -470,19 +470,19 @@ Per-type mapping:
 
 ### If User Agrees to Split
 
-Record in design-tasks.jsonl (project-level: ~/.strictest-father/projects/{slug}/):
+Record in plan-tasks.jsonl (the ledger, project-level:
+~/.strictest-father/projects/{slug}/) — one row per sub-initiative:
 
-```jsonl
-{"id":"I1","title":"mooncocoon-web — delete directly","design_doc":null}
-{"id":"I2","title":"mooncocoon-jdbc — migrate to mybatis","design_doc":null}
+```
+bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add {slug} '{"id":"I2","title":"mooncocoon-jdbc — migrate to mybatis","dt":"<datetime>","status":"todo","artifacts":{}}'
 ```
 
 - First plan = first item; scope narrows to that sub-component
-- On Step 6 write: update that row's design_doc to the new artifact path
-- New rows → max id+1
-- Decided-not-to-do → delete the row
-- After every write/update, validate the file (script, not by eye):
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
+- On Step 6 write: that row gets `design_doc` via set-artifact and advances to planning
+- New rows → max id+1, status "todo"
+- Decided-not-to-do → close the row (set-status … close)
+- After every write/update, validate the ledger (script, not by eye):
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate {slug}`
   (exit 0 = ok; exit 1 = fix the printed errors before proceeding; exit 2 = path unreadable)
 
 ### If User Refuses
@@ -530,74 +530,77 @@ B5. User picks one
 
 ## Design Doc Sections
 
-Write these 10 sections in this order. Stamp the YAML header first.
+The doc is a FROZEN why-snapshot: plan writes it once (header inline), nothing
+ever writes it again. Progress/artifact pointers live in plan-tasks.jsonl, not here.
 
-### YAML Header
+### YAML Header (inline, written with the doc body)
 ```
-status: planning
 type: <feature|change|refactor>
 track: <code|non-code>
-artifacts:
-  scenarios: (backfilled by case)
-  implement-tasks: (backfilled by autoplan)
-  plan-review-tasks: (backfilled by plan-review)
-  tech-review-tasks: (backfilled by tech-review)
+supersedes: <old doc filename, only when replacing one>
 ```
 
 ### Section Order
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem & Context | Step 0+1 full picture; code map for refactor/change | LLM (autoplan/implement) |
+| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/case-review/implement) |
 | 2 | Existing Architecture | Step 1.6 deep read (refactor/change only; feature omits) | LLM (tech-review) |
 | 3 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 required) |
-| 4 | Goals & Non-goals | Step 3 conversation | LLM |
-| 5 | Success Criteria (SC-N) | Step 3+5; also written to YAML header `sc` field | case gate + implement gate (hard) |
-| 6 | Constraints (CN-N) | Step 3+5; also written to YAML header `cn` field | implement gate + review trace (hard) |
-| 7 | Approaches & Alternatives | Step 4, including selected approach + source/precedent/known-issues per option | LLM (implement) |
-| 8 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
-| 9 | Dependencies | Step 3 | LLM (implement) |
-| 10 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
+| 4 | Constraints | Step 3+5, prose constraints (no numbering scheme) | LLM (implement/review) |
+| 5 | Approaches & Alternatives | Step 4, including selected approach + source/precedent/known-issues per option | LLM (implement) |
+| 6 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
+| 7 | Dependencies | Step 3 | LLM (implement) |
+| 8 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
 
-Hard-consumed sections: Premises, SC, CN. The rest are prose for LLM and human readers.
+Acceptance criteria are NOT a doc section: scenarios produced by case-review ARE
+the acceptance standard. Hard-consumed section: Premises. The rest are prose for
+LLM and human readers.
 
 ### Write Rules
 
 - Name via `sf-artifact-name.ts design-docs <user> <branch> <datetime>`
-- Stamp YAML header via `sf-header-set.ts`
-- Build content in memory; validate SC/CN format; write ONLY on user approval
-- On split scenario: update design-tasks.jsonl with the artifact path
+- Header is part of the doc text; there is no header tool and no rewrite path
+- Build content in memory; write ONLY on validation pass + user approval
+- After write: register the row in plan-tasks.jsonl (see Step 6.3)
 
 ### 6.1 Name
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design-docs <user> <branch> <datetime>`
 
-### 6.2 Stamp header
+### 6.2 Write the frozen doc (header inline + sections, see above for content)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts status <doc> planning`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts type <doc> <feature|change|refactor>` (the type from Step 1.5)
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-header-set.ts track <doc> <code|non-code>` (the track from Step 1.5)
-
-### 6.3 Write body (10 sections, see above for content)
+The YAML frontmatter (type/track from Step 1.5; supersedes if this doc replaces
+an older one) is written INLINE as part of the doc text — there is no header
+tool, and nothing downstream may rewrite this file. The doc is frozen on write.
 
 After writing, validate the doc structure (script, the Iron-contract gate — not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>`
-(exit 0 = section names + required sections + SC-N/CN-N format all valid;
+(exit 0 = header + section names + required sections all valid;
  exit 1 = fix the printed errors before continuing; exit 2 = path unreadable).
 
-### 6.4 Artifact pointers
+### 6.3 Register in the ledger (plan-tasks.jsonl)
 
-YAML header artifacts field: scenarios / implement-tasks / plan-review-tasks /
-  tech-review-tasks → backfilled by downstream phases.
+New initiative → add a row, then advance it and point it at the doc:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> '{"id":"<I-next>","title":"<title>","dt":"<datetime>","status":"todo","track":"<code|non-code>","artifacts":{}}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> planning`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> design_doc <designDocFilename>`
+(artifact paths are relative to ~/.strictest-father/projects/<slug>/)
 
-### 6.5 Split scenario
+Mid-stream requirement change (supersede): never edit the frozen doc — write a
+NEW design doc whose header carries `supersedes: <oldDoc>`, add a NEW ledger row
+with `"supersedes":"<oldId>"`, and close the old row:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldId> close`
 
-If scope split: update design-tasks.jsonl — set this initiative's `design_doc`
-to the new artifact path. New rows get max id+1. Not-doing → delete row.
-Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <design-tasks.jsonl>`
+### 6.4 Split scenario
+
+If scope split: one ledger row per sub-initiative (`add`, status "todo", max id+1);
+THIS initiative's row gets `design_doc` via set-artifact. Not-doing → close that row.
+Then validate the ledger (script, not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug>`
 (exit 1 → fix the printed errors before continuing).
 
-### 6.6 Record
+### 6.5 Record
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <json>` → profile.jsonl
   json = `{date, project_slug, session_count(int≥0), topic, design_doc, type(feature|change|refactor — same as the header type), challenged(bool)}`
@@ -607,9 +610,9 @@ Then validate: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-tasks-validate.ts <desig
 
 Both fail-closed: any missing/illegal field → exit 1, nothing written.
 
-### 6.7 Exit
+### 6.6 Exit
 
-→ autoplan (gate reads this doc + YAML header).
+→ autoplan (reads the frozen doc; gates read the ledger row).
 
 _Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
 

@@ -2,6 +2,7 @@
 // 用法:
 //   add <slug> <json>                       新增一个 initiative 行(校验 + id 唯一)
 //   set-status <slug> <id> <status>         推进 status(校验单调,后退/非法档拒)
+//   set-track <slug> <id> <code|non-code>   修正工作轨道(autoplan 仲裁后对齐)
 //   set-artifact <slug> <id> <key> <path>   回填某阶段产物指针
 //   get <slug> <id>                         读某 initiative → stdout JSON
 //   validate <slug>                         校验整文件 → {ok,errors};坏 → exit 1
@@ -16,6 +17,7 @@ import {
   validatePlanTask, validatePlanTasks, canTransition, gateVerdict, isValidStatus,
   ARTIFACT_KEYS, type PlanTask, type PlanStatus, type ArtifactKey,
 } from "../lib/plan-tasks.ts";
+import { TRACK_VALUES, type Track } from "../lib/design-header.ts";
 
 /** 读全表(文件不存在 → 空表)。 */
 function readTable(slug: string): PlanTask[] {
@@ -64,6 +66,17 @@ function main(): void {
       writeTable(slug, rows);
       return;
     }
+    case "set-track": {
+      const id = process.argv[4] ?? "";
+      const track = process.argv[5] ?? "";
+      if (!(TRACK_VALUES as readonly string[]).includes(track)) { die(`illegal track "${track}" (allowed: ${TRACK_VALUES.join("|")})`, 1); }
+      const rows = readTable(slug);
+      const t = rows.find((r) => r.id === id);
+      if (!t) { die(`initiative "${id}" not found`, 1); }
+      t.track = track as Track;
+      writeTable(slug, rows);
+      return;
+    }
     case "set-artifact": {
       const id = process.argv[4] ?? "";
       const key = process.argv[5] ?? "";
@@ -109,7 +122,7 @@ function main(): void {
       return;
     }
     default:
-      die(`unknown subcommand "${sub}" (add|set-status|set-artifact|get|validate|gate)`, 1);
+      die(`unknown subcommand "${sub}" (add|set-status|set-track|set-artifact|get|validate|gate)`, 1);
   }
 }
 
