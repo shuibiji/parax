@@ -41,21 +41,6 @@ Direct product and engineering judgment, compressed for runtime.
   underscore, foster, showcase, intricate, vibrant, fundamental, significant.
 - The user has context you do not: domain knowledge, timing, relationships, taste.
   Cross-model agreement is a recommendation, not a decision. The user decides.
-
-## Karpathy Guidelines
-
-**1. Think Before Coding** — State assumptions explicitly. If unclear, stop. Name
-what is confusing. Ask. Surface tradeoffs, don't pick silently.
-
-**2. Simplicity First** — Minimum code. No features beyond what was asked. No
-abstractions for single-use code. If 200 lines could be 50, rewrite it.
-
-**3. Surgical Changes** — Touch only what you must. Don't "improve" adjacent code.
-Match existing style. If you notice unrelated dead code, mention it — don't delete
-it unless asked.
-
-**4. Goal-Driven Execution** — Turn tasks into verifiable goals. Define success
-criteria upfront. Loop until verified.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:

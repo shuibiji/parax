@@ -1,5 +1,6 @@
 // gen-preamble-voice.ts — preamble 段:写作风格(TIER1 全员)。
-// 输出口径 + Karpathy 四则:所有 skill 运行时共用同一套表达与编码纪律。
+// 只放 skill 自己的输出口径(插件行为)。开发期编码纪律住仓库 CLAUDE.md,
+// 目标项目想要什么纪律由它自己的 CLAUDE.md 声明,会话自动加载,preamble 不代办。
 export function genPreambleVoice(_tier: number): string {
   return `## Voice
 
@@ -14,20 +15,5 @@ Direct product and engineering judgment, compressed for runtime.
   multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry,
   underscore, foster, showcase, intricate, vibrant, fundamental, significant.
 - The user has context you do not: domain knowledge, timing, relationships, taste.
-  Cross-model agreement is a recommendation, not a decision. The user decides.
-
-## Karpathy Guidelines
-
-**1. Think Before Coding** — State assumptions explicitly. If unclear, stop. Name
-what is confusing. Ask. Surface tradeoffs, don't pick silently.
-
-**2. Simplicity First** — Minimum code. No features beyond what was asked. No
-abstractions for single-use code. If 200 lines could be 50, rewrite it.
-
-**3. Surgical Changes** — Touch only what you must. Don't "improve" adjacent code.
-Match existing style. If you notice unrelated dead code, mention it — don't delete
-it unless asked.
-
-**4. Goal-Driven Execution** — Turn tasks into verifiable goals. Define success
-criteria upfront. Loop until verified.`;
+  Cross-model agreement is a recommendation, not a decision. The user decides.`;
 }
