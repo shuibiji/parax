@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
 import { verdictToExit } from "../bin/sf-phase-gate.ts";
-import { freezeDecision, carefulDecision } from "../lib/write-guard.ts";
+import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {

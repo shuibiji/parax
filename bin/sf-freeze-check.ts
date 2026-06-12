@@ -3,7 +3,7 @@
 // 用法: bun bin/sf-freeze-check.ts (从 stdin 读 hook JSON)
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { checkFreeze } from "../lib/write-guard.ts";
+import { checkFreeze } from "../lib/hooks.ts";
 
 /** freeze 状态文件(~/.strictest-father/freeze-dir.txt)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;

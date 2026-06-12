@@ -1,7 +1,7 @@
 // sf-careful-check.ts — /careful 的 PreToolUse hook 脚本。
 // 由 hooks/hooks.json 在每次 Bash 时调用,读 hook JSON payload 判是否为破坏性命令。
 // 用法: bun bin/sf-careful-check.ts (从 stdin 读 hook JSON)
-import { checkCareful } from "../lib/write-guard.ts";
+import { checkCareful } from "../lib/hooks.ts";
 
 async function main(): Promise<void> {
   let input: { tool_input?: { command?: string } } = {};
