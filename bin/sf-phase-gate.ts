@@ -76,33 +76,33 @@ export function resolveGate(
   const pass = { result: { verdict: "PASS" } as GateResult, row, code, reason: null };
 
   if (row.status === "close") {
-    return fail(`task "${id}" is closed`, "任务已裁撤,无工可开");
+    return fail(`task "${id}" is closed`, "task is closed — nothing to work on");
   }
   switch (phase) {
     case "case-review": {
       if (!autoplanOk(env.autoplanVerdict)) {
-        return fail(`autoplan verdict is ${env.autoplanVerdict ?? "missing"}`, "评审未放行,请先 /autoplan");
+        return fail(`autoplan verdict is ${env.autoplanVerdict ?? "missing"}`, "review has not passed — run /autoplan first");
       }
       return pass;
     }
     case "implement": {
       if (!code) {
         if (!autoplanOk(env.autoplanVerdict)) {
-          return fail(`autoplan verdict is ${env.autoplanVerdict ?? "missing"}`, "评审未放行,请先 /autoplan");
+          return fail(`autoplan verdict is ${env.autoplanVerdict ?? "missing"}`, "review has not passed — run /autoplan first");
         }
         return pass;
       }
       if (statusRank(row.status) < statusRank("scenarios")) {
-        return fail(`status "${row.status}" below required "scenarios"`, "缺场景档,请先 /case-review");
+        return fail(`status "${row.status}" below required "scenarios"`, "scenarios stage missing — run /case-review first");
       }
       if (!env.scenarioExists(id)) {
-        return fail(`scenario file scenarios/${id}.md not found`, "场景文件缺位,请先 /case-review");
+        return fail(`scenario file scenarios/${id}.md not found`, "scenario file missing — run /case-review first");
       }
       return pass;
     }
     case "review": {
       if (statusRank(row.status) < statusRank("implement")) {
-        return fail(`status "${row.status}" below required "implement"`, "实现未开工,请先 /implement");
+        return fail(`status "${row.status}" below required "implement"`, "implementation not started — run /implement first");
       }
       return pass;
     }
@@ -159,7 +159,7 @@ function main(): void {
     if (json) {
       process.stdout.write(JSON.stringify({ verdict: ok ? "PASS" : "FAIL", reason: ok ? null : `autoplan verdict is ${v ?? "missing"}` }));
     } else if (!ok) {
-      process.stdout.write("评审未放行,请先 /autoplan");
+      process.stdout.write("review has not passed — run /autoplan first");
     }
     process.exit(ok ? 0 : 1);
   }

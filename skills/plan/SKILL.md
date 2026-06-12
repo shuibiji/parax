@@ -147,7 +147,9 @@ empty folder — zero traces. `design.md` never exists in a broken state.
         resuming never re-runs plan; the design existed before the rows did.
         Say explicitly: choosing A abandons this session's stated ask as a new plan.
       · Different work → the list is a ONE-LINE reminder, not a blocking question
-        ("还有未完: REFACTOR-x 47/100 | CHANGE-y 卡拆分前"). Default to B —
+        (format: "unfinished: <req-id> in progress <done>/<total> | <req-id>
+        planned-not-split" — fill from the status JSON, never echo literals).
+        Default to B —
         proceed to Step 1 with the stated ask, old folders untouched. Offer C
         only if the user says this ask REPLACES an old one → remember the old
         requirement id; Step 6.3 closes the old ledger.
@@ -185,9 +187,9 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ### Marking
 
-- codegraph source → mark "[来源: codegraph]"
-- Degraded source → mark "[来源: Glob/Read,非索引]" or "🟡 调用方来自 grep,可能有遗漏"
-- Neither available → mark "🟡 未获取"
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
 
 ### Type determination
 
@@ -272,9 +274,9 @@ Every question follows this structure. Do not skip any section.
 
 Each question must define:
 
-- **🟢 过**: what a specific, evidence-backed answer looks like
-- **🔴 红旗**: what a vague, hand-waving, or unverified answer looks like
-- **🟡 未验证前提**: user cannot answer → label it, DO NOT block. Write into Open Questions.
+- **🟢 Pass**: what a specific, evidence-backed answer looks like
+- **🔴 Red flag**: what a vague, hand-waving, or unverified answer looks like
+- **🟡 Unverified premise**: user cannot answer → label it, DO NOT block. Write into Open Questions.
 
 ### Example (BAD vs GOOD)
 
@@ -283,7 +285,7 @@ between a weak answer (accepted without challenge) and a strong one (specific,
 evidence-backed, pushed deeper).
 
 ```
-[例子]
+[Example]
 BAD: "..."  ← accepting the surface-level answer
 GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 ```
@@ -387,26 +389,26 @@ recite in order — they are gaps to fill conversationally.
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "必须全做完才有用" |
-| F4 | Evidence basis — documented source? prior art? or pure inference? | "应该可以""比较流行" |
+| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "it is only useful once ALL of it is done" |
+| F4 | Evidence basis — documented source? prior art? or pure inference? | "should work" / "it is popular" |
 
 ### change
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "改完测一下就行" |
-| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "必须改,没别的办法" |
+| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "just test it after the change" |
+| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "must change it, no other way" |
 
 ### refactor
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "整个项目一起重构" |
-| R4 | Verification — test suite coverage? manual regression checklist? | "等价变换,不会坏" |
+| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "refactor the whole project at once" |
+| R4 | Verification — test suite coverage? manual regression checklist? | "equivalent transformation, cannot break" |
 
 ### Wedge follow-through (F3 / R3)
 
-Counter ready when the user resists: "做小了没价值 = 价值没想清楚,不是必须做大."
+Counter ready when the user resists: "if the small version has no value, the value is not thought through — it does not mean it must be big."
 - User narrows → scope locks to the wedge. The cut-off part has NO record
   mechanism — say so plainly: it stays in your head; run /plan again when its
   time comes. Do not pretend it is tracked.

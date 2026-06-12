@@ -10,9 +10,9 @@ Every question follows this structure. Do not skip any section.
 
 Each question must define:
 
-- **🟢 过**: what a specific, evidence-backed answer looks like
-- **🔴 红旗**: what a vague, hand-waving, or unverified answer looks like
-- **🟡 未验证前提**: user cannot answer → label it, DO NOT block. Write into Open Questions.
+- **🟢 Pass**: what a specific, evidence-backed answer looks like
+- **🔴 Red flag**: what a vague, hand-waving, or unverified answer looks like
+- **🟡 Unverified premise**: user cannot answer → label it, DO NOT block. Write into Open Questions.
 
 ### Example (BAD vs GOOD)
 
@@ -21,7 +21,7 @@ between a weak answer (accepted without challenge) and a strong one (specific,
 evidence-backed, pushed deeper).
 
 \`\`\`
-[例子]
+[Example]
 BAD: "..."  ← accepting the surface-level answer
 GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 \`\`\`

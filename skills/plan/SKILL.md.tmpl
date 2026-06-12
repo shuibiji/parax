@@ -77,7 +77,9 @@ empty folder — zero traces. `design.md` never exists in a broken state.
         resuming never re-runs plan; the design existed before the rows did.
         Say explicitly: choosing A abandons this session's stated ask as a new plan.
       · Different work → the list is a ONE-LINE reminder, not a blocking question
-        ("还有未完: REFACTOR-x 47/100 | CHANGE-y 卡拆分前"). Default to B —
+        (format: "unfinished: <req-id> in progress <done>/<total> | <req-id>
+        planned-not-split" — fill from the status JSON, never echo literals).
+        Default to B —
         proceed to Step 1 with the stated ask, old folders untouched. Offer C
         only if the user says this ask REPLACES an old one → remember the old
         requirement id; Step 6.3 closes the old ledger.

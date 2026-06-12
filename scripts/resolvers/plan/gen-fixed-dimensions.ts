@@ -10,26 +10,26 @@ recite in order — they are gaps to fill conversationally.
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "必须全做完才有用" |
-| F4 | Evidence basis — documented source? prior art? or pure inference? | "应该可以""比较流行" |
+| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "it is only useful once ALL of it is done" |
+| F4 | Evidence basis — documented source? prior art? or pure inference? | "should work" / "it is popular" |
 
 ### change
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "改完测一下就行" |
-| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "必须改,没别的办法" |
+| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "just test it after the change" |
+| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "must change it, no other way" |
 
 ### refactor
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "整个项目一起重构" |
-| R4 | Verification — test suite coverage? manual regression checklist? | "等价变换,不会坏" |
+| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "refactor the whole project at once" |
+| R4 | Verification — test suite coverage? manual regression checklist? | "equivalent transformation, cannot break" |
 
 ### Wedge follow-through (F3 / R3)
 
-Counter ready when the user resists: "做小了没价值 = 价值没想清楚,不是必须做大."
+Counter ready when the user resists: "if the small version has no value, the value is not thought through — it does not mean it must be big."
 - User narrows → scope locks to the wedge. The cut-off part has NO record
   mechanism — say so plainly: it stays in your head; run /plan again when its
   time comes. Do not pretend it is tracked.

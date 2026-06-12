@@ -85,9 +85,9 @@ Required structure:
   `Verdict: PASS` | `Verdict: PASS_WITH_CONCERNS` | `Verdict: FAIL`
   (the /split gate parses this line — prose never substitutes for it)
 - `## Premise Gate` — the design's Premises challenged/confirmed count
-- `## Concerns 合成` — merged findings with severity + resolutions
+- `## Concerns` — merged findings with severity + resolutions
 - `## Split Record` — leave the heading in place; /split backfills the
-  `Full-Verify: <cmd>` machine line and its落账/重拆 records here. Optionally
+  `Full-Verify: <cmd>` machine line and its split/re-split records here. Optionally
   include a Split Draft (advice — the authority to cut tasks lives at /split).
 
 ## Step 4 — Final approval gate

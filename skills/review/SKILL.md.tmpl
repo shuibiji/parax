@@ -96,7 +96,7 @@ Then advance the row:
 - BLOCKED → leave status at review; fix via /implement, then re-review
   **overwrites this same file** (latest verdict is the only valid one) and the
   first round's blocker gets one line in the row's note:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> review "首轮 BLOCKED: <要点>,已修"`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> review "first round BLOCKED: <gist>, fixed"`
 
 All rows of the group done → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-merge-gate.ts <slug> <req> <group>` → merge.
 All rows of the ledger done/close → the requirement is closed (the ledger IS the tombstone).

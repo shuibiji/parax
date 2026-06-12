@@ -25,9 +25,9 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ### Marking
 
-- codegraph source → mark "[来源: codegraph]"
-- Degraded source → mark "[来源: Glob/Read,非索引]" or "🟡 调用方来自 grep,可能有遗漏"
-- Neither available → mark "🟡 未获取"
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
 
 ### Type determination
 
