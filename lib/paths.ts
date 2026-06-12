@@ -15,11 +15,6 @@ export function projectDir(slug: string): string {
   return `${DATA_ROOT}/projects/${safe}`;
 }
 
-/** 每项目 profile.jsonl。 */
-export function profilePath(slug: string): string {
-  return `${projectDir(slug)}/profile.jsonl`;
-}
-
 /** 每项目 timeline.jsonl。 */
 export function timelinePath(slug: string): string {
   return `${projectDir(slug)}/timeline.jsonl`;

@@ -1,10 +1,9 @@
-// I2 git + I3 records(profile/timeline/learnings 四道闸)测试。
+// I2 git + I3 records(timeline/learnings)测试。
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffNameOnly } from "../lib/git-diff.ts";
-import { appendProfile } from "../bin/sf-profile-log.ts";
 import { appendTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl, hasInjection } from "../lib/store.ts";
 
@@ -24,17 +23,6 @@ afterEach(() => {
 // ── I2 git (D2 graceful degrade) ────────────────────────────────────────
 describe("I2 git", () => {
   test("diffNameOnly in non-git → [] (degrade)", () => expect(diffNameOnly("main", dir)).toEqual([]));
-});
-
-// ── I3 profile ──────────────────────────────────────────────────────────
-describe("I3 profile", () => {
-  test("appendProfile writes a parseable jsonl record", () => {
-    const f = join(dir, "profile.jsonl");
-    appendProfile(f, { date: "2026-06-05", project_slug: "x", session_count: 1, topic: "t", design_doc: "d.md", type: "feature", challenged: true });
-    const r = readLines(f);
-    expect(r).toHaveLength(1);
-    expect(r[0].type).toBe("feature");
-  });
 });
 
 // ── I3 timeline (discriminated union) ───────────────────────────────────

@@ -147,18 +147,6 @@ describe("bin/sf-timeline-log (SC-8/S8.1/S8.2)", () => {
   });
 });
 
-describe("bin/sf-profile-log (SC-4)", () => {
-  const slug = `test-sf-pf-${process.pid}`;
-  afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
-
-  test("appends a profile record", async () => {
-    const rec = JSON.stringify({ date: "2026-06-05", project_slug: slug, session_count: 1, topic: "t", design_doc: "d.md", type: "feature", challenged: true });
-    const { code } = await run("sf-profile-log.ts", [slug, rec]);
-    expect(code).toBe(0);
-    expect(existsSync(join(projDir(slug), "profile.jsonl"))).toBe(true);
-  });
-});
-
 describe("sf-learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));

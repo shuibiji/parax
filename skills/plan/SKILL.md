@@ -1,9 +1,10 @@
 ---
 name: plan
 description: |
-  First pipeline phase. Turn a vague ask into a verified, evidence-backed design
-  doc (Success Criteria + Constraints) that every downstream gate reads. Search
-  before building, evidence over claims, the user decides.
+  First pipeline phase. Turn a vague ask into a verified, evidence-backed
+  frozen design doc inside a fresh requirement folder. Search before building,
+  evidence over claims, the user decides. Splitting into tasks happens later
+  at /split — plan produces exactly two things: the folder and design.md.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -20,7 +21,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: plan
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -33,8 +34,9 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
 
-Turn a fuzzy request into a design doc with verifiable Success Criteria. This is
-the single source every later phase reads. No code is written here.
+Turn a fuzzy request into a frozen design doc in its own requirement folder.
+Downstream reads it as a why-snapshot; execution truth lives in the task
+ledger that /split creates later. No code is written here.
 
 ## AskUserQuestion Format
 
@@ -104,35 +106,42 @@ No assumptions, no conclusions before asking. One question at a time.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Iron contract — never write a half-broken design doc to disk
+## Iron contract — never a half-formed design.md on disk
 
-Build the doc in memory, validate section names + SC/CN format via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>` (Step 6.3),
-and only write the final file on (a) validation pass and (b) explicit user approval.
-On either failure, write nothing. There is no almost-shipped state.
+Draft first, freeze on rename: write `.draft-design.md` inside the requirement
+folder, validate it via
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft>` (Step 6.2),
+and only `mv` it to `design.md` on (a) validation pass and (b) explicit user
+approval. The mv is the freeze moment. On abort, delete the draft and the
+empty folder — zero traces. `design.md` never exists in a broken state.
 
 ---
 
-## Step 0 — Pre-check
+## Step 0 — Pre-check + Routing (read-only; this step also shows people out)
 
-1. Read CLAUDE.md (project rules) and profile.jsonl (recent session;
-   missing file = empty, do not error).
+1. Read CLAUDE.md (project rules).
 
 2. Load Prior Learnings:
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
-3. List existing design docs:
-   `ls ~/.strictest-father/projects/<slug>/design-docs/*.md`
-   If any exist → "Continue from last design doc (supersede) or start fresh?"
+3. Scan requirement folders: `ls -d ~/.strictest-father/projects/<slug>/*/`.
+   For each folder, status logic:
+   └─ has tasks.jsonl with rows not done/close → in progress (n/N done)
+   └─ has design.md but no tasks.jsonl → planned, stuck before split
+   └─ all rows done/close → closed (archive, ignore)
 
-4. Check plan-tasks.jsonl (the ledger, project-level: ~/.strictest-father/projects/<slug>/plan-tasks.jsonl):
-   └─ File doesn't exist → no unfinished initiatives
-   └─ File exists + has rows with `status:"todo"` →
-      "You have unfinished initiatives: [I2] X, [I4] Y. Continue one, or start new?"
-         Continue → that row is THIS initiative, scope read from file
-         Start new → proceed normally, old rows untouched
+4. Route:
+   └─ No unfinished folders → straight to Step 1.
+   └─ Unfinished folders exist → report the list
+      ("REFACTOR-x in progress 47/100 | CHANGE-y planned, not yet split"), then three-way:
+      - **A Continue one** → point to the right phase (/autoplan if no verdict,
+        /split if no ledger, /implement if rows open) and **EXIT plan** —
+        resuming never re-runs plan; the design existed before the rows did.
+      - **B Start new** → old folders untouched, proceed to Step 1.
+      - **C Supersede an old one** → remember the old requirement id, proceed
+        to Step 1; Step 6.3 closes the old ledger.
    Only check ONCE at Step 0. Do not force.
 
 ---
@@ -209,13 +218,15 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 - Functionality exists, user wants different behavior → **change**
 - Functionality exists, structure to change or code rotting → **refactor**
 Uncertain → ask user, show code evidence.
+Type goes two places: it picks the Step 2 questions, and it becomes the TYPE
+slot of the requirement folder name at Step 6.1.
 
 **Track** — from what Step 1 actually found:
 - Code must be written or changed → **code**
 - Pure writing / docs / copy, no code to touch → **non-code**
 Uncertain → ask user (code vs non-code).
-Both values are held in memory now and stamped into the YAML header at Step 6.2.
-Track is the switch for the whole downstream test cycle, so do not guess it.
+Track is conversational reference ONLY — it is NOT persisted here. The runtime
+authority is autoplan's code-detect signal plus /split's per-row ruling.
 
 ### 1.6 Deepen by type
 
@@ -350,6 +361,8 @@ Q2: What must absolutely NOT change?
 
 NOT a checklist. One question at a time. Direction determined by previous answer.
 LLM holds: fixed dimensions (must cover) + dynamic dimensions (search results).
+Scope-split judgment is NOT plan's job anymore — the granularity ruler lives at
+/split; here you only press the wedge (F3/R3) conversationally.
 
 ### 3.1 Fixed Dimensions
 
@@ -362,7 +375,7 @@ recite in order — they are gaps to fill conversationally.
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| F3 | Minimum verifiable version — can you ship a slice smaller than the full feature? | "必须全做完才有用" |
+| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "必须全做完才有用" |
 | F4 | Evidence basis — documented source? prior art? or pure inference? | "应该可以""比较流行" |
 
 ### change
@@ -376,8 +389,17 @@ recite in order — they are gaps to fill conversationally.
 
 | # | Dimension | Red Flags |
 |---|-----------|-----------|
-| R3 | Minimum incision — which module/class is most independent and can be done first? | "整个项目一起重构" |
+| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "整个项目一起重构" |
 | R4 | Verification — test suite coverage? manual regression checklist? | "等价变换,不会坏" |
+
+### Wedge follow-through (F3 / R3)
+
+Counter ready when the user resists: "做小了没价值 = 价值没想清楚,不是必须做大."
+- User narrows → scope locks to the wedge. The cut-off part has NO record
+  mechanism — say so plainly: it stays in your head; run /plan again when its
+  time comes. Do not pretend it is tracked.
+- User insists on full scope → fine, scope = everything; digestion happens at
+  /split (groups + tasks), not by silently shrinking the plan.
 
 
 ### 3.2 Dynamic Dimensions
@@ -434,62 +456,7 @@ Run ONCE at the start of Step 3, before any questions. Do not run per-question.
   Each: fits scenario / doesn't fit / which one recommended + why.
 - User clear → 🟢 advance to next gap.
 
-### 3.4 Scope Split Judgment
-
-## Scope Split Judgment
-
-Run during Step 3 conversation. Judge by fixed rules, not feeling.
-
-### Data Source
-
-Step 1 results: module structure, caller relationships, user-described scope.
-
-### Independently Verifiable Sub-component
-
-A sub-component qualifies if it satisfies ALL THREE conditions:
-
-1. **Independent entry**: has a method/class/module that can be called standalone
-2. **Independent contract**: input/output does not depend on other sub-components
-   being completed first
-3. **Independently verifiable**: can be tested/deployed without waiting for others
-
-Per-type mapping:
-- **feature** → sub-component = a feature point that can go live independently
-- **change** → sub-component = each call chain being modified
-- **refactor** → sub-component = each module with ≤2 external callers (from codegraph)
-
-### Threshold
-
-- **≥4 independently verifiable sub-components** → suggest splitting:
-  "This scope contains N independently-buildable pieces. I suggest splitting into
-  N separate plans. Would you like to pick the first one?"
-
-- **Exactly 3** → LLM judges; if uncertain, ask the user
-
-- **≤2** → do not suggest splitting
-
-### If User Agrees to Split
-
-Record in plan-tasks.jsonl (the ledger, project-level:
-~/.strictest-father/projects/{slug}/) — one row per sub-initiative:
-
-```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add {slug} '{"id":"I2","title":"mooncocoon-jdbc — migrate to mybatis","dt":"<datetime>","status":"todo","artifacts":{}}'
-```
-
-- First plan = first item; scope narrows to that sub-component
-- On Step 6 write: that row gets `design_doc` via set-artifact and advances to planning
-- New rows → max id+1, status "todo"
-- Decided-not-to-do → close the row (set-status … close)
-- After every write/update, validate the ledger (script, not by eye):
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate {slug}`
-  (exit 0 = ok; exit 1 = fix the printed errors before proceeding; exit 2 = path unreadable)
-
-### If User Refuses
-
-Continue with a single large design doc — user accepts the risk.
-
-### 3.5 Stop Conditions
+### 3.4 Stop Conditions
 
 - All fixed dimensions covered + no critical dynamic gaps
 - User says "that's enough, let's make a plan"
@@ -526,25 +493,21 @@ B5. User picks one
 
 ---
 
-## Step 6 — Write
+## Step 6 — Write (all side effects live here; products = the folder + design.md)
 
 ## Design Doc Sections
 
-The doc is a FROZEN why-snapshot: plan writes it once (header inline), nothing
-ever writes it again. Progress/artifact pointers live in plan-tasks.jsonl, not here.
-
-### YAML Header (inline, written with the doc body)
-```
-type: <feature|change|refactor>
-track: <code|non-code>
-supersedes: <old doc filename, only when replacing one>
-```
+The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
+again. It carries NO frontmatter normally — type lives in the folder name,
+per-task type/track live in ledger rows. The ONLY exception: when this doc
+replaces an older requirement, a single-line header `supersedes: <old
+requirement id>` (the validator rejects any other header key).
 
 ### Section Order
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/case-review/implement) |
+| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/case-review/implement) |
 | 2 | Existing Architecture | Step 1.6 deep read (refactor/change only; feature omits) | LLM (tech-review) |
 | 3 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 required) |
 | 4 | Constraints | Step 3+5, prose constraints (no numbering scheme) | LLM (implement/review) |
@@ -553,66 +516,53 @@ supersedes: <old doc filename, only when replacing one>
 | 7 | Dependencies | Step 3 | LLM (implement) |
 | 8 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
 
-Acceptance criteria are NOT a doc section: scenarios produced by case-review ARE
-the acceptance standard. Hard-consumed section: Premises. The rest are prose for
-LLM and human readers.
+Acceptance criteria are NOT a doc section: per-task scenarios produced by
+case-review ARE the acceptance standard. Hard-consumed section: Premises. The
+rest are prose for LLM and human readers.
 
-### Write Rules
+### Write Rules (draft-first, freeze on mv)
 
-- Name via `sf-artifact-name.ts design-docs <user> <branch> <datetime>`
-- Header is part of the doc text; there is no header tool and no rewrite path
-- Build content in memory; write ONLY on validation pass + user approval
-- After write: register the row in plan-tasks.jsonl (see Step 6.3)
+- The requirement folder + id come from `sf-artifact-name.ts <slug> <TYPE>` (Step 6.1)
+- Write the draft as `.draft-design.md` INSIDE the requirement folder, validate
+  the draft, and only `mv` it to `design.md` on validation pass + explicit user
+  approval — the mv IS the freeze moment; design.md never exists half-formed
+- Abort path: delete the draft and the empty folder — zero traces left behind
 
-### 6.1 Name
+### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts <slug> <FEAT|CHANGE|REFACTOR>` (prints the requirement id and creates the requirement folder)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts <slug> <FEAT|CHANGE|REFACTOR>`
+(TYPE from Step 1.5; the script prints `{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}` and
+creates the folder — second-level timestamp, no duplicate lookups needed).
 
-### 6.2 Write the frozen doc (header inline + sections, see above for content)
+### 6.2 Draft → validate → freeze
 
-Write to `~/.strictest-father/projects/<slug>/design-docs/<filename>`.
-The YAML frontmatter (type/track from Step 1.5; supersedes if this doc replaces
-an older one) is written INLINE as part of the doc text — there is no header
-tool, and nothing downstream may rewrite this file. The doc is frozen on write.
+Write `.draft-design.md` inside the new folder (no frontmatter normally; route C
+adds the single line `supersedes: <old requirement id>`). Then validate (script,
+not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft>`
+- pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze
+  moment; from now on nothing may write this file
+- fail → fix the draft per printed errors, re-validate (no half-formed
+  design.md ever exists on disk)
+- user walks away → delete the draft and the empty folder, exit with zero traces
 
-After writing, validate the doc structure (script, the Iron-contract gate — not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <designDoc>`
-(exit 0 = header + section names + required sections all valid;
- exit 1 = fix the printed errors before continuing; exit 2 = path unreadable).
+### 6.3 Supersede branch (route C only)
 
-### 6.3 Register in the ledger (plan-tasks.jsonl)
+- Old folder has tasks.jsonl → batch-close its unfinished rows, noting the heir:
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
+  (loop over rows not done/close; done/closed rows stay untouched).
+  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <oldReq>`
+- Old folder has only design.md (stuck before split) → no ledger to close;
+  the supersedes header is the whole pointer.
 
-New initiative → add a row, then advance it and point it at the doc:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> <req> '{"id":"T001","task_name":"<task>","task_type":"<feature|change|refactor>","track":"code","group":"<group>","branch":null,"dt":"<YYYYMMDD-HHMMSS>","updated":"<YYYYMMDD-HHMMSS>","deps":[],"files":[],"verify":[],"why":"<why>","status":"todo","note":null}'`
-(pass the bare filename — set-artifact prefixes the per-key subdirectory
- automatically; pointers are relative to ~/.strictest-father/projects/<slug>/)
+### 6.4 (Optional) Learnings
 
-Mid-stream requirement change (supersede): never edit the frozen doc — write a
-NEW design doc whose header carries `supersedes: <oldDoc>`, add a NEW ledger row
-with `"supersedes":"<oldId>"`, and close the old row:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <oldId> close`
+Only if this session produced a durable insight (see Capture learnings below).
 
-### 6.4 Split scenario
+### 6.5 Exit
 
-If scope split: one ledger row per sub-initiative (`add`, status "todo", max id+1);
-THIS initiative's row gets `design_doc` via set-artifact. Not-doing → close that row.
-Then validate the ledger (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <req>`
-(exit 1 → fix the printed errors before continuing).
-
-### 6.5 Record
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-profile-log.ts <slug> <json>` → profile.jsonl
-  json = `{date, project_slug, session_count(int≥0), topic, design_doc, type(feature|change|refactor — same as the header type), challenged(bool)}`
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <json>` → timeline.jsonl
-  json = `{ts(ISO), event:"gate-event", branch, decisions, remaining}`
-
-Both fail-closed: any missing/illegal field → exit 1, nothing written.
-
-### 6.6 Exit
-
-→ autoplan (reads the frozen doc; gates read the ledger row).
+→ "Frozen. Run /autoplan to review this design." (autoplan reads design.md;
+   /split will give birth to the ledger after the verdict.)
 
 _Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
 
