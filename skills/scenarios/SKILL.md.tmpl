@@ -49,7 +49,7 @@ several qualify). For each task in the group:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>` → its row.
 - `track=non-code` → skip silently (no scenarios phase for that row).
 - otherwise `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req> <id>`
-  (exit 0 = autoplan verdict open; exit 1 = FAIL, show prompt; exit 2 = ledger unreadable).
+  (exit 0 = PASS, autoplan verdict is in; exit 1 = FAIL, show prompt; exit 2 = ledger unreadable).
 A task whose scenarios/{Tnnn}.md already exists → VALIDATE/REFRESH mode
 (re-validate; re-gen only what its source changed). Modes, not gate verdicts.
 

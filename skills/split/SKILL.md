@@ -255,7 +255,9 @@ is too big — split the REQUIREMENT (run /plan again per slice), not more tasks
   must not appear).
 - Detect the full-regression command the same way and backfill it into
   autoplan.md's `## Split Record` section as a top-anchored machine line:
-  `Full-Verify: <cmd>` (the group merge gate parses this line).
+  `Full-Verify: <cmd>` (the group merge gate parses this line). Exactly ONE
+  such line may exist — on re-split, EDIT it in place, never append a second
+  (two lines = conflict, the parser rejects both and the merge gate jams).
 
 ---
 
