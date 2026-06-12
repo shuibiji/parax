@@ -561,13 +561,13 @@ Run ONCE at the start of Step 3, before any questions. Do not run per-question.
 B1. Cost of status quo
 B2. Smallest independently verifiable unit
 B3. Top risks
-B4. 2-3 solutions, each with: source / precedent / known issues
-B5. User picks one
+B4. 2-3 approaches, each with: source / precedent / known issues
+B5. User picks one (direction choice — implementation alternatives per task live in the ledger)
 
-**Machine gate:** fewer than 2 solutions → stop.
-  "I only thought of 1 solution. Think of at least one more: the opposite direction,
+**Machine gate:** fewer than 2 approaches → stop.
+  "I only thought of 1 approach. Think of at least one more: the opposite direction,
   or the simplified version. Two side by side lets you see the difference."
-  0 solutions → return to B4.
+  0 approaches → return to B4.
 
 ---
 
