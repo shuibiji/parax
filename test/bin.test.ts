@@ -43,15 +43,34 @@ describe("bin/sf-slug (S4.1/S4.2)", () => {
   });
 });
 
-describe("bin/sf-artifact-name (S2.2)", () => {
-  test("design-docs slots → {user}-{branch}-{type}-{datetime}.md", async () => {
-    const { code, out } = await run("sf-artifact-name.ts", ["design-docs", "wjq", "feat", "20260605T120000"]);
+describe("bin/sf-artifact-name (需求号生成 + 建夹)", () => {
+  const home = mkdtempSync(join(tmpdir(), "sf-an-home-"));
+  const SLUG = "an-proj";
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+  /** 带 HOME 覆盖跑生成器(落盘进临时目录,不碰真实数据)。 */
+  async function runAn(args: string[]): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", pathTo("sf-artifact-name.ts"), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    return { code, out: out.trim() };
+  }
+
+  test("生成需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 并创建需求夹", async () => {
+    const { code, out } = await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"]);
     expect(code).toBe(0);
-    expect(out).toBe("wjq-feat-design-docs-20260605T120000.md");
+    expect(out).toBe("w_jq-REFACTOR-20260620-143022"); // USER 槽内部 `-` 消毒为 `_`
+    expect(existsSync(join(home, ".strictest-father", "projects", SLUG, out))).toBe(true);
   });
-  test("illegal type → non-zero exit", async () => {
-    const { code } = await run("sf-artifact-name.ts", ["report", "wjq", "feat", "20260605T120000"]);
-    expect(code).not.toBe(0);
+  test("显式时间撞名 → 报错(非 -p:绝不静默合并进旧夹)", async () => {
+    expect((await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"])).code).not.toBe(0);
+  });
+  test("非法 TYPE → 非零退出", async () => {
+    expect((await runAn([SLUG, "report", "wjq", "20260620-143022"])).code).not.toBe(0);
+  });
+  test("非法时间格式 → 非零退出(全局时间规约)", async () => {
+    expect((await runAn([SLUG, "FEAT", "wjq", "20260605T120000"])).code).not.toBe(0);
   });
 });
 

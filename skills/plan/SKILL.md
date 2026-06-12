@@ -566,7 +566,7 @@ LLM and human readers.
 
 ### 6.1 Name
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts design-docs <user> <branch> <datetime>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts <slug> <FEAT|CHANGE|REFACTOR>` (prints the requirement id and creates the requirement folder)
 
 ### 6.2 Write the frozen doc (header inline + sections, see above for content)
 

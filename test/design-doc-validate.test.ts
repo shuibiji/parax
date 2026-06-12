@@ -1,34 +1,40 @@
-// design-doc 校验器纯逻辑测试:冻结模板 = 合法头 + plan 专属 8 段(无下游回填段)。
+// design-doc-validate 纯逻辑测试:无头正文 7 必备段 + 可选 supersedes 头 + 段名闭集。
 import { describe, expect, test } from "bun:test";
-import { validateDesignDoc } from "../bin/sf-design-doc-validate.ts";
+import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-design-doc-validate.ts";
 import { SECTION_SET } from "../lib/sections.ts";
 
-const GOOD = `---
-type: feature
-track: code
----
-# Design: x
+/** 合法正文(7 必备段;Existing Architecture 可选)。 */
+const BODY = `# Design: x
+
 ## Problem & Direction
 p
+
 ## Premises
-- ✅ a
+- ok
+
 ## Constraints
-- 不考虑历史兼容
+- c
+
 ## Approaches & Alternatives
-a
+- a
+
 ## Risks & Drawbacks
-r
+- r
+
 ## Dependencies
-d
+none
+
 ## Open Questions
-q
+none
 `;
 
-describe("validateDesignDoc（冻结模板）", () => {
-  test("合法文档 → 无错(Existing Architecture 可缺,仅 change/refactor 用)", () => {
-    expect(validateDesignDoc(GOOD)).toEqual([]);
+describe("validateDesignDoc(冻结模板,正常无头)", () => {
+  test("合法文档(无 frontmatter)→ 无错", () => {
+    expect(validateDesignDoc(BODY)).toEqual([]);
   });
-
+  test("Existing Architecture 在场也合法(change/refactor 用,不强制)", () => {
+    expect(validateDesignDoc(BODY + "\n## Existing Architecture\nx\n")).toEqual([]);
+  });
   test("SECTION_SET 只含 plan 产出的 8 段,无任何下游回填段", () => {
     expect([...SECTION_SET].sort()).toEqual([
       "## Approaches & Alternatives",
@@ -41,22 +47,34 @@ describe("validateDesignDoc（冻结模板）", () => {
       "## Risks & Drawbacks",
     ]);
   });
-
-  test("缺头或坏头 → 报错(冻结头是必填的)", () => {
-    const noHeader = GOOD.replace(/^---\ntype: feature\ntrack: code\n---\n/, "");
-    expect(validateDesignDoc(noHeader).some((e) => e.includes("header"))).toBe(true);
-    const badType = GOOD.replace("type: feature", "type: epic");
-    expect(validateDesignDoc(badType).some((e) => e.includes("header"))).toBe(true);
-  });
-
   test("非法段名(含旧模板的回填段)→ 报错", () => {
-    expect(validateDesignDoc(GOOD + "\n## Bogus Section\nx\n").some((e) => e.includes("illegal section name"))).toBe(true);
-    expect(validateDesignDoc(GOOD + "\n## Implementation Notes\nx\n").some((e) => e.includes("illegal section name"))).toBe(true);
-    expect(validateDesignDoc(GOOD + "\n## Success Criteria\nx\n").some((e) => e.includes("illegal section name"))).toBe(true);
+    const errs = validateDesignDoc(BODY + "\n## Review Audit Trail\nx\n");
+    expect(errs.some((e) => e.includes("Review Audit Trail"))).toBe(true);
   });
-
   test("缺必备段 → 报错", () => {
-    const bad = GOOD.replace("## Dependencies\nd\n", "");
-    expect(validateDesignDoc(bad).some((e) => e.includes("missing required section"))).toBe(true);
+    const errs = validateDesignDoc(BODY.replace("## Premises\n- ok\n", ""));
+    expect(errs.some((e) => e.includes("Premises"))).toBe(true);
+  });
+});
+
+describe("supersedes 头(唯一合法的 frontmatter)", () => {
+  test("严格三行头 + 合法需求号 → 无错", () => {
+    const doc = "---\nsupersedes: wjq-FEAT-20260512-101533\n---\n" + BODY;
+    expect(validateDesignDoc(doc)).toEqual([]);
+  });
+  test("头里出现别的键(旧模板 type 头复活)→ 报错", () => {
+    const { errors } = checkOptionalHeader("---\ntype: refactor\n---\n" + BODY);
+    expect(errors.some((e) => e.includes("supersedes"))).toBe(true);
+  });
+  test("supersedes 值不是需求号 → 报错", () => {
+    const { errors } = checkOptionalHeader("---\nsupersedes: old-doc.md\n---\n" + BODY);
+    expect(errors.some((e) => e.includes("not a requirement id"))).toBe(true);
+  });
+  test("头不闭合 → 报错", () => {
+    const { errors } = checkOptionalHeader("---\nsupersedes: wjq-FEAT-20260512-101533\n" + BODY);
+    expect(errors.some((e) => e.includes("unclosed"))).toBe(true);
+  });
+  test("无头文档原样透传", () => {
+    expect(checkOptionalHeader(BODY)).toEqual({ errors: [], body: BODY });
   });
 });

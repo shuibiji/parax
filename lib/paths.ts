@@ -34,6 +34,11 @@ export function learningsPath(slug: string): string {
 // 严格闭集校验而非消毒:需求号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。
 const REQUIREMENT_RE = /^[A-Za-z0-9_]+-(FEAT|CHANGE|REFACTOR)-\d{8}-\d{6}$/;
 
+/** 是否合法需求号(supersedes 指针等处的格式校验也走这一个真相)。 */
+export function isRequirementId(s: string): boolean {
+  return REQUIREMENT_RE.test(s);
+}
+
 /** 某需求夹目录。需求号非法 → RangeError(调用方按参数错处理)。 */
 export function requirementDir(slug: string, requirement: string): string {
   if (!REQUIREMENT_RE.test(requirement)) {

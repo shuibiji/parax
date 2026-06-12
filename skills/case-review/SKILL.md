@@ -66,7 +66,7 @@ Given/When/Then. For `type=change|refactor`, use /codegraph to explore the exist
 structure as context for scenarios (degrade to Read/grep when unavailable). For
 `type=refactor`, write characterization/invariant scenarios that pin preserved behavior and
 verification targets; do not invent new behavior.
-Apply the bdd skill's rules. Name the file via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts case-scenarios <user> <branch> <datetime>`, write it under `scenarios/` in the project dir.
+Apply the bdd skill's rules. One file per task, named by task id: `scenarios/{Tnnn}.md` in the requirement folder (no name generator — the convention is the name).
 The design doc is frozen — the ledger pointer (Step 3 end) is the only link; never write the doc.
 
 ## Step 3 — Adversarial validation
