@@ -38,7 +38,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ## Step 1 — Gate (dual mode)
 Need a design doc. Sub-type (frontend/backend/script) from
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-diff-scope.ts <base>` → DiffScope JSON (file
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-diff-areas.ts <base>` → DiffScope JSON (file
 patterns, deterministic) — not LLM.
 
 ## Step 2 — Review sections (each → assessment + Concern)

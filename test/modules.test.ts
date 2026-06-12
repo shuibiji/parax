@@ -1,16 +1,16 @@
 // diff-scope / paths / routing 的场景测试(SC-17 / SC-5 / SC-6 / SC-12)。
 import { describe, expect, test } from "bun:test";
-import { diffScope } from "../bin/sf-diff-scope.ts";
+import { diffAreas } from "../bin/sf-diff-areas.ts";
 import { tasksPath } from "../lib/paths.ts";
 import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
 
-// ── SC-17 diffScope ─────────────────────────────────────────────────────
-describe("SC-17 diffScope", () => {
-  test("S17.1 .tsx → frontend", () => expect(diffScope(["src/ui/Button.tsx"]).frontend).toBe(true));
-  test("S17.2 .sql → migrations", () => expect(diffScope(["db/migrate/0007_add_index.sql"]).migrations).toBe(true));
-  test("S17.3 .test.ts → tests", () => expect(diffScope(["src/contracts.test.ts"]).tests).toBe(true));
+// ── SC-17 diffAreas ─────────────────────────────────────────────────────
+describe("SC-17 diffAreas", () => {
+  test("S17.1 .tsx → frontend", () => expect(diffAreas(["src/ui/Button.tsx"]).frontend).toBe(true));
+  test("S17.2 .sql → migrations", () => expect(diffAreas(["db/migrate/0007_add_index.sql"]).migrations).toBe(true));
+  test("S17.3 .test.ts → tests", () => expect(diffAreas(["src/contracts.test.ts"]).tests).toBe(true));
   test("S17.4 empty → all false", () => {
-    const s = diffScope([]);
+    const s = diffAreas([]);
     expect(Object.values(s).every((v) => v === false)).toBe(true);
   });
 });

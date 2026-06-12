@@ -1,7 +1,7 @@
-// sf-diff-scope.ts — 把改动文件按前端/后端/测试/迁移等归类。
-// 用法:bun sf-diff-scope.ts <base> [cwd]
+// sf-diff-areas.ts — 把改动文件按前端/后端/测试/迁移等归类。
+// 用法:bun sf-diff-areas.ts <base> [cwd]
 // 消费方契约:stdout = DiffScope JSON(frontend/backend/... 布尔)。base 无效 → 空文件集 → 全 false(exit 0)。
-// 逻辑内联(单消费者:仅本命令用 diffScope);git 读取走共享 lib/git.ts。
+// 逻辑内联(单消费者:仅本命令用 diffAreas);git 读取走共享 lib/git.ts。
 import { diffNameOnly } from "../lib/git.ts";
 
 export interface DiffScope {
@@ -32,7 +32,7 @@ const PATTERNS: Record<keyof DiffScope, RegExp[]> = {
  * @param files 改动文件路径列表
  * @returns 各 scope 的布尔集;空列表 → 全 false
  */
-export function diffScope(files: string[]): DiffScope {
+export function diffAreas(files: string[]): DiffScope {
   const scope: DiffScope = {
     frontend: false,
     backend: false,
@@ -55,7 +55,7 @@ function main(): void {
   const base = process.argv[2] ?? "";
   const cwd = process.argv[3];
   const files = diffNameOnly(base, cwd);
-  process.stdout.write(JSON.stringify(diffScope(files)));
+  process.stdout.write(JSON.stringify(diffAreas(files)));
 }
 
 if (import.meta.main) {main();}

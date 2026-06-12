@@ -120,9 +120,9 @@ describe("bin/sf-scenarios-validate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-diff-scope (SC-2)", () => {
+describe("bin/sf-diff-areas (SC-2)", () => {
   test("bad base → empty file set → all-false scope", async () => {
-    const { code, out } = await run("sf-diff-scope.ts", ["nonexistent-ref-xyz"]);
+    const { code, out } = await run("sf-diff-areas.ts", ["nonexistent-ref-xyz"]);
     expect(code).toBe(0);
     expect(JSON.parse(out).frontend).toBe(false);
   });
