@@ -43,11 +43,13 @@ describe("missingRequiredCalls (flow conformance)", () => {
       expect(cmds.length, `${skill} 的契约命令不应为空`).toBeGreaterThan(0);
     }
   });
-  test("矩阵已迁台账:主链 skill 要求 sf-plan-tasks,不再要求 sf-header-set", () => {
-    for (const skill of ["plan", "autoplan", "case-review", "implement", "review", "reflect"]) {
+  test("矩阵已迁台账:台账消费 skill 要求 sf-plan-tasks,不再要求 sf-header-set", () => {
+    for (const skill of ["plan", "split", "case-review", "implement", "review"]) {
       expect(SKILL_REQUIRED_CALLS[skill], `${skill} 应要求 sf-plan-tasks`).toContain("sf-plan-tasks");
       expect(SKILL_REQUIRED_CALLS[skill]).not.toContain("sf-header-set");
     }
+    // autoplan 是纯评审:产 Verdict 机器行,不碰台账
+    expect(SKILL_REQUIRED_CALLS["autoplan"]).not.toContain("sf-plan-tasks");
   });
 });
 

@@ -21,3 +21,21 @@ export function diffNameOnly(base: string, cwd?: string): string[] {
   const out = git(["diff", "-z", "--name-only", `${base}...HEAD`], cwd);
   return out ? out.split("\0").filter((l) => l.length > 0) : [];
 }
+
+/**
+ * 工作区是否干净(无未提交改动,含未跟踪文件)。提交闸用:盖 done / 领新任务的前置。
+ * fail-closed:git 不可用/非仓库 → false(没有物证就不放行,与 diffNameOnly 的降级方向相反)。
+ */
+export function worktreeClean(cwd?: string): boolean {
+  const out = git(["status", "--porcelain"], cwd);
+  return out !== null && out.length === 0;
+}
+
+/**
+ * 历史里是否存在提交信息含指定标记(如 `[需求号-T001]`)的提交。done 闸的提交物证。
+ * --fixed-strings:标记按字面匹配,方括号不会被当正则。fail-closed:git 不可用 → false。
+ */
+export function hasCommitWithToken(token: string, cwd?: string): boolean {
+  const out = git(["log", "--oneline", "--fixed-strings", `--grep=${token}`], cwd);
+  return out !== null && out.length > 0;
+}

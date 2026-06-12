@@ -1,10 +1,9 @@
-// I2 git + I3 records(timeline/learnings)测试。
+// I2 git + I3 records(learnings)测试。
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffNameOnly } from "../lib/git-diff.ts";
-import { appendTimeline } from "../bin/sf-timeline-log.ts";
 import { appendJsonl, hasInjection } from "../lib/store.ts";
 
 /** 读 jsonl 文件 → 解析后的对象数组(测试侧自给的小工具)。 */
@@ -23,18 +22,6 @@ afterEach(() => {
 // ── I2 git (D2 graceful degrade) ────────────────────────────────────────
 describe("I2 git", () => {
   test("diffNameOnly in non-git → [] (degrade)", () => expect(diffNameOnly("main", dir)).toEqual([]));
-});
-
-// ── I3 timeline (discriminated union) ───────────────────────────────────
-describe("I3 timeline", () => {
-  test("appendTimeline writes gate-event + review-audit", () => {
-    const f = join(dir, "timeline.jsonl");
-    appendTimeline(f, { ts: "2026-06-05T00:00:00Z", event: "gate-event", branch: "main", decisions: "d", remaining: "r" });
-    appendTimeline(f, { ts: "2026-06-05T00:01:00Z", event: "review-audit", skill: "review", phase: "code-review", mode: "pipeline" });
-    const r = readLines(f);
-    expect(r).toHaveLength(2);
-    expect(r[1].event).toBe("review-audit");
-  });
 });
 
 // ── I3 learnings (four gates) ───────────────────────────────────────────

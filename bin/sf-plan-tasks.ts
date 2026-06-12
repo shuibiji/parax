@@ -12,9 +12,11 @@
 // 坏行语义(写路径):台账有坏行时一切读写拒绝执行——整表回写会静默抹掉坏行,须先人工把文件改好。
 // 台账是单点产物,所有改写前先备份 tasks.jsonl.restore。
 import { existsSync, copyFileSync } from "node:fs";
-import { tasksPath } from "../lib/paths.ts";
+import { tasksPath, requirementDir } from "../lib/paths.ts";
 import { readText, writeText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
+import { parseReviewVerdict } from "../lib/machine-lines.ts";
+import { worktreeClean, hasCommitWithToken } from "../lib/git-diff.ts";
 import {
   validatePlanTask, validatePlanTasks, canTransition, isValidStatus, closeBlockers, nowStamp,
   TRACK_VALUES, type PlanTask, type PlanStatus, type Track,
@@ -86,6 +88,32 @@ function main(): void {
         const blockers = closeBlockers(rows, id);
         if (blockers.length > 0) {
           die(`cannot close "${id}": live tasks depend on it (${blockers.join(", ")}) — fix their deps first`, 1);
+        }
+      }
+      if (to === "implement") {
+        // 领任务闸:开工前工作区必须干净(上一个任务的活先提交完,防两任务改动搅在一起)
+        if (!worktreeClean()) {
+          die(`cannot claim "${id}": worktree not clean — commit or stash current changes first`, 1);
+        }
+      }
+      if (to === "done") {
+        // done 章三件物证,全部脚本可验,不信 LLM 自报:
+        // ① reviews/{Tnnn}.md 顶格 Verdict: APPROVE(文件在场且最新判决放行)
+        const reviewFile = expandTilde(`${requirementDir(slug, req)}/reviews/${id}.md`);
+        if (!existsSync(reviewFile)) {
+          die(`cannot stamp done on "${id}": reviews/${id}.md not found — run /review first`, 1);
+        }
+        const verdict = parseReviewVerdict(readText(`${requirementDir(slug, req)}/reviews/${id}.md`));
+        if (verdict !== "APPROVE") {
+          die(`cannot stamp done on "${id}": review verdict is ${verdict ?? "missing"} (need APPROVE)`, 1);
+        }
+        // ② git 历史有带 [需求号-任务号] 的提交(干了活必有提交)
+        if (!hasCommitWithToken(`[${req}-${id}]`)) {
+          die(`cannot stamp done on "${id}": no commit tagged [${req}-${id}] in git log`, 1);
+        }
+        // ③ 工作区干净(活已全部入库,没有漏提交的半成品)
+        if (!worktreeClean()) {
+          die(`cannot stamp done on "${id}": worktree not clean — commit everything first`, 1);
         }
       }
       t.status = to as PlanStatus;

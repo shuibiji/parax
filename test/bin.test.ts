@@ -126,27 +126,6 @@ describe("bin/sf-routing-block (SC-12)", () => {
 });
 
 // ── P3:存储/查询命令 ────────────────────────────────────────────────────
-describe("bin/sf-timeline-log (SC-8/S8.1/S8.2)", () => {
-  const slug = `test-sf-tl-${process.pid}`;
-  afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
-
-  test("valid gate-event → file gains a line, event=gate-event", async () => {
-    const rec = JSON.stringify({ ts: "2026-06-05T00:00:00Z", event: "gate-event", branch: "b", decisions: "d", remaining: "r" });
-    const { code } = await run("sf-timeline-log.ts", [slug, rec]);
-    expect(code).toBe(0);
-    const lines = readFileSync(join(projDir(slug), "timeline.jsonl"), "utf8").trim().split("\n");
-    expect(JSON.parse(lines[lines.length - 1]!).event).toBe("gate-event");
-  });
-  test("unknown event type → non-zero exit + stderr mentions event", async () => {
-    const rec = JSON.stringify({ ts: "x", event: "bogus" });
-    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "sf-timeline-log.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
-    const err = await new Response(proc.stderr).text();
-    const code = await proc.exited;
-    expect(code).not.toBe(0);
-    expect(err).toContain("event");
-  });
-});
-
 describe("sf-learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));

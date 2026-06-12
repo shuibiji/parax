@@ -1,10 +1,10 @@
 ---
 name: case-review
 description: |
-  Generate Gherkin scenarios from the reviewed design, then adversarially
-  validate them (coverage / business fidelity / open challenge). Always BDD.
-  The scenarios file IS the acceptance standard the rest of the pipeline reads.
-  Dispatched by autoplan when code=true, or standalone.
+  Generate per-task Gherkin scenarios from the reviewed design + task ledger,
+  one group at a time, then adversarially validate them. One task = one
+  scenarios/{Tnnn}.md file; that file IS the task's acceptance standard.
+  Always BDD. Non-code tasks skip this phase entirely.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
 allowed-tools:
   - Bash
@@ -21,7 +21,7 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: case-review
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 <!-- PREAMBLE (tier 2) -->
@@ -33,55 +33,65 @@ Routing setup (first run, once per project): if the project root CLAUDE.md has n
 Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.
 <!-- /PREAMBLE -->
 
-Consume the reviewed design (frozen doc + autoplan review artifact), write Gherkin,
-then challenge what you wrote. The scenarios ARE the acceptance criteria — there is
-no separate numbered list to trace back to. BDD for code work (`track=code`);
-**`track=non-code` has no scenarios phase**. Dispatched = dual-voice validation +
-buckets; standalone = single voice, ask each.
+Consume design.md + autoplan.md + the task ledger, and write scenarios per
+task for ONE group per run (group = the trusted batch size). The scenario file
+is the acceptance criterion of its task — there is no separate numbered list.
+BDD for code-track rows; **non-code rows have no scenarios phase** (their
+status jumps todo → implement directly).
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never write half-broken scenarios
-Build scenarios, then validate structure with
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenario-validate.ts <scenariosFile>` (### split /
-Given-When-Then; exit 0 = all valid, exit 1 = structural errors printed as JSON)
-before committing the file. Fixes overwrite the target `### block` in place; never append a
-corrected block leaving the wrong one.
 
-## Step 1 — Gate (I1: no FAIL on existing scenarios)
-Read the ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>`.
-**If its `track` is `non-code`: explain that non-code work has no scenarios phase
-(the implement deliverable is judged against the design directly) and exit gracefully — no
-error, no write.** Otherwise run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <slug> <req> <id>`
-(exit 0 = reviewed + autoplan artifact present, proceed; exit 1 = FAIL, show prompt;
-exit 2 = ledger/row unreadable). Then branch on the row's `artifacts.scenarios`:
-absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
-scenarios whose source requirement changed). These are skill modes, not gate verdicts.
+Build each file, then validate structure with
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenario-validate.ts <req-dir>/scenarios/<Tnnn>.md`
+(title `# Tnnn: <task_name>` must match the filename; ≥1 `###` Given/When/Then
+block or ≥1 `> Covered-by: Txxx` line; exit 1 = structural errors printed as
+JSON) before moving on. Fixes overwrite the broken block in place.
 
-## Step 2 — Generate (BDD)
-Read the frozen design doc (`artifacts.design_doc`) + the autoplan review artifact
-(`artifacts.autoplan`, the reviewed requirement list) and the design `type` from the doc's
-YAML header. For `type=feature|change`, write behavior scenarios: `### title` +
-Given/When/Then. For `type=change|refactor`, use /codegraph to explore the existing code
-structure as context for scenarios (degrade to Read/grep when unavailable). For
-`type=refactor`, write characterization/invariant scenarios that pin preserved behavior and
-verification targets; do not invent new behavior.
-Apply the bdd skill's rules. One file per task, named by task id: `scenarios/{Tnnn}.md` in the requirement folder (no name generator — the convention is the name).
-The design doc is frozen — the ledger pointer (Step 3 end) is the only link; never write the doc.
+## Step 1 — Gate + pick the group
 
-## Step 3 — Adversarial validation
-Challenge the written scenarios (dual-voice dispatched / single standalone): ① coverage of
-design-implied edges/error-paths ② business fidelity (does each Given/When/Then faithfully
-express the requirement it covers) ④ open challenge. (Regression is tech-review's, not here.)
-- Use-case-level finding (missing/wrong scenario) → fix in place (dispatched + unambiguous =
-  bucket-A auto; else ask).
-- Requirement-level finding (the design itself has a hole) → backbone → ask the user → the
-  resolution lands in the autoplan review artifact (the doc stays frozen), then incrementally
-  re-gen the affected scenarios. Bounded by the global ≤3-cycle cap.
+Pick the next group whose code-track rows sit at `todo` (ask the user when
+several qualify). For each task in the group:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>` → its row.
+- `track=non-code` → skip silently (no scenarios phase for that row).
+- otherwise `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <slug> <req> <id>`
+  (exit 0 = autoplan verdict open; exit 1 = FAIL, show prompt; exit 2 = ledger unreadable).
+A task whose scenarios/{Tnnn}.md already exists → VALIDATE/REFRESH mode
+(re-validate; re-gen only what its source changed). Modes, not gate verdicts.
 
-After scenarios written, register and advance the ledger row:
+## Step 2 — Generate (BDD, per task, batch by group)
+
+Inputs: design.md (frozen why-snapshot) + autoplan.md (review resolutions) +
+the task row (task_name / files / verify / why — the row is self-contained).
+Write `scenarios/{Tnnn}.md`, title line `# Tnnn: <task_name>`:
+- `task_type=feature|change` → behavior scenarios: `### title` + Given/When/Then.
+- `task_type=change|refactor` → use /codegraph to explore the existing code as
+  context (degrade to Read/grep when unavailable).
+- `task_type=refactor` → characterization/invariant scenarios that pin
+  preserved behavior; do not invent new behavior.
+Shared behavior across tasks: first task writes the scenario, later tasks
+write a reference line `> Covered-by: Txxx` instead of copying — every
+scenario has exactly one home.
+Group-level integration behavior hangs on the group's LAST task.
+Apply the bdd skill's rules. The design doc stays frozen; never write it.
+
+## Step 3 — Adversarial validation (per group batch)
+
+Challenge what you wrote (dual-voice when dispatched / single standalone):
+① coverage of design-implied edges/error-paths ② business fidelity (does each
+Given/When/Then faithfully express what the task must do) ③ open challenge.
+- Scenario-level finding → fix the block in place.
+- Requirement-level finding (the design itself has a hole) → backbone → ask
+  the user → resolution lands in autoplan.md (the doc stays frozen), then
+  re-gen the affected scenario files. Bounded by the global ≤3-cycle cap.
+
+## Step 4 — Stamp the batch
+
+Per task, after its file validates:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> scenarios`
+(the stamp is the claim; the file is the evidence — gates check both).
 
-Closes to: implement (gate reads the ledger row: status + scenarios artifact).
+Closes to: /implement (its gate per task = scenarios stamp + scenarios/{Tnnn}.md present).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
