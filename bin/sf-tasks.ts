@@ -17,10 +17,10 @@ import { tasksPath, requirementDir, projectDir, isRequirementId } from "../lib/p
 import { readText, writeText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseReviewVerdict } from "../lib/machine-lines.ts";
-import { worktreeClean, hasCommitWithToken } from "../lib/git-diff.ts";
+import { worktreeClean, hasCommitWithToken } from "../lib/git.ts";
 import {
-  validatePlanTask, validatePlanTasks, canTransition, isValidStatus, closeBlockers, nowStamp,
-  TRACK_VALUES, type PlanTask, type PlanStatus, type Track,
+  validateTask, validateTasks, canTransition, isValidStatus, closeBlockers, nowStamp,
+  TRACK_VALUES, type Task, type TaskStatus, type Track,
 } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
@@ -35,17 +35,17 @@ function ledgerPath(slug: string, req: string): string {
 }
 
 /** 读全表(文件不存在 → 空表;有坏行 → exit 2,先修文件再操作)。 */
-function readTable(slug: string, req: string): PlanTask[] {
+function readTable(slug: string, req: string): Task[] {
   const { records, warnings } = parseJsonlLines(readText(ledgerPath(slug, req)));
   if (warnings.length > 0) {
     die(`ledger corrupted, refusing to read/write (${warnings.join("; ")})`, 2);
   }
-  return records as PlanTask[];
+  return records as Task[];
 }
 
 /** 整账校验 → 通过则备份(.restore)+写回;不通过 → exit 1 不落盘(先验后写)。 */
-function writeTable(slug: string, req: string, rows: PlanTask[]): void {
-  const errors = validatePlanTasks(rows, []);
+function writeTable(slug: string, req: string, rows: Task[]): void {
+  const errors = validateTasks(rows, []);
   if (errors.length > 0) { die(`refusing to write illegal ledger: ${errors.join("; ")}`, 1); }
   const real = expandTilde(ledgerPath(slug, req));
   if (existsSync(real)) { copyFileSync(real, `${real}.restore`); }
@@ -53,7 +53,7 @@ function writeTable(slug: string, req: string, rows: PlanTask[]): void {
 }
 
 /** 找行(不存在 → 按指定码退出)。 */
-function mustFind(rows: PlanTask[], id: string, exitCode: number): PlanTask {
+function mustFind(rows: Task[], id: string, exitCode: number): Task {
   const t = rows.find((r) => r.id === id);
   if (!t) { die(`task "${id}" not found`, exitCode); }
   return t;
@@ -66,9 +66,9 @@ function main(): void {
 
   switch (sub) {
     case "add": {
-      let rec: PlanTask;
-      try { rec = JSON.parse(process.argv[5] ?? "") as PlanTask; } catch { die("invalid JSON", 1); }
-      const errs = validatePlanTask(rec);
+      let rec: Task;
+      try { rec = JSON.parse(process.argv[5] ?? "") as Task; } catch { die("invalid JSON", 1); }
+      const errs = validateTask(rec);
       if (errs.length) { die(`illegal task: ${errs.join("; ")}`, 1); }
       const rows = readTable(slug, req);
       if (rows.some((r) => r.id === rec.id)) { die(`duplicate id "${rec.id}"`, 1); }
@@ -117,7 +117,7 @@ function main(): void {
           die(`cannot stamp done on "${id}": worktree not clean — commit everything first`, 1);
         }
       }
-      t.status = to as PlanStatus;
+      t.status = to as TaskStatus;
       if (note !== undefined) { t.note = note; }
       t.updated = nowStamp();
       writeTable(slug, req, rows);
@@ -188,7 +188,7 @@ function main(): void {
           continue;
         }
         const { records, warnings } = parseJsonlLines(readText(tasksPath(slug, reqName)));
-        const rows = records as PlanTask[];
+        const rows = records as Task[];
         const byStatus: Record<string, number> = {};
         let lastUpdated = "";
         for (const r of rows) {
@@ -212,7 +212,7 @@ function main(): void {
     }
     case "validate": {
       const { records, warnings } = parseJsonlLines(readText(ledgerPath(slug, req)));
-      const errors = validatePlanTasks(records, warnings);
+      const errors = validateTasks(records, warnings);
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       process.exit(errors.length === 0 ? 0 : 1);
       return;

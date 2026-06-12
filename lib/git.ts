@@ -1,4 +1,4 @@
-// git.ts — 分支 delta 改动文件列表(sf-diff-scope 用)。git 缺失/非仓库 → 安全默认 [],不抛、不阻断。
+// git.ts — git 物证层:分支 diff / 工作区净检 / 带号提交查询(diff-scope + 提交闸共用)。git 缺失/非仓库 → 安全默认 [],不抛、不阻断。
 import { spawnSync } from "node:child_process";
 
 /** 跑一条 git 命令;成功返回 stdout(trim),失败/无 git → null。 */

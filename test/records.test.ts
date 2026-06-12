@@ -3,7 +3,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { diffNameOnly } from "../lib/git-diff.ts";
+import { diffNameOnly } from "../lib/git.ts";
 import { appendJsonl, hasInjection } from "../lib/store.ts";
 
 /** 读 jsonl 文件 → 解析后的对象数组(测试侧自给的小工具)。 */

@@ -57,16 +57,16 @@ function main(): void {
   git(["add", "-A"]); git(["commit", "-qm", "init"]);
 
   // ── plan:需求号 + 建夹 + design.md 冻结 ──
-  const an = run([bin("sf-artifact-name.ts"), SLUG, "FEAT", "e2e", "20260612-100000"]);
+  const an = run([bin("sf-requirement-init.ts"), SLUG, "FEAT", "e2e", "20260612-100000"]);
   check("plan: requirement id minted + folder created", an.code === 0 && an.out === "e2e-FEAT-20260612-100000", an.err);
   const REQ = an.out;
-  const collision = run([bin("sf-artifact-name.ts"), SLUG, "FEAT", "e2e", "20260612-100000"]);
+  const collision = run([bin("sf-requirement-init.ts"), SLUG, "FEAT", "e2e", "20260612-100000"]);
   check("plan: explicit-datetime collision refused (no silent merge)", collision.code !== 0);
 
   const design = `# Design: toy
 \n## Problem & Direction\np\n\n## Premises\n- ok\n\n## Constraints\n- c\n\n## Approaches & Alternatives\n- a\n\n## Risks & Drawbacks\n- r\n\n## Dependencies\nnone\n\n## Open Questions\nnone\n`;
   writeFileSync(join(reqDir(REQ), ".draft-design.md"), design);
-  const dv = run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ), ".draft-design.md")]);
+  const dv = run([bin("sf-design-validate.ts"), join(reqDir(REQ), ".draft-design.md")]);
   check("plan: draft validates", dv.code === 0, dv.out);
   // mv = 冻结时刻
   writeFileSync(join(reqDir(REQ), "design.md"), design);
@@ -100,11 +100,11 @@ function main(): void {
   mkdirSync(join(reqDir(REQ), "scenarios"), { recursive: true });
   writeFileSync(join(reqDir(REQ), "scenarios", "T001.md"),
     "# T001: task T001\n\n### S1 behaves\nGiven a\nWhen b\nThen c\n");
-  check("scenario validates", run([bin("sf-scenario-validate.ts"), join(reqDir(REQ), "scenarios", "T001.md")]).code === 0);
+  check("scenario validates", run([bin("sf-scenarios-validate.ts"), join(reqDir(REQ), "scenarios", "T001.md")]).code === 0);
   writeFileSync(join(reqDir(REQ), "scenarios", "T002.md"), "# T001: wrong id\n\n### S1\nGiven a\nWhen b\nThen c\n");
-  check("scenario title≠filename refused", run([bin("sf-scenario-validate.ts"), join(reqDir(REQ), "scenarios", "T002.md")]).code === 1);
+  check("scenario title≠filename refused", run([bin("sf-scenarios-validate.ts"), join(reqDir(REQ), "scenarios", "T002.md")]).code === 1);
   writeFileSync(join(reqDir(REQ), "scenarios", "T002.md"), "# T002: task T002\n\n> Covered-by: T001\n");
-  check("Covered-by reference accepted", run([bin("sf-scenario-validate.ts"), join(reqDir(REQ), "scenarios", "T002.md")]).code === 0);
+  check("Covered-by reference accepted", run([bin("sf-scenarios-validate.ts"), join(reqDir(REQ), "scenarios", "T002.md")]).code === 0);
 
   // ── implement 门禁:复式记账(档 + 物证) ──
   check("implement gate shut at todo", run([bin("sf-phase-gate.ts"), "implement", SLUG, REQ, "T001"]).code === 1);
@@ -146,15 +146,15 @@ function main(): void {
   check("merge gate refuses out-of-scope diff", mg2.code === 1);
 
   // ── supersede 岔路:新需求 supersedes 旧需求,旧账未完行批量 close ──
-  const an2 = run([bin("sf-artifact-name.ts"), SLUG, "CHANGE", "e2e", "20260612-110000"]);
+  const an2 = run([bin("sf-requirement-init.ts"), SLUG, "CHANGE", "e2e", "20260612-110000"]);
   check("supersede: new requirement folder", an2.code === 0);
   const REQ2 = an2.out;
   writeFileSync(join(reqDir(REQ2), ".draft-design.md"), `---\nsupersedes: ${REQ}\n---\n${design}`);
   check("supersede: draft with header validates (target exists)",
-    run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ2), ".draft-design.md"), SLUG]).code === 0);
+    run([bin("sf-design-validate.ts"), join(reqDir(REQ2), ".draft-design.md"), SLUG]).code === 0);
   writeFileSync(join(reqDir(REQ2), ".bogus-draft.md"), `---\nsupersedes: e2e-FEAT-20990101-000000\n---\n${design}`);
   check("supersede: typo'd target refused when slug given",
-    run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ2), ".bogus-draft.md"), SLUG]).code === 1);
+    run([bin("sf-design-validate.ts"), join(reqDir(REQ2), ".bogus-draft.md"), SLUG]).code === 1);
   check("supersede: close old live row T003",
     run([pt, "set-status", SLUG, REQ, "T003", "close", `superseded by ${REQ2}`]).code === 0);
 

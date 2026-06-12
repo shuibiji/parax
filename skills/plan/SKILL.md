@@ -110,7 +110,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 Draft first, freeze on rename: write `.draft-design.md` inside the requirement
 folder, validate it via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft> <slug>` (Step 6.2),
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>` (Step 6.2),
 and only `mv` it to `design.md` on (a) validation pass and (b) explicit user
 approval. The mv is the freeze moment. On abort, delete the draft and the
 empty folder — zero traces. `design.md` never exists in a broken state.
@@ -457,7 +457,7 @@ rest are prose for LLM and human readers.
 
 ### Write Rules (draft-first, freeze on mv)
 
-- The requirement folder + id come from `sf-artifact-name.ts <slug> <TYPE>` (Step 6.1)
+- The requirement folder + id come from `sf-requirement-init.ts <slug> <TYPE>` (Step 6.1)
 - Write the draft as `.draft-design.md` INSIDE the requirement folder, validate
   the draft, and only `mv` it to `design.md` on validation pass + explicit user
   approval — the mv IS the freeze moment; design.md never exists half-formed
@@ -465,7 +465,7 @@ rest are prose for LLM and human readers.
 
 ### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-artifact-name.ts <slug> <FEAT|CHANGE|REFACTOR>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-init.ts <slug> <FEAT|CHANGE|REFACTOR>`
 (TYPE from Step 1.5; the script prints `{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}` and
 creates the folder — second-level timestamp, no duplicate lookups needed).
 
@@ -474,7 +474,7 @@ creates the folder — second-level timestamp, no duplicate lookups needed).
 Write `.draft-design.md` inside the new folder (no frontmatter normally; route C
 adds the single line `supersedes: <old requirement id>`). Then validate (script,
 not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft> <slug>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
 - pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze
   moment; from now on nothing may write this file

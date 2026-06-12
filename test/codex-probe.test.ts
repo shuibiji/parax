@@ -1,4 +1,4 @@
-// codex-check.test.ts — bin/sf-codex-check.ts 探活测试。
+// codex-probe.test.ts — bin/sf-codex-probe.ts 探活测试。
 import { describe, expect, test } from "bun:test";
 import {
   probeCodexAuth,

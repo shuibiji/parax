@@ -1,5 +1,5 @@
-// sf-design-doc-validate.ts — 校验 plan 落盘的设计文档结构(门禁式)。
-// 用法:bun sf-design-doc-validate.ts <designDocPath> [slug]
+// sf-design-validate.ts — 校验 plan 落盘的设计文档结构(门禁式)。
+// 用法:bun sf-design-validate.ts <designDocPath> [slug]
 //   给了 slug 且文档带 supersedes 头时,加验目标需求夹真实存在(防手滑指错号)。
 // 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
 // 文档是冻结快照:.draft- 草稿先过本关再 mv 成 design.md,此后只读 —— 这是它一生唯一的结构关卡。
@@ -88,7 +88,7 @@ export function validateDesignDoc(doc: string): string[] {
 function main(): void {
   const path = process.argv[2] ?? "";
   const slug = process.argv[3]; // 可选:给了才做 supersedes 目标存在性检查
-  const doc = readFileOrExit(path, "sf-design-doc-validate"); // 读不了 → exit 2(不返回)
+  const doc = readFileOrExit(path, "sf-design-validate"); // 读不了 → exit 2(不返回)
   const errors = validateDesignDoc(doc);
   // supersedes 目标存在性:格式对但夹不存在 = 指错号,在落盘前抓住(6.3 关账才发现就晚了)
   const { supersedes } = checkOptionalHeader(doc);

@@ -1,4 +1,4 @@
-// sf-codegraph-check.ts — codegraph 可用性探测(db 存在+新鲜度+语言)。
+// sf-codegraph-probe.ts — codegraph 可用性探测(db 存在+新鲜度+语言)。
 // 遵循 agentskills 标准目录。用法:bun check.ts [root]。
 // 消费方契约:stdout = {available,exitCode,reason,dbExists,stale,languages} JSON。
 // exit 0=可用 1=未初始化 2=过期(索引落后工作区)。所有非零退出均为 advisory(C1)。

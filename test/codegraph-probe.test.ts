@@ -1,4 +1,4 @@
-// codegraph-check.test.ts — codegraph probe: db existence + freshness + language.
+// codegraph-probe.test.ts — codegraph probe: db existence + freshness + language.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import {
   probeCodegraphDb,
   probeCodegraphStaleness,
   probeCodegraphLanguages,
-} from "../bin/sf-codegraph-check.ts";
+} from "../bin/sf-codegraph-probe.ts";
 import { CHECK_RESULT } from "../lib/external-check.ts";
 
 function tmpRepo(): { dir: string; cleanup: () => void } {

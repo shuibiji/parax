@@ -11,8 +11,8 @@ import { tasksPath, requirementDir } from "../lib/paths.ts";
 import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseFullVerify } from "../lib/machine-lines.ts";
-import { diffNameOnly } from "../lib/git-diff.ts";
-import type { PlanTask } from "../lib/tasks.ts";
+import { diffNameOnly } from "../lib/git.ts";
+import type { Task } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {
@@ -47,7 +47,7 @@ function main(): void {
   if (!existsSync(expandTilde(ledgerCanonical))) { die(`ledger not found: ${ledgerCanonical}`, 2); }
   const { records, warnings } = parseJsonlLines(readText(ledgerCanonical));
   if (warnings.length > 0) { die(`ledger corrupted: ${warnings.join("; ")}`, 2); }
-  const rows = (records as PlanTask[]).filter((r) => r.group === group);
+  const rows = (records as Task[]).filter((r) => r.group === group);
   if (rows.length === 0) { die(`group "${group}" not found in ledger`, 2); }
 
   const fails: string[] = [];

@@ -1,5 +1,5 @@
-// sf-scenario-validate.ts — 校验任务场景文件结构(门禁式:结构不合格即非零退出)。
-// 用法:bun sf-scenario-validate.ts <scenariosPath>   文件名约定 = {Tnnn}.md(1 任务 1 份)
+// sf-scenarios-validate.ts — 校验任务场景文件结构(门禁式:结构不合格即非零退出)。
+// 用法:bun sf-scenarios-validate.ts <scenariosPath>   文件名约定 = {Tnnn}.md(1 任务 1 份)
 // 消费方契约:stdout = {ok, errors[]} JSON;非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
 // 结构契约:
 //   ① 标题行 `# Tnnn: <task_name>`,Tnnn 必须与文件名一致(防错位粘贴)
@@ -87,7 +87,7 @@ export function validateScenarioFile(text: string, filename: string): string[] {
 
 function main(): void {
   const path = process.argv[2] ?? "";
-  const text = readFileOrExit(path, "sf-scenario-validate");
+  const text = readFileOrExit(path, "sf-scenarios-validate");
   const errors = validateScenarioFile(text, basename(path));
   const ok = errors.length === 0;
   process.stdout.write(JSON.stringify({ ok, errors }));

@@ -1,4 +1,4 @@
-// artifact-name.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
+// requirement-id.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
 // 一串通杀:夹名 / 提交信息前缀 [需求号-Tnnn] / supersedes 指针,一字不差。
 // 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
 import { isValidStamp } from "./tasks.ts";

@@ -28,7 +28,7 @@ rest are prose for LLM and human readers.
 
 ### Write Rules (draft-first, freeze on mv)
 
-- The requirement folder + id come from \`sf-artifact-name.ts <slug> <TYPE>\` (Step 6.1)
+- The requirement folder + id come from \`sf-requirement-init.ts <slug> <TYPE>\` (Step 6.1)
 - Write the draft as \`.draft-design.md\` INSIDE the requirement folder, validate
   the draft, and only \`mv\` it to \`design.md\` on validation pass + explicit user
   approval — the mv IS the freeze moment; design.md never exists half-formed

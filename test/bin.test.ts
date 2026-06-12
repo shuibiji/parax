@@ -43,13 +43,13 @@ describe("bin/sf-slug (S4.1/S4.2)", () => {
   });
 });
 
-describe("bin/sf-artifact-name (需求号生成 + 建夹)", () => {
+describe("bin/sf-requirement-init (需求号生成 + 建夹)", () => {
   const home = mkdtempSync(join(tmpdir(), "sf-an-home-"));
   const SLUG = "an-proj";
   afterAll(() => rmSync(home, { recursive: true, force: true }));
   /** 带 HOME 覆盖跑生成器(落盘进临时目录,不碰真实数据)。 */
   async function runAn(args: string[]): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(["bun", pathTo("sf-artifact-name.ts"), ...args], {
+    const proc = Bun.spawn(["bun", pathTo("sf-requirement-init.ts"), ...args], {
       stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
     });
     const out = await new Response(proc.stdout).text();
@@ -106,17 +106,17 @@ describe("bin/sf-code-detect (SC-2)", () => {
   });
 });
 
-describe("bin/sf-scenario-validate (SC-2)", () => {
+describe("bin/sf-scenarios-validate (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
   const bad = join(dir, "bad.md");
   writeFileSync(ok, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nWhen b\nThen c\n");
   writeFileSync(bad, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nThen c\n");
   test("valid scenarios → exit 0", async () => {
-    expect((await run("sf-scenario-validate.ts", [ok])).code).toBe(0);
+    expect((await run("sf-scenarios-validate.ts", [ok])).code).toBe(0);
   });
   test("missing When → exit 1", async () => {
-    expect((await run("sf-scenario-validate.ts", [bad])).code).toBe(1);
+    expect((await run("sf-scenarios-validate.ts", [bad])).code).toBe(1);
   });
 });
 

@@ -1,6 +1,6 @@
-// design-doc-validate 纯逻辑测试:无头正文 7 必备段 + 可选 supersedes 头 + 段名闭集。
+// design-validate 纯逻辑测试:无头正文 7 必备段 + 可选 supersedes 头 + 段名闭集。
 import { describe, expect, test } from "bun:test";
-import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-design-doc-validate.ts";
+import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-design-validate.ts";
 import { SECTION_SET } from "../lib/sections.ts";
 
 /** 合法正文(7 必备段;Existing Architecture 可选)。 */

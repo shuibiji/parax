@@ -1,5 +1,5 @@
-// sf-commit-check.ts — 可选第三闸:commit-msg hook 用的提交合法性检查。
-// 用法:bun sf-commit-check.ts <slug> <req> <commit-msg-file>
+// sf-commit-gate.ts — 可选第三闸:commit-msg hook 用的提交合法性检查。
+// 用法:bun sf-commit-gate.ts <slug> <req> <commit-msg-file>
 // 判据:
 //   ① 提交信息含 [需求号-Tnnn] 标记(组分支上的提交必须挂在某个任务名下)
 //   ② 该任务行存在且 status = implement(只有开工中的任务能收提交)
@@ -12,11 +12,11 @@ import { tasksPath } from "../lib/paths.ts";
 import { readText, expandTilde, readFileOrExit } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { withinScope } from "./sf-merge-gate.ts";
-import type { PlanTask } from "../lib/tasks.ts";
+import type { Task } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {
-  process.stderr.write(`sf-commit-check: ${msg}\n`);
+  process.stderr.write(`sf-commit-gate: ${msg}\n`);
   process.exit(code);
 }
 
@@ -31,7 +31,7 @@ function main(): void {
   const slug = process.argv[2] ?? "";
   const req = process.argv[3] ?? "";
   const msgFile = process.argv[4] ?? "";
-  const msg = readFileOrExit(msgFile, "sf-commit-check"); // 读不了 → exit 2
+  const msg = readFileOrExit(msgFile, "sf-commit-gate"); // 读不了 → exit 2
 
   const id = extractTaskId(msg, req);
   if (!id) { die(`commit message must carry a [${req}-Tnnn] task tag`, 1); }
@@ -41,7 +41,7 @@ function main(): void {
   if (!existsSync(expandTilde(ledger))) { die(`ledger not found: ${ledger}`, 2); }
   const { records, warnings } = parseJsonlLines(readText(ledger));
   if (warnings.length > 0) { die(`ledger corrupted: ${warnings.join("; ")}`, 2); }
-  const row = (records as PlanTask[]).find((r) => r.id === id);
+  const row = (records as Task[]).find((r) => r.id === id);
   if (!row) { die(`task "${id}" not in ledger`, 1); }
   if (row.status !== "implement") { die(`task "${id}" is ${row.status}, not implement — claim it first`, 1); }
 

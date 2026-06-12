@@ -1,9 +1,9 @@
-// check.ts — 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
+// repo-check.ts — 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
 // 多项一致性关:测试 / 类型 / lint / 构建+名册对账 / SKILL.md 同步 / 无死命令 / 流程符合性。
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLAN_STATUS } from "../lib/tasks.ts";
+import { TASK_STATUS } from "../lib/tasks.ts";
 import { scanOrphanExports } from "../lib/orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -18,12 +18,12 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["sf-artifact-name", "sf-design-doc-validate", "sf-tasks", "sf-plan-questions"],
+  plan: ["sf-requirement-init", "sf-design-validate", "sf-tasks", "sf-plan-questions"],
   autoplan: ["sf-code-detect"],
   split: ["sf-phase-gate", "sf-tasks"],
   "tech-review": ["sf-diff-scope"],
-  "scenarios": ["sf-phase-gate", "sf-scenario-validate", "sf-tasks"],
-  implement: ["sf-phase-gate", "sf-tasks", "sf-merge-gate", "sf-commit-check"],
+  "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-tasks"],
+  implement: ["sf-phase-gate", "sf-tasks", "sf-merge-gate", "sf-commit-gate"],
   review: ["sf-phase-gate", "sf-tasks", "sf-merge-gate"],
   learn: ["bin/sf-learnings-search.ts"],
 };
@@ -343,7 +343,7 @@ function main(): void {
 
   // ⑨ 状态闭环:枚举档(单调档 + close 终态)↔ 各 skill 实盖档,双向无差。
   //    防死档(枚举有没人盖)与拼错档(盖了不在枚举)。
-  const lcGaps = lifecycleGaps([...PLAN_STATUS, "close"], stampedStatuses(skillContents));
+  const lcGaps = lifecycleGaps([...TASK_STATUS, "close"], stampedStatuses(skillContents));
   results.push({
     name: "status lifecycle closed (enum ↔ stamped, both directions)",
     ok: lcGaps.length === 0,

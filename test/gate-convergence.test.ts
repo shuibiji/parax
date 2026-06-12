@@ -3,17 +3,17 @@
 //      code 与 non-code 两条轨道各推一遍。场景文件随阶段收尾"落盘"(注入的 exists)。
 import { describe, expect, test } from "bun:test";
 import { resolveGate, type GateEnv } from "../bin/sf-phase-gate.ts";
-import type { PlanTask, PlanStatus } from "../lib/tasks.ts";
+import type { Task, TaskStatus } from "../lib/tasks.ts";
 
 const PHASES = ["scenarios", "implement", "review"] as const;
 
 /** 在指定档位+环境下,返回三个门各自的判决。 */
 function gatesAt(
-  status: PlanStatus,
+  status: TaskStatus,
   env: Partial<GateEnv>,
   track: "code" | "non-code" = "code",
 ): Record<string, string> {
-  const row: PlanTask = {
+  const row: Task = {
     id: "T001", task_name: "x", task_type: "feature", track,
     group: "g1", branch: null, dt: "20260620-143500", updated: "20260620-143500",
     deps: [], files: ["a.ts"], verify: ["bun test"], why: "w", status, note: null,

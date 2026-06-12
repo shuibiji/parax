@@ -44,7 +44,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 ## Iron contract — never write half-broken scenarios
 
 Build each file, then validate structure with
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenario-validate.ts <req-dir>/scenarios/<Tnnn>.md`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenarios-validate.ts <req-dir>/scenarios/<Tnnn>.md`
 (title `# Tnnn: <task_name>` must match the filename; ≥1 `###` Given/When/Then
 block or ≥1 `> Covered-by: Txxx` line; exit 1 = structural errors printed as
 JSON) before moving on. Fixes overwrite the broken block in place.

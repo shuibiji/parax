@@ -69,7 +69,7 @@ Loop tasks of the group in deps order. Per task `<id>`:
    - Run the row's `verify[]` commands; all green before committing.
 4. **Commit**: one commit, message prefixed `[<req>-<id>]` — this tag is the
    done-stamp's evidence later. Optional third gate: a commit-msg hook running
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-commit-check.ts <slug> <req> "$1"`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-commit-gate.ts <slug> <req> "$1"`
    (tag valid + row claimed + staged ⊆ files[]; opt-in, not auto-installed).
 
 Independent tasks (non-overlapping `files[]`) may go to parallel sub-agents —

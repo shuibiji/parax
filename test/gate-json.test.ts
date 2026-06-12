@@ -5,13 +5,13 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verdictToExit, resolveGate, buildContext, type GateEnv } from "../bin/sf-phase-gate.ts";
-import type { PlanTask } from "../lib/tasks.ts";
+import type { Task } from "../lib/tasks.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 const SLUG = "gate-json-proj";
 const REQ = "wjq-REFACTOR-20260620-143022";
 
-const row = (over: Partial<PlanTask> = {}): PlanTask => ({
+const row = (over: Partial<Task> = {}): Task => ({
   id: "T001", task_name: "x", task_type: "refactor", track: "code",
   group: "g1", branch: null, dt: "20260620-143500", updated: "20260620-143500",
   deps: [], files: ["a.ts"], verify: ["bun test"], why: "w", status: "scenarios", note: null,
@@ -26,7 +26,7 @@ const envOf = (over: Partial<GateEnv> = {}): GateEnv => ({
 });
 
 /** 建临时 HOME + 需求夹(台账 + 可选 autoplan/场景文件),返回 HOME。 */
-function tmpHome(rows: PlanTask[], opts: { autoplan?: string; scenarios?: string[] } = {}): string {
+function tmpHome(rows: Task[], opts: { autoplan?: string; scenarios?: string[] } = {}): string {
   const home = mkdtempSync(join(tmpdir(), "sf-gate-home-"));
   const reqDir = join(home, ".strictest-father", "projects", SLUG, REQ);
   mkdirSync(join(reqDir, "scenarios"), { recursive: true });

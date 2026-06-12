@@ -5,8 +5,8 @@
 
 /** 进度单调档(顺序即推进方向)。close 不在此列:它是终态,任意档可转入。
  *  non-code 任务跳过 scenarios 档(todo 直接转 implement,canTransition 天然允许跳档)。 */
-export const PLAN_STATUS = ["todo", "scenarios", "implement", "review", "done"] as const;
-export type PlanStatus = (typeof PLAN_STATUS)[number] | "close";
+export const TASK_STATUS = ["todo", "scenarios", "implement", "review", "done"] as const;
+export type TaskStatus = (typeof TASK_STATUS)[number] | "close";
 
 /** 任务干法闭集(行级开关:同一需求里不同任务可以是不同干法)。 */
 const TASK_TYPES = ["feature", "change", "refactor"] as const;
@@ -25,7 +25,7 @@ const TASK_ID_RE = /^T\d{3}$/;
 const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 /** 台账一行:一个任务(14 字段)。 */
-export interface PlanTask {
+export interface Task {
   id: string;             // 任务号 ^T\d{3}$(哑键,终身不变)
   task_name: string;      // 这个任务干什么
   task_type: TaskType;    // 行级干法开关
@@ -38,13 +38,13 @@ export interface PlanTask {
   files: string[];        // 动哪些文件(并行防撞 + 越界检查依据)
   verify: string[];       // 怎么证明干对(code=探测出的命令;non-code=检查步骤)
   why: string;            // 一句话理由+红线(自带干粮)
-  status: PlanStatus;     // 进度档
+  status: TaskStatus;     // 进度档
   note: string | null;    // 卡点/豁免/裁撤原因(BLOCKED 重审的首轮要点也记这里)
 }
 
 /** status 在单调档里的序号;close 与非法值返回 -1。 */
 export function statusRank(s: string): number {
-  return (PLAN_STATUS as readonly string[]).indexOf(s);
+  return (TASK_STATUS as readonly string[]).indexOf(s);
 }
 
 /** 是否合法 status(单调档之一或 close)。 */
@@ -88,7 +88,7 @@ function badStringArray(v: unknown): boolean {
 }
 
 /** 校验单行任务的形状(14 字段逐一)。返回错误列表(空 = 合法)。 */
-export function validatePlanTask(rec: unknown): string[] {
+export function validateTask(rec: unknown): string[] {
   const errors: string[] = [];
   if (typeof rec !== "object" || rec === null) { return ["not an object"]; }
   const r = rec as Record<string, unknown>;
@@ -124,7 +124,7 @@ export function validatePlanTask(rec: unknown): string[] {
   if (badStringArray(r["verify"])) { errors.push("verify must be an array of non-empty strings"); }
   if (!nonEmpty(r["why"])) { errors.push("why must be a non-empty string"); }
   if (typeof r["status"] !== "string" || !isValidStatus(r["status"])) {
-    errors.push(`status must be one of ${PLAN_STATUS.join("|")}|close`);
+    errors.push(`status must be one of ${TASK_STATUS.join("|")}|close`);
   }
   if (r["note"] !== null && typeof r["note"] !== "string") {
     errors.push("note must be a string or null");
@@ -133,7 +133,7 @@ export function validatePlanTask(rec: unknown): string[] {
 }
 
 /** deps 有向图找环(DFS 三色标记)。返回环上的任务号(无环 → 空)。 */
-function findCycle(rows: PlanTask[]): string[] {
+function findCycle(rows: Task[]): string[] {
   const deps = new Map(rows.map((r) => [r.id, r.deps ?? []]));
   const state = new Map<string, 0 | 1 | 2>(); // 0=未访 1=在栈 2=已完
   const cycle: string[] = [];
@@ -159,12 +159,12 @@ function findCycle(rows: PlanTask[]): string[] {
  * @param records 已逐行 JSON.parse 的对象
  * @param malformedLines parseJsonlLines 报的坏 JSON 行说明
  */
-export function validatePlanTasks(records: unknown[], malformedLines: string[]): string[] {
+export function validateTasks(records: unknown[], malformedLines: string[]): string[] {
   const errors: string[] = [...malformedLines];
   const seenIds = new Set<string>();
   records.forEach((rec, i) => {
     const row = i + 1;
-    for (const e of validatePlanTask(rec)) { errors.push(`row ${row}: ${e}`); }
+    for (const e of validateTask(rec)) { errors.push(`row ${row}: ${e}`); }
     const id = (rec as Record<string, unknown> | null)?.["id"];
     if (typeof id === "string" && id.length > 0) {
       if (seenIds.has(id)) { errors.push(`row ${row}: duplicate id "${id}"`); }
@@ -173,8 +173,8 @@ export function validatePlanTasks(records: unknown[], malformedLines: string[]):
   });
   // 图级检查只在全行形状合法时跑(坏行的 deps 不可信,先报形状错)
   if (errors.length > 0) { return errors; }
-  const rows = records as PlanTask[];
-  const live = (s: PlanStatus): boolean => s !== "done" && s !== "close";
+  const rows = records as Task[];
+  const live = (s: TaskStatus): boolean => s !== "done" && s !== "close";
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const r of rows) {
     for (const d of r.deps) {
@@ -192,7 +192,7 @@ export function validatePlanTasks(records: unknown[], malformedLines: string[]):
 }
 
 /** 裁撤(close)某任务前的残引检查:返回仍依赖它的存活行任务号(非空 = 必须先改完依赖方 deps)。 */
-export function closeBlockers(rows: PlanTask[], id: string): string[] {
+export function closeBlockers(rows: Task[], id: string): string[] {
   return rows
     .filter((r) => r.status !== "done" && r.status !== "close")
     .filter((r) => r.deps.includes(id))

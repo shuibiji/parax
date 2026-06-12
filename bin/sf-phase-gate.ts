@@ -16,7 +16,7 @@ import { tasksPath, requirementDir } from "../lib/paths.ts";
 import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
-import { statusRank, deriveCode, type PlanTask } from "../lib/tasks.ts";
+import { statusRank, deriveCode, type Task } from "../lib/tasks.ts";
 
 /** 门禁判定所需的环境(注入,便于测试 + 由 main 传入真实 fs)。 */
 export interface GateEnv {
@@ -60,18 +60,18 @@ function autoplanOk(v: string | null): boolean {
  * @returns row=null 表示任务不存在(调用方按 exit 2 处理);未知 phase 抛 RangeError
  */
 export function resolveGate(
-  rows: PlanTask[],
+  rows: Task[],
   phase: string,
   id: string,
   codeFlag: boolean,
   env: GateEnv,
-): { result: GateResult; row: PlanTask | null; code: boolean; reason: string | null } {
+): { result: GateResult; row: Task | null; code: boolean; reason: string | null } {
   const row = rows.find((r) => r.id === id) ?? null;
   if (!row) {
     return { result: { verdict: "FAIL" }, row: null, code: codeFlag, reason: "task not found" };
   }
   const code = deriveCode(row.track, codeFlag);
-  const fail = (reason: string, prompt: string): { result: GateResult; row: PlanTask; code: boolean; reason: string } =>
+  const fail = (reason: string, prompt: string): { result: GateResult; row: Task; code: boolean; reason: string } =>
     ({ result: { verdict: "FAIL", prompt }, row, code, reason });
   const pass = { result: { verdict: "PASS" } as GateResult, row, code, reason: null };
 
@@ -113,7 +113,7 @@ export function resolveGate(
 
 /** 组装 --json 上下文:判决与退出码同源(同一 resolveGate 结果)。 */
 export function buildContext(
-  resolved: { result: GateResult; row: PlanTask; code: boolean; reason: string | null },
+  resolved: { result: GateResult; row: Task; code: boolean; reason: string | null },
 ): GateContext {
   return {
     verdict: resolved.result.verdict,
@@ -173,7 +173,7 @@ function main(): void {
     // 门禁路径遇坏行硬失败:宁可卡住,不可在不完整的账上误放行
     dieUnreadable(json, "ledger-unreadable", `ledger corrupted: ${warnings.join("; ")}`);
   }
-  const rows = records as PlanTask[];
+  const rows = records as Task[];
 
   // 产物按约定路径读:autoplan.md 机器行 + scenarios/{Tnnn}.md 存在性
   const autoplanFile = expandTilde(`${reqDir}/autoplan.md`);
@@ -188,7 +188,7 @@ function main(): void {
   }
 
   if (json) {
-    const ctx = buildContext(resolved as { result: GateResult; row: PlanTask; code: boolean; reason: string | null });
+    const ctx = buildContext(resolved as { result: GateResult; row: Task; code: boolean; reason: string | null });
     process.stdout.write(JSON.stringify(ctx)); // stdout 只放 JSON
     if (ctx.verdict === "FAIL" && resolved.result.prompt) {
       process.stderr.write(resolved.result.prompt); // 人类提示改走 stderr
