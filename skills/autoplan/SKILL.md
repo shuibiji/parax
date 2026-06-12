@@ -63,7 +63,7 @@ skill and consumes specific artifacts in the requirement folder.
 `plan → autoplan → split → scenarios → implement → review`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; produces the autoplan.md Verdict machine line.
+- **autoplan** — pure review; appends a Verdict directly into design.md.
 - **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
 - **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
 - **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
@@ -97,7 +97,7 @@ On resume or after compaction, restore work state in two layers:
    | closed). Corrupt lines surface as WARN, never silently swallowed.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen scope) → `autoplan.md` (review verdict) →
+   `design.md` (frozen scope + appended review verdict) →
    `tasks.jsonl` (ledger rows). Each artifact knows exactly one thing;
    there are no duplicate facts and no tombstone files.
 
