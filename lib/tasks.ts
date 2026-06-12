@@ -205,3 +205,14 @@ export function deriveCode(track: string | undefined, codeFlag: boolean): boolea
   if (track) { return track === "code"; }
   return true;
 }
+
+/** 改动文件是否落在任务 files[] 并集内:条目以 / 结尾按目录前缀匹配,否则精确匹配。
+ *  返回越界文件列表(空 = 全部在界内)。合并门与 commit-msg 闸共用。 */
+export function withinScope(changed: string[], allowed: string[]): string[] {
+  const offenders: string[] = [];
+  for (const f of changed) {
+    const ok = allowed.some((a) => (a.endsWith("/") ? f.startsWith(a) : f === a));
+    if (!ok) { offenders.push(f); }
+  }
+  return offenders;
+}

@@ -11,8 +11,8 @@ import { spawnSync } from "node:child_process";
 import { tasksPath } from "../lib/requirement.ts";
 import { readText, expandTilde, readFileOrExit } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
-import { withinScope } from "./sf-merge-gate.ts";
-import type { Task } from "../lib/tasks.ts";
+
+import { withinScope, type Task } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {

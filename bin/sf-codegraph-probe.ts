@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-import { CHECK_RESULT, type CheckResult } from "../lib/codex-probe.ts";
+import { CHECK_RESULT, type CheckResult } from "../lib/codex.ts";
 
 /** 探测 .codegraph/codegraph.db 是否存在。 */
 export function probeCodegraphDb(root: string): CheckResult & { dbExists: boolean } {

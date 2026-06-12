@@ -12,22 +12,12 @@ import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseFullVerify } from "../lib/machine-lines.ts";
 import { diffNameOnly } from "../lib/git.ts";
-import type { Task } from "../lib/tasks.ts";
+import { withinScope, type Task } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {
   process.stderr.write(`sf-merge-gate: ${msg}\n`);
   process.exit(code);
-}
-
-/** 改动文件是否落在任务 files 并集内:条目以 / 结尾按目录前缀匹配,否则精确匹配。 */
-export function withinScope(changed: string[], allowed: string[]): string[] {
-  const offenders: string[] = [];
-  for (const f of changed) {
-    const ok = allowed.some((a) => (a.endsWith("/") ? f.startsWith(a) : f === a));
-    if (!ok) { offenders.push(f); }
-  }
-  return offenders;
 }
 
 function main(): void {

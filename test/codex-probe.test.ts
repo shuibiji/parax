@@ -7,7 +7,7 @@ import {
   CHECK_RESULT,
   KNOWN_BAD_VERSIONS,
   type CheckResult,
-} from "../lib/codex-probe.ts";
+} from "../lib/codex.ts";
 
 describe("probeCodexBinary (CLI 存在性)", () => {
   test("PATH 上有 codex → available", () => {
