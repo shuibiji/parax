@@ -1,4 +1,5 @@
 // host-config.ts — 多 host 构建的配置中心(dev 工具,build 期用)。
+// 单消费方(build-skills)但独立成文件:这是 per-host 的扩展缝,新增 host(如 codex)只填本文件,不动构建器。
 // host 之间的差异焊在 build 层:渲染出通用文本后,按 host 抑制宏 + 改工具名。
 // 不让差异渗进 generate 函数 —— 它们只产出与 host 无关的通用文本。
 // 今天只有 claude 真用(全恒等,输出不变);codex 为已知的近期需求占位。

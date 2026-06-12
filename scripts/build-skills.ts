@@ -11,13 +11,13 @@ import { getHostConfig, type HostConfig } from "./host-config.ts";
 
 // ── generate 函数导入(build 期注入,每个返回一段 markdown)────────────────
 // 通用(被多个流程用):
-import { genAskUserFormat } from "./resolvers/common/gen-ask-user-format.ts";
-import { genSearchBeforeBuilding } from "./resolvers/common/gen-search-before-building.ts";
-import { genCodeInvestigation } from "./resolvers/common/gen-code-investigation.ts";
+import { genAskUserFormat } from "./generators/common/gen-ask-user-format.ts";
+import { genSearchBeforeBuilding } from "./generators/common/gen-search-before-building.ts";
+import { genCodeInvestigation } from "./generators/common/gen-code-investigation.ts";
 // plan 专属:
-import { genQuestionFormat } from "./resolvers/plan/gen-question-format.ts";
-import { genDynamicDimensions } from "./resolvers/plan/gen-dynamic-dimensions.ts";
-import { genDocSections } from "./resolvers/plan/gen-doc-sections.ts";
+import { genQuestionFormat } from "./generators/plan/gen-question-format.ts";
+import { genDynamicDimensions } from "./generators/plan/gen-dynamic-dimensions.ts";
+import { genDocSections } from "./generators/plan/gen-doc-sections.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
@@ -52,11 +52,11 @@ const BODY: Record<string, string> = {
   "{{CAPTURE_LEARNINGS}}":
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
-  // ── 跨 skill 共享 generate(来自 scripts/resolvers/) ──────────────────
+  // ── 跨 skill 共享 generate(来自 scripts/generators/) ──────────────────
   "{{ASK_USER_FORMAT}}": genAskUserFormat(),
   "{{SEARCH_BEFORE_BUILDING}}": genSearchBeforeBuilding(),
 
-  // ── plan 专属 generate(来自 resolvers/) ──────────
+  // ── plan 专属 generate(来自 generators/) ──────────
   "{{CODE_INVESTIGATION}}": genCodeInvestigation(),
   "{{QUESTION_FORMAT}}": genQuestionFormat(),
   "{{DYNAMIC_DIMENSIONS}}": genDynamicDimensions(),
