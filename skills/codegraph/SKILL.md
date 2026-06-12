@@ -71,7 +71,6 @@ Applies by type (depth varies, not presence):
     tech-review — before/after coupling comparison (deep)
 
   audit (no design doc):
-    /health → /review audit: codegraph provides structure facts as input
     to A/B/C classification.
 
   user-direct:

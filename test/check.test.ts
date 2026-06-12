@@ -24,14 +24,14 @@ describe("deadCommands", () => {
 
 describe("missingRequiredCalls (flow conformance)", () => {
   test("全部契约命令以 bin/<名> 在场 → 无缺口", () => {
-    const req = { review: ["sf-phase-gate", "sf-timeline-log"] };
-    const get = () => "bun .../bin/sf-phase-gate.ts review <doc> ... bun .../bin/sf-timeline-log.ts <slug> <json>";
+    const req = { review: ["sf-phase-gate", "sf-merge-gate"] };
+    const get = () => "bun .../bin/sf-phase-gate.ts review <doc> ... bun .../bin/sf-merge-gate.ts <slug> <json>";
     expect(missingRequiredCalls(req, get)).toEqual([]);
   });
   test("命令只在散文里提、没有 bin/ 调用 → 记为缺失(正是 review 丢 timeline 那类洞)", () => {
-    const req = { review: ["sf-phase-gate", "sf-timeline-log"] };
+    const req = { review: ["sf-phase-gate", "sf-merge-gate"] };
     const get = () => "bun .../bin/sf-phase-gate.ts review <doc> ... write timeline review-audit";
-    expect(missingRequiredCalls(req, get)).toEqual([{ skill: "review", missing: ["sf-timeline-log"] }]);
+    expect(missingRequiredCalls(req, get)).toEqual([{ skill: "review", missing: ["sf-merge-gate"] }]);
   });
   test("多 skill 各自核对,只报有缺的", () => {
     const req = { plan: ["sf-code-detect"], review: ["sf-plan-tasks"] };

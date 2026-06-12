@@ -6,12 +6,14 @@ import { freezeDecision, carefulDecision } from "../lib/write-guard.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
-  test("roster has 18 skills incl split + case-review + codegraph", () => {
-    expect(SKILL_ROSTER).toHaveLength(18);
+  test("roster has 16 skills incl split + case-review + codegraph; reflect/health gone", () => {
+    expect(SKILL_ROSTER).toHaveLength(16);
     expect(SKILL_ROSTER).toContain("split");
     expect(SKILL_ROSTER).toContain("case-review");
     expect(SKILL_ROSTER).toContain("codegraph");
     expect(SKILL_ROSTER).not.toContain("case");
+    expect(SKILL_ROSTER).not.toContain("reflect");
+    expect(SKILL_ROSTER).not.toContain("health");
   });
   test("reconcile: identical → ok; missing/extra reported", () => {
     expect(reconcileRouting([...SKILL_ROSTER]).ok).toBe(true);

@@ -3,7 +3,7 @@ name: learn
 description: |
   Learnings query/maintenance interface over learnings.jsonl. Browse / search /
   stats / export / prune. The read side of the cross-session learning loop that
-  reflect writes. Not a pipeline phase.
+  each skill's capture-learnings step writes. Not a pipeline phase.
   Use when asked to "search learnings", "what have we learned", "prune learnings".
 allowed-tools:
   - Bash
@@ -25,7 +25,7 @@ Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf
 Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
 <!-- /PREAMBLE -->
 
-Query and maintain the project's learnings store. reflect (and each skill's capture
+Query and maintain the project's learnings store. Each skill's capture
 step) writes it via `bin/sf-learnings-log.ts`; this reads/maintains it.
 
 ## When to invoke this skill
@@ -76,7 +76,7 @@ append):
 - missing learnings file → search/stats/export return empty (not an error);
   prune returns `{kept:0, removed:0}`
 
-`bin/sf-learnings-log.ts` — write side (schema-validated append, shared with reflect):
+`bin/sf-learnings-log.ts` — write side (schema-validated append, shared by every skill):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 

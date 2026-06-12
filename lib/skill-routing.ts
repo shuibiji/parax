@@ -5,15 +5,15 @@
  * 其余 skill 是内部派发(plan-review/tech-review)、规则集(bdd/tdd)或 hook(careful/freeze),不在此。
  */
 export const ROUTING_PHASES = [
-  "plan", "autoplan", "split", "case-review", "implement", "review", "reflect", "health", "learn",
+  "plan", "autoplan", "split", "case-review", "implement", "review", "learn",
 ] as const;
 
 /** skill 名册(roster)。reconcile 用它对账 routing 与磁盘上的 frontmatter。 */
 export const SKILL_ROSTER = [
   // pipeline(主链:plan→autoplan→split→case-review→implement→review)
-  "plan", "autoplan", "split", "plan-review", "tech-review", "case-review", "implement", "review", "reflect",
+  "plan", "autoplan", "split", "plan-review", "tech-review", "case-review", "implement", "review",
   // auxiliary
-  "learn", "health", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex", "codegraph",
+  "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex", "codegraph",
 ] as const;
 
 /**
