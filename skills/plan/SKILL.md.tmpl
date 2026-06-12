@@ -56,11 +56,13 @@ empty folder — zero traces. `design.md` never exists in a broken state.
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
-3. Scan requirement folders: `ls -d ~/.strictest-father/projects/<slug>/*/`.
-   For each folder, status logic:
-   └─ has tasks.jsonl with rows not done/close → in progress (n/N done)
-   └─ has design.md but no tasks.jsonl → planned, stuck before split
-   └─ all rows done/close → closed (archive, ignore)
+3. Scan requirement folders (dashboard = data in the ledger, view computed on
+   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts status <slug>` →
+   JSON per requirement:
+   └─ `in-progress` (n/N done, status distribution, lastUpdated)
+   └─ `planned-not-split` — has design.md but no tasks.jsonl (stuck before /split)
+   └─ `closed` — all rows done/close (archive, ignore)
+   Corrupt lines surface as WARN counts, never silently dropped.
 
 4. Route:
    └─ No unfinished folders → straight to Step 1.

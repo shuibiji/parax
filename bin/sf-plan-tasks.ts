@@ -8,11 +8,12 @@
 //   set-branch <slug> <req> <group> <branch>      组开工:同组所有行批量盖 branch
 //   get <slug> <req> <id>                         读某任务行 → stdout JSON
 //   validate <slug> <req>                         校验整账 → {ok,errors};坏 → exit 1
+//   status <slug>                                 仪表盘:扫全部需求夹现算聚合(只读,不落盘)
 // 消费方契约:成功 exit 0;校验/转换/找不到 → exit 1;台账读不了/坏行 → exit 2。
 // 坏行语义(写路径):台账有坏行时一切读写拒绝执行——整表回写会静默抹掉坏行,须先人工把文件改好。
 // 台账是单点产物,所有改写前先备份 tasks.jsonl.restore。
-import { existsSync, copyFileSync } from "node:fs";
-import { tasksPath, requirementDir } from "../lib/paths.ts";
+import { existsSync, copyFileSync, readdirSync } from "node:fs";
+import { tasksPath, requirementDir, projectDir, isRequirementId } from "../lib/paths.ts";
 import { readText, writeText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseReviewVerdict } from "../lib/machine-lines.ts";
@@ -162,6 +163,51 @@ function main(): void {
       const id = process.argv[5] ?? "";
       const t = mustFind(readTable(slug, req), id, 2);
       process.stdout.write(JSON.stringify(t));
+      return;
+    }
+    case "status": {
+      // 仪表盘 = 账本是数据、命令是视图:现算不落盘。
+      // 只读路径容忍坏行(跳过 + WARN 计数),与门禁/写路径的硬拒互补——
+      // 一行坏不至于让整个项目查不了状态,但坏账绝不会被静默当好账用。
+      const root = expandTilde(projectDir(slug));
+      if (!existsSync(root)) {
+        process.stdout.write(JSON.stringify({ requirements: [] }));
+        return;
+      }
+      const out: Record<string, unknown>[] = [];
+      const dirs = readdirSync(root, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && isRequirementId(d.name))
+        .map((d) => d.name)
+        .sort();
+      for (const reqName of dirs) {
+        const ledger = expandTilde(tasksPath(slug, reqName));
+        const hasDesign = existsSync(`${expandTilde(requirementDir(slug, reqName))}/design.md`);
+        if (!existsSync(ledger)) {
+          // 卡拆分前的烂尾态:有设计无台账,必须显式上报(不然这种夹会从一切视图里隐身)
+          out.push({ requirement: reqName, state: hasDesign ? "planned-not-split" : "empty", tasks: 0 });
+          continue;
+        }
+        const { records, warnings } = parseJsonlLines(readText(tasksPath(slug, reqName)));
+        const rows = records as PlanTask[];
+        const byStatus: Record<string, number> = {};
+        let lastUpdated = "";
+        for (const r of rows) {
+          byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+          if (r.updated > lastUpdated) { lastUpdated = r.updated; }
+        }
+        const settled = (byStatus["done"] ?? 0) + (byStatus["close"] ?? 0);
+        out.push({
+          requirement: reqName,
+          state: rows.length > 0 && settled === rows.length ? "closed" : "in-progress",
+          tasks: rows.length,
+          done: byStatus["done"] ?? 0,
+          byStatus,
+          lastUpdated,
+          ...(warnings.length > 0 ? { warnings: warnings.length } : {}),
+        });
+        for (const w of warnings) { process.stderr.write(`WARN ${reqName}: ${w}\n`); }
+      }
+      process.stdout.write(JSON.stringify({ requirements: out }));
       return;
     }
     case "validate": {
