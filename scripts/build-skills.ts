@@ -10,14 +10,14 @@ import { reconcileRouting } from "../lib/skill-routing.ts";
 import { getHostConfig, type HostConfig } from "./host-config.ts";
 
 // ── generate 函数导入(build 期注入,每个返回一段 markdown)────────────────
-// 通用(被多个流程用):
-import { genAskUserFormat } from "./generators/common/gen-ask-user-format.ts";
-import { genSearchBeforeBuilding } from "./generators/common/gen-search-before-building.ts";
-import { genCodeInvestigation } from "./generators/common/gen-code-investigation.ts";
+// 通用(被多个流程用)与 plan 专属混平放——6 个文件不分层,gen- 前缀即足够:
+import { genAskUserFormat } from "./generators/gen-ask-user-format.ts";
+import { genSearchBeforeBuilding } from "./generators/gen-search-before-building.ts";
+import { genCodeInvestigation } from "./generators/gen-code-investigation.ts";
 // plan 专属:
-import { genQuestionFormat } from "./generators/plan/gen-question-format.ts";
-import { genDynamicDimensions } from "./generators/plan/gen-dynamic-dimensions.ts";
-import { genDocSections } from "./generators/plan/gen-doc-sections.ts";
+import { genQuestionFormat } from "./generators/gen-question-format.ts";
+import { genDynamicDimensions } from "./generators/gen-dynamic-dimensions.ts";
+import { genDocSections } from "./generators/gen-doc-sections.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
