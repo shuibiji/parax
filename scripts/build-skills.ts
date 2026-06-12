@@ -2,7 +2,7 @@
 // build-skills.ts — I13 build(dev 工具,允许在 scripts/)。
 // 解析每个 skills/<name>/SKILL.md.tmpl 的占位符 → 写出 SKILL.md。两级组合:
 //   Level A: {{PREAMBLE}}(按 frontmatter preamble-tier 分层组合)+ 几个 body 占位符。
-//   Level B: preamble 内的分层片段(此处集中定义,不在各 tmpl 重复)。
+//   Level B: preamble 分层文本(住 generators/gen-preamble.ts,本文件只组装)。
 // 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,30 +18,9 @@ import { genCodeInvestigation } from "./generators/gen-code-investigation.ts";
 import { genQuestionFormat } from "./generators/gen-question-format.ts";
 import { genDynamicDimensions } from "./generators/gen-dynamic-dimensions.ts";
 import { genDocSections } from "./generators/gen-doc-sections.ts";
+import { genPreamble } from "./generators/gen-preamble.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
-
-// ── Level B: preamble 分层片段(单一定义,build 期注入)──────────────────
-const TIER1 = [
-  "<!-- preamble:env -->",
-"Resolve the project slug ONCE at entry: `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts \"$(git remote get-url origin 2>/dev/null || pwd)\")` and reuse it for every per-project store path (profile/timeline/learnings under projects/{slug}/).",
-  "Voice: lead with the point, concrete, no AI-vocab. Completion status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.",
-].join("\n");
-const TIER2 = [
-  TIER1,
-  "Routing: pipeline DAG + gate order owned by lib/skill-routing.ts. On high-risk ambiguity, stop and ask (2-3 options).",
-  "Routing setup (first run, once per project): if the project root CLAUDE.md has no `## Skill routing` AND no marker file `~/.strictest-father/projects/{slug}/routing-declined` exists, offer (AskUserQuestion) to add the routing block — on accept append `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts` output to ./CLAUDE.md (optionally git add+commit), on decline `touch` the marker. Skip silently if already present or declined.",
-  "Context recovery: on resume, read recent timeline + profile + design docs. AskUserQuestion = decision brief.",
-].join("\n");
-const TIER3 = [
-  TIER2,
-  "Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.",
-].join("\n");
-
-function preamble(tier: number): string {
-  const body = tier >= 3 ? TIER3 : tier >= 2 ? TIER2 : TIER1;
-  return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n<!-- /PREAMBLE -->`;
-}
 
 // ── Level A: body 占位符 ────────────────────────────────────────────────
 const BODY: Record<string, string> = {
@@ -78,7 +57,7 @@ function applyToolRewrites(text: string, host: HostConfig): string {
 
 /** 解析一个 tmpl → SKILL.md 内容。host 默认 claude(恒等):抑制宏置空 + 渲染后改工具名。 */
 export function renderTemplate(tmpl: string, host: HostConfig = getHostConfig("claude")): string {
-  let out = tmpl.replace("{{PREAMBLE}}", preamble(readTier(tmpl)));
+  let out = tmpl.replace("{{PREAMBLE}}", genPreamble(readTier(tmpl)));
   for (const [token, text] of Object.entries(BODY)) {
     const value = host.suppressedMacros.includes(token) ? "" : text;
     out = out.split(token).join(value);
