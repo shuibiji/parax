@@ -20,6 +20,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["sf-artifact-name", "sf-design-doc-validate", "sf-plan-tasks", "sf-profile-log", "sf-timeline-log"],
   autoplan: ["sf-code-detect", "sf-plan-tasks", "sf-timeline-log"],
+  split: ["sf-phase-gate", "sf-plan-tasks"],
   "tech-review": ["sf-diff-scope"],
   "case-review": ["sf-phase-gate", "sf-scenario-validate", "sf-plan-tasks"],
   implement: ["sf-phase-gate", "sf-plan-tasks"],

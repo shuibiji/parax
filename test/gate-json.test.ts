@@ -192,6 +192,31 @@ describe("golden: ERROR(exit 2)", () => {
   });
 });
 
+// ── split 相位:需求级门禁(只看 autoplan 判决,台账可不存在) ──
+describe("golden: split phase", () => {
+  test("autoplan Verdict: PASS → exit 0(台账还没出生也放行)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "sf-gate-split-"));
+    try {
+      const reqDir = join(home, ".strictest-father", "projects", SLUG, REQ);
+      mkdirSync(reqDir, { recursive: true });
+      writeFileSync(join(reqDir, "autoplan.md"), "# A\n\nVerdict: PASS\n", "utf8");
+      expect((await run(home, ["split", SLUG, REQ])).code).toBe(0);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  test("无 autoplan.md / Verdict: FAIL → exit 1", async () => {
+    const home = mkdtempSync(join(tmpdir(), "sf-gate-split2-"));
+    try {
+      const reqDir = join(home, ".strictest-father", "projects", SLUG, REQ);
+      mkdirSync(reqDir, { recursive: true });
+      expect((await run(home, ["split", SLUG, REQ])).code).toBe(1);
+      writeFileSync(join(reqDir, "autoplan.md"), "Verdict: FAIL\n", "utf8");
+      const r = await run(home, ["split", SLUG, REQ, "--json"]);
+      expect(r.code).toBe(1);
+      expect(JSON.parse(r.out).verdict).toBe("FAIL");
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+});
+
 // ── 退出码不受 --json 影响 ──
 describe("verdictToExit", () => {
   test("PASS→0 / FAIL→1", () => {

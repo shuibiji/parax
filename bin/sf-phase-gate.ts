@@ -1,6 +1,7 @@
 // sf-phase-gate.ts — 流水线某阶段的前置门禁:读需求夹台账 + 产物 → 判 PASS/FAIL → 退出码。
-// 用法:bun sf-phase-gate.ts <phase> <slug> <req> <task-id> [--code] [--json]
-//      phase ∈ case-review|implement|review;req = 需求号(夹名)。
+// 用法:bun sf-phase-gate.ts <phase> <slug> <req> [task-id] [--code] [--json]
+//      phase ∈ split|case-review|implement|review;req = 需求号(夹名)。
+//      split 是需求级门禁(只看 autoplan 判决,不需要 task-id,台账可以还不存在);其余按任务行判。
 // 退出码契约:0 = PASS;1 = FAIL;2 = 台账读不了/坏行/任务不存在。
 // 输出双通道:
 //   - 不带 --json:FAIL 时把人类提示打到 stdout。
@@ -149,6 +150,20 @@ function main(): void {
   } catch (e) {
     dieUnreadable(json, "ledger-unreadable", (e as Error).message);
   }
+
+  // split 是需求级门禁:台账尚未出生是常态,只解析 autoplan.md 的判决机器行
+  if (phase === "split") {
+    const apFile = expandTilde(`${reqDir}/autoplan.md`);
+    const v = existsSync(apFile) ? parseAutoplanVerdict(readText(`${reqDir}/autoplan.md`)) : null;
+    const ok = v === "PASS" || v === "PASS_WITH_CONCERNS";
+    if (json) {
+      process.stdout.write(JSON.stringify({ verdict: ok ? "PASS" : "FAIL", reason: ok ? null : `autoplan verdict is ${v ?? "missing"}` }));
+    } else if (!ok) {
+      process.stdout.write("评审未放行,请先 /autoplan");
+    }
+    process.exit(ok ? 0 : 1);
+  }
+
   const ledger = expandTilde(ledgerCanonical);
   if (!existsSync(ledger)) {
     dieUnreadable(json, "ledger-unreadable", `cannot read ledger "${ledger}"`);
