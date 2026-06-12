@@ -1,4 +1,20 @@
 // gen-preamble-context-recovery.ts — preamble 段:中断恢复栈(TIER2 管线成员+)。
-export function genPreambleContextRecovery(): string {
-  return "Context recovery: on resume, run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` for position, then read the requirement folder's artifact chain (design.md / autoplan.md / tasks.jsonl) for content. AskUserQuestion = decision brief.";
+// gstack 对标:generate-context-recovery(SF 版——用台账+产物链代替 timeline/profile)。
+export function genPreambleContextRecovery(_tier: number): string {
+  return `## Context Recovery
+
+On resume or after compaction, restore work state in two layers:
+
+1. **Position** — \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>\` →
+   reports every requirement folder's state (in-progress n/N | planned-not-split
+   | closed). Corrupt lines surface as WARN, never silently swallowed.
+
+2. **Content** — for the active requirement, read the artifact chain:
+   \`design.md\` (frozen scope) → \`autoplan.md\` (review verdict) →
+   \`tasks.jsonl\` (ledger rows). Each artifact knows exactly one thing;
+   there are no duplicate facts and no tombstone files.
+
+Phase probe (script, not file-reading): rows open → /implement.
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>\`:
+exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).`;
 }

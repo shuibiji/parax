@@ -1,6 +1,5 @@
-// gen-preamble.ts — {{PREAMBLE}} 组装器:按 gstack scripts/resolvers/preamble.ts 同构,
-// 从独立段文件导入、按 preamble-tier 分层组合成一段 preamble,构建期注入 SKILL.md。
-// 段文件各自独立(gen-preamble-*.ts ← 和 gstack 的 generate-* 同构,量随体长)。
+// gen-preamble.ts — {{PREAMBLE}} 组装器(对标 gstack scripts/resolvers/preamble.ts)。
+// 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
 
 import { genPreambleEnv } from "./gen-preamble-env.ts";
 import { genPreambleVoice } from "./gen-preamble-voice.ts";
@@ -11,34 +10,41 @@ import { genPreambleContextRecovery } from "./gen-preamble-context-recovery.ts";
 import { genPreambleProjectEnv } from "./gen-preamble-project-env.ts";
 import { genPreambleTriage } from "./gen-preamble-triage.ts";
 
-// TIER1 — 全员底座:slug + 行文风格 + 状态协议。
-const TIER1 = [
-  "<!-- preamble:env -->",
-  genPreambleEnv(),
-  genPreambleVoice(),
-  genPreambleCompletionStatus(),
-].join("\n");
+/** 组装 TIER1(全员底座)。 */
+function tier1(tier: number): string {
+  return [
+    "<!-- preamble:env -->",
+    genPreambleEnv(tier),
+    genPreambleVoice(tier),
+    genPreambleCompletionStatus(tier),
+  ].join("\n");
+}
 
-// TIER2 — 管线成员再加:路由归属 + 首跑注入 + 中断恢复。
-const TIER2 = [
-  TIER1,
-  genPreambleRouting(),
-  genPreambleRoutingSetup(),
-  genPreambleContextRecovery(),
-].join("\n");
+/** 组装 TIER2(TIER1 + 管线成员段)。 */
+function tier2(tier: number): string {
+  return [
+    tier1(tier),
+    genPreambleRouting(tier),
+    genPreambleRoutingSetup(tier),
+    genPreambleContextRecovery(tier),
+  ].join("\n");
+}
 
-// TIER3 — 重型工序再加:本仓技术栈 + 测试分诊。
-const TIER3 = [
-  TIER2,
-  genPreambleProjectEnv(),
-  genPreambleTriage(),
-].join("\n");
+/** 组装 TIER3(TIER2 + 重型工序段)。 */
+function tier3(tier: number): string {
+  return [
+    tier2(tier),
+    genPreambleProjectEnv(tier),
+    genPreambleTriage(tier),
+  ].join("\n");
+}
 
 /**
- * 渲染 {{PREAMBLE}}:按层取分层文本,包上界标注释。
- * @param tier frontmatter 的 preamble-tier(1/2/3;越界向下取整到最近合法层)
+ * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
+ * 将来某段需按 tier 分输出时缝在现成(与 gstack generateVoiceDirective(tier) 同构)。
+ * @param tier 1/2/3;越界向下取整
  */
 export function genPreamble(tier: number): string {
-  const body = tier >= 3 ? TIER3 : tier >= 2 ? TIER2 : TIER1;
+  const body = tier >= 3 ? tier3(tier) : tier >= 2 ? tier2(tier) : tier1(tier);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n<!-- /PREAMBLE -->`;
 }
