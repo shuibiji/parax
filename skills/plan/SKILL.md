@@ -142,8 +142,10 @@ empty folder — zero traces. `design.md` never exists in a broken state.
       first compare the stated ask against each unfinished folder (folder TYPE +
       design.md Problem & Direction). Then:
       · Same work as an unfinished folder → this is a RESUME wearing new-plan
-        clothes. Recommend A: point to the right phase (/autoplan if no verdict,
-        /split if no ledger, /implement if rows open) and **EXIT plan** —
+        clothes. Recommend A: point to the right phase and **EXIT plan**.
+        Phase probe (script, not file-reading): rows open → /implement;
+        `planned-not-split` → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
+        exit 0 → /split (verdict已在), exit 1 → /autoplan (评审未收尾) —
         resuming never re-runs plan; the design existed before the rows did.
         Say explicitly: choosing A abandons this session's stated ask as a new plan.
       · Different work → the list is a ONE-LINE reminder, not a blocking question
@@ -484,10 +486,10 @@ not by eye):
 
 ### 6.3 Supersede branch (route C only)
 
-- Old folder has tasks.jsonl → batch-close its unfinished rows, noting the heir:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
-  (loop over rows not done/close; done/closed rows stay untouched).
-  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts validate <slug> <oldReq>`
+- Old folder has tasks.jsonl → close every live row in ONE atomic call
+  (per-row closes jam on dependency order; the batch command cannot):
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts close-requirement <slug> <oldReq> "superseded by <newReq>"`
+  (stdout reports {closed: N}; done/closed rows stay untouched; idempotent).
 - Old folder has only design.md (stuck before split) → no ledger to close;
   the supersedes header is the whole pointer.
 

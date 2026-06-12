@@ -66,6 +66,12 @@ export function checkOptionalHeader(doc: string): { errors: string[]; body: stri
   return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };
 }
 
+/** 剥掉 ``` 围栏代码块:围栏里引用的 `## 标题` 是示例不是段名,不进结构判据。
+ *  代价(已接受):正文只有围栏的必备段会被判空——必备段本就该有散文回答,纯围栏即未回答。 */
+function stripFences(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "");
+}
+
 /** 取某 `## ` 段的正文(到下一个 `## ` 或文末)。段不存在 → null。 */
 function sectionBody(text: string, header: string): string | null {
   const lines = text.split("\n");
@@ -86,7 +92,8 @@ function sectionBody(text: string, header: string): string | null {
  * @returns 错误列表(空 = 全合法)
  */
 export function validateDesignDoc(doc: string): string[] {
-  const { errors, body } = checkOptionalHeader(doc);
+  const { errors, body: rawBody } = checkOptionalHeader(doc);
+  const body = stripFences(rawBody); // 结构判据一律在剥围栏后的文本上做
 
   for (const line of body.split("\n")) {
     const m = line.match(/^(##\s+.+?)\s*$/);

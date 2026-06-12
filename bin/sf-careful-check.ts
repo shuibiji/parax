@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   }
   process.stdout.write(JSON.stringify({
     permissionDecision: "ask",
-    message: `[careful] "${command}" looks destructive. Proceed? (use /unfreeze to lift)`,
+    message: `[careful] "${command}" looks destructive. Proceed?`,
   }));
 }
 

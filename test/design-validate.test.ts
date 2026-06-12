@@ -51,6 +51,10 @@ describe("validateDesignDoc(冻结模板,正常无头)", () => {
     const errs = validateDesignDoc(BODY + "\n## Review Audit Trail\nx\n");
     expect(errs.some((e) => e.includes("Review Audit Trail"))).toBe(true);
   });
+  test("围栏里引用的 ## 标题不算段名(不误杀)", () => {
+    const withFence = BODY.replace("p\n", "p\n```markdown\n## Fenced Example Heading\n```\n");
+    expect(validateDesignDoc(withFence)).toEqual([]);
+  });
   test("缺必备段 → 报错", () => {
     const errs = validateDesignDoc(BODY.replace("## Premises\n- ok\n", ""));
     expect(errs.some((e) => e.includes("Premises"))).toBe(true);

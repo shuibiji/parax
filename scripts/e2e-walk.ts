@@ -131,6 +131,12 @@ function main(): void {
   git(["add", "-A"]); git(["commit", "-qm", `[${REQ}-T001] do the work`]);
   check("done stamps with all three evidences", run([pt, "set-status", SLUG, REQ, "T001", "done"]).code === 0);
 
+  // ── 史书防篡:done 行的字段拒改 ──
+  check("set-track on done row refused (history immutable)",
+    run([pt, "set-track", SLUG, REQ, "T001", "non-code"]).code !== 0);
+  check("set-deps on done row refused",
+    run([pt, "set-deps", SLUG, REQ, "T001", "[]"]).code !== 0);
+
   // ── 重拆岔路:close 残引被堵 → 改 deps → close 过 ──
   check("close T002 refused (T003 depends on it)", run([pt, "set-status", SLUG, REQ, "T002", "close", "cut"]).code !== 0);
   check("set-deps T003 → []", run([pt, "set-deps", SLUG, REQ, "T003", "[]"]).code === 0);
@@ -155,8 +161,11 @@ function main(): void {
   writeFileSync(join(reqDir(REQ2), ".bogus-draft.md"), `---\nsupersedes: e2e-FEAT-20990101-000000\n---\n${design}`);
   check("supersede: typo'd target refused when slug given",
     run([bin("sf-design-validate.ts"), join(reqDir(REQ2), ".bogus-draft.md"), SLUG]).code === 1);
-  check("supersede: close old live row T003",
-    run([pt, "set-status", SLUG, REQ, "T003", "close", `superseded by ${REQ2}`]).code === 0);
+  const cr = run([pt, "close-requirement", SLUG, REQ, `superseded by ${REQ2}`]);
+  check("supersede: close-requirement sweeps all live rows atomically",
+    cr.code === 0 && JSON.parse(cr.out).closed === 1, cr.out);
+  check("supersede: close-requirement is idempotent (second run closes 0)",
+    JSON.parse(run([pt, "close-requirement", SLUG, REQ, "again"]).out).closed === 0);
 
   // ── status 仪表盘:两需求态正确 + 烂尾态上报 ──
   const st = run([pt, "status", SLUG]);

@@ -3,9 +3,11 @@
 // 用法:
 //   add <slug> <req> <json>                    新增一个任务行(整账校验通过才写)
 //   set-status <slug> <req> <id> <status> [note]  推进 status(单调;close 先过残引检查)
-//   set-track <slug> <req> <id> <code|non-code>   修正行级工作轨道
-//   set-deps <slug> <req> <id> <json-array>       重拆时改前置(整账校验通过才写)
-//   set-branch <slug> <req> <group> <branch>      组开工:同组所有行批量盖 branch
+//   set-track <slug> <req> <id> <code|non-code>   修正行级工作轨道(史书行拒改)
+//   set-deps <slug> <req> <id> <json-array>       重拆时改前置(整账校验通过才写;史书行拒改)
+//   set-branch <slug> <req> <group> <branch>      组开工:同组存活行批量盖 branch(done/close 不动)
+//   close-requirement <slug> <req> <note>         supersede 收尾:一次性关掉全部存活行(原子写,
+//                                                   全员同 note;乱序逐关会被残引校验卡死,故整批关)
 //   get <slug> <req> <id>                         读某任务行 → stdout JSON
 //   validate <slug> <req>                         校验整账 → {ok,errors};坏 → exit 1
 //   status <slug>                                 仪表盘:扫全部需求夹现算聚合(只读,不落盘)
@@ -58,6 +60,13 @@ function mustFind(rows: Task[], id: string, exitCode: number): Task {
   const t = rows.find((r) => r.id === id);
   if (!t) { die(`task "${id}" not found`, exitCode); }
   return t;
+}
+
+/** 史书防篡:done/close 行的字段不许再改(设计铁律"done 行不动",脚本卡死不靠散文)。 */
+function mustBeLive(t: Task, op: string): void {
+  if (t.status === "done" || t.status === "close") {
+    die(`cannot ${op} "${t.id}": history rows are immutable (status "${t.status}")`, 1);
+  }
 }
 
 function main(): void {
@@ -132,6 +141,7 @@ function main(): void {
       }
       const rows = readTable(slug, req);
       const t = mustFind(rows, id, 1);
+      mustBeLive(t, "set-track on");
       t.track = track as Track;
       t.updated = nowStamp();
       writeTable(slug, req, rows);
@@ -143,6 +153,7 @@ function main(): void {
       try { deps = JSON.parse(process.argv[6] ?? "") as string[]; } catch { die("invalid JSON array", 1); }
       const rows = readTable(slug, req);
       const t = mustFind(rows, id, 1);
+      mustBeLive(t, "set-deps on");
       t.deps = deps;
       t.updated = nowStamp();
       writeTable(slug, req, rows); // 引用存在性/防环/残引在整账校验里把关
@@ -153,11 +164,24 @@ function main(): void {
       const branch = process.argv[6] ?? "";
       if (branch.trim().length === 0) { die("branch must be non-empty", 1); }
       const rows = readTable(slug, req);
-      const hit = rows.filter((r) => r.group === group);
-      if (hit.length === 0) { die(`group "${group}" not found`, 1); }
+      // 只盖存活行:done/close 是史书,branch 是当年的事实,不随新批次改写
+      const hit = rows.filter((r) => r.group === group && r.status !== "done" && r.status !== "close");
+      if (hit.length === 0) { die(`group "${group}" has no live tasks`, 1); }
       const stamp = nowStamp();
       for (const r of hit) { r.branch = branch; r.updated = stamp; } // 组=分支单位,同组同值
       writeTable(slug, req, rows);
+      return;
+    }
+    case "close-requirement": {
+      const note = process.argv[5] ?? "";
+      if (note.trim().length === 0) { die(`note required (e.g. "superseded by <newReq>")`, 1); }
+      const rows = readTable(slug, req);
+      const live = rows.filter((r) => r.status !== "done" && r.status !== "close");
+      // 整批一次写:逐行 close 会被残引校验按依赖顺序卡死,整批后依赖方也都 close,互不阻塞
+      const stamp = nowStamp();
+      for (const r of live) { r.status = "close"; r.note = note; r.updated = stamp; }
+      if (live.length > 0) { writeTable(slug, req, rows); }
+      process.stdout.write(JSON.stringify({ closed: live.length })); // 0 = 幂等,无事可做
       return;
     }
     case "get": {
@@ -219,7 +243,7 @@ function main(): void {
       return;
     }
     default:
-      die(`unknown subcommand "${sub}" (add|set-status|set-track|set-deps|set-branch|get|validate)`, 1);
+      die(`unknown subcommand "${sub}" (add|set-status|set-track|set-deps|set-branch|close-requirement|get|status|validate)`, 1);
   }
 }
 

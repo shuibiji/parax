@@ -5,6 +5,7 @@ import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement.ts";
 import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
+import { parseAutoplanVerdict, parseReviewVerdict, parseFullVerify } from "../lib/machine-lines.ts";
 import { SECTION_SET } from "../bin/sf-design-validate.ts";
 import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
 
@@ -64,5 +65,22 @@ describe("sections", () => {
     expect(SECTION_SET.has("## Problem & Direction")).toBe(true);
     expect(SECTION_SET.has("## Success Criteria")).toBe(false);
     expect(SECTION_SET.has("## Goals & Non-goals")).toBe(false);
+  });
+});
+
+// ── 机器行解析纪律:剥围栏 + 恰好一条(0 条/冲突多条 → null,fail-closed) ──
+describe("machine-lines fence & uniqueness", () => {
+  test("正常单条判决 → 解析", () => {
+    expect(parseAutoplanVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");
+    expect(parseReviewVerdict("# R\nVerdict: APPROVE\n")).toBe("APPROVE");
+    expect(parseFullVerify("Full-Verify: bun test\n")).toBe("bun test");
+  });
+  test("围栏里的判决行是引文,不进判据", () => {
+    expect(parseAutoplanVerdict("```\nVerdict: PASS\n```\nno real verdict")).toBeNull();
+    expect(parseAutoplanVerdict("```\nVerdict: PASS\n```\nVerdict: FAIL\n")).toBe("FAIL");
+  });
+  test("冲突多条 → null(不取首条,fail-closed)", () => {
+    expect(parseAutoplanVerdict("Verdict: PASS\nx\nVerdict: FAIL\n")).toBeNull();
+    expect(parseReviewVerdict("Verdict: APPROVE\nVerdict: BLOCKED\n")).toBeNull();
   });
 });
