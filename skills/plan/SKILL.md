@@ -134,16 +134,26 @@ empty folder — zero traces. `design.md` never exists in a broken state.
    └─ `closed` — all rows done/close (archive, ignore)
    Corrupt lines surface as WARN counts, never silently dropped.
 
-4. Route:
-   └─ No unfinished folders → straight to Step 1.
-   └─ Unfinished folders exist → report the list
-      ("REFACTOR-x in progress 47/100 | CHANGE-y planned, not yet split"), then three-way:
-      - **A Continue one** → point to the right phase (/autoplan if no verdict,
+4. Route (entry-aware; the ask the user arrived with lives in the conversation —
+   Step 0 never consumes or overwrites it, Step 1 picks it up verbatim):
+   └─ No unfinished folders → straight to Step 1 with the stated ask.
+   └─ Unfinished folders exist, user ARRIVED WITH a requirement (typed ask or
+      routing trigger — the common case):
+      first compare the stated ask against each unfinished folder (folder TYPE +
+      design.md Problem & Direction). Then:
+      · Same work as an unfinished folder → this is a RESUME wearing new-plan
+        clothes. Recommend A: point to the right phase (/autoplan if no verdict,
         /split if no ledger, /implement if rows open) and **EXIT plan** —
         resuming never re-runs plan; the design existed before the rows did.
-      - **B Start new** → old folders untouched, proceed to Step 1.
-      - **C Supersede an old one** → remember the old requirement id, proceed
-        to Step 1; Step 6.3 closes the old ledger.
+        Say explicitly: choosing A abandons this session's stated ask as a new plan.
+      · Different work → the list is a ONE-LINE reminder, not a blocking question
+        ("还有未完: REFACTOR-x 47/100 | CHANGE-y 卡拆分前"). Default to B —
+        proceed to Step 1 with the stated ask, old folders untouched. Offer C
+        only if the user says this ask REPLACES an old one → remember the old
+        requirement id; Step 6.3 closes the old ledger.
+   └─ Invoked BARE (no requirement stated) → the three-way question IS the
+      opening: **A Continue one** (route as above and exit) / **B Start new**
+      (then ask what to build) / **C Supersede an old one**.
    Only check ONCE at Step 0. Do not force.
 
 ---
