@@ -55,6 +55,10 @@ describe("validateDesignDoc(冻结模板,正常无头)", () => {
     const errs = validateDesignDoc(BODY.replace("## Premises\n- ok\n", ""));
     expect(errs.some((e) => e.includes("Premises"))).toBe(true);
   });
+  test("必备段在场但正文空 → 报错(内容地板:空段=没回答)", () => {
+    const errs = validateDesignDoc(BODY.replace("## Premises\n- ok\n", "## Premises\n\n"));
+    expect(errs.some((e) => e.includes("empty") && e.includes("Premises"))).toBe(true);
+  });
 });
 
 describe("supersedes 头(唯一合法的 frontmatter)", () => {
@@ -74,7 +78,11 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
     const { errors } = checkOptionalHeader("---\nsupersedes: wjq-FEAT-20260512-101533\n" + BODY);
     expect(errors.some((e) => e.includes("unclosed"))).toBe(true);
   });
-  test("无头文档原样透传", () => {
-    expect(checkOptionalHeader(BODY)).toEqual({ errors: [], body: BODY });
+  test("无头文档原样透传(supersedes=null)", () => {
+    expect(checkOptionalHeader(BODY)).toEqual({ errors: [], body: BODY, supersedes: null });
+  });
+  test("合法头解析出 supersedes 值(供存在性检查消费)", () => {
+    const { supersedes } = checkOptionalHeader("---\nsupersedes: wjq-FEAT-20260512-101533\n---\n" + BODY);
+    expect(supersedes).toBe("wjq-FEAT-20260512-101533");
   });
 });

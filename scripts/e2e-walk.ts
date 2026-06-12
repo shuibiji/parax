@@ -150,8 +150,11 @@ function main(): void {
   check("supersede: new requirement folder", an2.code === 0);
   const REQ2 = an2.out;
   writeFileSync(join(reqDir(REQ2), ".draft-design.md"), `---\nsupersedes: ${REQ}\n---\n${design}`);
-  check("supersede: draft with header validates",
-    run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ2), ".draft-design.md")]).code === 0);
+  check("supersede: draft with header validates (target exists)",
+    run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ2), ".draft-design.md"), SLUG]).code === 0);
+  writeFileSync(join(reqDir(REQ2), ".bogus-draft.md"), `---\nsupersedes: e2e-FEAT-20990101-000000\n---\n${design}`);
+  check("supersede: typo'd target refused when slug given",
+    run([bin("sf-design-doc-validate.ts"), join(reqDir(REQ2), ".bogus-draft.md"), SLUG]).code === 1);
   check("supersede: close old live row T003",
     run([pt, "set-status", SLUG, REQ, "T003", "close", `superseded by ${REQ2}`]).code === 0);
 

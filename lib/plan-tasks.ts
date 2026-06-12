@@ -19,8 +19,8 @@ export type Track = (typeof TRACK_VALUES)[number];
 // 任务号 = 哑键:^T\d{3}$,账本内唯一、终身不变(重拆只改 group 不改号,防断引用)。
 // 上限 T999:超过说明该拆成多个需求而不是更多任务(split 落账时报错引导)。
 const TASK_ID_RE = /^T\d{3}$/;
-// 全局时间规约:所有 jsonl 时间字段一律 YYYYMMDD-HHMMSS,无例外(同日多次操作靠秒级分先后)。
-const TIME_RE = /^\d{8}-\d{6}$/;
+// 全局时间规约:所有 jsonl 时间字段一律 YYYYMMDD-HHMMSS,无例外(同日多次操作靠秒级分先后);
+// 合法性由 isValidStamp 判(形 + 历双验)。
 // 组键 = ASCII 短横线串(组=分支单位+批次,纯执行概念,不拥有产物文件)。
 const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
@@ -70,6 +70,18 @@ export function nowStamp(d: Date = new Date()): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1, 2)}${p(d.getDate(), 2)}-${p(d.getHours(), 2)}${p(d.getMinutes(), 2)}${p(d.getSeconds(), 2)}`;
 }
 
+/**
+ * 时间戳合法性:形(正则)+ 历(日历语义)双验。
+ * 只验形会放过 13 月 32 日这类假日期——用 Date 反解再经 nowStamp 拼回,
+ * 归一化后与原串不一致(13 月会滚成次年 1 月)即拒。台账 dt/updated 与需求号 datetime 共用。
+ */
+export function isValidStamp(s: string): boolean {
+  const m = s.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
+  if (!m) { return false; }
+  const d = new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!);
+  return nowStamp(d) === s;
+}
+
 /** 字符串数组字段(files/verify/deps)的形状检查:数组 + 每项非空字符串。 */
 function badStringArray(v: unknown): boolean {
   return !Array.isArray(v) || v.some((x) => typeof x !== "string" || x.trim().length === 0);
@@ -99,8 +111,8 @@ export function validatePlanTask(rec: unknown): string[] {
     errors.push("branch must be a string or null");
   }
   for (const k of ["dt", "updated"] as const) {
-    if (typeof r[k] !== "string" || !TIME_RE.test(r[k] as string)) {
-      errors.push(`${k} must be YYYYMMDD-HHMMSS`);
+    if (typeof r[k] !== "string" || !isValidStamp(r[k] as string)) {
+      errors.push(`${k} must be a real calendar time YYYYMMDD-HHMMSS`);
     }
   }
   if (badStringArray(r["deps"]) || (r["deps"] as string[]).some((d) => !TASK_ID_RE.test(d))) {

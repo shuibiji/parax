@@ -9,6 +9,7 @@ import {
   closeBlockers,
   deriveCode,
   nowStamp,
+  isValidStamp,
   type PlanTask,
 } from "../lib/plan-tasks.ts";
 
@@ -88,6 +89,10 @@ describe("validatePlanTask(单行 14 字段)", () => {
   test("dt/updated 强制 YYYYMMDD-HHMMSS(日期级/ISO 拒)", () => {
     expect(validatePlanTask(ok({ dt: "20260620" })).some((e) => e.includes("dt"))).toBe(true);
     expect(validatePlanTask(ok({ updated: "2026-06-20T14:35:00Z" })).some((e) => e.includes("updated"))).toBe(true);
+  });
+  test("dt/updated 形对历错也拒(13 月 32 日不许进账)", () => {
+    expect(validatePlanTask(ok({ dt: "20261332-147099" })).some((e) => e.includes("dt"))).toBe(true);
+    expect(validatePlanTask(ok({ updated: "20260231-120000" })).some((e) => e.includes("updated"))).toBe(true);
   });
   test("deps 必须 T 号数组且不许自引", () => {
     expect(validatePlanTask(ok({ deps: ["T002"] }))).toEqual([]);
@@ -173,5 +178,21 @@ describe("nowStamp(全局时间规约 YYYYMMDD-HHMMSS)", () => {
   test("格式恒为 8位日期-6位时分秒", () => {
     expect(nowStamp(new Date(2026, 5, 20, 14, 35, 22))).toBe("20260620-143522");
     expect(nowStamp(new Date(2026, 0, 1, 0, 0, 0))).toBe("20260101-000000");
+  });
+});
+
+describe("isValidStamp(形 + 历双验)", () => {
+  test("真实日历时间 → 通过", () => {
+    expect(isValidStamp("20260620-143522")).toBe(true);
+    expect(isValidStamp("20240229-000000")).toBe(true); // 闰年 2 月 29 合法
+  });
+  test("形对历错 → 拒(Date 归一化后对不上原串)", () => {
+    expect(isValidStamp("20261332-147099")).toBe(false); // 13 月 32 日 14:70:99
+    expect(isValidStamp("20250229-000000")).toBe(false); // 平年无 2 月 29
+    expect(isValidStamp("99999999-999999")).toBe(false);
+  });
+  test("形错 → 拒", () => {
+    expect(isValidStamp("20260620")).toBe(false);
+    expect(isValidStamp("20260605T120000")).toBe(false);
   });
 });

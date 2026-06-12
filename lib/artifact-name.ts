@@ -1,6 +1,7 @@
 // artifact-name.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
 // 一串通杀:夹名 / 提交信息前缀 [需求号-Tnnn] / supersedes 指针,一字不差。
 // 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
+import { isValidStamp } from "./plan-tasks.ts";
 
 /** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
 export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
@@ -11,9 +12,6 @@ export interface RequirementIdParts {
   type: RequirementType;
   datetime: string; // YYYYMMDD-HHMMSS(plan Step 6 落盘那一刻,秒级防撞)
 }
-
-// 时间槽必须整形匹配:夹名要被 paths.requirementDir 的闭集校验复核,宽进会在那里被拒。
-const DATETIME_RE = /^\d{8}-\d{6}$/;
 
 /**
  * USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除 [A-Za-z0-9_] 之外的字符。
@@ -35,8 +33,9 @@ export function buildRequirementId(parts: RequirementIdParts): string {
   if (!(REQUIREMENT_TYPES as readonly string[]).includes(parts.type)) {
     throw new RangeError(`buildRequirementId: illegal type "${parts.type}" (allowed: ${REQUIREMENT_TYPES.join("|")})`);
   }
-  if (!DATETIME_RE.test(parts.datetime)) {
-    throw new RangeError(`buildRequirementId: datetime must be YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
+  if (!isValidStamp(parts.datetime)) {
+    // 形 + 历双验:13 月 32 日这类假日期不许铸进夹名(夹名即身份,铸错终身错)
+    throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
   return `${sanitizeUser(parts.user)}-${parts.type}-${parts.datetime}`;
 }

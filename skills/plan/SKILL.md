@@ -110,7 +110,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 Draft first, freeze on rename: write `.draft-design.md` inside the requirement
 folder, validate it via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft>` (Step 6.2),
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft> <slug>` (Step 6.2),
 and only `mv` it to `design.md` on (a) validation pass and (b) explicit user
 approval. The mv is the freeze moment. On abort, delete the draft and the
 empty folder — zero traces. `design.md` never exists in a broken state.
@@ -541,7 +541,8 @@ creates the folder — second-level timestamp, no duplicate lookups needed).
 Write `.draft-design.md` inside the new folder (no frontmatter normally; route C
 adds the single line `supersedes: <old requirement id>`). Then validate (script,
 not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-doc-validate.ts <draft> <slug>`
+(passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
 - pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze
   moment; from now on nothing may write this file
 - fail → fix the draft per printed errors, re-validate (no half-formed
