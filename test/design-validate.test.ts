@@ -98,3 +98,38 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
     expect(validateDesignDoc(withFence)).toEqual([]);
   });
 });
+
+// ── CLI 黑盒:supersedes 目标存在性检查(带 slug 才触发,住 main 层) ──
+import { mkdtempSync, mkdirSync, writeFileSync as wf, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+describe("CLI:supersedes 目标存在性", () => {
+  const BIN = join(import.meta.dir, "..", "bin", "sf-design-validate.ts");
+  const SLUG = "dv-cli-proj";
+
+  async function run(home: string, draft: string): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", BIN, draft, SLUG], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    return { code: await proc.exited, out };
+  }
+
+  test("围栏头指向不存在的需求夹 → exit 1 + 点名错号;指向真实夹 → exit 0", async () => {
+    const home = mkdtempSync(join(tmpdir(), "sf-dv-home-"));
+    try {
+      const real = "wjq-FEAT-20260612-101010";
+      mkdirSync(join(home, ".strictest-father", "projects", SLUG, real), { recursive: true });
+      const draft = join(home, "draft.md");
+
+      wf(draft, `---\nsupersedes: wjq-FEAT-20990101-000000\n---\n${BODY}`, "utf8");
+      const bad = await run(home, draft);
+      expect(bad.code).toBe(1);
+      expect(bad.out).toContain("supersedes target not found");
+
+      wf(draft, `---\nsupersedes: ${real}\n---\n${BODY}`, "utf8");
+      expect((await run(home, draft)).code).toBe(0);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+});

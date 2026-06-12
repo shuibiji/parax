@@ -1,6 +1,7 @@
 // tasks 台账纯逻辑测试:14 字段行校验、状态机、防环、残引、时间格式、code 推导。
 import { describe, expect, test } from "bun:test";
 import {
+  withinScope,
   TASK_STATUS,
   isValidStatus,
   canTransition,
@@ -194,5 +195,18 @@ describe("isValidStamp(形 + 历双验)", () => {
   test("形错 → 拒", () => {
     expect(isValidStamp("20260620")).toBe(false);
     expect(isValidStamp("20260605T120000")).toBe(false);
+  });
+});
+
+// ── 越界判定(合并门 + commit-msg 闸共用) ──
+describe("withinScope", () => {
+  test("精确匹配 + 目录前缀(尾随 /)都算界内", () => {
+    expect(withinScope(["a.ts", "src/x/y.ts"], ["a.ts", "src/"])).toEqual([]);
+  });
+  test("界外文件逐个点名", () => {
+    expect(withinScope(["a.ts", "b.ts", "lib/z.ts"], ["a.ts"])).toEqual(["b.ts", "lib/z.ts"]);
+  });
+  test("不带尾随 / 的条目不当目录用(src 不覆盖 src/x.ts)", () => {
+    expect(withinScope(["src/x.ts"], ["src"])).toEqual(["src/x.ts"]);
   });
 });

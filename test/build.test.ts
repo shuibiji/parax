@@ -69,3 +69,9 @@ describe("注入引擎契约", () => {
     }
   });
 });
+
+describe("畸形花括号残留", () => {
+  test("正则不认的 {{...}} 形态(如带横线)→ 抛错而不是带进产物", () => {
+    expect(() => renderTemplate("{{foo-bar}}", "x")).toThrow(/malformed|unresolved/);
+  });
+});

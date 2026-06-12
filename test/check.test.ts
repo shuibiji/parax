@@ -1,7 +1,7 @@
 // check.test.ts — scripts/repo-check.ts 的纯逻辑测试(死命令判定 + 状态闭环)。
 // 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的部分。
 import { describe, expect, test } from "bun:test";
-import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, stampedStatuses, lifecycleGaps, preambleWiringGaps } from "../scripts/repo-check.ts";
+import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, stampedStatuses, lifecycleGaps, preambleWiringGaps, commentBanHits, adapterSectionGaps } from "../scripts/repo-check.ts";
 
 describe("preambleWiringGaps (tier ⟺ token 接线)", () => {
   test("声明 tier + 恰一个 token → 无违规", () => {
@@ -95,5 +95,27 @@ describe("状态闭环(台账 set-status 盖档)", () => {
     const gaps = lifecycleGaps(["todo", "planning"], new Set(["planning", "bogus"]));
     expect(gaps).toContain("dead-status:todo");
     expect(gaps).toContain("stray-status:bogus");
+  });
+});
+
+describe("commentBanHits(注释三禁扫描)", () => {
+  test("整行注释命中禁词 → 报", () => {
+    expect(commentBanHits("// 对标某外部项目的实现").length).toBe(1);
+  });
+  test("行尾注释命中 → 报", () => {
+    expect(commentBanHits("const a = 1; // porcelain output").length).toBe(1);
+  });
+  test("块注释行(* 开头)命中 → 报", () => {
+    expect(commentBanHits(" * Phase 3 的遗留").length).toBe(1);
+  });
+  test("纯代码行不报;无禁词注释不报", () => {
+    expect(commentBanHits("const tailorMade = 1;\n// 正常注释")).toEqual([]);
+  });
+});
+
+describe("adapterSectionGaps(名册缺 skill 分支)", () => {
+  test("名册里的 skill 在清单里找不到 → 显式上报,不静默跳过", () => {
+    const gaps = adapterSectionGaps([{ skill: "codex", content: "sf-type: adapter\n" }]);
+    expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes("<skill not found>"))).toBe(true);
   });
 });

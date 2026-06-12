@@ -224,3 +224,16 @@ describe("verdictToExit", () => {
     expect(verdictToExit("FAIL")).toBe(1);
   });
 });
+
+// ── implement(non-code):不查场景,只查 autoplan 判决 ──
+describe("resolveGate implement(non-code)", () => {
+  test("autoplan 判决缺失 → FAIL 指回 /autoplan", () => {
+    const r = resolveGate([row({ track: "non-code", status: "todo" })], "implement", "T001", false, envOf({ autoplanVerdict: null }));
+    expect(r.result.verdict).toBe("FAIL");
+    expect(r.reason).toContain("autoplan");
+  });
+  test("autoplan PASS → 放行(todo 档即可,无场景要求)", () => {
+    const r = resolveGate([row({ track: "non-code", status: "todo" })], "implement", "T001", false, envOf({ scenarioExists: () => false }));
+    expect(r.result.verdict).toBe("PASS");
+  });
+});
