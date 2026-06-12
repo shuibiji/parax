@@ -7,7 +7,7 @@
 // 消费方契约:exit 0 = 三连全过;exit 1 = 任一不过;exit 2 = 台账/产物读不了。
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tasksPath, requirementDir } from "../lib/paths.ts";
+import { tasksPath, requirementDir } from "../lib/requirement.ts";
 import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseFullVerify } from "../lib/machine-lines.ts";

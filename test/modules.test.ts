@@ -1,7 +1,7 @@
 // diff-scope / paths / routing 的场景测试(SC-17 / SC-5 / SC-6 / SC-12)。
 import { describe, expect, test } from "bun:test";
 import { diffAreas } from "../bin/sf-diff-areas.ts";
-import { tasksPath } from "../lib/paths.ts";
+import { tasksPath } from "../lib/requirement.ts";
 import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
 
 // ── SC-17 diffAreas ─────────────────────────────────────────────────────

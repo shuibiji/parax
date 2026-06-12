@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 // 门禁结局:恰好 PASS/FAIL(枚举无第三值)。判决枚举住唯一消费方家里,不再寄居段名模块。
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
-import { tasksPath, requirementDir } from "../lib/paths.ts";
+import { tasksPath, requirementDir } from "../lib/requirement.ts";
 import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseAutoplanVerdict } from "../lib/machine-lines.ts";

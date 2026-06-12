@@ -1,11 +1,11 @@
 // 共享契约纯函数测试:需求号构造 / jsonl 解析 / 门禁判决枚举 / 冻结段名集。
 // 纯函数 → Then = 返回值 / 抛异常,可直接断言。
 import { describe, expect, test } from "bun:test";
-import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement-id.ts";
+import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement.ts";
 import {  } from "../lib/paths.ts";
-import { isRequirementId } from "../lib/requirement-id.ts";
+import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
-import { SECTION_SET } from "../lib/design-sections.ts";
+import { SECTION_SET } from "../bin/sf-design-validate.ts";
 import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
 
 // ── buildRequirementId(需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS},一串通杀) ──

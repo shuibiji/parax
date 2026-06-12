@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TASK_STATUS } from "../lib/tasks.ts";
-import { scanOrphanExports } from "../lib/orphan-scan.ts";
+import { scanOrphanExports } from "./orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 

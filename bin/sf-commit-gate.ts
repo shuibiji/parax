@@ -8,7 +8,7 @@
 // 装法(可选,文档化为 opt-in):.git/hooks/commit-msg 里调本脚本。
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tasksPath } from "../lib/paths.ts";
+import { tasksPath } from "../lib/requirement.ts";
 import { readText, expandTilde, readFileOrExit } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { withinScope } from "./sf-merge-gate.ts";

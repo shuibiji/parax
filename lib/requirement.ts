@@ -1,7 +1,8 @@
-// requirement-id.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
-// 一串通杀:夹名 / 提交信息前缀 [需求号-Tnnn] / supersedes 指针,一字不差。
+// requirement.ts — 需求(requirement)这个领域对象的家:需求号 + 需求夹路径 + 台账路径。
+// 需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / 提交前缀 [需求号-Tnnn] / supersedes 指针。
 // 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
 import { isValidStamp } from "./tasks.ts";
+import { projectDir } from "./paths.ts";
 
 /** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
 export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
@@ -46,4 +47,18 @@ export function buildRequirementId(parts: RequirementIdParts): string {
     throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
   return `${sanitizeUser(parts.user)}-${parts.type}-${parts.datetime}`;
+}
+
+/** 某需求夹目录。需求号非法 → RangeError(调用方按参数错处理)。
+ *  严格闭集校验而非消毒:需求号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。 */
+export function requirementDir(slug: string, requirement: string): string {
+  if (!isRequirementId(requirement)) {
+    throw new RangeError(`illegal requirement id "${requirement}" (expect USER-TYPE-YYYYMMDD-HHMMSS)`);
+  }
+  return `${projectDir(slug)}/${requirement}`;
+}
+
+/** 某需求夹的台账 tasks.jsonl(一需求一本,split 是唯一出生地)。 */
+export function tasksPath(slug: string, requirement: string): string {
+  return `${requirementDir(slug, requirement)}/tasks.jsonl`;
 }

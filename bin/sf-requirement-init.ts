@@ -5,8 +5,8 @@
 //   缺省时间时秒级递增重试,显式给了时间则直接报错)。
 // 消费方契约:stdout = 需求号(exit 0);参数非法/撞名不可解 → exit 1。
 import { mkdirSync } from "node:fs";
-import { buildRequirementId, type RequirementType } from "../lib/requirement-id.ts";
-import { requirementDir, projectDir } from "../lib/paths.ts";
+import { buildRequirementId, requirementDir, type RequirementType } from "../lib/requirement.ts";
+import { projectDir } from "../lib/paths.ts";
 import { expandTilde } from "../lib/store.ts";
 import { nowStamp } from "../lib/tasks.ts";
 

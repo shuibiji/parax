@@ -1,7 +1,6 @@
-// paths.ts — 运行期数据路径(仅每项目 stores)。
-// profile/timeline/learnings/design-docs 均在 projects/{slug}/ 下。全局 config 已删(无运行时消费方)。
-// 返回规范形式(以 ~/.strictest-father 为根);真实 fs 使用时由 store.ts(I1)展开 ~。
-import { isRequirementId } from "./requirement-id.ts";
+// paths.ts — 项目级数据路径(数据根 + 项目目录 + 项目级散文件)。
+// 需求级路径(需求夹/台账)住 lib/requirement.ts——按领域对象分家,这里只管项目这一层。
+// 返回规范形式(以 ~/.strictest-father 为根);真实 fs 使用时由 store.ts 展开 ~。
 
 /** 规范数据根。波浪号形式;I/O 边界负责展开为 $HOME。 */
 export const DATA_ROOT = "~/.strictest-father";
@@ -16,21 +15,7 @@ export function projectDir(slug: string): string {
   return `${DATA_ROOT}/projects/${safe}`;
 }
 
-/** 每项目 learnings.jsonl。 */
+/** 每项目 learnings.jsonl(项目级唯一散文件)。 */
 export function learningsPath(slug: string): string {
   return `${projectDir(slug)}/learnings.jsonl`;
-}
-
-/** 某需求夹目录。需求号非法 → RangeError(调用方按参数错处理)。
- *  严格闭集校验而非消毒:需求号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。 */
-export function requirementDir(slug: string, requirement: string): string {
-  if (!isRequirementId(requirement)) {
-    throw new RangeError(`illegal requirement id "${requirement}" (expect USER-TYPE-YYYYMMDD-HHMMSS)`);
-  }
-  return `${projectDir(slug)}/${requirement}`;
-}
-
-/** 某需求夹的台账 tasks.jsonl(一需求一本,split 是唯一出生地)。 */
-export function tasksPath(slug: string, requirement: string): string {
-  return `${requirementDir(slug, requirement)}/tasks.jsonl`;
 }

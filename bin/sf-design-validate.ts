@@ -8,9 +8,30 @@
 // 内容地板:必备段不许空着(有没有字是结构问题;字说得对不对归 autoplan 评审)。
 import { existsSync } from "node:fs";
 import { readFileOrExit, expandTilde } from "../lib/store.ts";
-import { SECTION_SET, hasSection } from "../lib/design-sections.ts";
-import { requirementDir } from "../lib/paths.ts";
-import { isRequirementId } from "../lib/requirement-id.ts";
+
+import { isRequirementId, requirementDir } from "../lib/requirement.ts";
+
+// ── 段名集(原 lib/design-sections;唯一消费方就是本文件,单消费方件随消费方住)──
+/** 冻结 design doc 的全部合法段名,全部由 plan 一次产出(文档落盘即定格,无下游回填段)。
+ *  目标融入 Problem & Direction 叙述;验收标准 = scenarios 产出的场景,不在本文档。 */
+export const SECTION_SET: ReadonlySet<string> = new Set([
+  "## Problem & Direction",
+  "## Existing Architecture",
+  "## Premises",
+  "## Constraints",
+  "## Approaches & Alternatives",
+  "## Risks & Drawbacks",
+  "## Dependencies",
+  "## Open Questions",
+]);
+
+/** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
+export function hasSection(text: string, header: string): boolean {
+  const escaped = header.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped}\\s*$`, "m").test(text);
+}
+
+
 
 // plan 落盘时必须在场的段(Existing Architecture 仅 change/refactor 用,合法但不强制)。
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [
