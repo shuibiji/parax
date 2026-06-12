@@ -89,4 +89,12 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
     const { supersedes } = checkOptionalHeader("---\nsupersedes: wjq-FEAT-20260512-101533\n---\n" + BODY);
     expect(supersedes).toBe("wjq-FEAT-20260512-101533");
   });
+  test("正文裸 supersedes 行(无围栏头)→ 报错(防格式手滑被当散文静默放行)", () => {
+    const errs = validateDesignDoc("supersedes: wjq-FEAT-20260512-101533\n" + BODY);
+    expect(errs.some((e) => e.includes("bare"))).toBe(true);
+  });
+  test("围栏代码块里的 supersedes 示例不误杀", () => {
+    const withFence = BODY.replace("p\n", "p\n```\nsupersedes: wjq-FEAT-20260512-101533\n```\n");
+    expect(validateDesignDoc(withFence)).toEqual([]);
+  });
 });

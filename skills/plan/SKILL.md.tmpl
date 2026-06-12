@@ -9,9 +9,12 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - WebSearch
+  - Agent
   - AskUserQuestion
 triggers:
   - plan this feature
@@ -73,7 +76,9 @@ empty folder — zero traces. `design.md` never exists in a broken state.
       design.md Problem & Direction). Then:
       · Same work as an unfinished folder → this is a RESUME wearing new-plan
         clothes. Recommend A: point to the right phase and **EXIT plan**.
-        Phase probe (script, not file-reading): rows open → /implement;
+        Phase probe (script, not file-reading): rows open with `todo` in the
+        status JSON's byStatus → /scenarios (it skips non-code tasks itself),
+        no `todo` left → /implement;
         `planned-not-split` → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
         exit 0 → /split (verdict已在), exit 1 → /autoplan (评审未收尾) —
         resuming never re-runs plan; the design existed before the rows did.
@@ -258,9 +263,17 @@ creates the folder — second-level timestamp, no duplicate lookups needed).
 
 ### 6.2 Draft → validate → freeze
 
-Write `.draft-design.md` inside the new folder (no frontmatter normally; route C
-adds the single line `supersedes: <old requirement id>`). Then validate (script,
-not by eye):
+Write `.draft-design.md` inside the new folder. Normally it carries NO
+frontmatter; route C is the only exception — prepend exactly this 3-line block
+(the validator rejects a bare `supersedes:` line and any other header key):
+
+```text
+---
+supersedes: <old requirement id>
+---
+```
+
+Then validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
 - pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze

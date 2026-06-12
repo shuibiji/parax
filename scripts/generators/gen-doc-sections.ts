@@ -6,8 +6,14 @@ export function genDocSections(): string {
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name,
 per-task type/track live in ledger rows. The ONLY exception: when this doc
-replaces an older requirement, a single-line header \`supersedes: <old
-requirement id>\` (the validator rejects any other header key).
+replaces an older requirement, prepend exactly this 3-line block (the validator
+rejects any other header key AND a bare \`supersedes:\` line outside the fences):
+
+\`\`\`text
+---
+supersedes: <old requirement id>
+---
+\`\`\`
 
 ### Section Order
 

@@ -29,28 +29,6 @@ so do not claim the same rigor for it.
 - Functions ordered top-down: types → module consts → high-level fn → its helpers →
   `main()` last. `bin/sf-phase-gate.ts` is the reference file.
 
-> Skill routing is NOT defined here. It is installed by tailor into the global
-> `~/.claude/CLAUDE.md` (single source of truth). Do not duplicate it per-repo.
-
----
-
-## Dev tooling: tailor (must be installed globally)
-
-This repository is **developed with** the tailor skills. Before any work, verify
-tailor is installed:
-
-```bash
-test -d ~/.claude/skills/tailor-plan && echo "TAILOR_OK" || echo "TAILOR_MISSING"
-```
-
-If TAILOR_MISSING: stop. Ask the user to install tailor first, then re-run.
-
----
-
-## Methodology (read by tailor gates; reconfigurable via /tailor-plan)
-- CaseMethod: BDD
-- DevMethod: TDD
-- Explain: normal
 
 ---
 

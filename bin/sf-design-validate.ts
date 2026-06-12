@@ -95,6 +95,12 @@ export function validateDesignDoc(doc: string): string[] {
   const { errors, body: rawBody } = checkOptionalHeader(doc);
   const body = stripFences(rawBody); // 结构判据一律在剥围栏后的文本上做
 
+  // 裸 supersedes 行守卫:头只认三行围栏形式,正文里的裸行说明作者想 supersede 但格式
+  // 手滑——静默当散文放行会让目标存在性检查整个失效,在落盘前咬住(围栏里的示例已剥,不误伤)。
+  if (/^supersedes:/m.test(body)) {
+    errors.push("bare `supersedes:` line in body — use the 3-line frontmatter block: --- / supersedes: <requirement-id> / ---");
+  }
+
   for (const line of body.split("\n")) {
     const m = line.match(/^(##\s+.+?)\s*$/);
     if (m && !SECTION_SET.has(m[1]!)) {

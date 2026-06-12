@@ -9,9 +9,12 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - WebSearch
+  - Agent
   - AskUserQuestion
 triggers:
   - plan this feature
@@ -115,20 +118,21 @@ On resume or after compaction, restore work state in two layers:
    `tasks.jsonl` (ledger rows). Each artifact knows exactly one thing;
    there are no duplicate facts and no tombstone files.
 
-Phase probe (script, not file-reading): rows open → /implement.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
+Phase probe (script, not file-reading): rows open with `todo` in byStatus →
+/scenarios (it skips non-code tasks itself), no `todo` left → /implement.
+`planned-not-split` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
 exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
-## Project Environment
+## Project Environment Discovery
 
-TypeScript + Bun. Test command: `bun test`. Lint: `bunx eslint .`.
-Typecheck: `bunx tsc --noEmit`. Build skills: `bun scripts/build-skills.ts`.
+Skills run inside the USER'S project — its stack is unknown at build time.
+Discover, never assume:
 
-Pre-commit check: `bun scripts/repo-check.ts` (covers 13 consistency gates:
-tests, typecheck, lint, build reconciliation, dead commands, flow conformance,
-comment bans, orphan exports, status lifecycle closure, and more).
-
-Search before building. Verify API behavior, framework defaults, and library
-semantics — never from memory.
+- Read the project's build config (package.json / pyproject.toml / pom.xml /
+  build.gradle / Cargo.toml / go.mod / Gemfile / Makefile ...) to find the real
+  test / lint / typecheck commands.
+- Never guess a runner from habit. Still uncertain after reading → ask the user.
+- Prefer what the project already defines (script entries, CI config, Makefile
+  targets) over inventing a new command line.
 ## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership:
@@ -307,7 +311,9 @@ empty folder — zero traces. `design.md` never exists in a broken state.
       design.md Problem & Direction). Then:
       · Same work as an unfinished folder → this is a RESUME wearing new-plan
         clothes. Recommend A: point to the right phase and **EXIT plan**.
-        Phase probe (script, not file-reading): rows open → /implement;
+        Phase probe (script, not file-reading): rows open with `todo` in the
+        status JSON's byStatus → /scenarios (it skips non-code tasks itself),
+        no `todo` left → /implement;
         `planned-not-split` → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
         exit 0 → /split (verdict已在), exit 1 → /autoplan (评审未收尾) —
         resuming never re-runs plan; the design existed before the rows did.
@@ -601,8 +607,14 @@ B5. User picks one
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name,
 per-task type/track live in ledger rows. The ONLY exception: when this doc
-replaces an older requirement, a single-line header `supersedes: <old
-requirement id>` (the validator rejects any other header key).
+replaces an older requirement, prepend exactly this 3-line block (the validator
+rejects any other header key AND a bare `supersedes:` line outside the fences):
+
+```text
+---
+supersedes: <old requirement id>
+---
+```
 
 ### Section Order
 
@@ -637,9 +649,17 @@ creates the folder — second-level timestamp, no duplicate lookups needed).
 
 ### 6.2 Draft → validate → freeze
 
-Write `.draft-design.md` inside the new folder (no frontmatter normally; route C
-adds the single line `supersedes: <old requirement id>`). Then validate (script,
-not by eye):
+Write `.draft-design.md` inside the new folder. Normally it carries NO
+frontmatter; route C is the only exception — prepend exactly this 3-line block
+(the validator rejects a bare `supersedes:` line and any other header key):
+
+```text
+---
+supersedes: <old requirement id>
+---
+```
+
+Then validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
 - pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze

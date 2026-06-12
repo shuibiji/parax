@@ -112,20 +112,21 @@ On resume or after compaction, restore work state in two layers:
    `tasks.jsonl` (ledger rows). Each artifact knows exactly one thing;
    there are no duplicate facts and no tombstone files.
 
-Phase probe (script, not file-reading): rows open → /implement.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
+Phase probe (script, not file-reading): rows open with `todo` in byStatus →
+/scenarios (it skips non-code tasks itself), no `todo` left → /implement.
+`planned-not-split` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
 exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
-## Project Environment
+## Project Environment Discovery
 
-TypeScript + Bun. Test command: `bun test`. Lint: `bunx eslint .`.
-Typecheck: `bunx tsc --noEmit`. Build skills: `bun scripts/build-skills.ts`.
+Skills run inside the USER'S project — its stack is unknown at build time.
+Discover, never assume:
 
-Pre-commit check: `bun scripts/repo-check.ts` (covers 13 consistency gates:
-tests, typecheck, lint, build reconciliation, dead commands, flow conformance,
-comment bans, orphan exports, status lifecycle closure, and more).
-
-Search before building. Verify API behavior, framework defaults, and library
-semantics — never from memory.
+- Read the project's build config (package.json / pyproject.toml / pom.xml /
+  build.gradle / Cargo.toml / go.mod / Gemfile / Makefile ...) to find the real
+  test / lint / typecheck commands.
+- Never guess a runner from habit. Still uncertain after reading → ask the user.
+- Prefer what the project already defines (script entries, CI config, Makefile
+  targets) over inventing a new command line.
 ## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership:

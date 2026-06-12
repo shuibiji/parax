@@ -57,7 +57,9 @@ function applyToolRewrites(text: string, host: HostConfig): string {
 
 /** 解析一个 tmpl → SKILL.md 内容。host 默认 claude(恒等):抑制宏置空 + 渲染后改工具名。 */
 export function renderTemplate(tmpl: string, host: HostConfig = getHostConfig("claude")): string {
-  let out = tmpl.replace("{{PREAMBLE}}", genPreamble(readTier(tmpl)));
+  // split/join 与 BODY 宏同款:replace 的替换串里 $ 序列($&、$' 等)有特殊含义,
+  // preamble 将来若出现这类片段会被静默改写,split/join 永远按字面注入。
+  let out = tmpl.split("{{PREAMBLE}}").join(genPreamble(readTier(tmpl)));
   for (const [token, text] of Object.entries(BODY)) {
     const value = host.suppressedMacros.includes(token) ? "" : text;
     out = out.split(token).join(value);

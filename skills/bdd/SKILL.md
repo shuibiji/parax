@@ -11,7 +11,6 @@ triggers:
   - BDD rules
   - Gherkin quality
   - 场景规则 / BDD 规范
-preamble-tier: 1
 metadata:
   sf-type: auxiliary
   sf-module: bdd

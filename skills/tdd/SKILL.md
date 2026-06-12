@@ -13,7 +13,6 @@ triggers:
   - write tests first
   - TDD
   - 测试驱动
-preamble-tier: 1
 metadata:
   sf-type: auxiliary
   sf-module: tdd
@@ -65,7 +64,7 @@ Implement fresh from tests. Period.
 
 Examples below show `npm test`, but never assume the runner. Read the project build config
 (package.json / pyproject.toml / Cargo.toml / go.mod / pom.xml / build.gradle) to determine the
-actual test command. Uncertain → ask. Never guess. (This project: Bun → `bun test`.)
+actual test command. Uncertain → ask. Never guess.
 
 ## Red-Green-Refactor
 

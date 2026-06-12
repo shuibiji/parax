@@ -1,7 +1,30 @@
 // check.test.ts — scripts/repo-check.ts 的纯逻辑测试(死命令判定 + 状态闭环)。
 // 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的部分。
 import { describe, expect, test } from "bun:test";
-import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, stampedStatuses, lifecycleGaps } from "../scripts/repo-check.ts";
+import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, stampedStatuses, lifecycleGaps, preambleWiringGaps } from "../scripts/repo-check.ts";
+
+describe("preambleWiringGaps (tier ⟺ token 接线)", () => {
+  test("声明 tier + 恰一个 token → 无违规", () => {
+    const tmpls = [{ skill: "plan", content: "---\npreamble-tier: 3\n---\n{{PREAMBLE}}\nbody" }];
+    expect(preambleWiringGaps(tmpls)).toEqual([]);
+  });
+  test("无 tier + 无 token(reference 类 skill)→ 无违规", () => {
+    const tmpls = [{ skill: "bdd", content: "---\nname: bdd\n---\nrules only" }];
+    expect(preambleWiringGaps(tmpls)).toEqual([]);
+  });
+  test("声明 tier 但没有 token → 死配置,违规", () => {
+    const tmpls = [{ skill: "tdd", content: "---\npreamble-tier: 1\n---\nbody" }];
+    expect(preambleWiringGaps(tmpls)).toEqual(["tdd(tier=yes,tokens=0)"]);
+  });
+  test("有 token 但没声明 tier → 隐式默认档,违规", () => {
+    const tmpls = [{ skill: "x", content: "---\nname: x\n---\n{{PREAMBLE}}" }];
+    expect(preambleWiringGaps(tmpls)).toEqual(["x(tier=no,tokens=1)"]);
+  });
+  test("token 出现两次 → 双倍注入,违规", () => {
+    const tmpls = [{ skill: "y", content: "preamble-tier: 2\n{{PREAMBLE}}\n{{PREAMBLE}}" }];
+    expect(preambleWiringGaps(tmpls)).toEqual(["y(tier=yes,tokens=2)"]);
+  });
+});
 
 describe("deadCommands", () => {
   test("命令被某个 skill 以 bin/<名> 真实调用 → 不算死", () => {

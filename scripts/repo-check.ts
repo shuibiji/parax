@@ -212,6 +212,21 @@ export function topLevelVersionOffenders(
   return out;
 }
 
+/** preamble 接线一致性:tmpl 声明 preamble-tier ⟺ 正文恰有一个 {{PREAMBLE}} 占位符。
+ *  单边在场是死配置:声明了 tier 没 token = 永不注入的谎言;有 token 没声明 = 注入走
+ *  隐式默认档;token 出现两次 = split/join 会双倍注入。三种都判违规。 */
+export function preambleWiringGaps(tmpls: { skill: string; content: string }[]): string[] {
+  const out: string[] = [];
+  for (const { skill, content } of tmpls) {
+    const hasTier = /^preamble-tier:\s*\d/m.test(content);
+    const tokens = (content.match(/\{\{PREAMBLE\}\}/g) ?? []).length;
+    if (hasTier && tokens === 1) { continue; }
+    if (!hasTier && tokens === 0) { continue; }
+    out.push(`${skill}(tier=${hasTier ? "yes" : "no"},tokens=${tokens})`);
+  }
+  return out;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -284,13 +299,26 @@ function main(): void {
     note: verOffenders.length ? `offenders: ${verOffenders.join(", ")}` : undefined,
   });
 
-  // ⑤d 不变量:除 run.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
-  const codexScanFiles: { path: string; content: string }[] = [];
+  // tmpl 源文本(带 skill 名),供 preamble 接线 / 裸 codex exec 两道关用。
+  const tmplEntries: { skill: string; content: string }[] = [];
   for (const d of readdirSync(skillsDir, { withFileTypes: true })) {
     if (!d.isDirectory()) { continue; }
     const tmpl = join(skillsDir, d.name, "SKILL.md.tmpl");
-    try { codexScanFiles.push({ path: `skills/${d.name}/SKILL.md.tmpl`, content: readFileSync(tmpl, "utf8") }); } catch { /* none */ }
+    try { tmplEntries.push({ skill: d.name, content: readFileSync(tmpl, "utf8") }); } catch { /* none */ }
   }
+
+  // ⑤d′ preamble 接线:tier 声明与 {{PREAMBLE}} 占位符必须成对且 token 恰一个。
+  const wiringGaps = preambleWiringGaps(tmplEntries);
+  results.push({
+    name: "preamble wiring (tier ⟺ exactly one {{PREAMBLE}})",
+    ok: wiringGaps.length === 0,
+    note: wiringGaps.length ? wiringGaps.join(", ") : undefined,
+  });
+
+  // ⑤d 不变量:除 run.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
+  const codexScanFiles: { path: string; content: string }[] = tmplEntries.map(
+    (e) => ({ path: `skills/${e.skill}/SKILL.md.tmpl`, content: e.content }),
+  );
   try { codexScanFiles.push({ path: "scripts/build-skills.ts", content: readFileSync(join(ROOT, "scripts/build-skills.ts"), "utf8") }); } catch { /* none */ }
   const rawExec = rawCodexExecOffenders(codexScanFiles);
   results.push({
