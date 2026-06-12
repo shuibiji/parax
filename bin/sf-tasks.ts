@@ -13,7 +13,8 @@
 // 坏行语义(写路径):台账有坏行时一切读写拒绝执行——整表回写会静默抹掉坏行,须先人工把文件改好。
 // 台账是单点产物,所有改写前先备份 tasks.jsonl.restore。
 import { existsSync, copyFileSync, readdirSync } from "node:fs";
-import { tasksPath, requirementDir, projectDir, isRequirementId } from "../lib/paths.ts";
+import { tasksPath, requirementDir, projectDir } from "../lib/paths.ts";
+import { isRequirementId } from "../lib/requirement-id.ts";
 import { readText, writeText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseReviewVerdict } from "../lib/machine-lines.ts";

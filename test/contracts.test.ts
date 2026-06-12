@@ -2,7 +2,8 @@
 // 纯函数 → Then = 返回值 / 抛异常,可直接断言。
 import { describe, expect, test } from "bun:test";
 import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement-id.ts";
-import { isRequirementId } from "../lib/paths.ts";
+import {  } from "../lib/paths.ts";
+import { isRequirementId } from "../lib/requirement-id.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { SECTION_SET } from "../lib/design-sections.ts";
 import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
@@ -14,7 +15,7 @@ describe("buildRequirementId", () => {
   test("all slots present → {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}", () => {
     expect(buildRequirementId(base)).toBe("wjq-REFACTOR-20260620-143022");
   });
-  test("产出必过 paths 的需求号闭集校验(两处一个真相)", () => {
+  test("产出必过需求号闭集校验(构造器与校验器同住一个真相)", () => {
     expect(isRequirementId(buildRequirementId(base))).toBe(true);
   });
   test("TYPE 闭集 FEAT|CHANGE|REFACTOR", () => {

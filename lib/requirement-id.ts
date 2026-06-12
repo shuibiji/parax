@@ -7,6 +7,14 @@ import { isValidStamp } from "./tasks.ts";
 export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
 export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
 
+// 需求号形状(单一真相:构造器产出与一切校验共用这一个正则)。
+const REQUIREMENT_RE = /^[A-Za-z0-9_]+-(FEAT|CHANGE|REFACTOR)-\d{8}-\d{6}$/;
+
+/** 是否合法需求号(夹名/CLI 参数/supersedes 指针的格式校验都走这一个真相)。 */
+export function isRequirementId(s: string): boolean {
+  return REQUIREMENT_RE.test(s);
+}
+
 export interface RequirementIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   type: RequirementType;

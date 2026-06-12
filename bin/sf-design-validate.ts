@@ -9,7 +9,8 @@
 import { existsSync } from "node:fs";
 import { readFileOrExit, expandTilde } from "../lib/store.ts";
 import { SECTION_SET, hasSection } from "../lib/design-sections.ts";
-import { isRequirementId, requirementDir } from "../lib/paths.ts";
+import { requirementDir } from "../lib/paths.ts";
+import { isRequirementId } from "../lib/requirement-id.ts";
 
 // plan 落盘时必须在场的段(Existing Architecture 仅 change/refactor 用,合法但不强制)。
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [
