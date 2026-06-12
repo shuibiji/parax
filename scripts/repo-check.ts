@@ -21,7 +21,6 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["sf-requirement-init", "sf-design-validate", "sf-tasks", "sf-plan-questions"],
   autoplan: ["sf-code-detect"],
   split: ["sf-phase-gate", "sf-tasks"],
-  "tech-review": ["sf-diff-areas"],
   "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-tasks"],
   implement: ["sf-phase-gate", "sf-tasks", "sf-merge-gate", "sf-commit-gate"],
   review: ["sf-phase-gate", "sf-tasks", "sf-merge-gate"],

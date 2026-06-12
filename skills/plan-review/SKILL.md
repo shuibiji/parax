@@ -1,14 +1,14 @@
 ---
 name: plan-review
 description: |
-  Sub-review of a design doc's approach/premises/scope/error-paths/edges/
-  consistency/direction, before building. Always runs (code or not). Dispatched
-  by autoplan (dual-voice) or standalone (single voice, ask each finding).
+  Sub-review of a design doc's approach/premises/scope/alternatives/
+  consistency/wording, before building. Always runs (code or not). Dispatched
+  by autoplan (returns findings via dialog, no file write) or standalone
+  (ask the user per finding, one at a time).
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
   - Read
-  - Edit
   - AskUserQuestion
 triggers:
   - review the approach
@@ -18,7 +18,7 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: plan-review
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 <!-- PREAMBLE (tier 2) -->
@@ -103,35 +103,170 @@ Phase probe (script, not file-reading): rows open with `todo` in byStatus →
 exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
 <!-- /PREAMBLE -->
 
-Critique the design doc's approach before any code. Dispatched = dual voices +
-buckets (autoplan owns that); standalone = single voice, ask the user per finding,
-never auto-edit.
+Review the design doc's approach: does the reasoning hold up? Every finding must
+cite a specific sentence from the design doc. Dispatched mode returns findings to
+autoplan via dialog (no file write). Standalone mode asks the user one finding at
+a time, one AUQ per finding, STOP and wait for each answer.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Step 1 — Gate
-Need a design doc. Standalone: self-check it exists and the plan sections are written.
+---
 
-## Step 2 — Scope (one question)
-Ask the review scope: full or incremental.
+## Step 0 — Pre-flight (every run)
 
-## Step 3 — Decision checklist (each item → a Concern or pass)
-- D0 existing-code leverage (avoid reinventing) — use /codegraph to check for duplicates; degrade to Read/grep when unavailable
-- D0-bis approach re-validation (does the direction still hold)
-- D1 error-path coverage
-- D2 edges / boundaries
-- D3 premises check: the design doc must show challenged premises (folded into Approaches/Risks as ✅ confirmed / ⚠️ revised / ❌ rejected). None challenged → flag it; this is reviewer judgment, not a machine gate.
-- D4 scope boundary (creep?)
-- D5 internal consistency
-- D5-bis direction
-- D6 temporal / ordering
+1. **Locate the design doc.**
+   - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` lists every
+     requirement folder with its state. Pick one that has a design.md.
+     └─ No folder with design.md → stop. "No design doc to review."
 
-These are agent judgments (semantic), not scriptable.
+2. **Gate the design doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+   - exit 0 → proceed.
+   - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-## Step 4 — Wrap up
-Compose the approach assessment and return it + Concerns to autoplan, which folds them
-into its single review artifact. The design doc is frozen — never write it; standalone
-runs report inline. Backbone problems found standalone → recommend /plan supersede
-(a new doc), never edit the frozen one.
+3. **Read the project rules.** Read CLAUDE.md.
+
+4. **Read the design doc** in full. This is the only artifact under review.
+
+5. **Load prior learnings.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> plan-review`
+   └─ Match found → "Prior learning applied: [key] (conf N, date)."
+
+## Six dimensions
+
+**Anti-skip rule: every dimension must be addressed. If a dimension has zero
+findings, say "No findings" and move on — but you must evaluate it. Never
+condense or skip a dimension regardless of plan type.**
+
+## AskUserQuestion Format
+
+### Tool resolution (read first)
+
+"AskUserQuestion" can resolve to two tools at runtime: the **host MCP variant**
+(e.g. `mcp__<host>__AskUserQuestion` — appears in your tool list when the host
+registers it) or the **native** Claude Code tool.
+
+**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.
+Hosts may disable native AUQ via `--disallowedTools AskUserQuestion` and route
+through their MCP variant; calling native there silently fails. Same
+questions/options shape; same decision-brief format applies.
+
+If AskUserQuestion is unavailable (no variant in your tool list) OR a call to it
+fails, do NOT silently auto-decide or write the decision to the plan file as a
+substitute. Follow the **failure fallback** below.
+
+### When AskUserQuestion is unavailable or a call fails
+
+1. **Genuine failure** — no variant in your tool list, OR the variant is present
+   but the call returns an error / missing result (MCP transport error, empty
+   result, host bug).
+   - If it was present and **errored** (not absent), retry the SAME call **once**
+     — but only if no answer could have surfaced (a missing-result error can
+     arrive after the user already saw the question; retrying would
+     double-prompt, so if it may have reached them, treat as pending, don't
+     retry).
+   - Then branch:
+     - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
+       (no human can answer).
+     - `interactive` → **prose fallback** (below).
+     // SF omits "spawned" (no conductor multi-session) and "auto-decide denial"
+     // (no preference-tuning hook). Re-add with a real consumer if either arrives.
+
+**Prose fallback — render the decision brief as a markdown message, not a tool
+call.** Same information as the tool format below, different structure
+(paragraphs, not ✅/❌ bullets). It MUST surface this triad:
+
+1. **A clear ELI10 of the issue itself** — plain English on what's being decided
+   and why it matters (the question, not per-choice), naming the stakes. Lead
+   with it.
+2. **Completeness scores per choice** — explicit `Completeness: X/10` on EACH
+   choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
+   options differ in kind not coverage, but never silently drop the score.
+3. **The recommendation and why** — a `Recommendation: <choice> because <reason>`
+   line plus the `(recommended)` marker on that choice.
+
+Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
+reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
+the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+
+### Format
+
+Every AskUserQuestion is a decision brief sent as tool_use, not prose:
+
+```
+D<N> — <one-line question title>
+Project/branch/task: <1 short grounding sentence>
+ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
+Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
+Recommendation: <choice> because <one-line reason>
+Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
+Pros / cons:
+A) <option label> (recommended)
+  ✅ <pro — concrete, observable, ≥40 chars>
+  ❌ <con — honest, ≥40 chars>
+B) <option label>
+  ✅ <pro>
+  ❌ <con>
+Net: <one-line synthesis of what you're actually trading off>
+```
+
+D-numbering: first question in a skill invocation is `D1`; increment yourself.
+
+### Self-check before emitting
+
+Before calling AskUserQuestion, verify every item:
+
+- [ ] D<N> header present
+- [ ] ELI10 paragraph present (stakes line too)
+- [ ] Recommendation line present with concrete reason
+- [ ] Completeness scored (coverage) OR kind-note present (kind)
+- [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
+- [ ] (recommended) label on one option (even for neutral-posture)
+- [ ] Dual-scale effort labels on effort-bearing options (human / CC)
+- [ ] Net line closes the decision
+- [ ] You are calling the tool, not writing prose — unless the documented failure
+  fallback applies (then: prose with the mandatory triad — issue ELI10,
+  per-choice Completeness, Recommendation + `(recommended)` — and a "reply
+  with a letter" instruction, then STOP)
+- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
+
+For each dimension below, read the design doc's relevant sections. If you find
+an issue, present it via AskUserQuestion using the format above. Every finding
+must quote the specific sentence from the design doc that triggered it.
+
+| # | Dimension | What to check |
+|---|-----------|---------------|
+| ① | Direction | Is this a real problem or a guessed one? Is there a simpler path to the same outcome? |
+| ② | Premises | For every claim like "users need X" or "the system must Y" — is there evidence, or is it an assumption? |
+| ③ | Scope | What are we doing AND what are we NOT doing? Are the boundaries written down explicitly? |
+| ④ | Alternatives | Are the ≥2 approaches genuine alternatives, or is one a strawman listed just to meet the count? |
+| ⑤ | Consistency | Do the problem statement and the chosen approach describe the same thing? Any contradictions? |
+| ⑥ | Wording | Can every promise be verified? "Make it faster" is not verifiable. "From 2 hours to 5 minutes" is. (IEEE 29148) |
+
+### Finding format
+
+Every finding carries: **dimension name** / **exact quote from design.md** / **severity** (HIGH|MED|LOW) / **confidence** (1-10).
+
+- Confidence < 5 → suppress. Do not report.
+- Every dimension must produce at least "No findings" — silence = skipped.
+
+### Mode
+
+- **Dispatched**: collect all findings across all six dimensions. Return the
+  structured list + the dimension checklist (which dimensions were examined,
+  how many findings each) to autoplan via dialog. Do NOT write any file.
+- **Standalone**: present findings one at a time via AskUserQuestion. STOP after
+  each question and wait for the answer. When scope/alternatives are decided,
+  do not re-argue them in later dimensions. At the end, present a summary and
+  state clearly: "This is a consultation — no verdict is stamped. Run /autoplan
+  for a formal review with a pass/fail decision."
+
+---
+
+## Completion
+
+- Dispatched → findings + checklist returned to autoplan.
+- Standalone → summary presented to user. No file written.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

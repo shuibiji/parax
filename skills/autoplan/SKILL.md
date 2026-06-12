@@ -3,9 +3,9 @@ name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Reads the frozen design.md in
   the requirement folder, dispatches sub-reviews (plan-review always;
-  tech-review when code), composes ONE autoplan.md whose top-anchored
-  `Verdict:` machine line is the split gate. Pure review — it splits nothing
-  and writes no ledger; /split owns the ledger.
+  tech-review when code), synthesizes findings, and appends review conclusions
+  directly into design.md. Pure review — it splits nothing and writes no
+  ledger; /split owns the ledger.
   Use when asked to "review the plan", "autoplan", before splitting.
 allowed-tools:
   - Bash
@@ -22,7 +22,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: autoplan
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -136,69 +136,183 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Review the frozen design and produce a machine-parsable verdict. The design
-doc is generated upstream and frozen — autoplan reads it as truth, never
-rewrites it; every resolution lands in autoplan.md, which downstream reads ON
-TOP of the doc. No splitting here, no ledger writes — the verdict line is
-what /split's gate consumes.
+Review the frozen design doc and append a verdict — the review conclusion is
+written directly into design.md. No separate autoplan.md. No ledger writes.
+Sub-reviews return findings via dialog (no intermediate files). The design
+doc's original content is never edited; findings are appended below it.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Step 1 — Intake + product-type
+---
 
-The requirement folder is the unit of work: `~/.strictest-father/projects/<slug>/<req>/`.
-Read `design.md` (none → stop, prompt `/plan`). The doc is a frozen snapshot:
-source of truth, never write it.
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <req-dir>/design.md` → JSON
-`{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
-- `code=true`: dispatch tech-review as well.
-- `code=false`: plan-review only.
-`code` only decides what is dispatched here; the per-task track ruling happens
-at /split (row-level), not here.
+## Step 0 — Pre-flight (every run)
 
-## Step 2 — Dispatch sub-reviews, serially
+1. **Locate the requirement.**
+   - Called from /plan: the requirement id is handed to you.
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
+     pick a folder with design.md.
+     └─ None → stop. "No design doc to review."
 
-For plan-review (always) and tech-review (code=true):
-- Each sub-review ALWAYS writes its own file first — `plan-review.md` /
-  `tech-review.md` in the requirement folder (one pipeline for standalone and
-  dispatched runs). If a fresh file already exists on disk (standalone run
-  earlier), reuse it — never dispatch the same review twice.
-- **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
-  codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts review`
-  (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — never invoke the codex CLI directly),
-  each apply the review's rubric → you merge per-dimension
-  (agree=CONFIRMED / differ=DISAGREE / status≠ok=single-voice degrade). **Each model reviews once.
-  DISAGREE never triggers another round — it is classified once and handed to the user.**
-- Bucket each finding:
-  - touches the scope/approach backbone? → ask the user mid-flow → record the
-    resolution in autoplan.md, else record a concern.
-  - else unambiguous → record the adjustment (before→after for veto) in autoplan.md.
-  - else reasonable-people-differ → taste: hold with a recommendation for the final gate.
-- User-Challenge (both voices say the user's direction should change) → ask mid-flow.
+2. **Gate the design doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+   - exit 0 → proceed.
+   - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-## Step 3 — Compose autoplan.md (the verdict artifact)
+3. **Read the rules.** Read CLAUDE.md.
 
-Write `autoplan.md` in the requirement folder. Downstream reads ONLY this file
-(the two sub-review files are archives for audit, not fallback data sources).
-Required structure:
-- header line `Inputs: plan-review.md + tech-review.md | <date>`
-- the machine line, top-anchored, exactly one:
-  `Verdict: PASS` | `Verdict: PASS_WITH_CONCERNS` | `Verdict: FAIL`
-  (the /split gate parses this line — prose never substitutes for it)
-- `## Premise Gate` — the design's Premises challenged/confirmed count
-- `## Concerns` — merged findings with severity + resolutions
-- `## Split Record` — leave the heading in place; /split backfills the
-  `Full-Verify: <cmd>` machine line and its split/re-split records here. Optionally
-  include a Split Draft (advice — the authority to cut tasks lives at /split).
+4. **Read the design doc** in full.
 
-## Step 4 — Final approval gate
+5. **Load prior learnings.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> autoplan`
 
-Present to the user: (a) taste decisions with recommendations; (b) the
-adjustment list for per-row veto. User may accept / override / re-run affected
-sub-reviews (one global cap of 3 cycles; at the cap with blockers left, hand to user).
+---
 
-After the user approves, finalize the Verdict line to the agreed value.
-- PASS / PASS_WITH_CONCERNS → exit: "Run /split to give birth to the task ledger."
-- FAIL → exit: back to /plan (supersede if the direction itself fell).
+## Step 1 — Track routing (script decisions, not LLM guesses)
+
+1. **Code or not?**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts design.md` → `{code: true|false}`
+   - `code=true` → dispatch plan-review AND tech-review.
+   - `code=false` → dispatch plan-review only.
+
+2. **Dual-voice probe.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts probe` → JSON
+   - Available → each reviewer runs twice (Claude + Codex voice).
+   - Unavailable → single-voice. Degradation does NOT block the review.
+
+---
+
+## Step 2 — Dispatch reviewers (Agent tool, parallel)
+
+For each reviewer to dispatch, use the Agent tool. Reviewers run in parallel —
+they do not depend on each other.
+
+**Claude voice:**
+
+- Agent: "You are /plan-review. Review the design doc at `<design.md path>`.
+  Follow the six-dimension checklist in your skill file. Return all findings
+  as a structured list: {dimension, design doc quote, severity, confidence,
+  suggestion}. Also return the dimension checklist showing every dimension
+  was examined. Do NOT write any file."
+
+- Agent (only if code=true): "You are /tech-review. Review the design doc at
+  `<design.md path>`. Follow the six-dimension checklist in your skill file.
+  Return all findings + the three mandatory outputs (NOT in scope, What already
+  exists, Split suggestions draft). Do NOT write any file."
+
+**Codex voice** (only if probe returned available):
+
+- Same prompts, routed through `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts consult`
+  (prompt on stdin → JSON {status, agent_text, …}).
+
+**Exception handling:**
+
+- Reviewer crash or timeout → retry once. Still failing → mark that
+  voice as unavailable, proceed with the remaining voice(s).
+- Both voices for a reviewer fail → that reviewer's findings are empty,
+  marked "reviewer unavailable." The review continues with what remains.
+  A partial review is better than a blocked pipeline.
+
+---
+
+## Step 3 — Synthesize (LLM judgment + user decides every disagreement)
+
+You now have one or two sets of structured findings per reviewer.
+
+### 3.1 Dimension-by-dimension comparison
+
+For each dimension from each reviewer, compare the two voices:
+
+- **Same conclusion** → CONFIRMED. Merge into one entry, mark "both voices agree."
+- **Different conclusions** → DISAGREE. Present to the user via AskUserQuestion:
+  "Claude says X. Codex says Y. You decide." Wait for the answer before moving on.
+- **One voice only** → mark as single-voice finding.
+
+### 3.2 Premise gate (hard rule)
+
+Count the design doc's premises that were confirmed during plan-review:
+- ≥1 confirmed → gate passes.
+- 0 confirmed → Verdict is forced to FAIL. This is not a judgment call —
+  a design with zero confirmed premises cannot proceed.
+
+### 3.3 Compose the review conclusion
+
+Append the following sections to design.md (use Edit — append at end of file):
+
+```markdown
+---
+
+## Review (autoplan, {date})
+
+### Verdict
+
+{PASS | PASS_WITH_CONCERNS | FAIL}
+
+### Premise Gate
+
+- ✅ confirmed: {N}
+- ⚠️ revised: {N}
+- ❌ rejected: {N}
+
+### Concerns
+
+{For each finding: dimension | design doc quote | severity | resolution | voice source}
+
+### NOT in scope
+
+{From tech-review, or "none" if code=false}
+
+### What already exists
+
+{From tech-review, or "none" if code=false}
+
+### Split Record
+
+{Leave empty. /split backfills Full-Verify and split/re-split records here.}
+```
+
+---
+
+## Step 4 — Pre-gate checklist (confirm before asking the user)
+
+Before presenting the final gate, verify every item. Missing items → go
+back and produce them. Max 2 retries.
+
+- [ ] plan-review returned findings (or was unavailable, noted above)
+- [ ] tech-review returned findings (or code=false, skipped with note)
+- [ ] Every dimension from every reviewer has a result
+- [ ] Premise gate counts are recorded
+- [ ] Review conclusion appended to design.md
+- [ ] NOT in scope section present (or "none" if code=false)
+- [ ] What already exists section present (or "none" if code=false)
+- [ ] Outside voice ran (Claude, Codex if available — or noted unavailable)
+
+---
+
+## Step 5 — Final approval gate (user decides)
+
+Present the summary to the user via AskUserQuestion:
+
+- Verdict recommendation: PASS / PASS_WITH_CONCERNS / FAIL
+- Number of HIGH / MEDIUM / LOW findings
+- Any disagreements between voices that the user resolved
+- Premise gate status
+
+Options:
+- **A) Approve** — the verdict is final. design.md now carries the review.
+- **B) Approve with changes** — user specifies what to change, you update the
+  Concerns section and re-present the gate.
+- **C) Revise the design** — back to /plan. Use the supersede route to create
+  a new design doc that addresses the issues found here.
+- **D) Reject** — the design is fundamentally unsound. Scrap it and start over
+  in /plan.
+
+---
+
+## Exit
+
+- PASS / PASS_WITH_CONCERNS → "Run /split to create the task ledger."
+  /split's entry gate parses the Verdict from design.md.
+- FAIL → "Back to /plan. Use supersede to replace this design with a revised one."
+- User selected C (revise) or D (reject) → same as FAIL: back to /plan.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
