@@ -304,62 +304,14 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - Do not repeat questions the user already answered.
 - Do not ask more than 5 dynamic questions (from domain checklist search).
 
-### feature
+### Load the questions for the detected type (on demand)
 
-Q1: Is this requirement real or do you just think it should exist?
-  🟢 Pass: can name the source (issue/user feedback/data) — "Operations reported
-    manual export takes 2 hours daily"
-  🔴 Red flag: "Feels like we should have it" / "Other products have it" / "Might need it someday"
-  Example:
-    BAD: "OK, let me plan that" → starts immediately
-    GOOD: "Who asked for this? How do they work around it now?"
-
-Q2: What happens if we don't do this?
-  🟢 Pass: can name specific cost (time/money/complaints/outages)
-  🔴 Red flag: "Nothing really, just want to improve it"
-  Example:
-    BAD: "It works without it, just want to complete the feature set"
-    GOOD: "Every 'improvement' costs someone code, test, and debug cycles.
-      Whose specific action does this save?"
-
-### change
-
-Q1: Who asked for this change? When? Is the original context still valid?
-  🟢 Pass: can name source + date — "Product decided 6 months ago, rule changed
-    from A to B, issue #123"
-  🔴 Red flag: "I think it should work differently" (no source = may not be true)
-  Example:
-    BAD: "OK, let's see how to change it"
-    GOOD: "A requirement from 6 months ago — is the business still the same?
-      If the business changed, the old requirement should be discarded, not changed."
-
-Q2: Who is affected? (Downstream blast radius)
-  🟢 Pass: list all callers from codegraph, confirm each can tolerate the change
-  🔴 Red flag: "Should only affect the order module" (didn't check, guessing)
-  Example:
-    BAD: "Just a field rename, won't affect externals"
-    GOOD: "Let me check who reads this field... Frontend A, Report B, External API C,
-      Notification D. All four must change. Can you test all four?"
-
-### refactor
-
-Q1: What forces you to change this?
-  🟢 Pass: specific incident — "Last time I added a field, 17 files changed,
-    3 days, staging exploded once"
-  🔴 Red flag: "Code is terrible" / "Doesn't follow best practices" / "Bad architecture"
-  Example:
-    BAD: "OK, let me see how to refactor" → no evidence asked
-    GOOD: "Where exactly does it hurt? Last time this caused overtime or an outage?
-      If it's just 'ugly to look at', not refactoring might be the better choice."
-
-Q2: What must absolutely NOT change?
-  🟢 Pass: lists external contracts + codegraph callers, confirms each:
-    "Can this method signature change? Can this return type change?"
-  🔴 Red flag: "Internal changes, won't affect externals" (almost certainly false)
-  Example:
-    BAD: "Refactoring won't affect anything outside"
-    GOOD: "OrderService is called by 4 modules. Are all 4 maintained by you?
-      If not, those interfaces cannot change. Agreed?"
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-questions.ts <feature|change|refactor>`
+(type from Step 1.5). It prints this type's two Step 2 questions (with 🟢/🔴
+criteria and BAD/GOOD demonstrations) AND the Step 3.1 fixed-dimension table —
+content is loaded only for the one type in play, never all three. Ask the two
+questions per the rules above; keep the dimension table for Step 3.1.
+Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not the script's.
 
 ### Common Exit
 
@@ -380,41 +332,10 @@ Scope-split judgment is NOT plan's job anymore — the granularity ruler lives a
 
 ### 3.1 Fixed Dimensions
 
-## Plan Dimensions
-
-LLM must cover all dimensions for the detected type. These are NOT questions to
-recite in order — they are gaps to fill conversationally.
-
-### feature
-
-| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "it is only useful once ALL of it is done" |
-| F4 | Evidence basis — documented source? prior art? or pure inference? | "should work" / "it is popular" |
-
-### change
-
-| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "just test it after the change" |
-| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "must change it, no other way" |
-
-### refactor
-
-| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "refactor the whole project at once" |
-| R4 | Verification — test suite coverage? manual regression checklist? | "equivalent transformation, cannot break" |
-
-### Wedge follow-through (F3 / R3)
-
-Counter ready when the user resists: "if the small version has no value, the value is not thought through — it does not mean it must be big."
-- User narrows → scope locks to the wedge. The cut-off part has NO record
-  mechanism — say so plainly: it stays in your head; run /plan again when its
-  time comes. Do not pretend it is tracked.
-- User insists on full scope → fine, scope = everything; digestion happens at
-  /split (groups + tasks), not by silently shrinking the plan.
-
+Cover every dimension in the table that `sf-plan-questions.ts` printed at Step 2
+(F3/F4 for feature, C3/C4 for change, R3/R4 for refactor — including the wedge
+follow-through where present). These are NOT questions to recite in order —
+they are gaps to fill conversationally.
 
 ### 3.2 Dynamic Dimensions
 

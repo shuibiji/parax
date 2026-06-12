@@ -16,7 +16,6 @@ import { genSearchBeforeBuilding } from "./resolvers/common/gen-search-before-bu
 import { genCodeInvestigation } from "./resolvers/common/gen-code-investigation.ts";
 // plan 专属:
 import { genQuestionFormat } from "./resolvers/plan/gen-question-format.ts";
-import { genFixedDimensions } from "./resolvers/plan/gen-fixed-dimensions.ts";
 import { genDynamicDimensions } from "./resolvers/plan/gen-dynamic-dimensions.ts";
 import { genDocSections } from "./resolvers/plan/gen-doc-sections.ts";
 
@@ -60,7 +59,6 @@ const BODY: Record<string, string> = {
   // ── plan 专属 generate(来自 resolvers/) ──────────
   "{{CODE_INVESTIGATION}}": genCodeInvestigation(),
   "{{QUESTION_FORMAT}}": genQuestionFormat(),
-  "{{FIXED_DIMENSIONS}}": genFixedDimensions(),
   "{{DYNAMIC_DIMENSIONS}}": genDynamicDimensions(),
   "{{DOC_SECTIONS}}": genDocSections(),
 };

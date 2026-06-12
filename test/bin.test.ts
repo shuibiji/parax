@@ -77,6 +77,19 @@ describe("bin/sf-artifact-name (需求号生成 + 建夹)", () => {
 // (sf-phase-gate 的 CLI golden 已随台账化迁至 test/gate-json.test.ts,此处只留纯函数。)
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────
+describe("bin/sf-plan-questions (按需加载)", () => {
+  test("合法 type → 打印该 type 的两问 + 维度表", async () => {
+    const { code, out } = await run("sf-plan-questions.ts", ["refactor"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Step 2 questions (refactor)");
+    expect(out).toContain("R3");
+    expect(out).not.toContain("F3"); // 只载当前 type,不混入别家维度
+  });
+  test("非法 type → exit 1", async () => {
+    expect((await run("sf-plan-questions.ts", ["bogus"])).code).toBe(1);
+  });
+});
+
 describe("bin/sf-code-detect (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-code-detect-"));
   const codeDoc = join(dir, "code.md");
