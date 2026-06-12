@@ -50,50 +50,61 @@ empty folder — zero traces. `design.md` never exists in a broken state.
 
 ---
 
-## Step 0 — Pre-check + Routing (read-only; this step also shows people out)
+## Step 0 — Pre-flight (every run)
 
-1. Read CLAUDE.md (project rules).
+1. **Locate the project.** The slug is resolved by preamble — use it directly.
 
-2. Load Prior Learnings:
+2. **Gate check.** Skipped — plan creates the design doc. There is nothing to validate yet.
+
+3. **Read the rules.** Read CLAUDE.md (project rules).
+
+4. **Read the input.** The user's stated ask lives in the conversation —
+   Step 0 reads it but never consumes it, Step 1 picks it up verbatim.
+   The codebase is scanned in Step 1 via /codegraph.
+
+5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
-3. Scan requirement folders (dashboard = data in the ledger, view computed on
-   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
-   JSON per requirement:
-   └─ `in-progress` (n/N done, status distribution, lastUpdated)
-   └─ `planned-not-split` — has design.md but no tasks.jsonl (stuck before /split)
-   └─ `closed` — all rows done/close (archive, ignore)
-   Corrupt lines surface as WARN counts, never silently dropped.
+### Scan requirement folders
 
-4. Route (entry-aware; the ask the user arrived with lives in the conversation —
-   Step 0 never consumes or overwrites it, Step 1 picks it up verbatim):
-   └─ No unfinished folders → straight to Step 1 with the stated ask.
-   └─ Unfinished folders exist, user ARRIVED WITH a requirement (typed ask or
-      routing trigger — the common case):
-      first compare the stated ask against each unfinished folder (folder TYPE +
-      design.md Problem & Direction). Then:
-      · Same work as an unfinished folder → this is a RESUME wearing new-plan
-        clothes. Recommend A: point to the right phase and **EXIT plan**.
-        Phase probe (script, not file-reading): rows open with `todo` in the
-        status JSON's byStatus → /scenarios (it skips non-code tasks itself),
-        no `todo` left → /implement;
-        `planned-not-split` → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
-        exit 0 → /split (verdict已在), exit 1 → /autoplan (评审未收尾) —
-        resuming never re-runs plan; the design existed before the rows did.
-        Say explicitly: choosing A abandons this session's stated ask as a new plan.
-      · Different work → the list is a ONE-LINE reminder, not a blocking question
-        (format: "unfinished: <req-id> in progress <done>/<total> | <req-id>
-        planned-not-split" — fill from the status JSON, never echo literals).
-        Default to B —
-        proceed to Step 1 with the stated ask, old folders untouched. Offer C
-        only if the user says this ask REPLACES an old one → remember the old
-        requirement id; Step 6.3 closes the old ledger.
-   └─ Invoked BARE (no requirement stated) → the three-way question IS the
-      opening: **A Continue one** (route as above and exit) / **B Start new**
-      (then ask what to build) / **C Supersede an old one**.
-   Only check ONCE at Step 0. Do not force.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
+JSON per requirement:
+└─ `in-progress` (n/N done, status distribution, lastUpdated)
+└─ `planned-not-split` — has design.md but no tasks.jsonl (stuck before /split)
+└─ `closed` — all rows done/close (archive, ignore)
+Corrupt lines surface as WARN counts, never silently dropped.
+
+### Route
+
+(entry-aware; the ask the user arrived with lives in the conversation):
+└─ No unfinished folders → straight to Step 1 with the stated ask.
+└─ Unfinished folders exist, user ARRIVED WITH a requirement (typed ask or
+   routing trigger — the common case):
+   first compare the stated ask against each unfinished folder (folder TYPE +
+   design.md Problem & Direction). Then:
+   · Same work as an unfinished folder → this is a RESUME wearing new-plan
+     clothes. Recommend A: point to the right phase and **EXIT plan**.
+     Phase probe (script, not file-reading): rows open with `todo` in the
+     status JSON's byStatus → /scenarios (it skips non-code tasks itself),
+     no `todo` left → /implement;
+     `planned-not-split` → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
+     exit 0 → /split (verdict已在), exit 1 → /autoplan (评审未收尾) —
+     resuming never re-runs plan; the design existed before the rows did.
+     Say explicitly: choosing A abandons this session's stated ask as a new plan.
+   · Different work → the list is a ONE-LINE reminder, not a blocking question
+     (format: "unfinished: <req-id> in progress <done>/<total> | <req-id>
+     planned-not-split" — fill from the status JSON, never echo literals).
+     Default to B —
+     proceed to Step 1 with the stated ask, old folders untouched. Offer C
+     only if the user says this ask REPLACES an old one → remember the old
+     requirement id; Step 6.3 closes the old ledger.
+└─ Invoked BARE (no requirement stated) → the three-way question IS the
+   opening: **A Continue one** (route as above and exit) / **B Start new**
+   (then ask what to build) / **C Supersede an old one**.
+   Use AUQ format (see above) for this question.
+Only check ONCE at Step 0. Do not force.
 
 ---
 
@@ -165,7 +176,8 @@ authority is autoplan's code-detect signal plus /split's per-row ruling.
 
 ## Step 2 — Challenge the Premise
 
-Stop the impulse. One question at a time. Wait for answer.
+**Use the AUQ format (see AskUserQuestion Format above) for every question.**
+One question at a time. Wait for answer.
 Can't answer → 🟡 label "unverified premise", do NOT block. Write into Open Questions.
 
 {{QUESTION_FORMAT}}
@@ -209,6 +221,8 @@ they are gaps to fill conversationally.
 
 ### 3.3 Interaction Modes
 
+Use AUQ format for every question.
+
 - User vague → push for specificity. "You said X — is it A or B? Any data?"
 - User doesn't know → give 2-3 options, take a stance.
   Each: fits scenario / doesn't fit / which one recommended + why.
@@ -239,8 +253,8 @@ B5. User picks one (direction choice — implementation alternatives per task li
 
 ## Step 5 — User Sovereignty
 
-5.1 Restate understanding: problem / direction / smallest verifiable unit / risks /
-    chosen approach / what is out of scope.
+5.1 Use AUQ format. Restate understanding: problem / direction / smallest
+    verifiable unit / risks / chosen approach / what is out of scope.
     "Correct? How will you know it's done right? What can't I touch? What dependencies
     aren't ready yet?"
 
