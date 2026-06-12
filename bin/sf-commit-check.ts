@@ -12,7 +12,7 @@ import { tasksPath } from "../lib/paths.ts";
 import { readText, expandTilde, readFileOrExit } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { withinScope } from "./sf-merge-gate.ts";
-import type { PlanTask } from "../lib/plan-tasks.ts";
+import type { PlanTask } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {

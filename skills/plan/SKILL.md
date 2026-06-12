@@ -127,7 +127,7 @@ empty folder — zero traces. `design.md` never exists in a broken state.
    [key] (conf N, date)".
 
 3. Scan requirement folders (dashboard = data in the ledger, view computed on
-   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts status <slug>` →
+   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
    JSON per requirement:
    └─ `in-progress` (n/N done, status distribution, lastUpdated)
    └─ `planned-not-split` — has design.md but no tasks.jsonl (stuck before /split)
@@ -442,7 +442,7 @@ requirement id>` (the validator rejects any other header key).
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/case-review/implement) |
+| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/scenarios/implement) |
 | 2 | Existing Architecture | Step 1.6 deep read (refactor/change only; feature omits) | LLM (tech-review) |
 | 3 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 required) |
 | 4 | Constraints | Step 3+5, prose constraints (no numbering scheme) | LLM (implement/review) |
@@ -452,7 +452,7 @@ requirement id>` (the validator rejects any other header key).
 | 8 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
 
 Acceptance criteria are NOT a doc section: per-task scenarios produced by
-case-review ARE the acceptance standard. Hard-consumed section: Premises. The
+scenarios ARE the acceptance standard. Hard-consumed section: Premises. The
 rest are prose for LLM and human readers.
 
 ### Write Rules (draft-first, freeze on mv)
@@ -485,9 +485,9 @@ not by eye):
 ### 6.3 Supersede branch (route C only)
 
 - Old folder has tasks.jsonl → batch-close its unfinished rows, noting the heir:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
   (loop over rows not done/close; done/closed rows stay untouched).
-  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <oldReq>`
+  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts validate <slug> <oldReq>`
 - Old folder has only design.md (stuck before split) → no ledger to close;
   the supersedes header is the whole pointer.
 

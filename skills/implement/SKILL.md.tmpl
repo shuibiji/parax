@@ -41,7 +41,7 @@ qualify). Group = branch unit:
 1. `git checkout -b <branch>` (e.g. `refactor-<group>`; later groups branch
    from the freshest main — main drift is digested by the latecomer).
 2. Stamp the branch on every row of the group:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-branch <slug> <req> <group> <branch>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-branch <slug> <req> <group> <branch>`
 
 ## Step 2 — Per task: gate → claim → build → commit
 
@@ -51,7 +51,7 @@ Loop tasks of the group in deps order. Per task `<id>`:
    (exit 0 = PASS; exit 1 = FAIL, show the printed prompt — code track needs the
    scenarios stamp + scenarios/{Tnnn}.md on disk, non-code needs the autoplan
    verdict; exit 2 = ledger unreadable, fix that first).
-2. **Claim**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> implement`
+2. **Claim**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> implement`
    — the CLI refuses if the worktree is dirty (previous task's work must be
    committed first; two tasks' changes never blur together).
 3. **Build**:

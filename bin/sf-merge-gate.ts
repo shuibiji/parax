@@ -12,7 +12,7 @@ import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseFullVerify } from "../lib/machine-lines.ts";
 import { diffNameOnly } from "../lib/git-diff.ts";
-import type { PlanTask } from "../lib/plan-tasks.ts";
+import type { PlanTask } from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {

@@ -27,7 +27,7 @@ metadata:
 
 Turn the reviewed design into a flat task ledger. The design doc is generated,
 not consumed downstream — task rows are what execute. This skill is the only
-writer that creates tasks.jsonl; everything after (case-review / implement /
+writer that creates tasks.jsonl; everything after (scenarios / implement /
 review / merge gates) consumes rows, not prose.
 
 {{ASK_USER_FORMAT}}
@@ -65,7 +65,7 @@ Every task row must satisfy ALL of:
 - self-contained `why` (one line of reason + red lines; a stranger could pick it up)
 
 Group tasks into `group` keys (ASCII-dash): one group = one branch = one
-case-review batch = one merge unit. Order groups by dependency; tasks within a
+scenarios batch = one merge unit. Order groups by dependency; tasks within a
 group get `deps` on prior task ids only (same ledger, no cycles — the CLI
 rejects violations).
 
@@ -93,10 +93,10 @@ is too big — split the REQUIREMENT (run /plan again per slice), not more tasks
 
 Append one row per task, in dependency order (the write path validates the
 whole ledger before each write — bad rows never land):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> <req> '{"id":"T001","task_name":"<what>","task_type":"<feature|change|refactor>","track":"code","group":"<group>","branch":null,"dt":"<YYYYMMDD-HHMMSS>","updated":"<YYYYMMDD-HHMMSS>","deps":[],"files":["<path>"],"verify":["<detected cmd>"],"why":"<reason + red line>","status":"todo","note":null}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts add <slug> <req> '{"id":"T001","task_name":"<what>","task_type":"<feature|change|refactor>","track":"code","group":"<group>","branch":null,"dt":"<YYYYMMDD-HHMMSS>","updated":"<YYYYMMDD-HHMMSS>","deps":[],"files":["<path>"],"verify":["<detected cmd>"],"why":"<reason + red line>","status":"todo","note":null}'`
 
 Then validate the whole ledger (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <req>` (exit 1 → fix before continuing).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts validate <slug> <req>` (exit 1 → fix before continuing).
 
 Record the split in autoplan.md `## Split Record`: when, how many rows/groups,
 validate passed.
@@ -108,9 +108,9 @@ validate passed.
 Rules, enforced by the CLI where a script can:
 - `done` rows are never touched (history is history)
 - in-flight rows (implement/review) finish or collect first — never orphan work
-- cancelled rows: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> close "<why>"` —
+- cancelled rows: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> close "<why>"` —
   the CLI refuses while live rows still list it in `deps`; fix those first via
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-deps <slug> <req> <id> '["T00x"]'`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-deps <slug> <req> <id> '["T00x"]'`
 - new tasks continue the numbering — ids are never reused
 - append one line to autoplan.md `## Split Record`: when / why / groups touched / rows closed
 
@@ -118,7 +118,7 @@ Rules, enforced by the CLI where a script can:
 
 ## Exit
 
-Code-track groups → /case-review per group (scenarios per task).
+Code-track groups → /scenarios per group (scenarios per task).
 Non-code tasks skip scenarios → /implement directly.
 
 {{CAPTURE_LEARNINGS}}

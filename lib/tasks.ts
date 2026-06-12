@@ -1,7 +1,7 @@
-// plan-tasks.ts — 需求夹台账(tasks.jsonl)的行 schema + 纯校验/转换逻辑。
+// tasks.ts — 需求夹台账(tasks.jsonl)的行 schema + 纯校验/转换逻辑。
 // 一行 = 一个任务(split 拆出,split 是台账唯一出生地);一需求夹一本账;
 // 全行 done/close = 本需求结案(唯一事实源,无另外的墓碑文件)。
-// 被主流程 skill 共享读写,逻辑落 lib;CLI 在 bin/sf-plan-tasks.ts。
+// 被主流程 skill 共享读写,逻辑落 lib;CLI 在 bin/sf-tasks.ts。
 
 /** 进度单调档(顺序即推进方向)。close 不在此列:它是终态,任意档可转入。
  *  non-code 任务跳过 scenarios 档(todo 直接转 implement,canTransition 天然允许跳档)。 */

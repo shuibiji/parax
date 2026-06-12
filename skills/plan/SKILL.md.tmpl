@@ -57,7 +57,7 @@ empty folder — zero traces. `design.md` never exists in a broken state.
    [key] (conf N, date)".
 
 3. Scan requirement folders (dashboard = data in the ledger, view computed on
-   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts status <slug>` →
+   demand): `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
    JSON per requirement:
    └─ `in-progress` (n/N done, status distribution, lastUpdated)
    └─ `planned-not-split` — has design.md but no tasks.jsonl (stuck before /split)
@@ -270,9 +270,9 @@ not by eye):
 ### 6.3 Supersede branch (route C only)
 
 - Old folder has tasks.jsonl → batch-close its unfinished rows, noting the heir:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <oldReq> <id> close "superseded by <newReq>"`
   (loop over rows not done/close; done/closed rows stay untouched).
-  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <oldReq>`
+  Then verify: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts validate <slug> <oldReq>`
 - Old folder has only design.md (stuck before split) → no ledger to close;
   the supersedes header is the whole pointer.
 

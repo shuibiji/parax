@@ -13,7 +13,7 @@ requirement id>\` (the validator rejects any other header key).
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/case-review/implement) |
+| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/scenarios/implement) |
 | 2 | Existing Architecture | Step 1.6 deep read (refactor/change only; feature omits) | LLM (tech-review) |
 | 3 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 required) |
 | 4 | Constraints | Step 3+5, prose constraints (no numbering scheme) | LLM (implement/review) |
@@ -23,7 +23,7 @@ requirement id>\` (the validator rejects any other header key).
 | 8 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
 
 Acceptance criteria are NOT a doc section: per-task scenarios produced by
-case-review ARE the acceptance standard. Hard-consumed section: Premises. The
+scenarios ARE the acceptance standard. Hard-consumed section: Premises. The
 rest are prose for LLM and human readers.
 
 ### Write Rules (draft-first, freeze on mv)

@@ -44,7 +44,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ## Step 1 — Mode split + gate
 
-Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>`.
+Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>`.
 - Row exists → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <req> <id>`
   (exit 0 = implement claimed, there is work to review; exit 1 = FAIL, prompt
   /implement; exit 2 = ledger unreadable).
@@ -98,13 +98,13 @@ Write `reviews/{Tnnn}.md` in the requirement folder:
 - `## Scenario Line` (per scenario: realized-by which test) · `## Diff Check` · `## Findings`
 
 Then advance the row:
-- APPROVE → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> review`
-  then `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> done`
+- APPROVE → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review`
+  then `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> done`
   (the CLI verifies: APPROVE line + a `[<req>-<id>]` commit in git log + clean worktree).
 - BLOCKED → leave status at review; fix via /implement, then re-review
   **overwrites this same file** (latest verdict is the only valid one) and the
   first round's blocker gets one line in the row's note:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> review "first round BLOCKED: <gist>, fixed"`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review "first round BLOCKED: <gist>, fixed"`
 
 All rows of the group done → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-merge-gate.ts <slug> <req> <group>` → merge.
 All rows of the ledger done/close → the requirement is closed (the ledger IS the tombstone).

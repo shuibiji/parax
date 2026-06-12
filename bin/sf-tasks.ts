@@ -1,4 +1,4 @@
-// sf-plan-tasks.ts — 需求夹台账 tasks.jsonl 的读写/校验 CLI。
+// sf-tasks.ts — 需求夹台账 tasks.jsonl 的读写/校验 CLI。
 // 定位参数 = slug + 需求号(一项目多本账,slug 不再唯一定位;需求号即夹名,供提交闸拼 [需求号-Tnnn])。
 // 用法:
 //   add <slug> <req> <json>                    新增一个任务行(整账校验通过才写)
@@ -21,11 +21,11 @@ import { worktreeClean, hasCommitWithToken } from "../lib/git-diff.ts";
 import {
   validatePlanTask, validatePlanTasks, canTransition, isValidStatus, closeBlockers, nowStamp,
   TRACK_VALUES, type PlanTask, type PlanStatus, type Track,
-} from "../lib/plan-tasks.ts";
+} from "../lib/tasks.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string, code: number): never {
-  process.stderr.write(`sf-plan-tasks: ${msg}\n`);
+  process.stderr.write(`sf-tasks: ${msg}\n`);
   process.exit(code);
 }
 

@@ -1,6 +1,6 @@
 // machine-lines.ts — md 产物里被脚本消费的固定格式机器行的解析。
 // 通则:凡是 md 内被脚本读的字节必须有固定格式契约,散文不进判据。
-// 消费方:sf-phase-gate(autoplan Verdict)、sf-plan-tasks done 闸(review Verdict)、
+// 消费方:sf-phase-gate(autoplan Verdict)、sf-tasks done 闸(review Verdict)、
 // sf-merge-gate(Full-Verify 全量回归命令)。
 
 /** autoplan.md 的评审判决行:顶格 `Verdict: PASS|PASS_WITH_CONCERNS|FAIL`。 */

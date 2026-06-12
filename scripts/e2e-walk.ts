@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// e2e-walk.ts — 端到端管线走查(dev 工具):玩具需求把 plan→autoplan→split→case-review→
+// e2e-walk.ts — 端到端管线走查(dev 工具):玩具需求把 plan→autoplan→split→scenarios→
 // implement→review→组合并 整条链在真实文件系统 + 真实 git 仓上走一遍,每个检查点断言化。
 // 三个岔路也走:supersede / 重拆(close+残引) / BLOCKED 重审。
 // 消费方契约:全部断言过 → exit 0;任一断言挂 → 立即 exit 1 并指名检查点。
@@ -86,7 +86,7 @@ function main(): void {
     dt: "20260612-100100", updated: "20260612-100100", deps,
     files: [`src/${id}.txt`], verify: ["true"], why: "toy", status: "todo", note: null,
   });
-  const pt = bin("sf-plan-tasks.ts");
+  const pt = bin("sf-tasks.ts");
   check("split: add T001", run([pt, "add", SLUG, REQ, t("T001", "g1", [], "code")]).code === 0);
   check("split: add T002", run([pt, "add", SLUG, REQ, t("T002", "g1", ["T001"], "code")]).code === 0);
   check("split: add T003 (non-code, dep T002)", run([pt, "add", SLUG, REQ, t("T003", "g2", ["T002"], "non-code")]).code === 0);
@@ -95,8 +95,8 @@ function main(): void {
     run([pt, "add", SLUG, REQ, t("T004", "g2", ["T099"], "code")]).code !== 0);
   check("split: validate green", run([pt, "validate", SLUG, REQ]).code === 0);
 
-  // ── case-review:门禁 + 场景文件 + 校验器 ──
-  check("case-review gate open (autoplan PASS)", run([bin("sf-phase-gate.ts"), "case-review", SLUG, REQ, "T001"]).code === 0);
+  // ── scenarios:门禁 + 场景文件 + 校验器 ──
+  check("scenarios gate open (autoplan PASS)", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ, "T001"]).code === 0);
   mkdirSync(join(reqDir(REQ), "scenarios"), { recursive: true });
   writeFileSync(join(reqDir(REQ), "scenarios", "T001.md"),
     "# T001: task T001\n\n### S1 behaves\nGiven a\nWhen b\nThen c\n");

@@ -11,7 +11,7 @@ export type GateVerdict = (typeof GATE_VERDICTS)[number];
 // ───────────────────────────────────────────────────────────────────────
 
 /** 冻结 design doc 的全部合法段名,全部由 plan 一次产出(文档落盘即定格,无下游回填段)。
- *  目标融入 Problem & Direction 叙述;验收标准 = case-review 产出的场景,不在本文档。 */
+ *  目标融入 Problem & Direction 叙述;验收标准 = scenarios 产出的场景,不在本文档。 */
 export const SECTION_SET: ReadonlySet<string> = new Set([
   "## Problem & Direction",
   "## Existing Architecture",

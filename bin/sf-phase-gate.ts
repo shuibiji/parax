@@ -1,6 +1,6 @@
 // sf-phase-gate.ts — 流水线某阶段的前置门禁:读需求夹台账 + 产物 → 判 PASS/FAIL → 退出码。
 // 用法:bun sf-phase-gate.ts <phase> <slug> <req> [task-id] [--code] [--json]
-//      phase ∈ split|case-review|implement|review;req = 需求号(夹名)。
+//      phase ∈ split|scenarios|implement|review;req = 需求号(夹名)。
 //      split 是需求级门禁(只看 autoplan 判决,不需要 task-id,台账可以还不存在);其余按任务行判。
 // 退出码契约:0 = PASS;1 = FAIL;2 = 台账读不了/坏行/任务不存在。
 // 输出双通道:
@@ -16,7 +16,7 @@ import { tasksPath, requirementDir } from "../lib/paths.ts";
 import { readText, expandTilde } from "../lib/store.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
-import { statusRank, deriveCode, type PlanTask } from "../lib/plan-tasks.ts";
+import { statusRank, deriveCode, type PlanTask } from "../lib/tasks.ts";
 
 /** 门禁判定所需的环境(注入,便于测试 + 由 main 传入真实 fs)。 */
 export interface GateEnv {
@@ -53,7 +53,7 @@ function autoplanOk(v: string | null): boolean {
 /**
  * 门禁判据的唯一入口(纯逻辑,fs 注入):在台账行集合上判某任务的 phase 门禁。
  * 退出码路径和 --json 路径都经此,二者判决永远同源。
- * - case-review:autoplan 判决放行 + 行未裁撤(场景生成的前置 = 评审收尾)。
+ * - scenarios:autoplan 判决放行 + 行未裁撤(场景生成的前置 = 评审收尾)。
  * - implement:code 轨 = scenarios 档已盖 + scenarios/{Tnnn}.md 在场(复式:宣称+物证);
  *             non-code 轨 = 跳过场景档,autoplan 判决放行即可。
  * - review:implement 档已盖(实现开工后才有东西可审)。
@@ -79,7 +79,7 @@ export function resolveGate(
     return fail(`task "${id}" is closed`, "task is closed — nothing to work on");
   }
   switch (phase) {
-    case "case-review": {
+    case "scenarios": {
       if (!autoplanOk(env.autoplanVerdict)) {
         return fail(`autoplan verdict is ${env.autoplanVerdict ?? "missing"}`, "review has not passed — run /autoplan first");
       }
@@ -93,10 +93,10 @@ export function resolveGate(
         return pass;
       }
       if (statusRank(row.status) < statusRank("scenarios")) {
-        return fail(`status "${row.status}" below required "scenarios"`, "scenarios stage missing — run /case-review first");
+        return fail(`status "${row.status}" below required "scenarios"`, "scenarios stage missing — run /scenarios first");
       }
       if (!env.scenarioExists(id)) {
-        return fail(`scenario file scenarios/${id}.md not found`, "scenario file missing — run /case-review first");
+        return fail(`scenario file scenarios/${id}.md not found`, "scenario file missing — run /scenarios first");
       }
       return pass;
     }
@@ -107,7 +107,7 @@ export function resolveGate(
       return pass;
     }
     default:
-      throw new RangeError(`unknown phase "${phase}" (case-review|implement|review)`);
+      throw new RangeError(`unknown phase "${phase}" (scenarios|implement|review)`);
   }
 }
 

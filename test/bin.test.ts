@@ -134,7 +134,7 @@ describe("bin/sf-routing-block (SC-12)", () => {
     expect(code).toBe(0);
     expect(out).toContain("## Skill routing");
     expect(out).toContain("/strictest-father:plan");
-    expect(out).toContain("/strictest-father:case-review");
+    expect(out).toContain("/strictest-father:scenarios");
   });
 });
 

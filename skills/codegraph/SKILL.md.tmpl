@@ -53,13 +53,13 @@ Applies by type (depth varies, not presence):
     plan Step 2 — find what to change and who depends on it (medium)
     plan-review D0 — direction-vs-existing conflicts (medium)
     tech-review S1/S2 — impact on existing architecture (medium)
-    case-review Step 2 — current behavior baseline for scenarios (medium)
+    scenarios Step 2 — current behavior baseline for scenarios (medium)
     implement Step 2/3 — code entry points and structure (medium)
     review — changed-code structure review (medium)
 
   refactor:
     All of the above, deeper:
-    case-review — characterization/invariant scenarios (deep)
+    scenarios — characterization/invariant scenarios (deep)
     implement — baseline + refactor sequencing (deep)
     tech-review — before/after coupling comparison (deep)
 
@@ -76,7 +76,7 @@ Not applicable:
 
 ## Task Routing
 Called by: plan (Step 2), plan-review (D0), tech-review (S1/S2),
-  case-review (Step 2, type=change|refactor), implement (Step 2/3,
+  scenarios (Step 2, type=change|refactor), implement (Step 2/3,
   type=change|refactor), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.

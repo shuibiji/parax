@@ -3,9 +3,9 @@
 //      code 与 non-code 两条轨道各推一遍。场景文件随阶段收尾"落盘"(注入的 exists)。
 import { describe, expect, test } from "bun:test";
 import { resolveGate, type GateEnv } from "../bin/sf-phase-gate.ts";
-import type { PlanTask, PlanStatus } from "../lib/plan-tasks.ts";
+import type { PlanTask, PlanStatus } from "../lib/tasks.ts";
 
-const PHASES = ["case-review", "implement", "review"] as const;
+const PHASES = ["scenarios", "implement", "review"] as const;
 
 /** 在指定档位+环境下,返回三个门各自的判决。 */
 function gatesAt(
@@ -29,16 +29,16 @@ function gatesAt(
 describe("code 轨道:档位推进 → 门逐个打开", () => {
   test("todo + 无 autoplan 判决:三门全关", () => {
     expect(gatesAt("todo", {})).toEqual({
-      "case-review": "FAIL", implement: "FAIL", review: "FAIL",
+      "scenarios": "FAIL", implement: "FAIL", review: "FAIL",
     });
   });
-  test("todo + autoplan PASS:只开 case-review", () => {
+  test("todo + autoplan PASS:只开 scenarios", () => {
     expect(gatesAt("todo", { autoplanVerdict: "PASS" })).toEqual({
-      "case-review": "PASS", implement: "FAIL", review: "FAIL",
+      "scenarios": "PASS", implement: "FAIL", review: "FAIL",
     });
   });
-  test("todo + autoplan FAIL:case-review 也不开(判决是门禁不是装饰)", () => {
-    expect(gatesAt("todo", { autoplanVerdict: "FAIL" })["case-review"]).toBe("FAIL");
+  test("todo + autoplan FAIL:scenarios 也不开(判决是门禁不是装饰)", () => {
+    expect(gatesAt("todo", { autoplanVerdict: "FAIL" })["scenarios"]).toBe("FAIL");
   });
   test("scenarios 档 + 场景文件在场:开 implement", () => {
     const g = gatesAt("scenarios", { autoplanVerdict: "PASS", scenarioExists: () => true });
@@ -54,7 +54,7 @@ describe("code 轨道:档位推进 → 门逐个打开", () => {
   });
   test("done:全部门保持开(单调档只前进)", () => {
     expect(gatesAt("done", { autoplanVerdict: "PASS", scenarioExists: () => true })).toEqual({
-      "case-review": "PASS", implement: "PASS", review: "PASS",
+      "scenarios": "PASS", implement: "PASS", review: "PASS",
     });
   });
 });
@@ -73,7 +73,7 @@ describe("non-code 轨道:跳过场景档", () => {
 describe("close 终态", () => {
   test("close 行三门全关(已裁撤无工可开)", () => {
     expect(gatesAt("close", { autoplanVerdict: "PASS", scenarioExists: () => true })).toEqual({
-      "case-review": "FAIL", implement: "FAIL", review: "FAIL",
+      "scenarios": "FAIL", implement: "FAIL", review: "FAIL",
     });
   });
 });

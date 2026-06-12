@@ -1,4 +1,4 @@
-// plan-tasks 台账纯逻辑测试:14 字段行校验、状态机、防环、残引、时间格式、code 推导。
+// tasks 台账纯逻辑测试:14 字段行校验、状态机、防环、残引、时间格式、code 推导。
 import { describe, expect, test } from "bun:test";
 import {
   PLAN_STATUS,
@@ -11,7 +11,7 @@ import {
   nowStamp,
   isValidStamp,
   type PlanTask,
-} from "../lib/plan-tasks.ts";
+} from "../lib/tasks.ts";
 
 /** 一行全字段合法的任务(覆盖默认值,单测基准行)。 */
 const ok = (over: Partial<PlanTask> = {}): PlanTask => ({

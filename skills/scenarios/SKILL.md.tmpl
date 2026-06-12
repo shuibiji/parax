@@ -1,5 +1,5 @@
 ---
-name: case-review
+name: scenarios
 description: |
   Generate per-task Gherkin scenarios from the reviewed design + task ledger,
   one group at a time, then adversarially validate them. One task = one
@@ -20,7 +20,7 @@ triggers:
 preamble-tier: 2
 metadata:
   sf-type: pipeline
-  sf-module: case-review
+  sf-module: scenarios
   version: "2.0.0"
 ---
 
@@ -46,9 +46,9 @@ JSON) before moving on. Fixes overwrite the broken block in place.
 
 Pick the next group whose code-track rows sit at `todo` (ask the user when
 several qualify). For each task in the group:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>` → its row.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>` → its row.
 - `track=non-code` → skip silently (no scenarios phase for that row).
-- otherwise `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <slug> <req> <id>`
+- otherwise `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req> <id>`
   (exit 0 = autoplan verdict open; exit 1 = FAIL, show prompt; exit 2 = ledger unreadable).
 A task whose scenarios/{Tnnn}.md already exists → VALIDATE/REFRESH mode
 (re-validate; re-gen only what its source changed). Modes, not gate verdicts.
@@ -82,7 +82,7 @@ Given/When/Then faithfully express what the task must do) ③ open challenge.
 ## Step 4 — Stamp the batch
 
 Per task, after its file validates:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> scenarios`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> scenarios`
 (the stamp is the claim; the file is the evidence — gates check both).
 
 Closes to: /implement (its gate per task = scenarios stamp + scenarios/{Tnnn}.md present).

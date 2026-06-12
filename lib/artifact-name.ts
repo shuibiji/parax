@@ -1,7 +1,7 @@
 // artifact-name.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
 // 一串通杀:夹名 / 提交信息前缀 [需求号-Tnnn] / supersedes 指针,一字不差。
 // 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
-import { isValidStamp } from "./plan-tasks.ts";
+import { isValidStamp } from "./tasks.ts";
 
 /** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
 export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;

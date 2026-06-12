@@ -3,7 +3,7 @@
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLAN_STATUS } from "../lib/plan-tasks.ts";
+import { PLAN_STATUS } from "../lib/tasks.ts";
 import { scanOrphanExports } from "../lib/orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -18,13 +18,13 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["sf-artifact-name", "sf-design-doc-validate", "sf-plan-tasks", "sf-plan-questions"],
+  plan: ["sf-artifact-name", "sf-design-doc-validate", "sf-tasks", "sf-plan-questions"],
   autoplan: ["sf-code-detect"],
-  split: ["sf-phase-gate", "sf-plan-tasks"],
+  split: ["sf-phase-gate", "sf-tasks"],
   "tech-review": ["sf-diff-scope"],
-  "case-review": ["sf-phase-gate", "sf-scenario-validate", "sf-plan-tasks"],
-  implement: ["sf-phase-gate", "sf-plan-tasks", "sf-merge-gate", "sf-commit-check"],
-  review: ["sf-phase-gate", "sf-plan-tasks", "sf-merge-gate"],
+  "scenarios": ["sf-phase-gate", "sf-scenario-validate", "sf-tasks"],
+  implement: ["sf-phase-gate", "sf-tasks", "sf-merge-gate", "sf-commit-check"],
+  review: ["sf-phase-gate", "sf-tasks", "sf-merge-gate"],
   learn: ["bin/sf-learnings-search.ts"],
 };
 
@@ -84,20 +84,20 @@ export function orphanExports(): string[] {
     .map((s) => `${s.file}:${s.name}`);
 }
 
-// 状态闭环:门禁的判据是台账行 status 的单调档位,各 skill 用 sf-plan-tasks set-status 盖档。
+// 状态闭环:门禁的判据是台账行 status 的单调档位,各 skill 用 sf-tasks set-status 盖档。
 // 闭环要成立,枚举里每个档都得有 skill 真盖(否则是死档),
 // 且没有 skill 盖出枚举外的档(否则是拼错,门禁永远判不到)。两头都查,把闭环焊成机器可验。
 /** 扫所有 SKILL.md,收集实盖的档值集:
- *  ① `sf-plan-tasks.ts set-status <slug> <id> X` 的 X;
- *  ② `sf-plan-tasks.ts add` 且 JSON 带 "status":"todo" → 记 todo(新行的初始档由 add 盖)。 */
+ *  ① `sf-tasks.ts set-status <slug> <id> X` 的 X;
+ *  ② `sf-tasks.ts add` 且 JSON 带 "status":"todo" → 记 todo(新行的初始档由 add 盖)。 */
 export function stampedStatuses(skillContents: string[]): Set<string> {
   const stamped = new Set<string>();
   // 新 CLI 定位 = slug + 需求号 + 任务号(三个占位符),第四个才是档值
-  const re = /sf-plan-tasks\.ts set-status \S+ \S+ \S+ ([a-z][a-z-]*)/g;
+  const re = /sf-tasks\.ts set-status \S+ \S+ \S+ ([a-z][a-z-]*)/g;
   for (const c of skillContents) {
     let m;
     while ((m = re.exec(c))) {stamped.add(m[1]!);}
-    if (/sf-plan-tasks\.ts add /.test(c) && /"status":\s*"todo"/.test(c)) {stamped.add("todo");}
+    if (/sf-tasks\.ts add /.test(c) && /"status":\s*"todo"/.test(c)) {stamped.add("todo");}
   }
   return stamped;
 }

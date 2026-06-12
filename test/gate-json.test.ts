@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verdictToExit, resolveGate, buildContext, type GateEnv } from "../bin/sf-phase-gate.ts";
-import type { PlanTask } from "../lib/plan-tasks.ts";
+import type { PlanTask } from "../lib/tasks.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "sf-phase-gate.ts");
 const SLUG = "gate-json-proj";
@@ -57,7 +57,7 @@ describe("resolveGate", () => {
   test("implement(code):档不够 → FAIL + prompt + reason", () => {
     const r = resolveGate([row({ status: "todo" })], "implement", "T001", false, envOf());
     expect(r.result.verdict).toBe("FAIL");
-    expect(r.result.prompt).toContain("/case-review");
+    expect(r.result.prompt).toContain("/scenarios");
     expect(r.reason).toContain("below required");
   });
   test("implement(code):档够但场景文件缺位 → FAIL(复式记账的第二半)", () => {
@@ -75,15 +75,15 @@ describe("resolveGate", () => {
     expect(r.code).toBe(true);
     expect(r.result.verdict).toBe("FAIL"); // code 路径要求 scenarios 档
   });
-  test("case-review:autoplan PASS_WITH_CONCERNS 也放行", () => {
-    const r = resolveGate([row({ status: "todo" })], "case-review", "T001", false,
+  test("scenarios:autoplan PASS_WITH_CONCERNS 也放行", () => {
+    const r = resolveGate([row({ status: "todo" })], "scenarios", "T001", false,
       envOf({ autoplanVerdict: "PASS_WITH_CONCERNS" }));
     expect(r.result.verdict).toBe("PASS");
   });
-  test("case-review:无判决行/FAIL 都不放(不默认放行)", () => {
-    expect(resolveGate([row({ status: "todo" })], "case-review", "T001", false,
+  test("scenarios:无判决行/FAIL 都不放(不默认放行)", () => {
+    expect(resolveGate([row({ status: "todo" })], "scenarios", "T001", false,
       envOf({ autoplanVerdict: null })).result.verdict).toBe("FAIL");
-    expect(resolveGate([row({ status: "todo" })], "case-review", "T001", false,
+    expect(resolveGate([row({ status: "todo" })], "scenarios", "T001", false,
       envOf({ autoplanVerdict: "FAIL" })).result.verdict).toBe("FAIL");
   });
   test("review:implement 档已盖 → PASS;todo → FAIL", () => {
