@@ -1,4 +1,4 @@
-// gen-preamble.ts — {{PREAMBLE}} 组装器(对标 gstack scripts/resolvers/preamble.ts)。
+// gen-preamble.ts — {{PREAMBLE}} 组装器。
 // 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
 
 import { genPreambleEnv } from "./gen-preamble-env.ts";
@@ -41,7 +41,7 @@ function tier3(tier: number): string {
 
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
- * 将来某段需按 tier 分输出时缝在现成(与 gstack generateVoiceDirective(tier) 同构)。
+ * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
  * @param tier 1/2/3;越界向下取整
  */
 export function genPreamble(tier: number): string {

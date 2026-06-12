@@ -1,5 +1,5 @@
 // gen-preamble-routing-setup.ts — preamble 段:首跑路由注入(TIER2 管线成员+)。
-// gstack 对标:generate-routing-injection(SF 版——首次会话把路由块写入项目 CLAUDE.md)。
+// 首次会话把路由块写入项目 CLAUDE.md;已注入或用户已拒绝则静默跳过。
 export function genPreambleRoutingSetup(_tier: number): string {
   return `## Routing Setup
 

@@ -1,5 +1,5 @@
 // gen-ask-user-format.ts — AUQ 标准格式,跨 skill 共享。
-// 逐行对标 gstack generate-ask-user-format.ts。每处删改注理由,不无故缺段。
+// 每处省略的机制都就地注明理由,不允许无故缺段。
 
 export function genAskUserFormat(): string {
   return `## AskUserQuestion Format

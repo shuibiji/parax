@@ -1,5 +1,5 @@
 // gen-preamble-context-recovery.ts — preamble 段:中断恢复栈(TIER2 管线成员+)。
-// gstack 对标:generate-context-recovery(SF 版——用台账+产物链代替 timeline/profile)。
+// 两层恢复:位置问台账(status),内容读产物链(design→autoplan→ledger),每个事实只有一个家。
 export function genPreambleContextRecovery(_tier: number): string {
   return `## Context Recovery
 

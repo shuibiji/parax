@@ -1,5 +1,5 @@
 // gen-preamble-completion-status.ts — preamble 段:完成状态协议(TIER1 全员)。
-// gstack 对标:generate-completion-status(SF 精简版——无 operational self-improvement 段)。
+// 四档收尾状态 + 升级条件:每次 skill 收尾都给出机器可辨的结论,不许含糊收场。
 export function genPreambleCompletionStatus(_tier: number): string {
   return `## Completion Status Protocol
 

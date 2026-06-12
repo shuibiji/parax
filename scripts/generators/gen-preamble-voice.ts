@@ -1,5 +1,5 @@
 // gen-preamble-voice.ts — preamble 段:写作风格(TIER1 全员)。
-// gstack 对标:generate-voice-directive(SF 版——规则来自本仓 CLAUDE.md,搬进运行时)。
+// 输出口径 + Karpathy 四则:所有 skill 运行时共用同一套表达与编码纪律。
 export function genPreambleVoice(_tier: number): string {
   return `## Voice
 

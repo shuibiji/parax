@@ -1,5 +1,4 @@
-// gen-search-before-building.ts — 搜索准则,跨 skill 共享。
-// 适配自 gstack generate-search-before-building.ts。
+// gen-search-before-building.ts — 搜索准则,跨 skill 共享:任何主张先找证据再动手。
 
 export function genSearchBeforeBuilding(): string {
   return `## Search Before Building

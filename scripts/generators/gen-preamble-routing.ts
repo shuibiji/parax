@@ -1,5 +1,5 @@
 // gen-preamble-routing.ts — preamble 段:管线结构(TIER2 管线成员+)。
-// gstack 对标:无单独对标——这是 SF 自己的段(管线成员需要知道自己在全链的位置)。
+// 管线成员需要知道自己在全链的位置:各阶段职责一句话 + 门禁原则。
 export function genPreambleRouting(_tier: number): string {
   return `## Pipeline
 

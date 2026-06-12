@@ -338,10 +338,11 @@ function main(): void {
     note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
   });
 
-  // ⑦ 注释三禁:扫 bin/lib/scripts/test 的注释,有违禁 token 即红。
+  // ⑦ 注释三禁:递归扫 bin/lib/scripts/test 全部 .ts 的注释,有违禁 token 即红。
+  // 必须递归:子目录(如 scripts/generators/)不递归就是盲区,禁令名存实亡。
   const banOffenders: string[] = [];
   for (const d of ["bin", "lib", "scripts", "test"]) {
-    for (const f of readdirSync(join(ROOT, d))) {
+    for (const f of readdirSync(join(ROOT, d), { recursive: true }) as string[]) {
       if (!f.endsWith(".ts")) {
         continue;
       }
