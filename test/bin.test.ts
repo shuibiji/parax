@@ -43,21 +43,53 @@ describe("bin/sf-slug (S4.1/S4.2)", () => {
   });
 });
 
-describe("bin/sf-artifact-name (S2.2)", () => {
-  test("design-docs slots → {user}-{branch}-{type}-{datetime}.md", async () => {
-    const { code, out } = await run("sf-artifact-name.ts", ["design-docs", "wjq", "feat", "20260605T120000"]);
+describe("bin/sf-artifact-name (需求号生成 + 建夹)", () => {
+  const home = mkdtempSync(join(tmpdir(), "sf-an-home-"));
+  const SLUG = "an-proj";
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+  /** 带 HOME 覆盖跑生成器(落盘进临时目录,不碰真实数据)。 */
+  async function runAn(args: string[]): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", pathTo("sf-artifact-name.ts"), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    return { code, out: out.trim() };
+  }
+
+  test("生成需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 并创建需求夹", async () => {
+    const { code, out } = await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"]);
     expect(code).toBe(0);
-    expect(out).toBe("wjq-feat-design-docs-20260605T120000.md");
+    expect(out).toBe("w_jq-REFACTOR-20260620-143022"); // USER 槽内部 `-` 消毒为 `_`
+    expect(existsSync(join(home, ".strictest-father", "projects", SLUG, out))).toBe(true);
   });
-  test("illegal type → non-zero exit", async () => {
-    const { code } = await run("sf-artifact-name.ts", ["report", "wjq", "feat", "20260605T120000"]);
-    expect(code).not.toBe(0);
+  test("显式时间撞名 → 报错(非 -p:绝不静默合并进旧夹)", async () => {
+    expect((await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"])).code).not.toBe(0);
+  });
+  test("非法 TYPE → 非零退出", async () => {
+    expect((await runAn([SLUG, "report", "wjq", "20260620-143022"])).code).not.toBe(0);
+  });
+  test("非法时间格式 → 非零退出(全局时间规约)", async () => {
+    expect((await runAn([SLUG, "FEAT", "wjq", "20260605T120000"])).code).not.toBe(0);
   });
 });
 
 // (sf-phase-gate 的 CLI golden 已随台账化迁至 test/gate-json.test.ts,此处只留纯函数。)
 
 // ── P2:确定性评审命令 ───────────────────────────────────────────────────
+describe("bin/sf-plan-questions (按需加载)", () => {
+  test("合法 type → 打印该 type 的两问 + 维度表", async () => {
+    const { code, out } = await run("sf-plan-questions.ts", ["refactor"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Step 2 questions (refactor)");
+    expect(out).toContain("R3");
+    expect(out).not.toContain("F3"); // 只载当前 type,不混入别家维度
+  });
+  test("非法 type → exit 1", async () => {
+    expect((await run("sf-plan-questions.ts", ["bogus"])).code).toBe(1);
+  });
+});
+
 describe("bin/sf-code-detect (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-code-detect-"));
   const codeDoc = join(dir, "code.md");
@@ -102,44 +134,11 @@ describe("bin/sf-routing-block (SC-12)", () => {
     expect(code).toBe(0);
     expect(out).toContain("## Skill routing");
     expect(out).toContain("/strictest-father:plan");
-    expect(out).toContain("/strictest-father:case-review");
+    expect(out).toContain("/strictest-father:scenarios");
   });
 });
 
 // ── P3:存储/查询命令 ────────────────────────────────────────────────────
-describe("bin/sf-timeline-log (SC-8/S8.1/S8.2)", () => {
-  const slug = `test-sf-tl-${process.pid}`;
-  afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
-
-  test("valid gate-event → file gains a line, event=gate-event", async () => {
-    const rec = JSON.stringify({ ts: "2026-06-05T00:00:00Z", event: "gate-event", branch: "b", decisions: "d", remaining: "r" });
-    const { code } = await run("sf-timeline-log.ts", [slug, rec]);
-    expect(code).toBe(0);
-    const lines = readFileSync(join(projDir(slug), "timeline.jsonl"), "utf8").trim().split("\n");
-    expect(JSON.parse(lines[lines.length - 1]!).event).toBe("gate-event");
-  });
-  test("unknown event type → non-zero exit + stderr mentions event", async () => {
-    const rec = JSON.stringify({ ts: "x", event: "bogus" });
-    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "sf-timeline-log.ts"), slug, rec], { stdout: "pipe", stderr: "pipe" });
-    const err = await new Response(proc.stderr).text();
-    const code = await proc.exited;
-    expect(code).not.toBe(0);
-    expect(err).toContain("event");
-  });
-});
-
-describe("bin/sf-profile-log (SC-4)", () => {
-  const slug = `test-sf-pf-${process.pid}`;
-  afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));
-
-  test("appends a profile record", async () => {
-    const rec = JSON.stringify({ date: "2026-06-05", project_slug: slug, session_count: 1, topic: "t", design_doc: "d.md", type: "feature", challenged: true });
-    const { code } = await run("sf-profile-log.ts", [slug, rec]);
-    expect(code).toBe(0);
-    expect(existsSync(join(projDir(slug), "profile.jsonl"))).toBe(true);
-  });
-});
-
 describe("sf-learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));

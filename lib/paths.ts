@@ -15,22 +15,29 @@ export function projectDir(slug: string): string {
   return `${DATA_ROOT}/projects/${safe}`;
 }
 
-/** 每项目 profile.jsonl。 */
-export function profilePath(slug: string): string {
-  return `${projectDir(slug)}/profile.jsonl`;
-}
-
-/** 每项目 timeline.jsonl。 */
-export function timelinePath(slug: string): string {
-  return `${projectDir(slug)}/timeline.jsonl`;
-}
-
 /** 每项目 learnings.jsonl。 */
 export function learningsPath(slug: string): string {
   return `${projectDir(slug)}/learnings.jsonl`;
 }
 
-/** 每项目 plan-tasks.jsonl(总台账:关联 + 进度 + 拆分)。 */
-export function planTasksPath(slug: string): string {
-  return `${projectDir(slug)}/plan-tasks.jsonl`;
+// 需求号 = 需求夹名:{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}(plan Step 6 落盘那一刻出生,秒级防撞)。
+// 严格闭集校验而非消毒:需求号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。
+const REQUIREMENT_RE = /^[A-Za-z0-9_]+-(FEAT|CHANGE|REFACTOR)-\d{8}-\d{6}$/;
+
+/** 是否合法需求号(supersedes 指针等处的格式校验也走这一个真相)。 */
+export function isRequirementId(s: string): boolean {
+  return REQUIREMENT_RE.test(s);
+}
+
+/** 某需求夹目录。需求号非法 → RangeError(调用方按参数错处理)。 */
+export function requirementDir(slug: string, requirement: string): string {
+  if (!REQUIREMENT_RE.test(requirement)) {
+    throw new RangeError(`illegal requirement id "${requirement}" (expect USER-TYPE-YYYYMMDD-HHMMSS)`);
+  }
+  return `${projectDir(slug)}/${requirement}`;
+}
+
+/** 某需求夹的台账 tasks.jsonl(一需求一本,split 是唯一出生地)。 */
+export function tasksPath(slug: string, requirement: string): string {
+  return `${requirementDir(slug, requirement)}/tasks.jsonl`;
 }

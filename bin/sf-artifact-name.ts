@@ -1,19 +1,66 @@
-// sf-artifact-name.ts — 构造产物文件名(走 buildArtifactName,不手拼)。
-// 用法:bun sf-artifact-name.ts <type> <user> <branch> <datetime>
-// 消费方契约:stdout = 文件名(exit 0);非法 type / 空 datetime → buildArtifactName 抛错,exit 非零。
-import { buildArtifactName } from "../lib/artifact-name.ts";
-import type { ArtifactNameParts } from "../lib/artifact-name.ts";
+// sf-artifact-name.ts — 生成需求号并创建需求夹(plan Step 6 的落盘起点)。
+// 用法:bun sf-artifact-name.ts <slug> <FEAT|CHANGE|REFACTOR> [user] [datetime]
+//   user 缺省取环境 USER;datetime 缺省取当前时刻(YYYYMMDD-HHMMSS)。
+// 行为:在 projects/{slug}/ 下建需求夹(非递归 mkdir——同秒撞名绝不静默合并进旧夹,
+//   缺省时间时秒级递增重试,显式给了时间则直接报错)。
+// 消费方契约:stdout = 需求号(exit 0);参数非法/撞名不可解 → exit 1。
+import { mkdirSync } from "node:fs";
+import { buildRequirementId, type RequirementType } from "../lib/artifact-name.ts";
+import { requirementDir, projectDir } from "../lib/paths.ts";
+import { expandTilde } from "../lib/store.ts";
+import { nowStamp } from "../lib/tasks.ts";
 
-/** 位置参数 → ArtifactNameParts → buildArtifactName → stdout。抛错则非零退出。 */
-function main(): void {
-  const [type, user, branch, datetime] = process.argv.slice(2);
-  const parts = {
-    type: type as ArtifactNameParts["type"],
-    user: user ?? "",
-    branch: branch ?? "",
-    datetime: datetime ?? "",
-  };
-  process.stdout.write(buildArtifactName(parts));
+/** 报错退出(不返回)。 */
+function die(msg: string): never {
+  process.stderr.write(`sf-artifact-name: ${msg}\n`);
+  process.exit(1);
 }
 
-if (import.meta.main) {main();}
+/** 非递归建夹:父目录(projects/{slug})可以 recursive 先备好,需求夹本身必须独占新建。 */
+function makeRequirementDir(slug: string, requirement: string): boolean {
+  mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
+  try {
+    mkdirSync(expandTilde(requirementDir(slug, requirement))); // 非 -p:已存在 → EEXIST
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") { return false; }
+    throw e;
+  }
+}
+
+/** 秒级时间戳 +n 秒(撞名重取用;时间戳是身份不是时钟,递增即换号)。 */
+function bumpSeconds(datetime: string, n: number): string {
+  const m = datetime.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/)!;
+  const d = new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]! + n);
+  return nowStamp(d);
+}
+
+function main(): void {
+  const slug = process.argv[2] ?? "";
+  const type = (process.argv[3] ?? "") as RequirementType;
+  const user = process.argv[4] ?? process.env["USER"] ?? "";
+  const givenDt = process.argv[5];
+  if (slug.trim().length === 0) { die("slug must be non-empty"); }
+
+  let requirement: string;
+  try {
+    requirement = buildRequirementId({ user, type, datetime: givenDt ?? nowStamp() });
+  } catch (e) { die((e as Error).message); }
+
+  if (makeRequirementDir(slug, requirement)) {
+    process.stdout.write(requirement);
+    return;
+  }
+  // 撞名:显式时间 = 调用方指定的身份,不替它换号;缺省时间 = 秒级递增重试(最多 3 次)
+  if (givenDt !== undefined) { die(`requirement dir already exists: ${requirement}`); }
+  for (let i = 1; i <= 3; i++) {
+    const retry = buildRequirementId({ user, type, datetime: bumpSeconds(requirement.slice(-15), i) });
+    if (makeRequirementDir(slug, retry)) {
+      process.stdout.write(retry);
+      return;
+    }
+  }
+  die(`requirement dir collision not resolvable: ${requirement}`);
+}
+
+if (import.meta.main) { main(); }

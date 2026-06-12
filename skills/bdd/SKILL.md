@@ -2,7 +2,7 @@
 name: bdd
 description: |
   BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
-  documentation. A reference rule-set read on demand by case-review during scenario
+  documentation. A reference rule-set read on demand by scenarios during scenario
   generation, or consulted directly. Available in any code-writing context.
   Use when asked about "BDD rules", "Gherkin scenario quality", "scenario anti-patterns".
 allowed-tools:
@@ -18,7 +18,7 @@ metadata:
   version: "1.0.0"
 ---
 
-A reference rule-set, not a flow. Read by case-review during Step 2 (Generate) and Step 3
+A reference rule-set, not a flow. Read by scenarios during Step 2 (Generate) and Step 3
 (adversarial validation), and consultable directly. Scenarios are concrete examples of behavior —
 specification by example, readable as living documentation.
 
@@ -42,7 +42,7 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 Scenarios live in a `*-scenarios.md` artifact. The scenarios file IS the acceptance standard —
 there is no separate numbered criteria list it points back to. The **validated unit is the
 `### title` block**; `## ` headings are OPTIONAL cosmetic grouping (the validator ignores them —
-they become inert text between blocks, never a scenario boundary). This matches case-review's
+they become inert text between blocks, never a scenario boundary). This matches scenarios's
 flat `### title` rule. Each scenario is:
 
 - a `### title` block (markdown H3; `###` is the only block delimiter — what `sf-scenario-validate` splits on),

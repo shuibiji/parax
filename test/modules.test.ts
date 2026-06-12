@@ -1,7 +1,7 @@
 // diff-scope / paths / routing 的场景测试(SC-17 / SC-5 / SC-6 / SC-12)。
 import { describe, expect, test } from "bun:test";
 import { diffScope } from "../bin/sf-diff-scope.ts";
-import { profilePath } from "../lib/paths.ts";
+import { tasksPath } from "../lib/paths.ts";
 import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
 
 // ── SC-17 diffScope ─────────────────────────────────────────────────────
@@ -17,23 +17,23 @@ describe("SC-17 diffScope", () => {
 
 // ── SC-5 paths ──────────────────────────────────────────────────────────
 describe("SC-5 paths", () => {
-  test("S5.2 profile is per-project", () => {
-    expect(profilePath("skills-strictest-father")).toBe(
-      "~/.strictest-father/projects/skills-strictest-father/profile.jsonl",
+  test("S5.2 ledger lives inside the requirement folder", () => {
+    expect(tasksPath("skills-strictest-father", "wjq-REFACTOR-20260620-143022")).toBe(
+      "~/.strictest-father/projects/skills-strictest-father/wjq-REFACTOR-20260620-143022/tasks.jsonl",
     );
   });
 });
 
 // ── SC-6 / SC-12 routing ────────────────────────────────────────────────
 describe("SC-6/SC-12 routing", () => {
-  test("S6.1 case-review is a user-facing routing phase, not bare 'case'", () => {
-    expect(ROUTING_PHASES).toContain("case-review");
+  test("S6.1 scenarios is a user-facing routing phase, not bare 'case'", () => {
+    expect(ROUTING_PHASES).toContain("scenarios");
     expect(ROUTING_PHASES).not.toContain("case");
   });
-  test("S12.1 routing block lists namespaced case-review, not bare case", () => {
+  test("S12.1 routing block lists namespaced scenarios, not bare case", () => {
     const block = routingBlock();
-    expect(block).toContain("/strictest-father:case-review");
+    expect(block).toContain("/strictest-father:scenarios");
     expect(block).not.toMatch(/invoke \/case$/m); // 没有裸 /case 行
-    expect(block).not.toMatch(/invoke \/case-review$/m); // 也不是无前缀的 /case-review
+    expect(block).not.toMatch(/invoke \/scenarios$/m); // 也不是无前缀的 /scenarios
   });
 });

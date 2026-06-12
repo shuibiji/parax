@@ -1,10 +1,10 @@
 ---
 name: review
 description: |
-  Diff-driven code review. Reads the git diff; in pipeline mode also the
-  design's three sources (autoplan tasks + scenarios + codegraph). Mechanical
-  findings are FIXED ON THE SPOT (auto-fix applied directly); no fix-task
-  queue, no bounce loop. Writes its own review artifact.
+  Per-task code review. One task = one reviews/{Tnnn}.md whose top-anchored
+  `Verdict: APPROVE|BLOCKED` machine line is what the done gate parses.
+  Reviews the task's tagged commit diff against its scenario file; mechanical
+  findings are FIXED ON THE SPOT; BLOCKED re-reviews overwrite the same file.
   Use when asked to "review the code", "code review".
 allowed-tools:
   - Bash
@@ -21,7 +21,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: review
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -34,59 +34,79 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
 
-Review the diff in front of you and leave the tree better than you found it:
-mechanical findings are fixed on the spot, judgment calls go to the user.
-There is no fix-task queue and no bounce loop.
+Review one task's work and stamp it with evidence. The diff under review is
+small by construction (one task ≤ 5-10 files, one tagged commit) — problems
+are caught in place, not by implicating the whole batch. Mechanical findings
+are fixed on the spot; judgment calls go to the user. No fix-task queue, no
+bounce loop.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Step 1 — Mode split (judged by the ledger) + gate
-Check the ledger for a row in flight: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>`.
-- Row exists → **pipeline mode**: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <id>`
-  (exit 0 = implementing reached + implement artifact on disk, proceed; exit 1 = FAIL,
-  prompt /implement; exit 2 = ledger/row unreadable).
-- No row (or explicit standalone ask) → **standalone mode**: no gate, review the working
-  diff on its own merits.
+## Step 1 — Mode split + gate
 
-## Step 2 — Load by mode
-- **Pipeline**: git diff (`lib/git-diff.ts`) + the row's three sources — implement work notes
-  (`artifacts.implement`), scenarios (`artifacts.scenarios`, the acceptance standard), frozen
-  design doc + autoplan artifact (intent and constraints). /codegraph for structure facts.
-- **Standalone**: git diff + /codegraph only (degrade to Read/grep when unavailable).
-The design doc is read-only in both modes.
+Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>`.
+- Row exists → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <req> <id>`
+  (exit 0 = implement claimed, there is work to review; exit 1 = FAIL, prompt
+  /implement; exit 2 = ledger unreadable).
+- No row (or explicit standalone ask) → **standalone mode**: no gate, review
+  the working diff on its own merits, report inline, write nothing.
 
-## Step 3 — Judge (sub-agents may parallelize)
-In pipeline mode read `track` from the ledger row; it gates the scenario line and dimension 3.
-- **Scenario line (pipeline, track=code)**: does the implementation honor each scenario's
-  Given/When/Then (BDD)? Plus stray-change check (diff outside the design's scope).
-  For `track=non-code`: no scenarios — judge deliverable-vs-design coverage by reading
-  (LLM-judged, not script-verified); keep the stray-change check.
-- **Dimension line (both modes)**: 1 quality · 2 security (critical pass) · 3 test quality
-  (code track only) · 4 ops & consistency · 5 (optional) codex adversarial (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.;
-  terminal phase → single voice).
-When codex returns findings, the codex skill delivers a clean conclusion (never grep raw codex
-text — decoupled). P1-grade findings (two models agree) elevate confidence. If codex
-unavailable, note degradation; review continues single-voice, do not halt.
+## Step 2 — Load (pipeline)
+
+- The task's commits: `git log --oneline --fixed-strings --grep="[<req>-<id>]"`
+  and their combined diff — that is the review surface.
+- The row itself (files / verify / why) + scenarios/{Tnnn}.md (the acceptance
+  standard; non-code rows have none) + design.md for constraints (read-only).
+- /codegraph for structure facts (degrade to Read/grep when unavailable).
+
+## Step 3 — Judge
+
+`track` comes from the row; it gates the scenario line and test-quality.
+- **Scenario line (track=code)**: does the implementation honor each scenario
+  block (or its Covered-by source) — Given/When/Then realized by a real test?
+  Spot-check translation fidelity: scenario→test is the one link no script can
+  verify, so READ the test against the scenario text. For refactor rows,
+  confirm characterization tests were green on the OLD code first (git history
+  shows the test commit preceding the restructure).
+  For `track=non-code`: judge deliverable-vs-design coverage by reading.
+- **Diff check (both)**: changed files ⊆ the row's `files[]`; row's `verify[]`
+  re-run green. Stray changes are findings.
+- **Dimension line**: 1 quality · 2 security (critical pass) · 3 test quality
+  (code track) · 4 ops & consistency · 5 (optional) codex adversarial
+  (_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.; terminal phase → single voice; unavailable → note
+  degradation, continue single-voice).
 
 ## Step 4 — Resolve findings on the spot
-- Mechanical (behavior-preserving: naming, dead code, missed error path, doc drift) →
-  **AUTO-FIX applied directly** in the working tree, recorded in the review artifact
-  (file + before→after). Run the project's test command after fixing; a fix that breaks
-  tests is reverted and downgraded to a finding.
-- Behavior/intent-change → never auto-fix; ask the user (pipeline: backbone changes route
-  to /plan supersede).
-- Observation → record only.
-No re-review round, no fix-task artifact: what is not fixed here is a finding the user sees.
 
-## Step 5 — Wrap up
-Write the review artifact `work/<designDocBase>-review.md` in pipeline mode (findings, applied
-auto-fixes, verdict line approve/blocked) — standalone mode reports inline instead and skips
-the ledger. Record provenance both modes when a slug exists:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>`.
-Pipeline, after the artifact is written:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> review <reviewArtifactFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewing`
+- Mechanical (behavior-preserving: naming, dead code, missed error path, doc
+  drift) → **AUTO-FIX applied directly**, recorded in the verdict file
+  (file + before→after), amended into the task's commit (`git commit --amend`
+  or a follow-up `[<req>-<id>]` commit). Re-run the row's verify; a fix that
+  breaks it is reverted and downgraded to a finding.
+- Behavior/intent-change → never auto-fix; ask the user (backbone changes
+  route to /plan supersede).
+- Observation → record only (a genuinely new work item goes to /split re-split,
+  not into this file).
 
-Closes to: reflect (gate reads the ledger row: status + review artifact).
+## Step 5 — Stamp the verdict (machine line, done gate's evidence)
+
+Write `reviews/{Tnnn}.md` in the requirement folder:
+- title `# Review: <Tnnn>`
+- the machine line, top-anchored, exactly one: `Verdict: APPROVE` or `Verdict: BLOCKED`
+  (the done gate parses it — only APPROVE lets done stamp)
+- `Commits: <short-hashes>` (human convention — the done gate checks git log itself)
+- `## Scenario Line` (per scenario: realized-by which test) · `## Diff Check` · `## Findings`
+
+Then advance the row:
+- APPROVE → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review`
+  then `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> done`
+  (the CLI verifies: APPROVE line + a `[<req>-<id>]` commit in git log + clean worktree).
+- BLOCKED → leave status at review; fix via /implement, then re-review
+  **overwrites this same file** (latest verdict is the only valid one) and the
+  first round's blocker gets one line in the row's note:
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review "first round BLOCKED: <gist>, fixed"`
+
+All rows of the group done → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-merge-gate.ts <slug> <req> <group>` → merge.
+All rows of the ledger done/close → the requirement is closed (the ledger IS the tombstone).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

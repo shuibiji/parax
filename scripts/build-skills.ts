@@ -16,9 +16,7 @@ import { genSearchBeforeBuilding } from "./resolvers/common/gen-search-before-bu
 import { genCodeInvestigation } from "./resolvers/common/gen-code-investigation.ts";
 // plan 专属:
 import { genQuestionFormat } from "./resolvers/plan/gen-question-format.ts";
-import { genFixedDimensions } from "./resolvers/plan/gen-fixed-dimensions.ts";
 import { genDynamicDimensions } from "./resolvers/plan/gen-dynamic-dimensions.ts";
-import { genScopeSplit } from "./resolvers/plan/gen-scope-split.ts";
 import { genDocSections } from "./resolvers/plan/gen-doc-sections.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
@@ -61,9 +59,7 @@ const BODY: Record<string, string> = {
   // ── plan 专属 generate(来自 resolvers/) ──────────
   "{{CODE_INVESTIGATION}}": genCodeInvestigation(),
   "{{QUESTION_FORMAT}}": genQuestionFormat(),
-  "{{FIXED_DIMENSIONS}}": genFixedDimensions(),
   "{{DYNAMIC_DIMENSIONS}}": genDynamicDimensions(),
-  "{{SCOPE_SPLIT}}": genScopeSplit(),
   "{{DOC_SECTIONS}}": genDocSections(),
 };
 

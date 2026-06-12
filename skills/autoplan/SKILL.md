@@ -1,14 +1,16 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator. Reads a verified design doc, dispatches sub-reviews
-  (plan-review always; tech-review + case-review only when code), each with
-  dual-voice adversarial challenge, then composes findings + implementation tasks.
-  The gate that turns "planned" into "reviewed, ready to build".
-  Use when asked to "review the plan", "autoplan", before building.
+  Review orchestrator, second pipeline phase. Reads the frozen design.md in
+  the requirement folder, dispatches sub-reviews (plan-review always;
+  tech-review when code), composes ONE autoplan.md whose top-anchored
+  `Verdict:` machine line is the split gate. Pure review — it splits nothing
+  and writes no ledger; /split owns the ledger.
+  Use when asked to "review the plan", "autoplan", before splitting.
 allowed-tools:
   - Bash
   - Read
+  - Write
   - Edit
   - Agent
   - AskUserQuestion
@@ -20,7 +22,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: autoplan
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -33,59 +35,69 @@ Context recovery: on resume, read recent timeline + profile + design docs. AskUs
 Project env: TypeScript + Bun (bun test). Search before building; on test failure, triage in-branch vs pre-existing before stopping.
 <!-- /PREAMBLE -->
 
-Orchestrate review of a design doc and emit implementation tasks. Dispatches
-sub-reviews; never reviews in parallel; the user decides on every taste call.
+Review the frozen design and produce a machine-parsable verdict. The design
+doc is generated upstream and frozen — autoplan reads it as truth, never
+rewrites it; every resolution lands in autoplan.md, which downstream reads ON
+TOP of the doc. No splitting here, no ledger writes — the verdict line is
+what /split's gate consumes.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Step 1 — Intake + product-type (D0)
-Read this initiative's ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>` → its `artifacts.design_doc` is THE design doc (none → stop, prompt `/plan`). The doc is a frozen snapshot: read it as source of truth, never write it.
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
-- `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
-- `code=false`: skip tech-review/case-review; implement/review still run on the non-code path.
-`code` only decides what is dispatched. plan-review runs full either way.
-Reconcile the ledger `track` with this signal: if unset or disagreeing with the adjudicated result, correct it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-track <slug> <id> <code|non-code>` so downstream gates read one authority.
+## Step 1 — Intake + product-type
 
-## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
+The requirement folder is the unit of work: `~/.strictest-father/projects/<slug>/<req>/`.
+Read `design.md` (none → stop, prompt `/plan`). The doc is a frozen snapshot:
+source of truth, never write it.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <req-dir>/design.md` → JSON
+`{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
+- `code=true`: dispatch tech-review as well.
+- `code=false`: plan-review only.
+`code` only decides what is dispatched here; the per-task track ruling happens
+at /split (row-level), not here.
+
+## Step 2 — Dispatch sub-reviews, serially
+
 For plan-review (always) and tech-review (code=true):
+- Each sub-review ALWAYS writes its own file first — `plan-review.md` /
+  `tech-review.md` in the requirement folder (one pipeline for standalone and
+  dispatched runs). If a fresh file already exists on disk (standalone run
+  earlier), reuse it — never dispatch the same review twice.
 - **Dual voices**: a Claude subagent (Agent tool, independent, no upstream context) AND
   codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts review`
   (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — never invoke the codex CLI directly),
   each apply the review's rubric → you merge per-dimension
   (agree=CONFIRMED / differ=DISAGREE / status≠ok=single-voice degrade). **Each model reviews once.
   DISAGREE never triggers another round — it is classified once and handed to the user.**
-- Bucket each finding (the design doc is frozen — nothing is ever rewritten in place;
-  every resolution lands in the autoplan review artifact, which downstream reads ON TOP of the doc):
-  - touches the scope/approach backbone (LLM judgment on the finding, not a tool call)? → bucket B: ask the user
-    mid-flow → record the user's resolution in the review artifact, else record a concern.
-  - else unambiguous → bucket A: record the adjustment (before→after for veto) in the review artifact.
+- Bucket each finding:
+  - touches the scope/approach backbone? → ask the user mid-flow → record the
+    resolution in autoplan.md, else record a concern.
+  - else unambiguous → record the adjustment (before→after for veto) in autoplan.md.
   - else reasonable-people-differ → taste: hold with a recommendation for the final gate.
 - User-Challenge (both voices say the user's direction should change) → ask mid-flow.
-tech-review returns its Concerns + implementation tasks inline only after its buckets are resolved.
 
-## Step 3 — Wrap up (D2)
-Compose ONE review artifact `plan-reviews/<designDocBase>-autoplan.md` (under the project dir;
-`<designDocBase>` = design doc filename minus `.md`): Reviewer Concerns +
-resolutions/adjustments (bucket A/B) + the merged `## Implementation Tasks`
-list (dedup by task id; the list implement reads).
-Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan).
-Scope/approach are now user-finalized. Register and advance the ledger row **now**
-(case-review's gate in Step 4 requires both):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> autoplan <reviewArtifactFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewed`
+## Step 3 — Compose autoplan.md (the verdict artifact)
 
-## Step 4 — Dispatch case-review (D3; code=true only)
-With Approach Assessment landed, dispatch case-review (generate + adversarial validation).
-If `## Scenarios` already exists → it enters VALIDATE/REFRESH mode (not skipped).
+Write `autoplan.md` in the requirement folder. Downstream reads ONLY this file
+(the two sub-review files are archives for audit, not fallback data sources).
+Required structure:
+- header line `Inputs: plan-review.md + tech-review.md | <date>`
+- the machine line, top-anchored, exactly one:
+  `Verdict: PASS` | `Verdict: PASS_WITH_CONCERNS` | `Verdict: FAIL`
+  (the /split gate parses this line — prose never substitutes for it)
+- `## Premise Gate` — the design's Premises challenged/confirmed count
+- `## Concerns` — merged findings with severity + resolutions
+- `## Split Record` — leave the heading in place; /split backfills the
+  `Full-Verify: <cmd>` machine line and its split/re-split records here. Optionally
+  include a Split Draft (advice — the authority to cut tasks lives at /split).
 
-## Step 5 — Final approval gate (D4)
-Present to the user: (a) taste decisions with recommendations; (b) the bucket-A
-adjustment list (from the review artifact) for per-row veto (revert from the
-before-text). User may accept / override / re-run affected phases. Changing
-backbone here re-runs case-review. All re-runs share one global cap of 3 cycles
-(`routing.ts`); at the cap with blockers left, hand to user.
+## Step 4 — Final approval gate
 
-After the user approves, record the approval in the review artifact's verdict line.
-Closes to: implement (gate reads the ledger row: status + scenarios artifact).
+Present to the user: (a) taste decisions with recommendations; (b) the
+adjustment list for per-row veto. User may accept / override / re-run affected
+sub-reviews (one global cap of 3 cycles; at the cap with blockers left, hand to user).
+
+After the user approves, finalize the Verdict line to the agreed value.
+- PASS / PASS_WITH_CONCERNS → exit: "Run /split to give birth to the task ledger."
+- FAIL → exit: back to /plan (supersede if the direction itself fell).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

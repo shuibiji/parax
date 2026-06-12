@@ -1,51 +1,41 @@
-// artifact-name.ts — 构造产物文件名。统一命名: {user}-{branch}-{type}-{datetime}.{ext}。
-// 槽位 sanitize 后无内部 `-`,故 `-` 只可能是字段分隔符。
+// artifact-name.ts — 构造需求号(= 需求夹名):{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
+// 一串通杀:夹名 / 提交信息前缀 [需求号-Tnnn] / supersedes 指针,一字不差。
+// 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
+import { isValidStamp } from "./tasks.ts";
 
-/** 产物类型闭集(任务/进度类数据统一进 plan-tasks.jsonl 总台账,不再有独立 jsonl 产物)。 */
-export const ARTIFACT_TYPES = [
-  "design-docs", "case-scenarios",
-] as const;
-export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+/** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
+export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
+export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
 
-/** 按 type 映射扩展名。 */
-const EXT: Record<ArtifactType, string> = {
-  "design-docs": ".md",
-  "case-scenarios": ".md",
-};
-
-export interface ArtifactNameParts {
-  user: string;
-  branch: string;
-  type: ArtifactType;
-  datetime: string; // 基本-ISO,如 20260609-152826
+export interface RequirementIdParts {
+  user: string;     // 系统用户名(消毒后入 USER 槽)
+  type: RequirementType;
+  datetime: string; // YYYYMMDD-HHMMSS(plan Step 6 落盘那一刻,秒级防撞)
 }
 
 /**
- * 单槽位 sanitize:内部 `-` → `_`,再剔除允许集 [A-Za-z0-9._] 之外的字符。
- * 这样 `-` 只可能是字段分隔符,文件名按 `-` 位置可解析。
+ * USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除 [A-Za-z0-9_] 之外的字符。
+ * 槽内无 `-`,故需求号里的 `-` 只可能是字段分隔符,按位置可解析。
  */
-function sanitizeSlot(value: string): string {
-  return value
+function sanitizeUser(value: string): string {
+  const cleaned = value
     .replace(/[-/\s]+/g, "_")
-    .replace(/[^A-Za-z0-9._]/g, "");
+    .replace(/[^A-Za-z0-9_]/g, "");
+  return cleaned.length ? cleaned : "anon";
 }
 
 /**
- * 构造产物文件名:{user}-{branch}-{type}-{datetime}{ext}。
- * 每槽 sanitize 后无内部 `-`,定长 4 段。
- * @param parts user/branch/type/datetime;空回退到 anon/nobranch
- * @throws RangeError datetime 为空,或 type 不合法
+ * 构造需求号:{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
+ * @param parts user/type/datetime
+ * @throws RangeError type 越界,或 datetime 不符合全局时间规约
  */
-export function buildArtifactName(parts: ArtifactNameParts): string {
-  if (!(ARTIFACT_TYPES as readonly string[]).includes(parts.type)) {
-    throw new RangeError(`buildArtifactName: illegal type "${parts.type}" (allowed: ${ARTIFACT_TYPES.join("|")})`);
+export function buildRequirementId(parts: RequirementIdParts): string {
+  if (!(REQUIREMENT_TYPES as readonly string[]).includes(parts.type)) {
+    throw new RangeError(`buildRequirementId: illegal type "${parts.type}" (allowed: ${REQUIREMENT_TYPES.join("|")})`);
   }
-  const datetime = sanitizeSlot(parts.datetime);
-  if (datetime.length === 0) {
-    throw new RangeError("buildArtifactName: datetime must not be empty");
+  if (!isValidStamp(parts.datetime)) {
+    // 形 + 历双验:13 月 32 日这类假日期不许铸进夹名(夹名即身份,铸错终身错)
+    throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
-  const user = sanitizeSlot(parts.user) || "anon";
-  const branch = sanitizeSlot(parts.branch) || "nobranch";
-  const ext = EXT[parts.type];
-  return `${user}-${branch}-${parts.type}-${datetime}${ext}`;
+  return `${sanitizeUser(parts.user)}-${parts.type}-${parts.datetime}`;
 }

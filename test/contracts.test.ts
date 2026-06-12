@@ -1,47 +1,33 @@
-// 共享契约纯函数测试:产物命名 / jsonl 解析 / 门禁判决枚举 / 冻结段名集。
+// 共享契约纯函数测试:需求号构造 / jsonl 解析 / 门禁判决枚举 / 冻结段名集。
 // 纯函数 → Then = 返回值 / 抛异常,可直接断言。
 import { describe, expect, test } from "bun:test";
-import { buildArtifactName, ARTIFACT_TYPES } from "../lib/artifact-name.ts";
+import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/artifact-name.ts";
+import { isRequirementId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { GATE_VERDICTS, SECTION_SET } from "../lib/sections.ts";
 
-// ── buildArtifactName(统一命名 {user}-{branch}-{type}-{datetime}{ext}) ──
-describe("buildArtifactName", () => {
-  const base = { datetime: "20260605T001500", user: "wjq", branch: "main", type: "design-docs" as const };
+// ── buildRequirementId(需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
+describe("buildRequirementId", () => {
+  const base = { user: "wjq", type: "REFACTOR" as const, datetime: "20260620-143022" };
 
-  test("all slots present → {user}-{branch}-{type}-{datetime}.md", () => {
-    expect(buildArtifactName(base)).toBe("wjq-main-design-docs-20260605T001500.md");
+  test("all slots present → {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}", () => {
+    expect(buildRequirementId(base)).toBe("wjq-REFACTOR-20260620-143022");
   });
-  test("user-branch-type-datetime order, type may contain dashes", () => {
-    const name = buildArtifactName(base).replace(/\.md$/, "");
-    expect(name.startsWith("wjq-main-")).toBe(true);
-    expect(name.endsWith("-20260605T001500")).toBe(true);
+  test("产出必过 paths 的需求号闭集校验(两处一个真相)", () => {
+    expect(isRequirementId(buildRequirementId(base))).toBe(true);
   });
-  test("empty user → anon;empty branch → nobranch", () => {
-    expect(buildArtifactName({ ...base, user: "" })).toBe("anon-main-design-docs-20260605T001500.md");
-    expect(buildArtifactName({ ...base, branch: "" })).toBe("wjq-nobranch-design-docs-20260605T001500.md");
+  test("TYPE 闭集 FEAT|CHANGE|REFACTOR", () => {
+    expect([...REQUIREMENT_TYPES]).toEqual(["FEAT", "CHANGE", "REFACTOR"]);
+    expect(() => buildRequirementId({ ...base, type: "report" as never })).toThrow(RangeError);
   });
-  test("类型闭集只剩 md 产物(per-phase task 的 jsonl 类型已随任务层废弃)", () => {
-    expect([...ARTIFACT_TYPES]).toEqual(["design-docs", "case-scenarios"]);
-    expect(buildArtifactName({ ...base, type: "case-scenarios" })).toContain(".md");
+  test("datetime 强制 YYYYMMDD-HHMMSS(全局时间规约)", () => {
+    expect(() => buildRequirementId({ ...base, datetime: "20260605T001500" })).toThrow(/datetime/);
+    expect(() => buildRequirementId({ ...base, datetime: "20260620" })).toThrow(/datetime/);
   });
-  test("illegal type(含已废弃的 implement-tasks)→ throws RangeError mentioning type", () => {
-    expect(() => buildArtifactName({ ...base, type: "report" as never })).toThrow(RangeError);
-    expect(() => buildArtifactName({ ...base, type: "implement-tasks" as never })).toThrow(/type/);
-  });
-  test("internal dash → underscore, no --", () => {
-    const name = buildArtifactName({ ...base, branch: "feat-login-rate-limit" });
-    expect(name).toContain("feat_login_rate_limit");
-    expect(name).not.toContain("--");
-  });
-  test("slash and space → underscore;underscore allowed", () => {
-    expect(buildArtifactName({ ...base, branch: "feature/new login" })).toContain("feature_new_login");
-    expect(buildArtifactName({ ...base, user: "ada_lovelace" })).toContain("ada_lovelace");
-  });
-  test("never trailing dash, never --", () => {
-    const name = buildArtifactName({ ...base, user: "", branch: "" }).replace(/\.(md|jsonl)$/, "");
-    expect(name.endsWith("-")).toBe(false);
-    expect(name).not.toContain("--");
+  test("USER 槽消毒:内部 -/空白/斜杠 → _;空/全非法 → anon;槽内无 -", () => {
+    expect(buildRequirementId({ ...base, user: "w-jq" })).toBe("w_jq-REFACTOR-20260620-143022");
+    expect(buildRequirementId({ ...base, user: "a b/c" })).toBe("a_b_c-REFACTOR-20260620-143022");
+    expect(buildRequirementId({ ...base, user: "" })).toBe("anon-REFACTOR-20260620-143022");
   });
 });
 
