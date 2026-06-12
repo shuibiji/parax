@@ -1,7 +1,7 @@
 // sf-codex-probe.ts — codex CLI 可用性探测(CLI+认证+版本)。
 // 用法:bun bin/sf-codex-probe.ts
 // 消费方契约:stdout = {available,exitCode,reason,version} JSON;exit 0=可用 / 1=未安装 / 2=认证失败 / 3=版本已知坏。
-import { probeCodexBinary, probeCodexAuth, probeCodexVersion, CHECK_RESULT } from "../lib/external-check.ts";
+import { probeCodexBinary, probeCodexAuth, probeCodexVersion, CHECK_RESULT } from "../lib/codex-probe.ts";
 
 function main(): void {
   try {

@@ -1,7 +1,7 @@
 // codex-auth-detect.test.ts — detectAuthFailure:从 codex stderr 判认证失败。
 // 强标记单独命中即真;弱标记(retry/refresh_token)只在带 auth 上下文时算;剥 ANSI;大小写不敏感。
 import { describe, expect, test } from "bun:test";
-import { detectAuthFailure } from "../lib/external-check.ts";
+import { detectAuthFailure } from "../lib/codex-probe.ts";
 
 describe("detectAuthFailure", () => {
   test("强标记 401 Unauthorized 单独命中 → true", () => {

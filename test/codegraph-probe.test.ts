@@ -8,7 +8,7 @@ import {
   probeCodegraphStaleness,
   probeCodegraphLanguages,
 } from "../bin/sf-codegraph-probe.ts";
-import { CHECK_RESULT } from "../lib/external-check.ts";
+import { CHECK_RESULT } from "../lib/codex-probe.ts";
 
 function tmpRepo(): { dir: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "sf-cg-"));

@@ -6,7 +6,7 @@
 // exit 0=有内容+格式OK, 1=格式fail, 2=无内容
 
 import { readFileSync } from "node:fs";
-import { detectAuthFailure } from "../lib/external-check.ts";
+import { detectAuthFailure } from "../lib/codex-probe.ts";
 
 export interface CodexOutputAnalysis {
   has_content: boolean;

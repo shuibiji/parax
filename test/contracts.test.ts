@@ -4,7 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement-id.ts";
 import { isRequirementId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
-import { GATE_VERDICTS, SECTION_SET } from "../lib/sections.ts";
+import { SECTION_SET } from "../lib/design-sections.ts";
+import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
 
 // ── buildRequirementId(需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
 describe("buildRequirementId", () => {

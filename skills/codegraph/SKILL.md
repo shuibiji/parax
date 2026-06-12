@@ -88,12 +88,12 @@ Called by: plan (Step 2), plan-review (D0), tech-review (S1/S2),
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.
 Decoupled from /codex — both are independent external-tool adapters
-sharing only lib/external-check.ts types.
+sharing only lib/codex-probe.ts types.
 
 ## Module Index
 - bin/sf-codegraph-probe.ts — probe (db existence + freshness + language)
 - skills/codegraph/references/tool-outputs.md — real tested output examples for all 7 tools
-- lib/external-check.ts — shared types (CheckResult/CHECK_RESULT, shared with codex)
+- lib/codex-probe.ts — shared types (CheckResult/CHECK_RESULT, shared with codex)
 - skills/codegraph/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -110,7 +110,7 @@ skills/codegraph/
     └── tool-outputs.md     — real tested output examples (load on demand)
 bin/sf-codegraph-probe.ts    — probe command
 test/codegraph-probe.test.ts — probe tests
-lib/external-check.ts       — shared types (pre-existing, shared with codex)
+lib/codex-probe.ts       — shared types (pre-existing, shared with codex)
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):
@@ -123,7 +123,7 @@ Follows Agent Skills progressive disclosure (agentskills.io/specification):
 SF extension: preamble-tier:2 (environment variables + paths live in preamble).
 
 ## Resource Layering
-- Script layer: bin/sf-codegraph-probe.ts + lib/external-check.ts
+- Script layer: bin/sf-codegraph-probe.ts + lib/codex-probe.ts
   (machine judgment — db/freshness/language, no LLM dependency)
 - Template layer: skills/codegraph/SKILL.md.tmpl
   (LLM guidance — which tool to use, how to combine them)

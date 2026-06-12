@@ -68,14 +68,14 @@ Called by: plan (Step 4 outside voice) and review directly; autoplan invokes the
 User can invoke /codex directly (review | challenge | consult).
 codex does NOT call other SF skills.
 Decoupled from /codegraph — both are independent external-tool adapters
-sharing only lib/external-check.ts types.
+sharing only lib/codex-probe.ts types.
 
 ## Module Index
 - bin/sf-codex-probe.ts — probe (CLI present + auth + version)
 - bin/sf-codex-parse.ts — JSONL analysis (assistant count, [P1],
   Recommendation format, stderr capture)
 - bin/sf-codex-detect.ts — diff/plan detection → suggested mode
-- lib/external-check.ts — shared types (CheckResult/CHECK_RESULT, shared with codegraph)
+- lib/codex-probe.ts — shared types (CheckResult/CHECK_RESULT, shared with codegraph)
 - skills/codex/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -91,7 +91,7 @@ skills/codex/
 bin/sf-codex-run.ts          — unified adapter (the one codex invocation point)
 bin/sf-codex-{check,parse,detect}.ts — availability probe / JSONL analysis / mode auto-detect
 test/codex-probe.test.ts, codex-parse-output.test.ts, codex-auto-detect.test.ts — probe/script tests
-lib/external-check.ts       — shared types (pre-existing, shared with codegraph)
+lib/codex-probe.ts       — shared types (pre-existing, shared with codegraph)
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):
@@ -104,7 +104,7 @@ SF extension: preamble-tier:2 (environment variables + paths live in preamble).
 
 ## Resource Layering
 - Script layer: bin/sf-codex-{check,parse,detect}.ts +
-  lib/external-check.ts (machine judgment — availability/output-format/mode-hint,
+  lib/codex-probe.ts (machine judgment — availability/output-format/mode-hint,
   no LLM dependency)
 - Template layer: skills/codex/SKILL.md.tmpl
   (LLM guidance — mode selection, how to present findings, dual-model merge)

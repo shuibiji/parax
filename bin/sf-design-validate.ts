@@ -4,11 +4,11 @@
 // 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
 // 文档是冻结快照:.draft- 草稿先过本关再 mv 成 design.md,此后只读 —— 这是它一生唯一的结构关卡。
 // 正常文档无 frontmatter(type 住夹名/task_type 住台账行,文档头不设第三份表示);
-// 唯一例外:supersede 时带一行 `supersedes: <旧需求号>` 的头。段名集走 lib/sections.ts。
+// 唯一例外:supersede 时带一行 `supersedes: <旧需求号>` 的头。段名集走 lib/design-sections.ts。
 // 内容地板:必备段不许空着(有没有字是结构问题;字说得对不对归 autoplan 评审)。
 import { existsSync } from "node:fs";
 import { readFileOrExit, expandTilde } from "../lib/store.ts";
-import { SECTION_SET, hasSection } from "../lib/sections.ts";
+import { SECTION_SET, hasSection } from "../lib/design-sections.ts";
 import { isRequirementId, requirementDir } from "../lib/paths.ts";
 
 // plan 落盘时必须在场的段(Existing Architecture 仅 change/refactor 用,合法但不强制)。

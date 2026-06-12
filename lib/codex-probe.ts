@@ -1,5 +1,5 @@
-// external-check.ts — 外部工具可用性探测的共享类型(codex/codegraph 等)。
-// 每种工具 probe 逻辑独立(按 SF 单用途 bin/ 模式),这里只放返回类型和常量。
+// codex-probe.ts — codex CLI 探活逻辑(bin/sf-codex-probe 与 sf-codex-run 共用)。
+// 探活链:binary → auth → version;事后判据 detectAuthFailure 解析真实执行的 stderr。
 
 /** 探测结论:可用 / 未安装 / 认证失败 / 版本已知坏。 */
 export const CHECK_RESULT = {
