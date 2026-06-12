@@ -58,7 +58,20 @@ function dynamicReferenceCount(text: string, name: string): number {
   return (text.match(new RegExp(`["']${q}["']`, "g")) ?? []).length;
 }
 
-/** 统计一个符号在生产/测试/动态引用里的出现次数。声明行本身不算使用。 */
+/** 数引用前剥掉注释:注释里提到符号名不等于有人在用它,算进引用会把孤儿养成假活跃。
+ *  块注释整段剥;行注释仅当 `//` 前是行首或空白才剥(字符串里的 URL 是 `://`,不命中)。 */
+export function stripComments(text: string): string {
+  const noBlocks = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  return noBlocks
+    .split("\n")
+    .map((line) => {
+      const m = line.match(/(^|\s)\/\//);
+      return m && m.index !== undefined ? line.slice(0, m.index) : line;
+    })
+    .join("\n");
+}
+
+/** 统计一个符号在生产/测试/动态引用里的出现次数。声明行本身不算使用,注释里的提及不算引用。 */
 export function classifySymbolReachability(root: string, symbol: ExportSymbol, files = listSourceFiles(root)): SymbolReachability {
   const wb = new RegExp(`\\b${symbol.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g");
   let prodRefs = 0;
@@ -66,7 +79,7 @@ export function classifySymbolReachability(root: string, symbol: ExportSymbol, f
   let dynamicRefs = 0;
   for (const file of files) {
     const rel = relative(root, file);
-    const text = readFileSync(file, "utf8");
+    const text = stripComments(readFileSync(file, "utf8"));
     let refs = (text.match(wb) ?? []).length;
     if (rel === symbol.file) {refs = Math.max(0, refs - 1);}
     if (isTestFile(rel)) {

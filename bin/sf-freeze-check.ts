@@ -1,17 +1,23 @@
 // sf-freeze-check.ts — /freeze 的 PreToolUse hook 脚本。
 // 由 hooks/hooks.json 在每次 Write/Edit 时调用,读 hook JSON payload 判是否在冻结边界内。
 // 用法: bun bin/sf-freeze-check.ts (从 stdin 读 hook JSON)
+// 本壳只管 I/O 层的两种损坏(payload 坏 / 状态文件坏),都硬拦;
+// 正常判定与文案走 lib/hooks.ts 的 freezeDecision,唯一出处。
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { checkFreeze } from "../lib/hooks.ts";
+import { freezeDecision } from "../lib/hooks.ts";
 
 /** freeze 状态文件(~/.strictest-father/freeze-dir.txt)。 */
 const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
 
-/** 读当前冻结边界(文件不存在 → null)。 */
-function readBoundary(): string | null {
-  if (!existsSync(FREEZE_STATE)) {return null;}
-  return readFileSync(FREEZE_STATE, "utf8").trim() || null;
+/**
+ * 读冻结状态。三态:文件不存在 = 未冻结;有内容 = 冻结中(边界);
+ * 存在但空 = 冻结过、边界损坏 —— 必须区分,折叠成"未冻结"会让截断的状态文件静默解除冻结。
+ */
+function readFreezeState(): { frozen: boolean; boundary: string | null } {
+  if (!existsSync(FREEZE_STATE)) {return { frozen: false, boundary: null };}
+  const b = readFileSync(FREEZE_STATE, "utf8").trim();
+  return { frozen: true, boundary: b.length > 0 ? b : null };
 }
 
 async function main(): Promise<void> {
@@ -27,19 +33,21 @@ async function main(): Promise<void> {
     return;
   }
 
-  const boundary = readBoundary();
-  const filePath = input.tool_input?.file_path ?? null;
-
-  if (checkFreeze(boundary, filePath, FREEZE_STATE) !== "DENY") {
-    process.stdout.write(JSON.stringify({})); // PASS
+  const { frozen, boundary } = readFreezeState();
+  if (!frozen) {
+    process.stdout.write(JSON.stringify({})); // 未冻结 = 零开销放行
     return;
   }
-  process.stdout.write(JSON.stringify({
-    permissionDecision: "deny",
-    message: boundary
-      ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
-      : `[freeze] write blocked (fail-closed): frozen boundary is invalid or payload is malformed. Use /unfreeze to lift.`,
-  }));
+  if (boundary === null) {
+    // 冻结过但状态文件内容为空(截断/损坏)→ 硬拦,不当"未冻结"放行
+    process.stdout.write(JSON.stringify({
+      permissionDecision: "deny",
+      message: "[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift.",
+    }));
+    return;
+  }
+  const filePath = input.tool_input?.file_path ?? null;
+  process.stdout.write(JSON.stringify(freezeDecision(boundary, filePath, FREEZE_STATE)));
 }
 
 main();
