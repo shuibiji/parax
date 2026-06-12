@@ -52,12 +52,12 @@ describe("missingRequiredCalls (flow conformance)", () => {
 });
 
 describe("状态闭环(台账 set-status 盖档)", () => {
-  test("stampedStatuses:收集 set-status 实盖档(占位符 <slug> <id> 也匹配)", () => {
+  test("stampedStatuses:收集 set-status 实盖档(占位符 <slug> <req> <id> 也匹配)", () => {
     const stamped = stampedStatuses([
-      "run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewed`",
-      "... bin/sf-plan-tasks.ts set-status <slug> <oldId> close ...",
+      "run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> scenarios`",
+      "... bin/sf-plan-tasks.ts set-status <slug> <req> <oldId> close ...",
     ]);
-    expect(stamped.has("reviewed")).toBe(true);
+    expect(stamped.has("scenarios")).toBe(true);
     expect(stamped.has("close")).toBe(true);
   });
   test("stampedStatuses:add 命令带 \"status\":\"todo\" 时记 todo 档(新行初始档)", () => {

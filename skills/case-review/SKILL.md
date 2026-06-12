@@ -49,10 +49,10 @@ before committing the file. Fixes overwrite the target `### block` in place; nev
 corrected block leaving the wrong one.
 
 ## Step 1 — Gate (I1: no FAIL on existing scenarios)
-Read the ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>`.
+Read the ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>`.
 **If its `track` is `non-code`: explain that non-code work has no scenarios phase
 (the implement deliverable is judged against the design directly) and exit gracefully — no
-error, no write.** Otherwise run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <slug> <id>`
+error, no write.** Otherwise run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts case-review <slug> <req> <id>`
 (exit 0 = reviewed + autoplan artifact present, proceed; exit 1 = FAIL, show prompt;
 exit 2 = ledger/row unreadable). Then branch on the row's `artifacts.scenarios`:
 absent → GENERATE; present → VALIDATE/REFRESH (re-validate + re-gen only the
@@ -80,8 +80,7 @@ express the requirement it covers) ④ open challenge. (Regression is tech-revie
   re-gen the affected scenarios. Bounded by the global ≤3-cycle cap.
 
 After scenarios written, register and advance the ledger row:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> scenarios <scenariosFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> scenarios-ready`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> scenarios`
 
 Closes to: implement (gate reads the ledger row: status + scenarios artifact).
 

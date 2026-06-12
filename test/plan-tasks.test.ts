@@ -1,4 +1,4 @@
-// plan-tasks 台账纯逻辑测试:status 枚举/转换、单行+整文件校验、门禁判定、phase 映射、code 推导。
+// plan-tasks 台账纯逻辑测试:14 字段行校验、状态机、防环、残引、时间格式、code 推导。
 import { describe, expect, test } from "bun:test";
 import {
   PLAN_STATUS,
@@ -6,162 +6,172 @@ import {
   canTransition,
   validatePlanTask,
   validatePlanTasks,
-  gateVerdict,
-  phaseRequirement,
+  closeBlockers,
   deriveCode,
-  artifactDir,
-  artifactPointer,
-  GATE_PHASES,
-  ARTIFACT_KEYS,
+  nowStamp,
   type PlanTask,
 } from "../lib/plan-tasks.ts";
 
+/** 一行全字段合法的任务(覆盖默认值,单测基准行)。 */
 const ok = (over: Partial<PlanTask> = {}): PlanTask => ({
-  id: "I1", title: "redis 单机连接", dt: "20260611", status: "todo", artifacts: {}, ...over,
+  id: "T001",
+  task_name: "迁移实体映射",
+  task_type: "refactor",
+  track: "code",
+  group: "mapping-merge",
+  branch: null,
+  dt: "20260620-143500",
+  updated: "20260620-143500",
+  deps: [],
+  files: ["src/a.ts"],
+  verify: ["bun test"],
+  why: "消除双写; 对外契约不动",
+  status: "todo",
+  note: null,
+  ...over,
 });
 
 describe("status 枚举 + 转换", () => {
-  test("PLAN_STATUS 单调档含 7 档", () => {
-    expect(PLAN_STATUS).toEqual(["todo", "planning", "reviewed", "scenarios-ready", "implementing", "reviewing", "done"]);
+  test("PLAN_STATUS 单调档含 5 档(close 是终态不在列)", () => {
+    expect(PLAN_STATUS).toEqual(["todo", "scenarios", "implement", "review", "done"]);
   });
   test("isValidStatus: 合法档 + close 通过,其它拒", () => {
-    expect(isValidStatus("planning")).toBe(true);
+    expect(isValidStatus("scenarios")).toBe(true);
     expect(isValidStatus("close")).toBe(true);
-    expect(isValidStatus("bogus")).toBe(false);
+    expect(isValidStatus("planning")).toBe(false); // 旧档已死
   });
-  test("canTransition: 前进合法", () => {
-    expect(canTransition("todo", "planning")).toBe(true);
-    expect(canTransition("planning", "reviewed")).toBe(true);
-    expect(canTransition("planning", "planning")).toBe(true); // 同档幂等
+  test("canTransition: 前进/跳档/同档合法,后退非法", () => {
+    expect(canTransition("todo", "scenarios")).toBe(true);
+    expect(canTransition("todo", "implement")).toBe(true); // non-code 跳过场景档
+    expect(canTransition("implement", "implement")).toBe(true);
+    expect(canTransition("review", "implement")).toBe(false);
   });
-  test("canTransition: 后退非法", () => {
-    expect(canTransition("reviewed", "planning")).toBe(false);
-    expect(canTransition("done", "reviewing")).toBe(false);
-  });
-  test("canTransition: 任意档可转 close;close 是终态不可再转", () => {
-    expect(canTransition("implementing", "close")).toBe(true);
+  test("canTransition: 任意档可转 close;close 是终态", () => {
     expect(canTransition("todo", "close")).toBe(true);
-    expect(canTransition("close", "planning")).toBe(false);
+    expect(canTransition("review", "close")).toBe(true);
+    expect(canTransition("close", "todo")).toBe(false);
   });
 });
 
-describe("validatePlanTask（单行）", () => {
+describe("validatePlanTask(单行 14 字段)", () => {
   test("合法行 → 无错", () => {
     expect(validatePlanTask(ok())).toEqual([]);
   });
-  test("缺/空 id、title、dt → 各报一错", () => {
-    expect(validatePlanTask(ok({ id: "" })).some((e) => e.includes("id"))).toBe(true);
-    expect(validatePlanTask(ok({ title: "" })).some((e) => e.includes("title"))).toBe(true);
-    expect(validatePlanTask(ok({ dt: "" })).some((e) => e.includes("dt"))).toBe(true);
+  test("id 必须 ^T\\d{3}$", () => {
+    expect(validatePlanTask(ok({ id: "T1" })).some((e) => e.includes("id"))).toBe(true);
+    expect(validatePlanTask(ok({ id: "I1" })).some((e) => e.includes("id"))).toBe(true);
+    expect(validatePlanTask(ok({ id: "T1000" })).some((e) => e.includes("id"))).toBe(true);
   });
-  test("非法 status → 报错", () => {
-    expect(validatePlanTask(ok({ status: "bogus" as any })).some((e) => e.includes("status"))).toBe(true);
+  test("task_name/why 必须非空", () => {
+    expect(validatePlanTask(ok({ task_name: "" })).some((e) => e.includes("task_name"))).toBe(true);
+    expect(validatePlanTask(ok({ why: " " })).some((e) => e.includes("why"))).toBe(true);
   });
-  test("artifacts 含未知 key → 报错", () => {
-    expect(validatePlanTask(ok({ artifacts: { bogus_key: "x.md" } as any })).some((e) => e.includes("artifact"))).toBe(true);
+  test("task_type 闭集 feature|change|refactor", () => {
+    expect(validatePlanTask(ok({ task_type: "feature" }))).toEqual([]);
+    expect(validatePlanTask(ok({ task_type: "bugfix" as never })).some((e) => e.includes("task_type"))).toBe(true);
   });
-  test("artifacts 值非字符串 → 报错", () => {
-    expect(validatePlanTask(ok({ artifacts: { design_doc: 5 } as any })).some((e) => e.includes("design_doc"))).toBe(true);
+  test("track 可缺省(=code);越界值报错", () => {
+    const r = ok();
+    delete (r as Partial<PlanTask>).track;
+    expect(validatePlanTask(r)).toEqual([]);
+    expect(validatePlanTask(ok({ track: "paper" as never })).some((e) => e.includes("track"))).toBe(true);
+  });
+  test("group 必须 ASCII 短横线键", () => {
+    expect(validatePlanTask(ok({ group: "kafka-offset" }))).toEqual([]);
+    expect(validatePlanTask(ok({ group: "组一" })).some((e) => e.includes("group"))).toBe(true);
+    expect(validatePlanTask(ok({ group: "" })).some((e) => e.includes("group"))).toBe(true);
+  });
+  test("branch 必须 string|null", () => {
+    expect(validatePlanTask(ok({ branch: "refactor-x" }))).toEqual([]);
+    expect(validatePlanTask(ok({ branch: 5 as never })).some((e) => e.includes("branch"))).toBe(true);
+  });
+  test("dt/updated 强制 YYYYMMDD-HHMMSS(日期级/ISO 拒)", () => {
+    expect(validatePlanTask(ok({ dt: "20260620" })).some((e) => e.includes("dt"))).toBe(true);
+    expect(validatePlanTask(ok({ updated: "2026-06-20T14:35:00Z" })).some((e) => e.includes("updated"))).toBe(true);
+  });
+  test("deps 必须 T 号数组且不许自引", () => {
+    expect(validatePlanTask(ok({ deps: ["T002"] }))).toEqual([]);
+    expect(validatePlanTask(ok({ deps: ["I1"] })).some((e) => e.includes("deps"))).toBe(true);
+    expect(validatePlanTask(ok({ id: "T001", deps: ["T001"] })).some((e) => e.includes("deps"))).toBe(true);
+  });
+  test("files/verify 必须字符串数组(条目非空)", () => {
+    expect(validatePlanTask(ok({ files: [""] })).some((e) => e.includes("files"))).toBe(true);
+    expect(validatePlanTask(ok({ verify: [3 as never] })).some((e) => e.includes("verify"))).toBe(true);
+  });
+  test("note 必须 string|null", () => {
+    expect(validatePlanTask(ok({ note: "首轮 BLOCKED: xx,已修" }))).toEqual([]);
+    expect(validatePlanTask(ok({ note: 0 as never })).some((e) => e.includes("note"))).toBe(true);
   });
   test("非对象 → 报错", () => {
     expect(validatePlanTask("nope").length).toBeGreaterThan(0);
   });
-  test("track 合法值通过,越界值报错,缺省不报", () => {
-    expect(validatePlanTask(ok({ track: "code" }))).toEqual([]);
-    expect(validatePlanTask(ok({ track: "non-code" }))).toEqual([]);
-    expect(validatePlanTask(ok({ track: "paper" as any })).some((e) => e.includes("track"))).toBe(true);
-    expect(validatePlanTask(ok())).toEqual([]);
-  });
 });
 
-describe("phaseRequirement（phase → 最低档 + 前置产物 映射）", () => {
-  test("GATE_PHASES 闭集为四个主链门禁", () => {
-    expect([...GATE_PHASES]).toEqual(["case-review", "implement", "review", "reflect"]);
-  });
-  test("case-review:须 reviewed 档 + autoplan 产物", () => {
-    expect(phaseRequirement("case-review", true)).toEqual({ minStatus: "reviewed", artifactKey: "autoplan" });
-  });
-  test("implement 代码型:须 scenarios-ready 档 + scenarios 产物", () => {
-    expect(phaseRequirement("implement", true)).toEqual({ minStatus: "scenarios-ready", artifactKey: "scenarios" });
-  });
-  test("implement 非代码型:跳过场景档,须 reviewed 档 + autoplan 产物", () => {
-    expect(phaseRequirement("implement", false)).toEqual({ minStatus: "reviewed", artifactKey: "autoplan" });
-  });
-  test("review:须 implementing 档 + implement 产物(产物在场 = 实现已收尾)", () => {
-    expect(phaseRequirement("review", true)).toEqual({ minStatus: "implementing", artifactKey: "implement" });
-  });
-  test("reflect:须 reviewing 档 + review 产物", () => {
-    expect(phaseRequirement("reflect", true)).toEqual({ minStatus: "reviewing", artifactKey: "review" });
-  });
-  test("未知 phase → RangeError", () => {
-    expect(() => phaseRequirement("bogus", true)).toThrow(RangeError);
-  });
-});
-
-describe("artifactDir（产物键 → 子目录映射）", () => {
-  test("五个子目录:design-docs/plan-reviews/scenarios/work/retro", () => {
-    expect(artifactDir("design_doc")).toBe("design-docs");
-    expect(artifactDir("scenarios")).toBe("scenarios");
-    expect(artifactDir("plan_review")).toBe("plan-reviews");
-    expect(artifactDir("tech_review")).toBe("plan-reviews");
-    expect(artifactDir("autoplan")).toBe("plan-reviews");
-    expect(artifactDir("implement")).toBe("work");
-    expect(artifactDir("review")).toBe("work");
-    expect(artifactDir("retro")).toBe("retro");
-  });
-  test("每个合法产物键都有子目录(映射全覆盖)", () => {
-    for (const k of ARTIFACT_KEYS) {
-      expect(artifactDir(k).length).toBeGreaterThan(0);
-    }
-  });
-  test("artifactPointer:裸文件名 → 加子目录前缀;已带路径 → 原样", () => {
-    expect(artifactPointer("design_doc", "x.md")).toBe("design-docs/x.md");
-    expect(artifactPointer("autoplan", "x-autoplan.md")).toBe("plan-reviews/x-autoplan.md");
-    expect(artifactPointer("implement", "work/x-implement.md")).toBe("work/x-implement.md");
-  });
-});
-
-describe("deriveCode（code-ness 推导:flag > track > fail-safe code）", () => {
-  test("--code 显式 override 恒为 true", () => {
-    expect(deriveCode("non-code", true)).toBe(true);
-  });
-  test("track=code → true;track=non-code → false", () => {
-    expect(deriveCode("code", false)).toBe(true);
-    expect(deriveCode("non-code", false)).toBe(false);
-  });
-  test("无 track → fail-safe 取 code(true)", () => {
-    expect(deriveCode(undefined, false)).toBe(true);
-  });
-});
-
-describe("validatePlanTasks（整文件）", () => {
-  test("全合法 + id 唯一 → 无错", () => {
-    expect(validatePlanTasks([ok({ id: "I1" }), ok({ id: "I2" })], [])).toEqual([]);
+describe("validatePlanTasks(整账)", () => {
+  test("全合法 + id 唯一 + deps 可解析 → 无错", () => {
+    expect(validatePlanTasks([ok({ id: "T001" }), ok({ id: "T002", deps: ["T001"] })], [])).toEqual([]);
   });
   test("id 撞号 → 报错", () => {
-    expect(validatePlanTasks([ok({ id: "I1" }), ok({ id: "I1" })], []).some((e) => e.includes("duplicate"))).toBe(true);
+    expect(validatePlanTasks([ok(), ok()], []).some((e) => e.includes("duplicate"))).toBe(true);
+  });
+  test("deps 引了账外任务号 → 报错(只许引本账内)", () => {
+    const errs = validatePlanTasks([ok({ deps: ["T099"] })], []);
+    expect(errs.some((e) => e.includes("T099"))).toBe(true);
+  });
+  test("deps 成环 → 报错", () => {
+    const errs = validatePlanTasks(
+      [ok({ id: "T001", deps: ["T002"] }), ok({ id: "T002", deps: ["T001"] })],
+      [],
+    );
+    expect(errs.some((e) => e.includes("cycle"))).toBe(true);
+  });
+  test("存活行 deps 指向 close 行 → 报错(残引)", () => {
+    const errs = validatePlanTasks(
+      [ok({ id: "T001", status: "close" }), ok({ id: "T002", deps: ["T001"] })],
+      [],
+    );
+    expect(errs.some((e) => e.includes("closed"))).toBe(true);
+  });
+  test("done 行 deps 指向 close 行不算残引(历史已完,不再开工)", () => {
+    expect(validatePlanTasks(
+      [ok({ id: "T001", status: "close" }), ok({ id: "T002", deps: ["T001"], status: "done" })],
+      [],
+    )).toEqual([]);
   });
   test("坏 JSON 行说明直接计入错误", () => {
     expect(validatePlanTasks([], ["line 2: malformed JSON"]).length).toBe(1);
   });
 });
 
-describe("gateVerdict（SC-8:status 档 + 产物存在双校验）", () => {
-  const exists = (p: string) => p === "scenarios/x.md";
-  test("status 够档 + 产物在 → PASS", () => {
-    const t = ok({ status: "scenarios-ready", artifacts: { scenarios: "scenarios/x.md" } });
-    expect(gateVerdict(t, "scenarios-ready", "scenarios", exists).ok).toBe(true);
+describe("closeBlockers(裁撤前的残引检查)", () => {
+  test("有存活行依赖它 → 列出依赖方", () => {
+    const rows = [ok({ id: "T001" }), ok({ id: "T002", deps: ["T001"] })];
+    expect(closeBlockers(rows, "T001")).toEqual(["T002"]);
   });
-  test("status 不够档 → FAIL", () => {
-    const t = ok({ status: "planning", artifacts: { scenarios: "scenarios/x.md" } });
-    expect(gateVerdict(t, "scenarios-ready", "scenarios", exists).ok).toBe(false);
+  test("依赖方已 done/close → 不阻断", () => {
+    const rows = [
+      ok({ id: "T001" }),
+      ok({ id: "T002", deps: ["T001"], status: "done" }),
+      ok({ id: "T003", deps: ["T001"], status: "close" }),
+    ];
+    expect(closeBlockers(rows, "T001")).toEqual([]);
   });
-  test("status 够但产物文件不存在 → FAIL", () => {
-    const t = ok({ status: "scenarios-ready", artifacts: { scenarios: "scenarios/missing.md" } });
-    expect(gateVerdict(t, "scenarios-ready", "scenarios", exists).ok).toBe(false);
+});
+
+describe("deriveCode(flag > track > fail-safe code)", () => {
+  test("--code 显式 override 恒为 true", () => {
+    expect(deriveCode("non-code", true)).toBe(true);
   });
-  test("不要求产物(artifactKey=null)时只看 status 档", () => {
-    const t = ok({ status: "reviewed", artifacts: {} });
-    expect(gateVerdict(t, "reviewed", null, exists).ok).toBe(true);
+  test("track=code → true;track=non-code → false;缺省 → true", () => {
+    expect(deriveCode("code", false)).toBe(true);
+    expect(deriveCode("non-code", false)).toBe(false);
+    expect(deriveCode(undefined, false)).toBe(true);
+  });
+});
+
+describe("nowStamp(全局时间规约 YYYYMMDD-HHMMSS)", () => {
+  test("格式恒为 8位日期-6位时分秒", () => {
+    expect(nowStamp(new Date(2026, 5, 20, 14, 35, 22))).toBe("20260620-143522");
+    expect(nowStamp(new Date(2026, 0, 1, 0, 0, 0))).toBe("20260101-000000");
   });
 });

@@ -41,7 +41,7 @@ requirement each section satisfies. Non-code is LLM-judged, not script-verified.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate (implement has no cold mode)
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <slug> <id> [--code]`.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <slug> <req> <id> [--code]`.
 Consumer contract: **exit 0** = PASS, proceed; **exit 1** = FAIL, stop and show the printed
 prompt (unreviewed or no scenarios → /autoplan); **exit 2** = ledger/row unreadable, fix that.
 Gate keys on the ledger row: code track needs status ≥scenarios-ready + scenarios artifact
@@ -80,8 +80,8 @@ Code + tests into the git repo. Work notes go to a NEW artifact
 updated per task. The design doc is frozen — never write it.
 
 Advance the ledger row when work starts, register the notes artifact when done:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> implementing` (first task begins)
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> implement <workNotesFilename>` (all tasks done)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-branch <slug> <req> <group> <branch>` (group starts; one branch per group)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> implement` (task begins)
 Closes to: review (gate reads the ledger row: status + implement artifact).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

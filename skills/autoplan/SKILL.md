@@ -39,12 +39,12 @@ sub-reviews; never reviews in parallel; the user decides on every taste call.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Intake + product-type (D0)
-Read this initiative's ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>` → its `artifacts.design_doc` is THE design doc (none → stop, prompt `/plan`). The doc is a frozen snapshot: read it as source of truth, never write it.
+Read this initiative's ledger row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>` → its `artifacts.design_doc` is THE design doc (none → stop, prompt `/plan`). The doc is a frozen snapshot: read it as source of truth, never write it.
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts <designDoc>` → JSON `{code,codeHits,writingHits}` (keyword signal; only adjudicate ambiguity by judgment).
 - `code=true`: dispatch tech-review + case-review; implement/review unlock downstream.
 - `code=false`: skip tech-review/case-review; implement/review still run on the non-code path.
 `code` only decides what is dispatched. plan-review runs full either way.
-Reconcile the ledger `track` with this signal: if unset or disagreeing with the adjudicated result, correct it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-track <slug> <id> <code|non-code>` so downstream gates read one authority.
+Reconcile the ledger `track` with this signal: if unset or disagreeing with the adjudicated result, correct it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-track <slug> <req> <id> <code|non-code>` so downstream gates read one authority.
 
 ## Step 2 — Dispatch sub-reviews, serially (D1; I6: resolve each one's buckets before the next)
 For plan-review (always) and tech-review (code=true):
@@ -71,8 +71,7 @@ list (dedup by task id; the list implement reads).
 Append a review-audit record via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>` (G plan).
 Scope/approach are now user-finalized. Register and advance the ledger row **now**
 (case-review's gate in Step 4 requires both):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> autoplan <reviewArtifactFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewed`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <req>`
 
 ## Step 4 — Dispatch case-review (D3; code=true only)
 With Approach Assessment landed, dispatch case-review (generate + adversarial validation).

@@ -41,8 +41,8 @@ There is no fix-task queue and no bounce loop.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Mode split (judged by the ledger) + gate
-Check the ledger for a row in flight: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <id>`.
-- Row exists → **pipeline mode**: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <id>`
+Check the ledger for a row in flight: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts get <slug> <req> <id>`.
+- Row exists → **pipeline mode**: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <req> <id>`
   (exit 0 = implementing reached + implement artifact on disk, proceed; exit 1 = FAIL,
   prompt /implement; exit 2 = ledger/row unreadable).
 - No row (or explicit standalone ask) → **standalone mode**: no gate, review the working
@@ -84,8 +84,7 @@ auto-fixes, verdict line approve/blocked) — standalone mode reports inline ins
 the ledger. Record provenance both modes when a slug exists:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-timeline-log.ts <slug> <review-audit json>`.
 Pipeline, after the artifact is written:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> review <reviewArtifactFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> reviewing`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> review`
 
 Closes to: reflect (gate reads the ledger row: status + review artifact).
 

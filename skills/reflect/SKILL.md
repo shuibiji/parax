@@ -37,7 +37,7 @@ This is a per-initiative retro, not a periodic engineering report.
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Gate
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts reflect <slug> <id> [--code]` (exit 0 = PASS;
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <req> <id> [--code]` (exit 0 = PASS;
 exit 1 = FAIL, show prompt /review; exit 2 = ledger/row unreadable). Gate keys on the ledger
 row: status ≥reviewing + review artifact on disk.
 
@@ -78,8 +78,7 @@ Write the retro artifact `retro/<designDocBase>-retro.md` (under the project dir
 content adaptive): Planned vs Delivered / What Went Well / What To Improve / Learnings
 Captured. The design doc stays frozen — the retro is its own artifact.
 Then register it and stamp the pipeline terminal state:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> retro <retroArtifactFilename>`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> done`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <id> done`
 
 Closes the pipeline. learnings → next initiative's Prior-Learnings load.
 

@@ -1,49 +1,45 @@
-// plan-tasks.ts — 总台账(plan-tasks.jsonl)的 schema + 纯校验/转换逻辑。
-// 一行 = 一个 initiative;承载:关联同需求的所有产物(artifacts 指针)、进度(status)、大需求拆分(多行)。
-// 被所有主流程 skill 读(真共享件),故逻辑落 lib;CLI 在 bin/sf-plan-tasks.ts。
-import { TRACK_VALUES, type Track } from "./design-header.ts";
+// plan-tasks.ts — 需求夹台账(tasks.jsonl)的行 schema + 纯校验/转换逻辑。
+// 一行 = 一个任务(split 拆出,split 是台账唯一出生地);一需求夹一本账;
+// 全行 done/close = 本需求结案(唯一事实源,无另外的墓碑文件)。
+// 被主流程 skill 共享读写,逻辑落 lib;CLI 在 bin/sf-plan-tasks.ts。
 
-/** 进度单调档(顺序即推进方向)。close 不在此列:它是终态,任意档可转入。 */
-export const PLAN_STATUS = [
-  "todo", "planning", "reviewed", "scenarios-ready", "implementing", "reviewing", "done",
-] as const;
+/** 进度单调档(顺序即推进方向)。close 不在此列:它是终态,任意档可转入。
+ *  non-code 任务跳过 scenarios 档(todo 直接转 implement,canTransition 天然允许跳档)。 */
+export const PLAN_STATUS = ["todo", "scenarios", "implement", "review", "done"] as const;
 export type PlanStatus = (typeof PLAN_STATUS)[number] | "close";
 
-/** 产物指针的合法键(各阶段产物各一个槽,值为相对 projects/{slug}/ 的路径)。 */
-export const ARTIFACT_KEYS = [
-  "design_doc", "scenarios", "plan_review", "tech_review", "autoplan", "implement", "review", "retro",
-] as const;
-export type ArtifactKey = (typeof ARTIFACT_KEYS)[number];
+/** 任务干法闭集(行级开关:同一需求里不同任务可以是不同干法)。 */
+const TASK_TYPES = ["feature", "change", "refactor"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
 
-/** 产物键 → projects/{slug}/ 下的子目录。评审类(plan/tech/autoplan)共住 plan-reviews;
- *  实现与代码评审是同一件工作的两面,共住 work。 */
-export function artifactDir(key: ArtifactKey): string {
-  switch (key) {
-    case "design_doc": return "design-docs";
-    case "scenarios": return "scenarios";
-    case "plan_review":
-    case "tech_review":
-    case "autoplan": return "plan-reviews";
-    case "implement":
-    case "review": return "work";
-    case "retro": return "retro";
-  }
-}
+/** 工作轨道闭集。行级字段,缺省按 code 处理(fail-safe 取更严的轨道)。 */
+export const TRACK_VALUES = ["code", "non-code"] as const;
+export type Track = (typeof TRACK_VALUES)[number];
 
-/** 产物指针规范化:裸文件名补上该键的子目录前缀;已带路径的原样保留。 */
-export function artifactPointer(key: ArtifactKey, filename: string): string {
-  return filename.includes("/") ? filename : `${artifactDir(key)}/${filename}`;
-}
+// 任务号 = 哑键:^T\d{3}$,账本内唯一、终身不变(重拆只改 group 不改号,防断引用)。
+// 上限 T999:超过说明该拆成多个需求而不是更多任务(split 落账时报错引导)。
+const TASK_ID_RE = /^T\d{3}$/;
+// 全局时间规约:所有 jsonl 时间字段一律 YYYYMMDD-HHMMSS,无例外(同日多次操作靠秒级分先后)。
+const TIME_RE = /^\d{8}-\d{6}$/;
+// 组键 = ASCII 短横线串(组=分支单位+批次,纯执行概念,不拥有产物文件)。
+const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
-/** 台账一行:一个 initiative。 */
+/** 台账一行:一个任务(14 字段)。 */
 export interface PlanTask {
-  id: string;                                   // 唯一主键(如 I1)
-  title: string;                                // 这个需求/子需求是啥
-  dt: string;                                   // 创建时间(基本-ISO)
-  status: PlanStatus;                           // 进度档
-  track?: Track;                                // 工作轨道(code|non-code);缺省按 code 处理
-  artifacts: Partial<Record<ArtifactKey, string>>; // 各阶段产物路径指针
-  supersedes?: string;                          // C7:中途变更时指向被取代的旧 design doc / initiative
+  id: string;             // 任务号 ^T\d{3}$(哑键,终身不变)
+  task_name: string;      // 这个任务干什么
+  task_type: TaskType;    // 行级干法开关
+  track?: Track;          // 工作轨道;缺省按 code 处理
+  group: string;          // 组键(分支单位+批次)
+  branch: string | null;  // 该组分支;implement 开工时批量盖,同组同值
+  dt: string;             // 入账时刻(重拆补任务的唯一时间出处)
+  updated: string;        // 最后改动本行的时刻
+  deps: string[];         // 前置任务号;只许引本账内,防环
+  files: string[];        // 动哪些文件(并行防撞 + 越界检查依据)
+  verify: string[];       // 怎么证明干对(code=探测出的命令;non-code=检查步骤)
+  why: string;            // 一句话理由+红线(自带干粮)
+  status: PlanStatus;     // 进度档
+  note: string | null;    // 卡点/豁免/裁撤原因(BLOCKED 重审的首轮要点也记这里)
 }
 
 /** status 在单调档里的序号;close 与非法值返回 -1。 */
@@ -57,51 +53,97 @@ export function isValidStatus(s: string): boolean {
 }
 
 /**
- * 能否从 from 推进到 to:只许前进或同档;任意档可转 close;close 是终态不可再转。
+ * 能否从 from 推进到 to:只许前进/跳档/同档;任意档可转 close;close 是终态不可再转。
+ * 跳档合法是 non-code 轨道的依赖(todo 直接 implement)。
  * @returns true=允许
  */
 export function canTransition(from: string, to: string): boolean {
   if (!isValidStatus(from) || !isValidStatus(to)) { return false; }
   if (from === "close") { return false; }       // close 终态
-  if (to === "close") { return true; }           // 任意档可放弃
+  if (to === "close") { return true; }           // 任意档可裁撤/放弃
   return statusRank(to) >= statusRank(from);     // 只前进/同档
 }
 
-/** 校验单行 PlanTask 的形状。返回错误列表(空 = 合法)。 */
+/** 当前时刻 → 全局时间规约格式(YYYYMMDD-HHMMSS,本地时区)。CLI 盖 updated/dt 用。 */
+export function nowStamp(d: Date = new Date()): string {
+  const p = (n: number, w: number): string => String(n).padStart(w, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1, 2)}${p(d.getDate(), 2)}-${p(d.getHours(), 2)}${p(d.getMinutes(), 2)}${p(d.getSeconds(), 2)}`;
+}
+
+/** 字符串数组字段(files/verify/deps)的形状检查:数组 + 每项非空字符串。 */
+function badStringArray(v: unknown): boolean {
+  return !Array.isArray(v) || v.some((x) => typeof x !== "string" || x.trim().length === 0);
+}
+
+/** 校验单行任务的形状(14 字段逐一)。返回错误列表(空 = 合法)。 */
 export function validatePlanTask(rec: unknown): string[] {
   const errors: string[] = [];
   if (typeof rec !== "object" || rec === null) { return ["not an object"]; }
   const r = rec as Record<string, unknown>;
   const nonEmpty = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
-  if (!nonEmpty(r["id"])) { errors.push("id must be a non-empty string"); }
-  if (!nonEmpty(r["title"])) { errors.push("title must be a non-empty string"); }
-  if (!nonEmpty(r["dt"])) { errors.push("dt must be a non-empty string"); }
-  if (typeof r["status"] !== "string" || !isValidStatus(r["status"])) {
-    errors.push(`status must be one of ${PLAN_STATUS.join("|")}|close`);
+
+  if (typeof r["id"] !== "string" || !TASK_ID_RE.test(r["id"])) {
+    errors.push("id must match ^T\\d{3}$ (e.g. T001)");
   }
-  const a = r["artifacts"];
-  if (typeof a !== "object" || a === null) {
-    errors.push("artifacts must be an object");
-  } else {
-    for (const [k, v] of Object.entries(a)) {
-      if (!(ARTIFACT_KEYS as readonly string[]).includes(k)) {
-        errors.push(`unknown artifact key "${k}"`);
-      } else if (typeof v !== "string" || v.length === 0) {
-        errors.push(`artifact "${k}" must be a non-empty string path`);
-      }
-    }
-  }
-  if (r["supersedes"] !== undefined && typeof r["supersedes"] !== "string") {
-    errors.push("supersedes must be a string when present");
+  if (!nonEmpty(r["task_name"])) { errors.push("task_name must be a non-empty string"); }
+  if (!(TASK_TYPES as readonly string[]).includes(r["task_type"] as string)) {
+    errors.push(`task_type must be one of ${TASK_TYPES.join("|")}`);
   }
   if (r["track"] !== undefined && !(TRACK_VALUES as readonly string[]).includes(r["track"] as string)) {
     errors.push(`track must be one of ${TRACK_VALUES.join("|")} when present`);
   }
+  if (typeof r["group"] !== "string" || !GROUP_RE.test(r["group"])) {
+    errors.push("group must be an ASCII dash key (e.g. kafka-offset)");
+  }
+  if (r["branch"] !== null && typeof r["branch"] !== "string") {
+    errors.push("branch must be a string or null");
+  }
+  for (const k of ["dt", "updated"] as const) {
+    if (typeof r[k] !== "string" || !TIME_RE.test(r[k] as string)) {
+      errors.push(`${k} must be YYYYMMDD-HHMMSS`);
+    }
+  }
+  if (badStringArray(r["deps"]) || (r["deps"] as string[]).some((d) => !TASK_ID_RE.test(d))) {
+    errors.push("deps must be an array of task ids (^T\\d{3}$)");
+  } else if ((r["deps"] as string[]).includes(r["id"] as string)) {
+    errors.push("deps must not reference the row itself");
+  }
+  if (badStringArray(r["files"])) { errors.push("files must be an array of non-empty strings"); }
+  if (badStringArray(r["verify"])) { errors.push("verify must be an array of non-empty strings"); }
+  if (!nonEmpty(r["why"])) { errors.push("why must be a non-empty string"); }
+  if (typeof r["status"] !== "string" || !isValidStatus(r["status"])) {
+    errors.push(`status must be one of ${PLAN_STATUS.join("|")}|close`);
+  }
+  if (r["note"] !== null && typeof r["note"] !== "string") {
+    errors.push("note must be a string or null");
+  }
   return errors;
 }
 
+/** deps 有向图找环(DFS 三色标记)。返回环上的任务号(无环 → 空)。 */
+function findCycle(rows: PlanTask[]): string[] {
+  const deps = new Map(rows.map((r) => [r.id, r.deps ?? []]));
+  const state = new Map<string, 0 | 1 | 2>(); // 0=未访 1=在栈 2=已完
+  const cycle: string[] = [];
+  const visit = (id: string): boolean => {
+    state.set(id, 1);
+    for (const d of deps.get(id) ?? []) {
+      const s = state.get(d) ?? 0;
+      if (s === 1) { cycle.push(id, d); return true; }
+      if (s === 0 && deps.has(d) && visit(d)) { return true; }
+    }
+    state.set(id, 2);
+    return false;
+  };
+  for (const r of rows) {
+    if ((state.get(r.id) ?? 0) === 0 && visit(r.id)) { break; }
+  }
+  return cycle;
+}
+
 /**
- * 校验整文件:逐行 + id 全局唯一。坏 JSON 行说明直接计入错误。
+ * 校验整账:逐行形状 + id 全局唯一 + deps 只许引本账内 + 防环 + 残引
+ * (存活行的前置被裁 = 残引,堵"建在被裁前提上照常开工"的洞;done/close 行不算)。
  * @param records 已逐行 JSON.parse 的对象
  * @param malformedLines parseJsonlLines 报的坏 JSON 行说明
  */
@@ -117,76 +159,37 @@ export function validatePlanTasks(records: unknown[], malformedLines: string[]):
       seenIds.add(id);
     }
   });
+  // 图级检查只在全行形状合法时跑(坏行的 deps 不可信,先报形状错)
+  if (errors.length > 0) { return errors; }
+  const rows = records as PlanTask[];
+  const live = (s: PlanStatus): boolean => s !== "done" && s !== "close";
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const r of rows) {
+    for (const d of r.deps) {
+      const target = byId.get(d);
+      if (!target) {
+        errors.push(`task ${r.id}: deps references "${d}" which is not in this ledger`);
+      } else if (target.status === "close" && live(r.status)) {
+        errors.push(`task ${r.id}: deps references closed task "${d}" — fix deps in the same re-split`);
+      }
+    }
+  }
+  const cycle = findCycle(rows);
+  if (cycle.length > 0) { errors.push(`deps cycle detected: ${cycle.join(" → ")}`); }
   return errors;
 }
 
-/** 主链门禁的 phase 闭集(与 skill 同名)。 */
-export const GATE_PHASES = ["case-review", "implement", "review", "reflect"] as const;
-
-/** 某 phase 的放行前置:status 最低档 + 必须在场的上一阶段产物。 */
-export interface PhaseRequirement {
-  minStatus: PlanStatus;
-  artifactKey: ArtifactKey;
+/** 裁撤(close)某任务前的残引检查:返回仍依赖它的存活行任务号(非空 = 必须先改完依赖方 deps)。 */
+export function closeBlockers(rows: PlanTask[], id: string): string[] {
+  return rows
+    .filter((r) => r.status !== "done" && r.status !== "close")
+    .filter((r) => r.deps.includes(id))
+    .map((r) => r.id);
 }
 
-/**
- * phase → 前置 的唯一映射表。判据 = "上一阶段已完成":
- * status 达档说明阶段已开动,该阶段产物已落盘说明阶段已收尾——双校验缺一不可
- * (status 档区分不了"进行中"和"做完",产物存在性补上这一半)。
- * @param phase 门禁阶段
- * @param code 是否代码型(非代码型 implement 跳过场景档,直接以 autoplan 评审为前置)
- * @returns 该 phase 的前置;未知 phase 抛 RangeError
- */
-export function phaseRequirement(phase: string, code: boolean): PhaseRequirement {
-  switch (phase) {
-    case "case-review":
-      return { minStatus: "reviewed", artifactKey: "autoplan" };
-    case "implement":
-      return code
-        ? { minStatus: "scenarios-ready", artifactKey: "scenarios" }
-        : { minStatus: "reviewed", artifactKey: "autoplan" };
-    case "review":
-      return { minStatus: "implementing", artifactKey: "implement" };
-    case "reflect":
-      return { minStatus: "reviewing", artifactKey: "review" };
-    default:
-      throw new RangeError(`unknown phase "${phase}" (${GATE_PHASES.join("|")})`);
-  }
-}
-
-/** 推导是否走代码路径:--code 显式强制 > 台账行的 track > 缺省 fail-safe 取更严的 code。 */
+/** 推导是否走代码路径:--code 显式强制 > 行级 track > 缺省 fail-safe 取更严的 code。 */
 export function deriveCode(track: string | undefined, codeFlag: boolean): boolean {
   if (codeFlag) { return true; }
   if (track) { return track === "code"; }
   return true;
-}
-
-/** 门禁判定结果。 */
-export interface GateVerdict {
-  ok: boolean;
-  reason?: string; // FAIL 时给人看的原因
-}
-
-/**
- * SC-8 门禁:某 initiative 的 status 达到 minStatus 档 + 对应阶段产物存在 → PASS。
- * @param task 台账行
- * @param minStatus 该阶段要求的最低 status 档
- * @param artifactKey 该阶段要求存在的产物键;null = 不要求产物,只看 status 档
- * @param fileExists 产物是否存在的判定(注入,便于测试 + 由 CLI 传入真实 fs)
- */
-export function gateVerdict(
-  task: PlanTask,
-  minStatus: PlanStatus,
-  artifactKey: ArtifactKey | null,
-  fileExists: (path: string) => boolean,
-): GateVerdict {
-  if (statusRank(task.status) < statusRank(minStatus)) {
-    return { ok: false, reason: `status "${task.status}" below required "${minStatus}"` };
-  }
-  if (artifactKey !== null) {
-    const path = task.artifacts[artifactKey];
-    if (!path) { return { ok: false, reason: `missing artifact pointer "${artifactKey}"` }; }
-    if (!fileExists(path)) { return { ok: false, reason: `artifact file not found: ${path}` }; }
-  }
-  return { ok: true };
 }

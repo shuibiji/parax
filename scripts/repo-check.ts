@@ -93,7 +93,8 @@ export function orphanExports(): string[] {
  *  ② `sf-plan-tasks.ts add` 且 JSON 带 "status":"todo" → 记 todo(新行的初始档由 add 盖)。 */
 export function stampedStatuses(skillContents: string[]): Set<string> {
   const stamped = new Set<string>();
-  const re = /sf-plan-tasks\.ts set-status \S+ \S+ ([a-z][a-z-]*)/g;
+  // 新 CLI 定位 = slug + 需求号 + 任务号(三个占位符),第四个才是档值
+  const re = /sf-plan-tasks\.ts set-status \S+ \S+ \S+ ([a-z][a-z-]*)/g;
   for (const c of skillContents) {
     let m;
     while ((m = re.exec(c))) {stamped.add(m[1]!);}

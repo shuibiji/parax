@@ -583,23 +583,21 @@ After writing, validate the doc structure (script, the Iron-contract gate — no
 ### 6.3 Register in the ledger (plan-tasks.jsonl)
 
 New initiative → add a row, then advance it and point it at the doc:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> '{"id":"<I-next>","title":"<title>","dt":"<datetime>","status":"todo","track":"<code|non-code>","artifacts":{}}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <id> planning`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-artifact <slug> <id> design_doc <designDocFilename>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts add <slug> <req> '{"id":"T001","task_name":"<task>","task_type":"<feature|change|refactor>","track":"code","group":"<group>","branch":null,"dt":"<YYYYMMDD-HHMMSS>","updated":"<YYYYMMDD-HHMMSS>","deps":[],"files":[],"verify":[],"why":"<why>","status":"todo","note":null}'`
 (pass the bare filename — set-artifact prefixes the per-key subdirectory
  automatically; pointers are relative to ~/.strictest-father/projects/<slug>/)
 
 Mid-stream requirement change (supersede): never edit the frozen doc — write a
 NEW design doc whose header carries `supersedes: <oldDoc>`, add a NEW ledger row
 with `"supersedes":"<oldId>"`, and close the old row:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <oldId> close`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts set-status <slug> <req> <oldId> close`
 
 ### 6.4 Split scenario
 
 If scope split: one ledger row per sub-initiative (`add`, status "todo", max id+1);
 THIS initiative's row gets `design_doc` via set-artifact. Not-doing → close that row.
 Then validate the ledger (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-tasks.ts validate <slug> <req>`
 (exit 1 → fix the printed errors before continuing).
 
 ### 6.5 Record
