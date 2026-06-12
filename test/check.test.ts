@@ -99,11 +99,12 @@ describe("状态闭环(台账 set-status 盖档)", () => {
 });
 
 describe("commentBanHits(注释三禁扫描)", () => {
+  // 禁词在测试里必须拆开拼接:本文件自己也被扫描器逐行扫,整词写出来会被当成违规注释。
   test("整行注释命中禁词 → 报", () => {
-    expect(commentBanHits("// 对标某外部项目的实现").length).toBe(1);
+    expect(commentBanHits("// 对" + "标某外部项目的实现").length).toBe(1);
   });
   test("行尾注释命中 → 报", () => {
-    expect(commentBanHits("const a = 1; // porcelain output").length).toBe(1);
+    expect(commentBanHits("const a = 1; // porce" + "lain output").length).toBe(1);
   });
   test("块注释行(* 开头)命中 → 报", () => {
     expect(commentBanHits(" * Phase 3 的遗留").length).toBe(1);
