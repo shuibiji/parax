@@ -1,51 +1,25 @@
 #!/usr/bin/env bun
 // build-skills.ts — I13 build(dev 工具,允许在 scripts/)。
-// 解析每个 skills/<name>/SKILL.md.tmpl 的占位符 → 写出 SKILL.md。两级组合:
-//   Level A: {{PREAMBLE}}(按 frontmatter preamble-tier 分层组合)+ 几个 body 占位符。
-//   Level B: preamble 分层文本(住 generators/gen-preamble.ts,本文件只组装)。
+// 注入引擎:正则扫 skills/<name>/SKILL.md.tmpl 自发现 {{占位符}},按 generators/index.ts
+// 的 RESOLVERS 注册表解析 → 写出 SKILL.md。注册表没有的名字、解析后仍有残留、
+// preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
 // 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reconcileRouting } from "../lib/skill-routing.ts";
 import { getHostConfig, type HostConfig } from "./host-config.ts";
-
-// ── generate 函数导入(build 期注入,每个返回一段 markdown)────────────────
-// 通用(被多个流程用)与 plan 专属混平放——6 个文件不分层,gen- 前缀即足够:
-import { genAskUserFormat } from "./generators/gen-ask-user-format.ts";
-import { genSearchBeforeBuilding } from "./generators/gen-search-before-building.ts";
-import { genCodeInvestigation } from "./generators/gen-code-investigation.ts";
-// plan 专属:
-import { genQuestionFormat } from "./generators/gen-question-format.ts";
-import { genDynamicDimensions } from "./generators/gen-dynamic-dimensions.ts";
-import { genDocSections } from "./generators/gen-doc-sections.ts";
-import { genPreamble } from "./generators/gen-preamble.ts";
+import { RESOLVERS, type BuildContext } from "./generators/index.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
-// ── Level A: body 占位符 ────────────────────────────────────────────────
-const BODY: Record<string, string> = {
-  "{{PRIOR_LEARNINGS}}":
-    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
-  "{{OUTSIDE_VOICE}}":
-    "_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.",
-  "{{CAPTURE_LEARNINGS}}":
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+// 多趟解析的上限:resolver 的产出今天不含占位符,留环是为将来某个 resolver
+// 内联展开再含 token 的形态;有界防自产自销的死循环。
+const MAX_PASSES = 6;
 
-  // ── 跨 skill 共享 generate(来自 scripts/generators/) ──────────────────
-  "{{ASK_USER_FORMAT}}": genAskUserFormat(),
-  "{{SEARCH_BEFORE_BUILDING}}": genSearchBeforeBuilding(),
-
-  // ── plan 专属 generate(来自 generators/) ──────────
-  "{{CODE_INVESTIGATION}}": genCodeInvestigation(),
-  "{{QUESTION_FORMAT}}": genQuestionFormat(),
-  "{{DYNAMIC_DIMENSIONS}}": genDynamicDimensions(),
-  "{{DOC_SECTIONS}}": genDocSections(),
-};
-
-/** 读 frontmatter 的 preamble-tier(粗解析)。 */
-function readTier(tmpl: string): number {
-  const m = tmpl.match(/^preamble-tier:\s*(\d)/m);
-  return m ? Number(m[1]) : 1;
+/** 读 frontmatter 的 preamble-tier;未声明 → null(合法性由 PREAMBLE resolver 判)。 */
+function readTier(tmpl: string): number | null {
+  const m = tmpl.match(/^preamble-tier:\s*(\d+)/m);
+  return m ? Number(m[1]) : null;
 }
 
 /** 渲染后按 host 改工具名(claude 恒等)。整串替换;codex 落地填值时如遇误伤再收紧匹配。 */
@@ -55,14 +29,36 @@ function applyToolRewrites(text: string, host: HostConfig): string {
   return out;
 }
 
-/** 解析一个 tmpl → SKILL.md 内容。host 默认 claude(恒等):抑制宏置空 + 渲染后改工具名。 */
-export function renderTemplate(tmpl: string, host: HostConfig = getHostConfig("claude")): string {
-  // split/join 与 BODY 宏同款:replace 的替换串里 $ 序列($&、$' 等)有特殊含义,
-  // preamble 将来若出现这类片段会被静默改写,split/join 永远按字面注入。
-  let out = tmpl.split("{{PREAMBLE}}").join(genPreamble(readTier(tmpl)));
-  for (const [token, text] of Object.entries(BODY)) {
-    const value = host.suppressedMacros.includes(token) ? "" : text;
-    out = out.split(token).join(value);
+/**
+ * 解析一个 tmpl → SKILL.md 内容。
+ * 引擎契约:① 占位符由正则在模板里自发现,不靠构建器枚举清单;② 被 host 抑制的
+ * 名字替换为空串;③ 注册表没有的名字抛错(带名字+skill 定位);④ 函数 replacer
+ * 天然免疫替换串里的 $ 序列;⑤ 多趟循环到稳定,趟后仍有 {{ 残留即抛错。
+ */
+export function renderTemplate(
+  tmpl: string,
+  skillName: string,
+  host: HostConfig = getHostConfig("claude"),
+): string {
+  const ctx: BuildContext = { skillName, tier: readTier(tmpl) };
+  const suppressed = new Set(host.suppressedMacros);
+  const onePass = (input: string): string =>
+    input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
+      if (suppressed.has(name)) {return "";}
+      const resolve = RESOLVERS[name];
+      if (!resolve) {throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);}
+      return resolve(ctx);
+    });
+
+  let out = tmpl;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const next = onePass(out);
+    if (next === out) {break;}
+    out = next;
+  }
+  if (out.includes("{{")) {
+    const named = out.match(/\{\{(\w+)\}\}/g);
+    throw new Error(`unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`);
   }
   return applyToolRewrites(out, host);
 }
@@ -80,11 +76,7 @@ function main(): void {
   let built = 0;
   for (const d of dirs) {
     const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
-    const out = renderTemplate(readFileSync(tmplPath, "utf8"), host);
-    if (out.includes("{{")) {
-      console.error(`${d.name}: unresolved placeholder remains`);
-      process.exit(1);
-    }
+    const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
     writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
     built++;
   }

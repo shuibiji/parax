@@ -42,9 +42,9 @@ function tier3(tier: number): string {
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
  * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
- * @param tier 1/2/3;越界向下取整
+ * @param tier 1/2/3(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
  */
 export function genPreamble(tier: number): string {
-  const body = tier >= 3 ? tier3(tier) : tier >= 2 ? tier2(tier) : tier1(tier);
+  const body = tier === 3 ? tier3(tier) : tier === 2 ? tier2(tier) : tier1(tier);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n<!-- /PREAMBLE -->`;
 }

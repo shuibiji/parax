@@ -11,7 +11,7 @@
 export interface HostConfig {
   /** host 标识。 */
   name: string;
-  /** 这个 host 要清空的宏:值 = build BODY 里的占位符(如 "{{OUTSIDE_VOICE}}")。空 = 不抑制。 */
+  /** 这个 host 要清空的宏:值 = RESOLVERS 注册表里的占位符名(如 "OUTSIDE_VOICE",不带花括号)。空 = 不抑制。 */
   suppressedMacros: string[];
   /** 渲染后的工具名替换:claude 工具名 → 这个 host 的对应名。空 = 不改。 */
   toolRewrites: Record<string, string>;
