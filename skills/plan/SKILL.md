@@ -4,7 +4,7 @@ description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
   frozen design doc inside a fresh requirement folder. Search before building,
   evidence over claims, the user decides. 
-  plan produces the requirement folder and the frozen design.md.
+  plan produces the requirement folder and the frozen plan.md.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -64,7 +64,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -95,11 +95,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -257,14 +257,14 @@ No assumptions, no conclusions before asking. One question at a time.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Iron contract — never a half-formed design.md on disk
+## Iron contract — never a half-formed plan.md on disk
 
-Draft first, freeze on rename: write `.draft-design.md` inside the requirement
+Draft first, freeze on rename: write `.draft-plan.md` inside the requirement
 folder, validate it via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>` (Step 6.2),
-and only `mv` it to `design.md` on (a) validation pass and (b) explicit user
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <draft> <slug>` (Step 6.2),
+and only `mv` it to `plan.md` on (a) validation pass and (b) explicit user
 approval. The mv is the freeze moment. On abort, delete the draft and the
-empty folder — zero traces. `design.md` never exists in a broken state.
+empty folder — zero traces. `plan.md` never exists in a broken state.
 
 ---
 
@@ -275,7 +275,7 @@ empty folder — zero traces. `design.md` never exists in a broken state.
 
 1. **Locate the project.** The slug is resolved by preamble — use it directly.
 
-2. **Gate check.** Skipped — plan creates the design doc. There is nothing to validate yet.
+2. **Gate check.** Skipped — plan creates the plan doc. There is nothing to validate yet.
 
 3. **Read the rules.** Read CLAUDE.md (project rules).
 
@@ -462,7 +462,7 @@ Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not 
 - Vague → push once for specificity
 - 🟡 Can't answer → label "unverified premise", write to Open Questions, don't block
 - All unanswerable → "I won't block you. But if things go wrong halfway,
-  these are the first premises to be doubted. They go in the design doc. Continue?"
+  these are the first premises to be doubted. They go in the plan doc. Continue?"
 
 ---
 
@@ -470,7 +470,7 @@ Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not 
 
 NOT a checklist. One question at a time. Direction determined by previous answer.
 LLM holds: fixed dimensions (must cover) + dynamic dimensions (search results).
-Narrowest Wedge is defined in the design doc; the rest goes into the backlog
+Narrowest Wedge is defined in the plan doc; the rest goes into the backlog
 conversationally — no further splitting step exists.
 
 ### 3.1 Fixed Dimensions
@@ -573,9 +573,9 @@ B5. User picks one (direction choice — implementation alternatives live in the
 
 ---
 
-## Step 6 — Write (all side effects live here; products = the folder + design.md)
+## Step 6 — Write (all side effects live here; products = the folder + plan.md)
 
-## Design Doc Sections
+## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name,
@@ -615,9 +615,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### Write Rules (draft-first, freeze on mv)
 
 - The requirement folder + id come from `sf-requirement-init.ts <slug> <TYPE>` (Step 6.1)
-- Write the draft as `.draft-design.md` INSIDE the requirement folder, validate
-  the draft, and only `mv` it to `design.md` on validation pass + explicit user
-  approval — the mv IS the freeze moment; design.md never exists half-formed
+- Write the draft as `.draft-plan.md` INSIDE the requirement folder, validate
+  the draft, and only `mv` it to `plan.md` on validation pass + explicit user
+  approval — the mv IS the freeze moment; plan.md never exists half-formed
 - Abort path: delete the draft and the empty folder — zero traces left behind
 
 ### 6.1 Requirement id + folder
@@ -628,7 +628,7 @@ The script prints `{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the f
 
 ### 6.2 Draft → validate → freeze
 
-Write `.draft-design.md` inside the new folder. Normally it carries NO
+Write `.draft-plan.md` inside the new folder. Normally it carries NO
 frontmatter; route C is the only exception — prepend exactly this 3-line block
 (the validator rejects a bare `supersedes:` line and any other header key):
 
@@ -639,12 +639,12 @@ supersedes: <old requirement id>
 ```
 
 Then validate (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <draft> <slug>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <draft> <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
-- pass + user's explicit nod → `mv .draft-design.md design.md` ← the freeze
+- pass + user's explicit nod → `mv .draft-plan.md plan.md` ← the freeze
   moment; from now on nothing may write this file
 - fail → fix the draft per printed errors, re-validate (no half-formed
-  design.md ever exists on disk)
+  plan.md ever exists on disk)
 - user walks away → delete the draft and the empty folder, exit with zero traces
 
 ### 6.3 Supersede branch (route C only)
@@ -658,7 +658,7 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 ### 6.5 Exit
 
-→ "Frozen. Run /autoplan to review this design." (autoplan reads design.md;
+→ "Frozen. Run /autoplan to review this design." (autoplan reads plan.md;
    /autoplan to review this design, then /scenarios to write the spec.)
 
 _Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.

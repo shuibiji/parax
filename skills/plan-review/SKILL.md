@@ -59,7 +59,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -90,11 +90,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -102,9 +102,9 @@ Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
 → /scenarios ready. `scenarios.md` present → /implement ready.
 <!-- /PREAMBLE -->
 
-Review the design doc's approach and write plan-review.md — a verdict file
+Review the plan doc's approach and write plan-review.md — a verdict file
 following gstack's report format. Every finding must cite a specific sentence
-from the design doc. The file is the authority; autoplan reads it to build the
+from the plan doc. The file is the authority; autoplan reads it to build the
 summary table.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
@@ -116,12 +116,12 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed. Run the install step first."
 
-1. **Locate the design doc.**
+1. **Locate the plan doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
    - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
      `ls -t ~/.strictest-father/projects/<slug>/` (most recent first).
-     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
-     ├─ Exactly one → use it directly. "Reviewing: <req-id> — <design.md first heading>"
+     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
+     ├─ Exactly one → use it directly. "Reviewing: <req-id> — <plan.md first heading>"
      └─ Multiple → list them, AskUserQuestion:
 
        | # | 需求号 | 类型 | 标题 | 时间 |
@@ -131,14 +131,14 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
        Reply with a number or a requirement id; most recent first.
 
-2. **Gate the design doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+2. **Gate the plan doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
 3. **Read the project rules.** Read CLAUDE.md.
 
-4. **Read the design doc** in full. This is the only artifact under review.
+4. **Read the plan doc** in full. This is the only artifact under review.
 
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> plan-review`
@@ -244,9 +244,9 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-For each dimension below, read the design doc's relevant sections. If you find
+For each dimension below, read the plan doc's relevant sections. If you find
 an issue, present it via AskUserQuestion using the format above. Every finding
-must quote the specific sentence from the design doc that triggered it.
+must quote the specific sentence from the plan doc that triggered it.
 
 | # | Dimension | What to check |
 |---|-----------|---------------|
@@ -259,7 +259,7 @@ must quote the specific sentence from the design doc that triggered it.
 
 ### Finding format
 
-Every finding carries: **dimension name** / **exact quote from design.md** /
+Every finding carries: **dimension name** / **exact quote from plan.md** /
 **severity** (HIGH|MED|LOW) / **confidence** (1-10).
 
 - Confidence < 5 → suppress. Do not report.
@@ -270,7 +270,7 @@ Every finding carries: **dimension name** / **exact quote from design.md** /
 ## Step 7 — Write plan-review.md
 
 Write `plan-review.md` in the requirement folder (Write — it is a fresh file;
-design.md is never touched). The `Verdict:` line MUST be top-anchored (column 0,
+plan.md is never touched). The `Verdict:` line MUST be top-anchored (column 0,
 exactly one in the file). `NO UNRESOLVED DECISIONS` MUST be the final
 non-whitespace line — a bolded variant or trailing prose each FAIL the gate that
 consumes this file.
@@ -291,14 +291,14 @@ Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 - confirmed N · revised N · rejected N
 
 ### Findings
-| 维度 | design.md 原句 | 严重度 | 处置 |
+| 维度 | plan.md 原句 | 严重度 | 处置 |
 |------|----------------|--------|------|
 
 NO UNRESOLVED DECISIONS
 ```
 
 The review Report table has exactly ONE row (this review). The Verdict line is
-top-anchored. The Premise Gate counts are from the design doc's Premises section
+top-anchored. The Premise Gate counts are from the plan doc's Premises section
 after this review's interrogation. Findings table lists every finding above
 confidence-threshold, each with the dimension name, the exact design doc quote,
 severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last

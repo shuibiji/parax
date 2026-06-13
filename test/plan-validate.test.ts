@@ -1,7 +1,7 @@
-// design-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
+// plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
 import { describe, expect, test } from "bun:test";
-import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-design-validate.ts";
-import { SECTION_SET } from "../bin/sf-design-validate.ts";
+import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-plan-validate.ts";
+import { SECTION_SET } from "../bin/sf-plan-validate.ts";
 
 /** 合法正文(12 段全必在;无内容的段写"none")。 */
 const BODY = `# Design: x
@@ -125,7 +125,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 describe("CLI:supersedes 目标存在性", () => {
-  const BIN = join(import.meta.dir, "..", "bin", "sf-design-validate.ts");
+  const BIN = join(import.meta.dir, "..", "bin", "sf-plan-validate.ts");
   const SLUG = "dv-cli-proj";
 
   async function run(home: string, draft: string): Promise<{ code: number; out: string }> {

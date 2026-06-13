@@ -8,7 +8,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 \`plan → autoplan → scenarios → implement → review\`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].

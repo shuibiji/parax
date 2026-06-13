@@ -9,7 +9,7 @@ import { genSearchBeforeBuilding } from "./gen-search-before-building.ts";
 import { genCodeInvestigation } from "./gen-code-investigation.ts";
 import { genQuestionFormat } from "./gen-question-format.ts";
 import { genDynamicDimensions } from "./gen-dynamic-dimensions.ts";
-import { genDocSections } from "./gen-doc-sections.ts";
+import { genDocSections } from "./gen-plan-sections.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -48,5 +48,5 @@ export const RESOLVERS: Record<string, Resolver> = {
   CODE_INVESTIGATION: () => genCodeInvestigation(),
   QUESTION_FORMAT: () => genQuestionFormat(),
   DYNAMIC_DIMENSIONS: () => genDynamicDimensions(),
-  DOC_SECTIONS: () => genDocSections(),
+  PLAN_SECTIONS: () => genDocSections(),
 };

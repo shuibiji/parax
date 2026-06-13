@@ -60,7 +60,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -91,11 +91,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 

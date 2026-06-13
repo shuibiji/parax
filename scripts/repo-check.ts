@@ -17,7 +17,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["sf-requirement-init", "sf-design-validate", "sf-plan-questions"],
+  plan: ["sf-requirement-init", "sf-plan-validate", "sf-plan-questions"],
   autoplan: ["sf-code-detect", "sf-phase-gate"],
   "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-reviews-detect"],
   implement: ["sf-phase-gate"],

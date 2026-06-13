@@ -1,7 +1,7 @@
-// gen-doc-sections.ts — Step 6 冻结设计文档结构(正常无头 + 12 节,全段必在)。
+// gen-plan-sections.ts — Step 6 冻结设计文档结构(正常无头 + 12 节,全段必在)。
 
 export function genDocSections(): string {
-  return `## Design Doc Sections
+  return `## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name,
@@ -41,8 +41,8 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### Write Rules (draft-first, freeze on mv)
 
 - The requirement folder + id come from \`sf-requirement-init.ts <slug> <TYPE>\` (Step 6.1)
-- Write the draft as \`.draft-design.md\` INSIDE the requirement folder, validate
-  the draft, and only \`mv\` it to \`design.md\` on validation pass + explicit user
-  approval — the mv IS the freeze moment; design.md never exists half-formed
+- Write the draft as \`.draft-plan.md\` INSIDE the requirement folder, validate
+  the draft, and only \`mv\` it to \`plan.md\` on validation pass + explicit user
+  approval — the mv IS the freeze moment; plan.md never exists half-formed
 - Abort path: delete the draft and the empty folder — zero traces left behind`;
 }

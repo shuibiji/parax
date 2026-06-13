@@ -37,18 +37,18 @@ function cleanup(): void {
 }
 
 function main(): void {
-  // ── plan:需求号 + 建夹 + design.md 冻结 ──
+  // ── plan:需求号 + 建夹 + plan.md 冻结 ──
   const an = run([bin("sf-requirement-init.ts"), SLUG, "feature", "e2e-test", "e2e", "20260612-100000"]);
   check("requirement id minted + folder created", an.code === 0 && an.out === "e2e-feature-e2e-test-20260612-100000", an.err);
   const REQ = an.out;
 
   const design = `# Design: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
 
-  writeFileSync(join(reqDir(REQ), ".draft-design.md"), design);
-  const dv = run([bin("sf-design-validate.ts"), join(reqDir(REQ), ".draft-design.md")]);
+  writeFileSync(join(reqDir(REQ), ".draft-plan.md"), design);
+  const dv = run([bin("sf-plan-validate.ts"), join(reqDir(REQ), ".draft-plan.md")]);
   check("design draft validates", dv.code === 0, dv.out);
-  writeFileSync(join(reqDir(REQ), "design.md"), design);
-  rmSync(join(reqDir(REQ), ".draft-design.md"));
+  writeFileSync(join(reqDir(REQ), "plan.md"), design);
+  rmSync(join(reqDir(REQ), ".draft-plan.md"));
 
   // ── autoplan 门禁:scenarios gate 读 autoplan.md Verdict ──
   check("scenarios gate shut without autoplan", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);

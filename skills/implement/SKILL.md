@@ -61,7 +61,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -92,11 +92,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -133,7 +133,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Implement task rows, one at a time; design.md is the map, the row is the work
+Implement task rows, one at a time; plan.md is the map, the row is the work
 order. Methodology follows the row `track`: **code → TDD** (RED→GREEN→REFACTOR)
 against the task's scenario file; **non-code → no test cycle** — produce the
 deliverable and note which design requirement each section satisfies (LLM-judged,
@@ -164,7 +164,7 @@ Loop tasks of the group in deps order. Per task `<id>`:
    committed first; two tasks' changes never blur together).
 3. **Build**:
    - Read the row (task_name / files / verify / why — self-contained) +
-     scenarios/{Tnnn}.md + design.md for constraints. /codegraph for existing
+     scenarios/{Tnnn}.md + plan.md for constraints. /codegraph for existing
      structure on change/refactor rows (degrade to Read/grep).
    - `track=code`, feature/change: RED — translate the scenario's
      Given/When/Then into a failing test, then GREEN, then REFACTOR (tdd skill's rules).

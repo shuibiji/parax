@@ -49,7 +49,7 @@ Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get
 - The task's commits: `git log --oneline --fixed-strings --grep="[<req>-<id>]"`
   and their combined diff — that is the review surface.
 - The row itself (files / verify / why) + scenarios/{Tnnn}.md (the acceptance
-  standard; non-code rows have none) + design.md for constraints (read-only).
+  standard; non-code rows have none) + plan.md for constraints (read-only).
 - /codegraph for structure facts (degrade to Read/grep when unavailable).
 
 ## Step 3 — Judge

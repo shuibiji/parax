@@ -1,7 +1,7 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator, second pipeline phase. Reads the frozen design.md in
+  Review orchestrator, second pipeline phase. Reads the frozen plan.md in
   the requirement folder, dispatches sub-reviews (plan-review always;
   tech-review when code), then reads their verdict files and writes the
   summary report to autoplan.md. Pure review — it writes nothing else.
@@ -61,7 +61,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -92,11 +92,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -133,7 +133,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Review the frozen design doc and write a summary report. design.md stays
+Review the frozen design doc and write a summary report. plan.md stays
 frozen and read-only. Each sub-review writes its own verdict file
 (plan-review.md / tech-review.md); autoplan reads them and composes the
 summary with a Review Report table into autoplan.md.
@@ -150,18 +150,18 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 1. **Locate the requirement.**
    - Called from /plan: the requirement id is handed to you. Use it directly.
    - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
-     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
+     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly. "Reviewing: <req-id>"
      └─ Multiple → list them, AskUserQuestion (reply with number or requirement id).
 
-2. **Gate the design doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+2. **Gate the plan doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
 3. **Read the rules.** Read CLAUDE.md.
 
-4. **Read the design doc** in full.
+4. **Read the plan doc** in full.
 
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> autoplan`
@@ -171,7 +171,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 ## Step 1 — Track routing (script decisions, not LLM guesses)
 
 1. **Code or not?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts design.md` → `{code: true|false}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts plan.md` → `{code: true|false}`
    - `code=true` → dispatch plan-review AND tech-review.
    - `code=false` → dispatch plan-review only.
 
@@ -190,13 +190,13 @@ They run in parallel — they do not depend on each other.
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the six-dimension checklist against the
-  design doc at `<design.md path>`. **Write plan-review.md** in the requirement
+  design doc at `<plan.md path>`. **Write plan-review.md** in the requirement
   folder with the Verdict line, Premise Gate, Findings table, and
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
   skill file exactly."
 
 - Agent (only if code=true): "You are /tech-review. Run the six-dimension
-  checklist against the design doc and codebase at `<design.md path>`.
+  checklist against the plan doc and codebase at `<plan.md path>`.
   **Write tech-review.md** in the requirement folder with the Verdict line,
   Findings table, NOT in scope, What already exists, and
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
@@ -232,7 +232,7 @@ Read each file that was written. Extract:
 
 ### 3.2 Premise gate (hard rule)
 
-Count the design doc's premises confirmed during plan-review:
+Count the plan doc's premises confirmed during plan-review:
 - ≥1 confirmed → gate passes.
 - 0 confirmed → Verdict is forced to FAIL. This is not a judgment call —
   a design with zero confirmed premises cannot proceed.
@@ -247,7 +247,7 @@ If both Claude and Codex voices ran, compare their findings:
 ### 3.4 Compose autoplan.md
 
 Write autoplan.md in the requirement folder (Write — it is a fresh file;
-design.md is never touched). The `Verdict:` line MUST be top-anchored —
+plan.md is never touched). The `Verdict:` line MUST be top-anchored —
 sf-phase-gate parses it byte-for-byte.
 
 ```markdown

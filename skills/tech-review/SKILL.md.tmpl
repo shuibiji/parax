@@ -26,7 +26,7 @@ metadata:
 
 Technical review of a code-bearing design and write tech-review.md — a verdict
 file following gstack's report format. Every finding must cite a specific
-sentence from the design doc AND, where code facts are involved, a specific
+sentence from the plan doc AND, where code facts are involved, a specific
 file:line from the codebase. The file is the authority; autoplan reads it to
 build the summary table.
 
@@ -39,15 +39,15 @@ build the summary table.
 0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-1. **Locate the design doc.**
+1. **Locate the plan doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
    - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
-     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
+     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly.
      └─ Multiple → list them, AskUserQuestion (reply with number or requirement id).
 
-2. **Gate the design doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+2. **Gate the plan doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop.
 
@@ -61,7 +61,7 @@ build the summary table.
      sources with 🟡 "source: grep, may miss dynamic dispatch."
    - Degradation does NOT block the review.
 
-5. **Read the design doc** in full, and scan the relevant codebase areas.
+5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> tech-review`
@@ -76,8 +76,8 @@ condense or skip a dimension regardless of plan type.**
 
 {{ASK_USER_FORMAT}}
 
-For each dimension below, read the design doc AND the relevant code. Every
-finding must quote the design doc sentence AND, where applicable, the code
+For each dimension below, read the plan doc AND the relevant code. Every
+finding must quote the plan doc sentence AND, where applicable, the code
 file:line. Present findings via AskUserQuestion using the format above.
 
 | # | Dimension | What to check |
@@ -107,7 +107,7 @@ Every finding: **dimension** / **design doc quote** / **code file:line**
 ## Step 7 — Write tech-review.md
 
 Write `tech-review.md` in the requirement folder (Write — it is a fresh file;
-design.md is never touched). The `Verdict:` line MUST be top-anchored.
+plan.md is never touched). The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
 
 ```markdown
@@ -122,7 +122,7 @@ design.md is never touched). The `Verdict:` line MUST be top-anchored.
 Verdict: PASS | FAIL
 
 ### Findings
-| 维度 | design.md 原句 / 代码位置 | 严重度 | 处置 |
+| 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
 |------|---------------------------|--------|------|
 
 ### NOT in scope

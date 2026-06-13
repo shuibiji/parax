@@ -59,7 +59,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -90,11 +90,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -133,7 +133,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 
 Technical review of a code-bearing design and write tech-review.md — a verdict
 file following gstack's report format. Every finding must cite a specific
-sentence from the design doc AND, where code facts are involved, a specific
+sentence from the plan doc AND, where code facts are involved, a specific
 file:line from the codebase. The file is the authority; autoplan reads it to
 build the summary table.
 
@@ -146,15 +146,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-1. **Locate the design doc.**
+1. **Locate the plan doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
    - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
-     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
+     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly.
      └─ Multiple → list them, AskUserQuestion (reply with number or requirement id).
 
-2. **Gate the design doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`
+2. **Gate the plan doc.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop.
 
@@ -168,7 +168,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
      sources with 🟡 "source: grep, may miss dynamic dispatch."
    - Degradation does NOT block the review.
 
-5. **Read the design doc** in full, and scan the relevant codebase areas.
+5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> tech-review`
@@ -273,8 +273,8 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-For each dimension below, read the design doc AND the relevant code. Every
-finding must quote the design doc sentence AND, where applicable, the code
+For each dimension below, read the plan doc AND the relevant code. Every
+finding must quote the plan doc sentence AND, where applicable, the code
 file:line. Present findings via AskUserQuestion using the format above.
 
 | # | Dimension | What to check |
@@ -304,7 +304,7 @@ Every finding: **dimension** / **design doc quote** / **code file:line**
 ## Step 7 — Write tech-review.md
 
 Write `tech-review.md` in the requirement folder (Write — it is a fresh file;
-design.md is never touched). The `Verdict:` line MUST be top-anchored.
+plan.md is never touched). The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
 
 ```markdown
@@ -319,7 +319,7 @@ design.md is never touched). The `Verdict:` line MUST be top-anchored.
 Verdict: PASS | FAIL
 
 ### Findings
-| 维度 | design.md 原句 / 代码位置 | 严重度 | 处置 |
+| 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
 |------|---------------------------|--------|------|
 
 ### NOT in scope

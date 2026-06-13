@@ -2,7 +2,7 @@
 name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
-  the frozen design.md and the autoplan review. One requirement = one
+  the frozen plan.md and the autoplan review. One requirement = one
   scenarios.md file with four fixed behaviour groups. The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
@@ -61,7 +61,7 @@ skill and consumes specific artifacts in the requirement folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen design.md.
+- **plan** — the only writer of the requirement folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
 - **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
@@ -92,11 +92,11 @@ On resume or after compaction, restore work state in two layers:
 
 1. **Position** — list requirement folders at
    `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a design.md when plan completed; an autoplan.md when
+   Each folder holds a plan.md when plan completed; an autoplan.md when
    review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
+   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
    summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
    one thing; there are no duplicate facts and no tombstone files.
 
@@ -104,7 +104,7 @@ Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
 → /scenarios ready. `scenarios.md` present → /implement ready.
 <!-- /PREAMBLE -->
 
-Consume design.md + autoplan.md and write scenarios.md — a single file with
+Consume plan.md + autoplan.md and write scenarios.md — a single file with
 four fixed behaviour groups (Happy Path / Boundary / Failure / Invalid Input)
 as the acceptance standard for this requirement.
 
@@ -130,7 +130,7 @@ This is a requirement-level gate: the autoplan verdict must be in.
 
 ## Step 2 — Read inputs
 
-1. **design.md**(always). Read every section — this is the primary source:
+1. **plan.md**(always). Read every section — this is the primary source:
    - `## Problem Statement` → Happy Path scenarios
    - `## Premises` → one verification scenario per confirmed premise
    - `## Constraints` → reverse/denial scenarios (red lines that must hold)
@@ -149,7 +149,7 @@ This is a requirement-level gate: the autoplan verdict must be in.
      - `tech-review.md` → Findings + NOT in scope + What already exists
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
-     If the user says proceed → use design.md only.
+     If the user says proceed → use plan.md only.
 
 ---
 
@@ -197,7 +197,7 @@ Then ...
 
 ## Step 4 — Coverage check
 
-Before validating, walk through design.md's ## Premises and ## Constraints:
+Before validating, walk through plan.md's ## Premises and ## Constraints:
 - Every confirmed premise → at least one scenario exercises it
 - Every constraint (red line) → at least one scenario asserts it holds
 - A scenario that maps to NO premise/constraint → superfluous, remove it
@@ -214,11 +214,11 @@ Coverage is CLAIMED in a short comment at end of file (no `> Traces:` header).
 
 2. **Adversarial review** (dual-voice when codex available, single otherwise):
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
-   - Does every scenario faithfully express a requirement from the design doc?
+   - Does every scenario faithfully express a requirement from the plan doc?
    - Are there gaps a fresh reader would spot?
    - Scenario-level finding → fix the block in place.
    - Design-level finding (the design itself has a hole) → backbone → ask the user
-     → resolution lands in autoplan.md (design.md stays frozen), then re-gen the
+     → resolution lands in autoplan.md (plan.md stays frozen), then re-gen the
      affected scenarios. ≤3 cycles.
 
 3. **After adversarial review passes**, append a Reviewed-by line to the file:
