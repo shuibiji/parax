@@ -146,7 +146,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ---
 
-## Six dimensions
+## Seven dimensions
 
 **Anti-skip rule: every dimension must be addressed. If a dimension has zero
 findings, say "No findings" and move on — but you must evaluate it. Never
@@ -256,6 +256,7 @@ must quote the specific sentence from the plan doc that triggered it.
 | ④ | Alternatives | Are the ≥2 approaches genuine alternatives, or is one a strawman listed just to meet the count? |
 | ⑤ | Consistency | Do the problem statement and the chosen approach describe the same thing? Any contradictions? |
 | ⑥ | Wording | Can every promise be verified? "Make it faster" is not verifiable. "From 2 hours to 5 minutes" is. (IEEE 29148) |
+| ⑦ | Dream state | Ignoring today's constraints: what does the best outcome look like? How far are we from it? What would it take to get there? |
 
 ### Finding format
 
@@ -264,6 +265,11 @@ Every finding carries: **dimension name** / **exact quote from plan.md** /
 
 - Confidence < 5 → suppress. Do not report.
 - Every dimension must produce at least "No findings" — silence = skipped.
+
+### Mandatory outputs (regardless of findings)
+
+- **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
+- **What already exists**: existing work / documents / code that already partially solve sub-problems.
 
 ---
 
@@ -293,6 +299,12 @@ Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 ### Findings
 | 维度 | plan.md 原句 | 严重度 | 处置 |
 |------|----------------|--------|------|
+
+### NOT in scope
+- ...
+
+### What already exists
+- ...
 
 NO UNRESOLVED DECISIONS
 ```
