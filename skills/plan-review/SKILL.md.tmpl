@@ -35,11 +35,23 @@ summary table.
 
 ## Step 0 — Pre-flight (every run)
 
+0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+   If not → stop. "Plugin not installed. Run the install step first."
+
 1. **Locate the design doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
-   - Standalone: read `~/.strictest-father/projects/<slug>/` folders, pick one
-     that has a design.md.
-     └─ No folder with design.md → stop. "No design doc to review."
+   - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
+     `ls -t ~/.strictest-father/projects/<slug>/` (most recent first).
+     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
+     ├─ Exactly one → use it directly. "Reviewing: <req-id> — <design.md first heading>"
+     └─ Multiple → list them, AskUserQuestion:
+
+       | # | 需求号 | 类型 | 标题 | 时间 |
+       |---|--------|------|------|------|
+       | 1 | <req-id> | <TYPE> | <title> | <date> |
+       | 2 | ... | ... | ... | ... |
+
+       Reply with a number or a requirement id; most recent first.
 
 2. **Gate the design doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`

@@ -143,7 +143,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the design doc.** (Same as plan-review Step 0.)
+0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+   If not → stop. "Plugin not installed."
+
+1. **Locate the design doc.**
+   - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
+   - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
+     ├─ No folder with design.md → stop. "No design doc. Run /plan first."
+     ├─ Exactly one → use it directly.
+     └─ Multiple → list them, AskUserQuestion (reply with number or requirement id).
 
 2. **Gate the design doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-design-validate.ts <design.md> <slug>`

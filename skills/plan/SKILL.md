@@ -270,6 +270,9 @@ empty folder — zero traces. `design.md` never exists in a broken state.
 
 ## Step 0 — Pre-flight (every run)
 
+0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+   If not → stop. "Plugin not installed."
+
 1. **Locate the project.** The slug is resolved by preamble — use it directly.
 
 2. **Gate check.** Skipped — plan creates the design doc. There is nothing to validate yet.

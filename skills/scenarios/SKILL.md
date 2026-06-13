@@ -112,6 +112,11 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ---
 
+## Step 0 — Self-check
+
+Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+If not → stop. "Plugin not installed."
+
 ## Step 1 — Gate
 
 This is a requirement-level gate: the autoplan verdict must be in.
