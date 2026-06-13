@@ -37,7 +37,7 @@ version has no value, the value is not thought through; it does not mean it must
 - User narrows → scope locks to the wedge. The cut-off part has NO record
   mechanism — say so plainly: it stays in your head; run /plan again when its time comes.
 - User insists on full scope → fine, scope = everything; digestion happens at
-  /split (groups + tasks), not by silently shrinking the plan.`,
+  /scenarios, from the Narrowest Wedge defined in design.md.`,
   },
   fix: {
     soul: `Q1: What exactly is broken? (Proof, not assumption)
@@ -90,7 +90,7 @@ version has no value, the value is not thought through; it does not mean it must
 - User narrows → scope locks to the wedge. The cut-off part has NO record
   mechanism — say so plainly: it stays in your head; run /plan again when its time comes.
 - User insists on full scope → fine, scope = everything; digestion happens at
-  /split (groups + tasks), not by silently shrinking the plan.`,
+  /scenarios, from the Narrowest Wedge defined in design.md.`,
   },
 };
 

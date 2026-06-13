@@ -2,7 +2,7 @@
 // 通则:凡是 md 内被脚本读的字节必须有固定格式契约,散文不进判据。
 // 解析纪律(防"正文示例误开门禁"):①先剥代码围栏——围栏里的判决行是引文不是判决;
 // ②恰好一条才算数——0 条 = 未收尾,多条 = 冲突,都返回 null(fail-closed,不默认放行)。
-// 消费方:sf-phase-gate(autoplan Verdict)、sf-tasks done 闸(review Verdict)、
+// 消费方:sf-phase-gate(autoplan Verdict)、
 // sf-merge-gate(Full-Verify 全量回归命令)。
 
 /** 剥掉 ``` 围栏代码块:围栏里的机器行样例是引文,不进判据。 */
@@ -40,7 +40,7 @@ export function parseReviewVerdict(text: string): ReviewVerdict | null {
 }
 
 /**
- * 从 autoplan.md 解析全量回归命令行(split 探测后回填):顶格 `Full-Verify: <cmd>`。
+ * 从 autoplan.md 解析全量回归命令行:顶格 `Full-Verify: <cmd>`。
  * @returns 命令串;无该行/冲突多条 → null(合并门按缺前置处理,不默认放行)
  */
 export function parseFullVerify(text: string): string | null {

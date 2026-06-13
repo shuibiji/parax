@@ -80,38 +80,6 @@ export function orphanExports(): string[] {
     .filter((s) => s.kind === "orphan" || s.kind === "test-only")
     .map((s) => `${s.file}:${s.name}`);
 }
-
-// 状态闭环:门禁的判据是台账行 status 的单调档位,各 skill 用 sf-tasks set-status 盖档。
-// 闭环要成立,枚举里每个档都得有 skill 真盖(否则是死档),
-// 且没有 skill 盖出枚举外的档(否则是拼错,门禁永远判不到)。两头都查,把闭环焊成机器可验。
-/** 扫所有 SKILL.md,收集实盖的档值集:
- *  ① `sf-tasks.ts set-status <slug> <id> X` 的 X;
- *  ② `sf-tasks.ts add` 且 JSON 带 "status":"todo" → 记 todo(新行的初始档由 add 盖)。 */
-export function stampedStatuses(skillContents: string[]): Set<string> {
-  const stamped = new Set<string>();
-  // 新 CLI 定位 = slug + 需求号 + 任务号(三个占位符),第四个才是档值
-  const re = /sf-tasks\.ts set-status \S+ \S+ \S+ ([a-z][a-z-]*)/g;
-  for (const c of skillContents) {
-    let m;
-    while ((m = re.exec(c))) {stamped.add(m[1]!);}
-    if (/sf-tasks\.ts add /.test(c) && /"status":\s*"todo"/.test(c)) {stamped.add("todo");}
-  }
-  return stamped;
-}
-
-/** 纯逻辑:枚举档与实盖档的双向差集。dead = 枚举有没人盖;stray = 盖了不在枚举。空 = 闭环一致。 */
-export function lifecycleGaps(enumStatuses: readonly string[], stamped: Set<string>): string[] {
-  const enumSet = new Set<string>(enumStatuses);
-  const out: string[] = [];
-  for (const s of enumSet) {
-    if (!stamped.has(s)) {out.push(`dead-status:${s}`);}
-  }
-  for (const s of stamped) {
-    if (!enumSet.has(s)) {out.push(`stray-status:${s}`);}
-  }
-  return out;
-}
-
 // adapter 名册:硬编码,不靠 skill 自我声明 sf-type 标记。
 // 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
 export const ADAPTER_ROSTER: readonly string[] = ["codex", "codegraph"];

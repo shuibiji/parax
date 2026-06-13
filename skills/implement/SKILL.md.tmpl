@@ -1,4 +1,5 @@
 ---
+<!-- STALE: this skill has not been updated for the requirement-level pivot. It still references per-task concepts (sf-tasks, Tnnn, groups). Rewrite pending. -->
 name: implement
 description: |
   Implementation phase. Work the task ledger one task at a time: group = one
