@@ -68,7 +68,7 @@ build the summary table.
 
 ---
 
-## Six dimensions
+## Eight dimensions
 
 **Anti-skip rule: every dimension must be addressed. If a dimension has zero
 findings, say "No findings" and move on — but you must evaluate it. Never
@@ -83,11 +83,13 @@ file:line. Present findings via AskUserQuestion using the format above.
 | # | Dimension | What to check |
 |---|-----------|---------------|
 | ① | Architecture | Component boundaries, coupling, dependency graph. Is anything becoming a single point of failure? Use codegraph callers/impact for hard facts. |
-| ② | Existing code | For each sub-problem in the plan — does the codebase already solve it? Is the plan rebuilding something that exists? → Produce a **What already exists** list. |
-| ③ | Failure modes | For each new code path: is there a test that catches failure? Is there error handling? Or does it fail silently? All three missing → critical gap, severity forced HIGH. |
+| ② | Code quality | Does new code fit existing patterns? Rebuilding something that exists? Naming / module structure / responsibility — right place? → Produce a **What already exists** list. Quote code file:line for every finding. |
+| ③ | Failure modes | **Fill this table for every new code path that can fail.** Empty table = problem. |
 | ④ | Verification | For each success criterion: what command proves it works? The command must come from the project's build config (package.json / Makefile / go.mod / …) — never invented from memory. |
 | ⑤ | Performance | N+1 queries, memory upper bounds, missing cache opportunities, hot paths. |
 | ⑥ | Security | Auth model, data access boundaries, exposed API surfaces — are the doors locked? (OWASP Top 10 / CWE Top 25 for script-type projects: command injection, path traversal, temp-file races.) |
+| ⑦ | Data flow | Trace data through every new component chain. Draw an ASCII flow diagram: each node has shadow paths (nil? invalid? timeout? conflict?). Fill the interaction edge-case table. |
+| ⑧ | Observability | For every new code path: structured log at entry/exit/branches? Metric telling you it works / it's broken? Trace ID propagated? Alert configured? Can you reconstruct what happened from logs alone 3 weeks post-ship? |
 
 ### Finding format
 
@@ -96,6 +98,35 @@ Every finding: **dimension** / **design doc quote** / **code file:line**
 
 - Confidence < 5 → suppress.
 - Every dimension must produce at least "No findings".
+
+### Failure modes table (③ — mandatory, fill for every new code path)
+
+Every row MUST be filled. Any row with RESCUED=N + TEST=N + USER SEES=Silent
+→ **CRITICAL GAP** in the Findings table (severity forced HIGH).
+
+```
+| CODE PATH | WHAT CAN GO WRONG | EXCEPTION CLASS | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
+|-----------|-------------------|-----------------|----------|---------------|-----------|-------|
+```
+
+### Data flow diagram + edge cases (⑦ — mandatory)
+
+ASCII flow diagram showing data through every new component chain. Each node
+annotated with its shadow paths:
+
+```
+INPUT → VALIDATE → TRANSFORM → PERSIST → OUTPUT
+  │        │          │          │         │
+[nil?]  [invalid?]  [exc?]   [conflict?] [stale?]
+[empty?] [too long?] [timeout?] [dup key?] [partial?]
+```
+
+Edge-case table:
+
+```
+| INTERACTION          | EDGE CASE              | HANDLED? | HOW? |
+|----------------------|------------------------|----------|------|
+```
 
 ### Mandatory outputs (regardless of findings)
 
@@ -124,6 +155,14 @@ Verdict: PASS | FAIL
 ### Findings
 | 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
 |------|---------------------------|--------|------|
+
+### Failure Modes
+| CODE PATH | WHAT CAN GO WRONG | EXCEPTION CLASS | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
+|-----------|-------------------|-----------------|----------|---------------|-----------|-------|
+
+### Data Flow
+(ASCII flow diagram)
+(Edge-case table)
 
 ### NOT in scope
 - ...
