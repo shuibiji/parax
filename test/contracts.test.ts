@@ -61,8 +61,8 @@ describe("sections", () => {
     expect(SECTION_SET.has("## Code Review")).toBe(false);
     expect(SECTION_SET.has("## Retrospective")).toBe(false);
   });
-  test("Problem & Direction 在集内(目标融入此段,无独立验收章节)", () => {
-    expect(SECTION_SET.has("## Problem & Direction")).toBe(true);
+  test("Problem Statement 在集内(目标融入此段,验收归 scenarios 无独立段)", () => {
+    expect(SECTION_SET.has("## Problem Statement")).toBe(true);
     expect(SECTION_SET.has("## Success Criteria")).toBe(false);
     expect(SECTION_SET.has("## Goals & Non-goals")).toBe(false);
   });

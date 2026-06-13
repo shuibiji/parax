@@ -13,13 +13,20 @@ import { isRequirementId, requirementDir } from "../lib/requirement.ts";
 
 // ── 段名集(原 lib/design-sections;唯一消费方就是本文件,单消费方件随消费方住)──
 /** 冻结 design doc 的全部合法段名,全部由 plan 一次产出(文档落盘即定格,无下游回填段)。
- *  目标融入 Problem & Direction 叙述;验收标准 = scenarios 产出的场景,不在本文档。 */
+ *  只收纳技术设计相关段,不含市场/获客/教练向段;验收标准 = scenarios 产出的场景,
+ *  不在本文档(故无 Success Criteria 段)。十二段全部必在场:无内容的段显式写"无"
+ *  (Cross-Model 未跑第二意见 / Dependencies 无依赖 / Open Questions 无遗留),缺段与
+ *  "漏填"在冻结文档里有歧义,故不许整段省略。 */
 export const SECTION_SET: ReadonlySet<string> = new Set([
-  "## Problem & Direction",
+  "## Problem Statement",
+  "## Status Quo",
   "## Existing Architecture",
   "## Premises",
+  "## Cross-Model Perspective",
   "## Constraints",
-  "## Approaches & Alternatives",
+  "## Narrowest Wedge",
+  "## Approaches Considered",
+  "## Recommended Approach",
   "## Risks & Drawbacks",
   "## Dependencies",
   "## Open Questions",
@@ -33,12 +40,18 @@ export function hasSection(text: string, header: string): boolean {
 
 
 
-// plan 落盘时必须在场的段(Existing Architecture 仅 change/refactor 用,合法但不强制)。
+// plan 落盘时必须在场的段:十二段全必在(无内容写"无",不许整段缺席)。
+// Existing Architecture 三类都写(feature 写周边接入点,非深读全图)——消除旧的可选特例。
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [
-  "## Problem & Direction",
+  "## Problem Statement",
+  "## Status Quo",
+  "## Existing Architecture",
   "## Premises",
+  "## Cross-Model Perspective",
   "## Constraints",
-  "## Approaches & Alternatives",
+  "## Narrowest Wedge",
+  "## Approaches Considered",
+  "## Recommended Approach",
   "## Risks & Drawbacks",
   "## Dependencies",
   "## Open Questions",

@@ -64,7 +64,7 @@ function main(): void {
   check("plan: explicit-datetime collision refused (no silent merge)", collision.code !== 0);
 
   const design = `# Design: toy
-\n## Problem & Direction\np\n\n## Premises\n- ok\n\n## Constraints\n- c\n\n## Approaches & Alternatives\n- a\n\n## Risks & Drawbacks\n- r\n\n## Dependencies\nnone\n\n## Open Questions\nnone\n`;
+\n## Problem Statement\np\n\n## Status Quo\ns\n\n## Existing Architecture\nhooks\n\n## Premises\n- ok\n\n## Cross-Model Perspective\nnone\n\n## Constraints\n- c\n\n## Narrowest Wedge\nslice\n\n## Approaches Considered\n- a\n\n## Recommended Approach\nchosen\n\n## Risks & Drawbacks\n- r\n\n## Dependencies\nnone\n\n## Open Questions\nnone\n`;
   writeFileSync(join(reqDir(REQ), ".draft-design.md"), design);
   const dv = run([bin("sf-design-validate.ts"), join(reqDir(REQ), ".draft-design.md")]);
   check("plan: draft validates", dv.code === 0, dv.out);

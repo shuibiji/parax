@@ -303,7 +303,7 @@ Corrupt lines surface as WARN counts, never silently dropped.
 └─ Unfinished folders exist, user ARRIVED WITH a requirement (typed ask or
    routing trigger — the common case):
    first compare the stated ask against each unfinished folder (folder TYPE +
-   design.md Problem & Direction). Then:
+   design.md Problem Statement). Then:
    · Same work as an unfinished folder → this is a RESUME wearing new-plan
      clothes. Recommend A: point to the right phase and **EXIT plan**.
      Phase probe (script, not file-reading): rows open with `todo` in the
@@ -615,22 +615,28 @@ supersedes: <old requirement id>
 ---
 ```
 
-### Section Order
+### Section Order (all 12 ALWAYS present — empty ones say "none", never omit a heading)
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem & Direction | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/scenarios/implement) |
-| 2 | Existing Architecture | Step 1.6 deep read (refactor/change only; feature omits) | LLM (tech-review) |
-| 3 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 required) |
-| 4 | Constraints | Step 3+5, prose constraints (no numbering scheme) | LLM (implement/review) |
-| 5 | Approaches & Alternatives | Step 4, including selected approach + source/precedent/known-issues per option | LLM (implement) |
-| 6 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
-| 7 | Dependencies | Step 3 | LLM (implement) |
-| 8 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled) | Human reference |
+| 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/split/scenarios/implement) |
+| 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/tech-review) |
+| 3 | Existing Architecture | Step 1.6 — refactor/change: deep read; feature: the surrounding hook-up points it will attach to (not a full deep read) | LLM (tech-review) |
+| 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
+| 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
+| 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
+| 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; the rest goes to backlog | LLM (split) |
+| 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues (machine gate: ≥2) | LLM (implement) |
+| 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
+| 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
+| 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
+| 12 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled); "none" if all settled | Human reference |
 
 Acceptance criteria are NOT a doc section: per-task scenarios produced by
-scenarios ARE the acceptance standard. Hard-consumed section: Premises. The
-rest are prose for LLM and human readers.
+scenarios ARE the acceptance standard (so there is no Success Criteria section).
+Hard-consumed section: Premises. The rest are prose for LLM and human readers.
+Every heading is ALWAYS present — a section with nothing to say writes "none"
+(a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
 
 ### Write Rules (draft-first, freeze on mv)
 

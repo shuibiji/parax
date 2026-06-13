@@ -1,22 +1,37 @@
-// design-validate 纯逻辑测试:无头正文 7 必备段 + 可选 supersedes 头 + 段名闭集。
+// design-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
 import { describe, expect, test } from "bun:test";
 import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-design-validate.ts";
 import { SECTION_SET } from "../bin/sf-design-validate.ts";
 
-/** 合法正文(7 必备段;Existing Architecture 可选)。 */
+/** 合法正文(12 段全必在;无内容的段写"none")。 */
 const BODY = `# Design: x
 
-## Problem & Direction
+## Problem Statement
 p
+
+## Status Quo
+s
+
+## Existing Architecture
+hook-up points
 
 ## Premises
 - ok
 
+## Cross-Model Perspective
+none — second opinion not run
+
 ## Constraints
 - c
 
-## Approaches & Alternatives
+## Narrowest Wedge
+smallest slice
+
+## Approaches Considered
 - a
+
+## Recommended Approach
+chosen one
 
 ## Risks & Drawbacks
 - r
@@ -32,19 +47,24 @@ describe("validateDesignDoc(冻结模板,正常无头)", () => {
   test("合法文档(无 frontmatter)→ 无错", () => {
     expect(validateDesignDoc(BODY)).toEqual([]);
   });
-  test("Existing Architecture 在场也合法(change/refactor 用,不强制)", () => {
-    expect(validateDesignDoc(BODY + "\n## Existing Architecture\nx\n")).toEqual([]);
+  test("缺 Existing Architecture(旧版 feature 省略)→ 报错(现在三类都必写)", () => {
+    const errs = validateDesignDoc(BODY.replace("## Existing Architecture\nhook-up points\n", ""));
+    expect(errs.some((e) => e.includes("Existing Architecture"))).toBe(true);
   });
-  test("SECTION_SET 只含 plan 产出的 8 段,无任何下游回填段", () => {
+  test("SECTION_SET 含 plan 产出的 12 段,无任何下游回填段", () => {
     expect([...SECTION_SET].sort()).toEqual([
-      "## Approaches & Alternatives",
+      "## Approaches Considered",
       "## Constraints",
+      "## Cross-Model Perspective",
       "## Dependencies",
       "## Existing Architecture",
+      "## Narrowest Wedge",
       "## Open Questions",
       "## Premises",
-      "## Problem & Direction",
+      "## Problem Statement",
+      "## Recommended Approach",
       "## Risks & Drawbacks",
+      "## Status Quo",
     ]);
   });
   test("非法段名(含旧模板的回填段)→ 报错", () => {
