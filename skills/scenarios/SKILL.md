@@ -130,18 +130,26 @@ This is a requirement-level gate: the autoplan verdict must be in.
 
 ## Step 2 — Read inputs
 
-Read the requirement folder's artifacts:
+1. **design.md**(always). Read every section — this is the primary source:
+   - `## Problem Statement` → Happy Path scenarios
+   - `## Premises` → one verification scenario per confirmed premise
+   - `## Constraints` → reverse/denial scenarios (red lines that must hold)
+   - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
+   - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
-- `design.md` — **primary source**: derive scenarios from its sections:
-  - `## Problem Statement` → Happy Path scenarios
-  - `## Premises` → one verification scenario per confirmed premise
-  - `## Constraints` → reverse/denial scenarios (red lines that must hold)
-  - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
-  - `## Risks & Drawbacks` → Failure / edge-case scenarios
-
-- `autoplan.md` — **supplement**: the review's flagged failure modes and
-  `## NOT in scope` items inform what Failure scenarios to write and what
-  to deliberately not cover.
+2. **Review findings**(script — no guessing). Run
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-reviews-detect.ts <reqDir>`.
+   It prints JSON:
+   ```json
+   {"reviewed":true,"primarySource":"autoplan.md","autoplan":{"exists":true,"verdict":"PASS"}, …}
+   ```
+   - `reviewed=true` → read the `primarySource` file. Use its findings:
+     - `autoplan.md` → Concerns + Cross-Model + NOT in scope + What already exists
+     - `plan-review.md` → Findings + Premise Gate
+     - `tech-review.md` → Findings + NOT in scope + What already exists
+   - `reviewed=false` → warn: "No review has been run on this design. Scenarios
+     from the design alone may miss edge cases and failure modes. Continue anyway?"
+     If the user says proceed → use design.md only.
 
 ---
 
