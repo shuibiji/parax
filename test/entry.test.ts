@@ -6,12 +6,11 @@ import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 // ── I9 routing ──────────────────────────────────────────────────────────
 describe("I9 routing", () => {
-  test("roster has 16 skills incl split + scenarios + codegraph; reflect/health gone", () => {
-    expect(SKILL_ROSTER).toHaveLength(16);
-    expect(SKILL_ROSTER).toContain("split");
+  test("roster has 15 skills incl scenarios + codegraph; split/reflect/health gone", () => {
+    expect(SKILL_ROSTER).toHaveLength(15);
     expect(SKILL_ROSTER).toContain("scenarios");
     expect(SKILL_ROSTER).toContain("codegraph");
-    expect(SKILL_ROSTER).not.toContain("case");
+    expect(SKILL_ROSTER).not.toContain("split");
     expect(SKILL_ROSTER).not.toContain("reflect");
     expect(SKILL_ROSTER).not.toContain("health");
   });

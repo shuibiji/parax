@@ -2,13 +2,14 @@
 name: plan-review
 description: |
   Sub-review of a design doc's approach/premises/scope/alternatives/
-  consistency/wording, before building. Always runs (code or not). Dispatched
-  by autoplan (returns findings via dialog, no file write) or standalone
-  (ask the user per finding, one at a time).
+  consistency/wording, before building. Always runs (code or not). Writes
+  plan-review.md to the requirement folder — its own verdict file that
+  autoplan reads to build the summary report.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
   - Read
+  - Write
   - AskUserQuestion
 triggers:
   - review the approach
@@ -18,7 +19,7 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: plan-review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 <!-- PREAMBLE (tier 2) -->
@@ -56,17 +57,16 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the requirement folder.
 
-`plan → autoplan → split → scenarios → implement → review`
+`plan → autoplan → scenarios → implement → review`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; writes the Verdict to autoplan.md (design.md stays frozen).
-- **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
-- **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
-- **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
-- **review** — per-task verdict file (reviews/{Tnnn}.md); APPROVE unlocks done.
+- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
+- **implement** — one requirement = one branch + commits tagged [<req-id>].
+- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
 Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
-require three script-verified pieces of evidence, never LLM self-report.
+require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -88,25 +88,24 @@ Skip silently if already present or declined.
 
 On resume or after compaction, restore work state in two layers:
 
-1. **Position** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
-   reports every requirement folder's state (in-progress n/N | planned-not-split
-   | closed). Corrupt lines surface as WARN, never silently swallowed.
+1. **Position** — list requirement folders at
+   `~/.strictest-father/projects/<slug>/` to find the active requirement.
+   Each folder holds a design.md when plan completed; an autoplan.md when
+   review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
    `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   resolutions + split records) → `tasks.jsonl` (ledger rows). Each artifact
-   knows exactly one thing; there are no duplicate facts and no tombstone files.
+   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
+   one thing; there are no duplicate facts and no tombstone files.
 
-Phase probe (script, not file-reading): rows open with `todo` in byStatus →
-/scenarios (it skips non-code tasks itself), no `todo` left → /implement.
-`planned-not-split` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
-exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
+Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
+→ /scenarios ready. `scenarios.md` present → /implement ready.
 <!-- /PREAMBLE -->
 
-Review the design doc's approach: does the reasoning hold up? Every finding must
-cite a specific sentence from the design doc. Dispatched mode returns findings to
-autoplan via dialog (no file write). Standalone mode asks the user one finding at
-a time, one AUQ per finding, STOP and wait for each answer.
+Review the design doc's approach and write plan-review.md — a verdict file
+following gstack's report format. Every finding must cite a specific sentence
+from the design doc. The file is the authority; autoplan reads it to build the
+summary table.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -116,8 +115,8 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 1. **Locate the design doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` lists every
-     requirement folder with its state. Pick one that has a design.md.
+   - Standalone: read `~/.strictest-father/projects/<slug>/` folders, pick one
+     that has a design.md.
      └─ No folder with design.md → stop. "No design doc to review."
 
 2. **Gate the design doc.**
@@ -132,6 +131,8 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
+
+---
 
 ## Six dimensions
 
@@ -246,27 +247,56 @@ must quote the specific sentence from the design doc that triggered it.
 
 ### Finding format
 
-Every finding carries: **dimension name** / **exact quote from design.md** / **severity** (HIGH|MED|LOW) / **confidence** (1-10).
+Every finding carries: **dimension name** / **exact quote from design.md** /
+**severity** (HIGH|MED|LOW) / **confidence** (1-10).
 
 - Confidence < 5 → suppress. Do not report.
 - Every dimension must produce at least "No findings" — silence = skipped.
 
-### Mode
+---
 
-- **Dispatched**: collect all findings across all six dimensions. Return the
-  structured list + the dimension checklist (which dimensions were examined,
-  how many findings each) to autoplan via dialog. Do NOT write any file.
-- **Standalone**: present findings one at a time via AskUserQuestion. STOP after
-  each question and wait for the answer. When scope/alternatives are decided,
-  do not re-argue them in later dimensions. At the end, present a summary and
-  state clearly: "This is a consultation — no verdict is stamped. Run /autoplan
-  for a formal review with a pass/fail decision."
+## Step 7 — Write plan-review.md
+
+Write `plan-review.md` in the requirement folder (Write — it is a fresh file;
+design.md is never touched). The `Verdict:` line MUST be top-anchored (column 0,
+exactly one in the file). `NO UNRESOLVED DECISIONS` MUST be the final
+non-whitespace line — a bolded variant or trailing prose each FAIL the gate that
+consumes this file.
+
+```markdown
+# Plan Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Plan Review | PASS | N |
+| Plan Review | PASS_WITH_CONCERNS | N |
+| Plan Review | FAIL | N |
+
+Verdict: PASS | PASS_WITH_CONCERNS | FAIL
+
+### Premise Gate
+- confirmed N · revised N · rejected N
+
+### Findings
+| 维度 | design.md 原句 | 严重度 | 处置 |
+|------|----------------|--------|------|
+
+NO UNRESOLVED DECISIONS
+```
+
+The review Report table has exactly ONE row (this review). The Verdict line is
+top-anchored. The Premise Gate counts are from the design doc's Premises section
+after this review's interrogation. Findings table lists every finding above
+confidence-threshold, each with the dimension name, the exact design doc quote,
+severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
+line — no trailing content.
 
 ---
 
 ## Completion
 
-- Dispatched → findings + checklist returned to autoplan.
-- Standalone → summary presented to user. No file written.
+- Findings presented to user via AUQ → verdict assigned → plan-review.md written.
+- Dispatched: autoplan reads plan-review.md to build its summary.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

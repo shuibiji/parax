@@ -1,10 +1,10 @@
 ---
 name: scenarios
 description: |
-  Generate per-task Gherkin scenarios from the reviewed design + task ledger,
-  one group at a time, then adversarially validate them. One task = one
-  scenarios/{Tnnn}.md file; that file IS the task's acceptance standard.
-  Always BDD. Non-code tasks skip this phase entirely.
+  Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
+  the frozen design.md and the autoplan review. One requirement = one
+  scenarios.md file with four fixed behaviour groups. The file IS the
+  acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
 allowed-tools:
   - Bash
@@ -21,70 +21,123 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: scenarios
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 {{PREAMBLE}}
 
-Consume design.md + autoplan.md + the task ledger, and write scenarios per
-task for ONE group per run (group = the trusted batch size). The scenario file
-is the acceptance criterion of its task — there is no separate numbered list.
-BDD for code-track rows; **non-code rows have no scenarios phase** (their
-status jumps todo → implement directly).
+Consume design.md + autoplan.md and write scenarios.md — a single file with
+four fixed behaviour groups (Happy Path / Boundary / Failure / Invalid Input)
+as the acceptance standard for this requirement.
 
 {{PRIOR_LEARNINGS}}
 
-## Iron contract — never write half-broken scenarios
+---
 
-Build each file, then validate structure with
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenarios-validate.ts <req-dir>/scenarios/<Tnnn>.md`
-(title `# Tnnn: <task_name>` must match the filename; ≥1 `###` Given/When/Then
-block or ≥1 `> Covered-by: Txxx` line; exit 1 = structural errors printed as
-JSON) before moving on. Fixes overwrite the broken block in place.
+## Step 1 — Gate
 
-## Step 1 — Gate + pick the group
+This is a requirement-level gate: the autoplan verdict must be in.
 
-Pick the next group whose code-track rows sit at `todo` (ask the user when
-several qualify). For each task in the group:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>` → its row.
-- `track=non-code` → skip silently (no scenarios phase for that row).
-- otherwise `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req> <id>`
-  (exit 0 = PASS, autoplan verdict is in; exit 1 = FAIL, show prompt; exit 2 = ledger unreadable).
-A task whose scenarios/{Tnnn}.md already exists → VALIDATE/REFRESH mode
-(re-validate; re-gen only what its source changed). Modes, not gate verdicts.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req>`
+- exit 0 → PASS. Proceed.
+- exit 1 → FAIL. "autoplan review has not passed — run /autoplan first."
+- exit 2 → the autoplan.md file is unreadable or missing its Verdict line.
 
-## Step 2 — Generate (BDD, per task, batch by group)
+---
 
-Inputs: design.md (frozen why-snapshot) + autoplan.md (review resolutions) +
-the task row (task_name / files / verify / why — the row is self-contained).
-Write `scenarios/{Tnnn}.md`, title line `# Tnnn: <task_name>`:
-- `task_type=feature|change` → behavior scenarios: `### title` + Given/When/Then.
-- `task_type=change|refactor` → use /codegraph to explore the existing code as
-  context (degrade to Read/grep when unavailable).
-- `task_type=refactor` → characterization/invariant scenarios that pin
-  preserved behavior; do not invent new behavior.
-Shared behavior across tasks: first task writes the scenario, later tasks
-write a reference line `> Covered-by: Txxx` instead of copying — every
-scenario has exactly one home.
-Group-level integration behavior hangs on the group's LAST task.
-Apply the bdd skill's rules. The design doc stays frozen; never write it.
+## Step 2 — Read inputs
 
-## Step 3 — Adversarial validation (per group batch)
+Read the requirement folder's artifacts:
 
-Challenge what you wrote (dual-voice when dispatched / single standalone):
-① coverage of design-implied edges/error-paths ② business fidelity (does each
-Given/When/Then faithfully express what the task must do) ③ open challenge.
-- Scenario-level finding → fix the block in place.
-- Requirement-level finding (the design itself has a hole) → backbone → ask
-  the user → resolution lands in autoplan.md (the doc stays frozen), then
-  re-gen the affected scenario files. Bounded by the global ≤3-cycle cap.
+- `design.md` — **primary source**: derive scenarios from its sections:
+  - `## Problem Statement` → Happy Path scenarios
+  - `## Premises` → one verification scenario per confirmed premise
+  - `## Constraints` → reverse/denial scenarios (red lines that must hold)
+  - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
+  - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
-## Step 4 — Stamp the batch
+- `autoplan.md` — **supplement**: the review's flagged failure modes and
+  `## NOT in scope` items inform what Failure scenarios to write and what
+  to deliberately not cover.
 
-Per task, after its file validates:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> scenarios`
-(the stamp is the claim; the file is the evidence — gates check both).
+---
 
-Closes to: /implement (its gate per task = scenarios stamp + scenarios/{Tnnn}.md present).
+## Step 3 — Write scenarios.md
+
+Write `scenarios.md` in the requirement folder. The file has exactly FOUR
+`##` sections, always present (write "none" if a section has no scenarios).
+
+**Structure rules:**
+- Skeleton (section headings / Given / When / Then / `### S<n>`) is ENGLISH, fixed.
+- Scenario titles and Gherkin body follow the conversation language.
+- Every `###` block is one scenario with at least Given + When + Then.
+- Every Then MUST be verifiable ("returns HTTP 429", NOT "rate limiting works").
+- Shared behaviour across sections does NOT get copied — use the first occurrence.
+
+```markdown
+# Scenarios — <req-id>
+
+## Happy Path
+### S1: <场景标题>
+Given <前置状态>
+When <触发动作>
+Then <可判定结果>
+
+## Boundary
+### S2: <场景标题>
+Given ...
+When ...
+Then ...
+
+## Failure
+### S3: <场景标题>
+Given ...
+When ...
+Then ...
+
+## Invalid Input
+### S4: <场景标题>
+Given ...
+When ...
+Then ...
+```
+
+---
+
+## Step 4 — Coverage check
+
+Before validating, walk through design.md's ## Premises and ## Constraints:
+- Every confirmed premise → at least one scenario exercises it
+- Every constraint (red line) → at least one scenario asserts it holds
+- A scenario that maps to NO premise/constraint → superfluous, remove it
+- A premise/constraint with NO scenario → gap, add one
+Coverage is CLAIMED in a short comment at end of file (no `> Traces:` header).
+
+---
+
+## Step 5 — Validate + adversarial
+
+1. **Validate structure.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenarios-validate.ts <req-dir>/scenarios.md`
+   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
+
+2. **Adversarial review** (dual-voice when codex available, single otherwise):
+   - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
+   - Does every scenario faithfully express a requirement from the design doc?
+   - Are there gaps a fresh reader would spot?
+   - Scenario-level finding → fix the block in place.
+   - Design-level finding (the design itself has a hole) → backbone → ask the user
+     → resolution lands in autoplan.md (design.md stays frozen), then re-gen the
+     affected scenarios. ≤3 cycles.
+
+3. **After adversarial review passes**, append a Reviewed-by line to the file:
+   `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).
+
+---
+
+## Step 6 — Exit
+
+scenarios.md is the acceptance standard for this requirement. The requirement
+is now ready for implementation.
 
 {{CAPTURE_LEARNINGS}}

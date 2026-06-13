@@ -1,8 +1,45 @@
-// requirement.ts — 需求(requirement)这个领域对象的家:需求号 + 需求夹路径 + 台账路径。
-// 需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / 提交前缀 [需求号-Tnnn] / supersedes 指针。
-// 任务级文件不需要生成器(文件名 = 任务号 Tnnn.md,约定即名字)。
-import { isValidStamp } from "./tasks.ts";
+// requirement.ts — 需求(requirement)这个领域对象的家:需求号 + 需求夹路径。
+// 需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / supersedes 指针。
 import { projectDir } from "./paths.ts";
+
+/** 当前时刻的 YYYYMMDD-HHMMSS 字符串(全局时间规约)。 */
+export function nowStamp(d: Date = new Date()): string {
+  const Y = String(d.getFullYear());
+  const M = String(d.getMonth() + 1).padStart(2, "0");
+  const D = String(d.getDate()).padStart(2, "0");
+  const h = String(d.getHours()).padStart(2, "0");
+  const m = String(d.getMinutes()).padStart(2, "0");
+  const s = String(d.getSeconds()).padStart(2, "0");
+  return `${Y}${M}${D}-${h}${m}${s}`;
+}
+
+/** isValidStamp:形 + 历双验(13 月 32 日这类假日期拒之)。 */
+function isValidStamp(s: string): boolean {
+  if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
+  const y = parseInt(s.slice(0, 4), 10);
+  const mo = parseInt(s.slice(4, 6), 10) - 1;
+  const d = parseInt(s.slice(6, 8), 10);
+  const hh = parseInt(s.slice(9, 11), 10);
+  const mm = parseInt(s.slice(11, 13), 10);
+  const ss = parseInt(s.slice(13, 15), 10);
+  const dt = new Date(y, mo, d, hh, mm, ss);
+  return dt.getFullYear() === y && dt.getMonth() === mo && dt.getDate() === d
+    && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
+}
+
+// 保持向下兼容(旧调用点 isValidStampCopy → 统一走 isValidStamp)。
+function isValidStampCopy(s: string): boolean {
+  if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
+  const y = parseInt(s.slice(0, 4), 10);
+  const m = parseInt(s.slice(4, 6), 10) - 1; // JS month 0-based
+  const d = parseInt(s.slice(6, 8), 10);
+  const hh = parseInt(s.slice(9, 11), 10);
+  const mm = parseInt(s.slice(11, 13), 10);
+  const ss = parseInt(s.slice(13, 15), 10);
+  const dt = new Date(y, m, d, hh, mm, ss);
+  return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d
+    && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
+}
 
 /** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
 export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
@@ -42,7 +79,7 @@ export function buildRequirementId(parts: RequirementIdParts): string {
   if (!(REQUIREMENT_TYPES as readonly string[]).includes(parts.type)) {
     throw new RangeError(`buildRequirementId: illegal type "${parts.type}" (allowed: ${REQUIREMENT_TYPES.join("|")})`);
   }
-  if (!isValidStamp(parts.datetime)) {
+  if (!isValidStampCopy(parts.datetime)) {
     // 形 + 历双验:13 月 32 日这类假日期不许铸进夹名(夹名即身份,铸错终身错)
     throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
@@ -58,7 +95,3 @@ export function requirementDir(slug: string, requirement: string): string {
   return `${projectDir(slug)}/${requirement}`;
 }
 
-/** 某需求夹的台账 tasks.jsonl(一需求一本,split 是唯一出生地)。 */
-export function tasksPath(slug: string, requirement: string): string {
-  return `${requirementDir(slug, requirement)}/tasks.jsonl`;
-}

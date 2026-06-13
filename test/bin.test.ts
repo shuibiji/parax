@@ -110,8 +110,9 @@ describe("bin/sf-scenarios-validate (SC-2)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
   const bad = join(dir, "bad.md");
-  writeFileSync(ok, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nWhen b\nThen c\n");
-  writeFileSync(bad, "### S1.1: t\n| Traces | SC-1 |\n|--|--|\nGiven a\nThen c\n");
+  const body = `# Scenarios — wjq-FEAT-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  writeFileSync(ok, body);
+  writeFileSync(bad, body.replace("When b\n", ""));
   test("valid scenarios → exit 0", async () => {
     expect((await run("sf-scenarios-validate.ts", [ok])).code).toBe(0);
   });

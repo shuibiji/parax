@@ -3,12 +3,13 @@ name: tech-review
 description: |
   Technical sub-review of a code-bearing design: architecture, existing-code
   reuse, failure modes, verification, performance, security. Runs only when
-  sf-code-detect returns code=true. Dispatched by autoplan (returns findings
-  via dialog, no file write) or standalone (ask the user per finding).
+  sf-code-detect returns code=true. Writes tech-review.md to the requirement
+  folder — its own verdict file that autoplan reads to build the summary report.
   Use when asked to "tech review the plan", "review architecture".
 allowed-tools:
   - Bash
   - Read
+  - Write
   - AskUserQuestion
 triggers:
   - tech review
@@ -18,15 +19,16 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: tech-review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 {{PREAMBLE}}
 
-Technical review of a code-bearing design. Every finding must cite a specific
+Technical review of a code-bearing design and write tech-review.md — a verdict
+file following gstack's report format. Every finding must cite a specific
 sentence from the design doc AND, where code facts are involved, a specific
-file:line from the codebase. Dispatched mode returns findings to autoplan via
-dialog (no file write). Standalone mode asks the user one finding at a time.
+file:line from the codebase. The file is the authority; autoplan reads it to
+build the summary table.
 
 {{PRIOR_LEARNINGS}}
 
@@ -49,13 +51,14 @@ dialog (no file write). Standalone mode asks the user one finding at a time.
      and existing-code dimensions.
    - Unavailable → degrade to Glob + Read + grep. Mark findings from degraded
      sources with 🟡 "source: grep, may miss dynamic dispatch."
-   - Degradation does NOT block the review — a degraded review is better than
-     no review.
+   - Degradation does NOT block the review.
 
 5. **Read the design doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> tech-review`
+
+---
 
 ## Six dimensions
 
@@ -80,7 +83,8 @@ file:line. Present findings via AskUserQuestion using the format above.
 
 ### Finding format
 
-Every finding: **dimension** / **design doc quote** / **code file:line** (if applicable) / **severity** / **confidence** (1-10).
+Every finding: **dimension** / **design doc quote** / **code file:line**
+(if applicable) / **severity** / **confidence** (1-10).
 
 - Confidence < 5 → suppress.
 - Every dimension must produce at least "No findings".
@@ -89,21 +93,47 @@ Every finding: **dimension** / **design doc quote** / **code file:line** (if app
 
 - **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
 - **What already exists**: existing code/flows that already partially solve sub-problems.
-- **Split suggestions draft**: advice for /split on how to group and order tasks (advisory — the authority lives at /split).
 
-### Mode
+---
 
-- **Dispatched**: return findings + checklist + three mandatory outputs to
-  autoplan via dialog. Do NOT write any file.
-- **Standalone**: present findings one at a time via AskUserQuestion. STOP after
-  each. At the end, present summary and state: "Consultation — no verdict. Run
-  /autoplan for a formal review."
+## Step 7 — Write tech-review.md
+
+Write `tech-review.md` in the requirement folder (Write — it is a fresh file;
+design.md is never touched). The `Verdict:` line MUST be top-anchored.
+`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
+
+```markdown
+# Tech Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Tech Review | PASS | N |
+| Tech Review | FAIL | N |
+
+Verdict: PASS | FAIL
+
+### Findings
+| 维度 | design.md 原句 / 代码位置 | 严重度 | 处置 |
+|------|---------------------------|--------|------|
+
+### NOT in scope
+- ...
+
+### What already exists
+- ...
+
+NO UNRESOLVED DECISIONS
+```
+
+The review Report table has exactly ONE row (this review). The Verdict line is
+top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 
 ---
 
 ## Completion
 
-- Dispatched → findings + outputs returned to autoplan.
-- Standalone → summary presented to user. No file written.
+- Findings presented to user via AUQ → verdict assigned → tech-review.md written.
+- Dispatched: autoplan reads tech-review.md to build its summary.
 
 {{CAPTURE_LEARNINGS}}

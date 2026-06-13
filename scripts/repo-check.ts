@@ -3,7 +3,6 @@
 // 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TASK_STATUS } from "../lib/tasks.ts";
 import { scanOrphanExports } from "./orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -18,12 +17,11 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["sf-requirement-init", "sf-design-validate", "sf-tasks", "sf-plan-questions"],
-  autoplan: ["sf-code-detect"],
-  split: ["sf-phase-gate", "sf-tasks"],
-  "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-tasks"],
-  implement: ["sf-phase-gate", "sf-tasks", "sf-merge-gate", "sf-commit-gate"],
-  review: ["sf-phase-gate", "sf-tasks", "sf-merge-gate"],
+  plan: ["sf-requirement-init", "sf-design-validate", "sf-plan-questions"],
+  autoplan: ["sf-code-detect", "sf-phase-gate"],
+  "scenarios": ["sf-phase-gate", "sf-scenarios-validate"],
+  implement: ["sf-phase-gate"],
+  review: ["sf-phase-gate"],
   learn: ["bin/sf-learnings-search.ts"],
 };
 
@@ -369,14 +367,8 @@ function main(): void {
     note: orphans.length ? orphans.join(", ") : undefined,
   });
 
-  // ⑨ 状态闭环:枚举档(单调档 + close 终态)↔ 各 skill 实盖档,双向无差。
-  //    防死档(枚举有没人盖)与拼错档(盖了不在枚举)。
-  const lcGaps = lifecycleGaps([...TASK_STATUS, "close"], stampedStatuses(skillContents));
-  results.push({
-    name: "status lifecycle closed (enum ↔ stamped, both directions)",
-    ok: lcGaps.length === 0,
-    note: lcGaps.length ? lcGaps.join(", ") : undefined,
-  });
+  // 状态生命周期检查已退役:任务台账 tasks.jsonl 和 sf-tasks CLI 已删除,
+  // 不再有可枚举的"任务状态档",done 物证现在挂在 review.md 的 APPROVE 行。
 
   // 汇总
   process.stdout.write("\n=== check ===\n");

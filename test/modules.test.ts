@@ -1,18 +1,8 @@
-// diff-scope / paths / routing 的场景测试(SC-5 / SC-6 / SC-12)。
+// routing 的场景测试(SC-12)。
 import { describe, expect, test } from "bun:test";
-import { tasksPath } from "../lib/requirement.ts";
 import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
 
-// ── SC-5 paths ──────────────────────────────────────────────────────────
-describe("SC-5 paths", () => {
-  test("S5.2 ledger lives inside the requirement folder", () => {
-    expect(tasksPath("skills-strictest-father", "wjq-REFACTOR-20260620-143022")).toBe(
-      "~/.strictest-father/projects/skills-strictest-father/wjq-REFACTOR-20260620-143022/tasks.jsonl",
-    );
-  });
-});
-
-// ── SC-6 / SC-12 routing ────────────────────────────────────────────────
+// ── SC-12 routing ───────────────────────────────────────────────────────
 describe("SC-6/SC-12 routing", () => {
   test("S6.1 scenarios is a user-facing routing phase, not bare 'case'", () => {
     expect(ROUTING_PHASES).toContain("scenarios");

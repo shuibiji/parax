@@ -3,12 +3,13 @@ name: tech-review
 description: |
   Technical sub-review of a code-bearing design: architecture, existing-code
   reuse, failure modes, verification, performance, security. Runs only when
-  sf-code-detect returns code=true. Dispatched by autoplan (returns findings
-  via dialog, no file write) or standalone (ask the user per finding).
+  sf-code-detect returns code=true. Writes tech-review.md to the requirement
+  folder — its own verdict file that autoplan reads to build the summary report.
   Use when asked to "tech review the plan", "review architecture".
 allowed-tools:
   - Bash
   - Read
+  - Write
   - AskUserQuestion
 triggers:
   - tech review
@@ -18,7 +19,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: tech-review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -56,17 +57,16 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the requirement folder.
 
-`plan → autoplan → split → scenarios → implement → review`
+`plan → autoplan → scenarios → implement → review`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; writes the Verdict to autoplan.md (design.md stays frozen).
-- **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
-- **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
-- **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
-- **review** — per-task verdict file (reviews/{Tnnn}.md); APPROVE unlocks done.
+- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
+- **implement** — one requirement = one branch + commits tagged [<req-id>].
+- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
 Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
-require three script-verified pieces of evidence, never LLM self-report.
+require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -88,19 +88,18 @@ Skip silently if already present or declined.
 
 On resume or after compaction, restore work state in two layers:
 
-1. **Position** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
-   reports every requirement folder's state (in-progress n/N | planned-not-split
-   | closed). Corrupt lines surface as WARN, never silently swallowed.
+1. **Position** — list requirement folders at
+   `~/.strictest-father/projects/<slug>/` to find the active requirement.
+   Each folder holds a design.md when plan completed; an autoplan.md when
+   review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
    `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   resolutions + split records) → `tasks.jsonl` (ledger rows). Each artifact
-   knows exactly one thing; there are no duplicate facts and no tombstone files.
+   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
+   one thing; there are no duplicate facts and no tombstone files.
 
-Phase probe (script, not file-reading): rows open with `todo` in byStatus →
-/scenarios (it skips non-code tasks itself), no `todo` left → /implement.
-`planned-not-split` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
-exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
+Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
+→ /scenarios ready. `scenarios.md` present → /implement ready.
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -132,10 +131,11 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Technical review of a code-bearing design. Every finding must cite a specific
+Technical review of a code-bearing design and write tech-review.md — a verdict
+file following gstack's report format. Every finding must cite a specific
 sentence from the design doc AND, where code facts are involved, a specific
-file:line from the codebase. Dispatched mode returns findings to autoplan via
-dialog (no file write). Standalone mode asks the user one finding at a time.
+file:line from the codebase. The file is the authority; autoplan reads it to
+build the summary table.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -158,13 +158,14 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
      and existing-code dimensions.
    - Unavailable → degrade to Glob + Read + grep. Mark findings from degraded
      sources with 🟡 "source: grep, may miss dynamic dispatch."
-   - Degradation does NOT block the review — a degraded review is better than
-     no review.
+   - Degradation does NOT block the review.
 
 5. **Read the design doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> tech-review`
+
+---
 
 ## Six dimensions
 
@@ -279,7 +280,8 @@ file:line. Present findings via AskUserQuestion using the format above.
 
 ### Finding format
 
-Every finding: **dimension** / **design doc quote** / **code file:line** (if applicable) / **severity** / **confidence** (1-10).
+Every finding: **dimension** / **design doc quote** / **code file:line**
+(if applicable) / **severity** / **confidence** (1-10).
 
 - Confidence < 5 → suppress.
 - Every dimension must produce at least "No findings".
@@ -288,21 +290,47 @@ Every finding: **dimension** / **design doc quote** / **code file:line** (if app
 
 - **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
 - **What already exists**: existing code/flows that already partially solve sub-problems.
-- **Split suggestions draft**: advice for /split on how to group and order tasks (advisory — the authority lives at /split).
 
-### Mode
+---
 
-- **Dispatched**: return findings + checklist + three mandatory outputs to
-  autoplan via dialog. Do NOT write any file.
-- **Standalone**: present findings one at a time via AskUserQuestion. STOP after
-  each. At the end, present summary and state: "Consultation — no verdict. Run
-  /autoplan for a formal review."
+## Step 7 — Write tech-review.md
+
+Write `tech-review.md` in the requirement folder (Write — it is a fresh file;
+design.md is never touched). The `Verdict:` line MUST be top-anchored.
+`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
+
+```markdown
+# Tech Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Tech Review | PASS | N |
+| Tech Review | FAIL | N |
+
+Verdict: PASS | FAIL
+
+### Findings
+| 维度 | design.md 原句 / 代码位置 | 严重度 | 处置 |
+|------|---------------------------|--------|------|
+
+### NOT in scope
+- ...
+
+### What already exists
+- ...
+
+NO UNRESOLVED DECISIONS
+```
+
+The review Report table has exactly ONE row (this review). The Verdict line is
+top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 
 ---
 
 ## Completion
 
-- Dispatched → findings + outputs returned to autoplan.
-- Standalone → summary presented to user. No file written.
+- Findings presented to user via AUQ → verdict assigned → tech-review.md written.
+- Dispatched: autoplan reads tech-review.md to build its summary.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

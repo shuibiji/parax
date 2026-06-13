@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { buildRequirementId, requirementDir, type RequirementType } from "../lib/requirement.ts";
 import { projectDir } from "../lib/paths.ts";
 import { expandTilde } from "../lib/store.ts";
-import { nowStamp } from "../lib/tasks.ts";
+import { nowStamp } from "../lib/requirement.ts";
 
 /** 报错退出(不返回)。 */
 function die(msg: string): never {

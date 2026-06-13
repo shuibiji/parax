@@ -6,17 +6,16 @@ export function genPreambleRouting(_tier: number): string {
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the requirement folder.
 
-\`plan → autoplan → split → scenarios → implement → review\`
+\`plan → autoplan → scenarios → implement → review\`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; writes the Verdict to autoplan.md (design.md stays frozen).
-- **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
-- **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
-- **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
-- **review** — per-task verdict file (reviews/{Tnnn}.md); APPROVE unlocks done.
+- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
+- **implement** — one requirement = one branch + commits tagged [<req-id>].
+- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
 Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
-require three script-verified pieces of evidence, never LLM self-report.
+require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity

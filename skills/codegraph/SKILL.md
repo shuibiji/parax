@@ -58,17 +58,16 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the requirement folder.
 
-`plan → autoplan → split → scenarios → implement → review`
+`plan → autoplan → scenarios → implement → review`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; writes the Verdict to autoplan.md (design.md stays frozen).
-- **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
-- **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
-- **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
-- **review** — per-task verdict file (reviews/{Tnnn}.md); APPROVE unlocks done.
+- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
+- **implement** — one requirement = one branch + commits tagged [<req-id>].
+- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
 Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
-require three script-verified pieces of evidence, never LLM self-report.
+require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -90,19 +89,18 @@ Skip silently if already present or declined.
 
 On resume or after compaction, restore work state in two layers:
 
-1. **Position** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` →
-   reports every requirement folder's state (in-progress n/N | planned-not-split
-   | closed). Corrupt lines surface as WARN, never silently swallowed.
+1. **Position** — list requirement folders at
+   `~/.strictest-father/projects/<slug>/` to find the active requirement.
+   Each folder holds a design.md when plan completed; an autoplan.md when
+   review passed; a scenarios.md when the spec is written.
 
 2. **Content** — for the active requirement, read the artifact chain:
    `design.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   resolutions + split records) → `tasks.jsonl` (ledger rows). Each artifact
-   knows exactly one thing; there are no duplicate facts and no tombstone files.
+   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
+   one thing; there are no duplicate facts and no tombstone files.
 
-Phase probe (script, not file-reading): rows open with `todo` in byStatus →
-/scenarios (it skips non-code tasks itself), no `todo` left → /implement.
-`planned-not-split` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts split <slug> <req>`:
-exit 0 → /split (verdict is in), exit 1 → /autoplan (review pending).
+Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
+→ /scenarios ready. `scenarios.md` present → /implement ready.
 <!-- /PREAMBLE -->
 
 A soft MCP adapter, not a pipeline phase. Wraps the external codegraph MCP

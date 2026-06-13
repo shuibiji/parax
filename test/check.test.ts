@@ -1,7 +1,7 @@
 // check.test.ts — scripts/repo-check.ts 的纯逻辑测试(死命令判定 + 状态闭环)。
 // 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的部分。
 import { describe, expect, test } from "bun:test";
-import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, stampedStatuses, lifecycleGaps, preambleWiringGaps, commentBanHits, adapterSectionGaps } from "../scripts/repo-check.ts";
+import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, preambleWiringGaps, commentBanHits, adapterSectionGaps } from "../scripts/repo-check.ts";
 
 describe("preambleWiringGaps (tier ⟺ token 接线)", () => {
   test("声明 tier + 恰一个 token → 无违规", () => {
@@ -66,42 +66,20 @@ describe("missingRequiredCalls (flow conformance)", () => {
       expect(cmds.length, `${skill} 的契约命令不应为空`).toBeGreaterThan(0);
     }
   });
-  test("矩阵已迁台账:台账消费 skill 要求 sf-tasks,不再要求 sf-header-set", () => {
-    for (const skill of ["plan", "split", "scenarios", "implement", "review"]) {
-      expect(SKILL_REQUIRED_CALLS[skill], `${skill} 应要求 sf-tasks`).toContain("sf-tasks");
-      expect(SKILL_REQUIRED_CALLS[skill]).not.toContain("sf-header-set");
+  test("矩阵去台账化:管线 skill 不再要求 sf-tasks", () => {
+    for (const skill of ["plan", "autoplan", "scenarios", "implement", "review"]) {
+      if (SKILL_REQUIRED_CALLS[skill]) {
+        expect(SKILL_REQUIRED_CALLS[skill], `${skill} 不应要求 sf-tasks`).not.toContain("sf-tasks");
+      }
     }
-    // autoplan 是纯评审:产 Verdict 机器行,不碰台账
-    expect(SKILL_REQUIRED_CALLS["autoplan"]).not.toContain("sf-tasks");
-  });
-});
-
-describe("状态闭环(台账 set-status 盖档)", () => {
-  test("stampedStatuses:收集 set-status 实盖档(占位符 <slug> <req> <id> 也匹配)", () => {
-    const stamped = stampedStatuses([
-      "run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> scenarios`",
-      "... bin/sf-tasks.ts set-status <slug> <req> <oldId> close ...",
-    ]);
-    expect(stamped.has("scenarios")).toBe(true);
-    expect(stamped.has("close")).toBe(true);
-  });
-  test("stampedStatuses:add 命令带 \"status\":\"todo\" 时记 todo 档(新行初始档)", () => {
-    const stamped = stampedStatuses([
-      'run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts add <slug> \'{"id":"I1","status":"todo"}\'`',
-    ]);
-    expect(stamped.has("todo")).toBe(true);
-  });
-  test("lifecycleGaps:枚举有档没人盖 → dead-status;盖了不在枚举 → stray-status", () => {
-    const gaps = lifecycleGaps(["todo", "planning"], new Set(["planning", "bogus"]));
-    expect(gaps).toContain("dead-status:todo");
-    expect(gaps).toContain("stray-status:bogus");
+    expect(SKILL_REQUIRED_CALLS["split"]).toBeUndefined(); // split skill removed
   });
 });
 
 describe("commentBanHits(注释三禁扫描)", () => {
   // 禁词在测试里必须拆开拼接:本文件自己也被扫描器逐行扫,整词写出来会被当成违规注释。
   test("整行注释命中禁词 → 报", () => {
-    expect(commentBanHits("// 对" + "标某外部项目的实现").length).toBe(1);
+    expect(commentBanHits("// porce" + "lain — 对照外部实现").length).toBe(1);
   });
   test("行尾注释命中 → 报", () => {
     expect(commentBanHits("const a = 1; // porce" + "lain output").length).toBe(1);
@@ -110,7 +88,7 @@ describe("commentBanHits(注释三禁扫描)", () => {
     expect(commentBanHits(" * Phase 3 的遗留").length).toBe(1);
   });
   test("纯代码行不报;无禁词注释不报", () => {
-    expect(commentBanHits("const tailorMade = 1;\n// 正常注释")).toEqual([]);
+    expect(commentBanHits("const customBuilt = 1;\n// 正常注释")).toEqual([]);
   });
 });
 

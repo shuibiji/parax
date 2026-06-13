@@ -2,13 +2,14 @@
 name: plan-review
 description: |
   Sub-review of a design doc's approach/premises/scope/alternatives/
-  consistency/wording, before building. Always runs (code or not). Dispatched
-  by autoplan (returns findings via dialog, no file write) or standalone
-  (ask the user per finding, one at a time).
+  consistency/wording, before building. Always runs (code or not). Writes
+  plan-review.md to the requirement folder — its own verdict file that
+  autoplan reads to build the summary report.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
   - Read
+  - Write
   - AskUserQuestion
 triggers:
   - review the approach
@@ -18,15 +19,15 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: plan-review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 {{PREAMBLE}}
 
-Review the design doc's approach: does the reasoning hold up? Every finding must
-cite a specific sentence from the design doc. Dispatched mode returns findings to
-autoplan via dialog (no file write). Standalone mode asks the user one finding at
-a time, one AUQ per finding, STOP and wait for each answer.
+Review the design doc's approach and write plan-review.md — a verdict file
+following gstack's report format. Every finding must cite a specific sentence
+from the design doc. The file is the authority; autoplan reads it to build the
+summary table.
 
 {{PRIOR_LEARNINGS}}
 
@@ -36,8 +37,8 @@ a time, one AUQ per finding, STOP and wait for each answer.
 
 1. **Locate the design doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts status <slug>` lists every
-     requirement folder with its state. Pick one that has a design.md.
+   - Standalone: read `~/.strictest-father/projects/<slug>/` folders, pick one
+     that has a design.md.
      └─ No folder with design.md → stop. "No design doc to review."
 
 2. **Gate the design doc.**
@@ -52,6 +53,8 @@ a time, one AUQ per finding, STOP and wait for each answer.
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
+
+---
 
 ## Six dimensions
 
@@ -76,27 +79,56 @@ must quote the specific sentence from the design doc that triggered it.
 
 ### Finding format
 
-Every finding carries: **dimension name** / **exact quote from design.md** / **severity** (HIGH|MED|LOW) / **confidence** (1-10).
+Every finding carries: **dimension name** / **exact quote from design.md** /
+**severity** (HIGH|MED|LOW) / **confidence** (1-10).
 
 - Confidence < 5 → suppress. Do not report.
 - Every dimension must produce at least "No findings" — silence = skipped.
 
-### Mode
+---
 
-- **Dispatched**: collect all findings across all six dimensions. Return the
-  structured list + the dimension checklist (which dimensions were examined,
-  how many findings each) to autoplan via dialog. Do NOT write any file.
-- **Standalone**: present findings one at a time via AskUserQuestion. STOP after
-  each question and wait for the answer. When scope/alternatives are decided,
-  do not re-argue them in later dimensions. At the end, present a summary and
-  state clearly: "This is a consultation — no verdict is stamped. Run /autoplan
-  for a formal review with a pass/fail decision."
+## Step 7 — Write plan-review.md
+
+Write `plan-review.md` in the requirement folder (Write — it is a fresh file;
+design.md is never touched). The `Verdict:` line MUST be top-anchored (column 0,
+exactly one in the file). `NO UNRESOLVED DECISIONS` MUST be the final
+non-whitespace line — a bolded variant or trailing prose each FAIL the gate that
+consumes this file.
+
+```markdown
+# Plan Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Plan Review | PASS | N |
+| Plan Review | PASS_WITH_CONCERNS | N |
+| Plan Review | FAIL | N |
+
+Verdict: PASS | PASS_WITH_CONCERNS | FAIL
+
+### Premise Gate
+- confirmed N · revised N · rejected N
+
+### Findings
+| 维度 | design.md 原句 | 严重度 | 处置 |
+|------|----------------|--------|------|
+
+NO UNRESOLVED DECISIONS
+```
+
+The review Report table has exactly ONE row (this review). The Verdict line is
+top-anchored. The Premise Gate counts are from the design doc's Premises section
+after this review's interrogation. Findings table lists every finding above
+confidence-threshold, each with the dimension name, the exact design doc quote,
+severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
+line — no trailing content.
 
 ---
 
 ## Completion
 
-- Dispatched → findings + checklist returned to autoplan.
-- Standalone → summary presented to user. No file written.
+- Findings presented to user via AUQ → verdict assigned → plan-review.md written.
+- Dispatched: autoplan reads plan-review.md to build its summary.
 
 {{CAPTURE_LEARNINGS}}
