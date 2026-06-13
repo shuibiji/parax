@@ -1,5 +1,5 @@
 // sf-requirement-init.ts — 生成需求号并创建需求夹(plan Step 6 的落盘起点)。
-// 用法:bun sf-requirement-init.ts <slug> <FEAT|CHANGE|REFACTOR> [user] [datetime]
+// 用法:bun sf-requirement-init.ts <slug> <feature|refactor|fix> <branch> [user] [datetime]
 //   user 缺省取环境 USER;datetime 缺省取当前时刻(YYYYMMDD-HHMMSS)。
 // 行为:在 projects/{slug}/ 下建需求夹(非递归 mkdir——同秒撞名绝不静默合并进旧夹,
 //   缺省时间时秒级递增重试,显式给了时间则直接报错)。
@@ -38,13 +38,14 @@ function bumpSeconds(datetime: string, n: number): string {
 function main(): void {
   const slug = process.argv[2] ?? "";
   const type = (process.argv[3] ?? "") as RequirementType;
-  const user = process.argv[4] ?? process.env["USER"] ?? "";
-  const givenDt = process.argv[5];
+  const branch = process.argv[4] ?? "";
+  const user = process.argv[5] ?? process.env["USER"] ?? "";
+  const givenDt = process.argv[6];
   if (slug.trim().length === 0) { die("slug must be non-empty"); }
 
   let requirement: string;
   try {
-    requirement = buildRequirementId({ user, type, datetime: givenDt ?? nowStamp() });
+    requirement = buildRequirementId({ user, type, branch, datetime: givenDt ?? nowStamp() });
   } catch (e) { die((e as Error).message); }
 
   if (makeRequirementDir(slug, requirement)) {
@@ -54,7 +55,7 @@ function main(): void {
   // 撞名:显式时间 = 调用方指定的身份,不替它换号;缺省时间 = 秒级递增重试(最多 3 次)
   if (givenDt !== undefined) { die(`requirement dir already exists: ${requirement}`); }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildRequirementId({ user, type, datetime: bumpSeconds(requirement.slice(-15), i) });
+    const retry = buildRequirementId({ user, type, branch, datetime: bumpSeconds(requirement.slice(-15), i) });
     if (makeRequirementDir(slug, retry)) {
       process.stdout.write(retry);
       return;

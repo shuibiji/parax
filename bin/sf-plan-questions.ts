@@ -1,5 +1,5 @@
 // sf-plan-questions.ts — 按 type 打印 plan 的拷问题 + 固定维度表(按需加载,省上下文)。
-// 用法:bun sf-plan-questions.ts <feature|change|refactor>
+// 用法:bun sf-plan-questions.ts <feature|refactor|fix>
 // 消费方契约:stdout = 该 type 的 Step 2 两问 + Step 3.1 维度表(markdown);非法 type → exit 1。
 // 内容住这里而不烤进 SKILL.md:每次 plan 只用一个 type,烤三份等于每次白载 2/3。
 // 流程规则(一次一问/🟡 不堵/Common Exit)仍在 SKILL.md——行为约束必须常驻,内容才按需取。
@@ -39,27 +39,28 @@ version has no value, the value is not thought through; it does not mean it must
 - User insists on full scope → fine, scope = everything; digestion happens at
   /split (groups + tasks), not by silently shrinking the plan.`,
   },
-  change: {
-    soul: `Q1: Who asked for this change? When? Is the original context still valid?
-  🟢 Pass: can name source + date — "Product decided 6 months ago, rule changed
-    from A to B, issue #123"
-  🔴 Red flag: "I think it should work differently" (no source = may not be true)
+  fix: {
+    soul: `Q1: What exactly is broken? (Proof, not assumption)
+  🟢 Pass: concrete evidence — "log line at 2026-06-13T10:23: NullPointer at OrderService:142,
+    reproduced with orderId=99999"
+  🔴 Red flag: "I think / someone reported it might be broken" (no reproduction = guessing)
   Example:
-    BAD: "OK, let's see how to change it"
-    GOOD: "A requirement from 6 months ago — is the business still the same?
-      If the business changed, the old requirement should be discarded, not changed."
+    BAD: "Order export sometimes fails"
+    GOOD: "10K-row export → 504 after 30s (prod log 06-10). Reproduced locally:
+      1K rows ok, 5K rows 15s, 10K rows times out. Root cause: streaming not chunked."
 
-Q2: Who is affected? (Downstream blast radius)
-  🟢 Pass: list all callers from codegraph, confirm each can tolerate the change
-  🔴 Red flag: "Should only affect the order module" (didn't check, guessing)
+Q2: Root cause — what exactly in the code produced this bug?
+  🟢 Pass: codegraph trace from symptom to root line — pin file:line, explain mechanism
+  🔴 Red flag: "probably a race condition / maybe null pointer" (didn't look at code)
   Example:
-    BAD: "Just a field rename, won't affect externals"
-    GOOD: "Let me check who reads this field... Frontend A, Report B, External API C,
-      Notification D. All four must change. Can you test all four?"`,
+    BAD: "Looks like a timeout somewhere in the controller"
+    GOOD: "codegraph trace: OrderExportController.export() → ExportService.build()
+      loops all rows into single StringBuilder, no flush → O(n) memory → GC thrash
+      → 30s timeout. Fix: stream in chunks of 1K."`,
     dimensions: `| # | Dimension | Red Flags |
 |---|-----------|-----------|
-| C3 | Rollback plan — feature flag? old logic preserved? DB migration reversible? | "just test it after the change" |
-| C4 | Smaller alternative — can you achieve the goal without touching the core logic? | "must change it, no other way" |`,
+| F3 | Confirmation — is this really a bug, or intended behaviour? Tested the spec? | "looks wrong" (didn't check what it's supposed to do) |
+| F4 | Blast radius — what else touches the same code? Could the fix break callers? | "just change that one line" (didn't read callers) |`,
   },
   refactor: {
     soul: `Q1: What forces you to change this?

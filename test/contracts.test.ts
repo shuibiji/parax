@@ -9,28 +9,32 @@ import { parseAutoplanVerdict, parseReviewVerdict, parseFullVerify } from "../li
 import { SECTION_SET } from "../bin/sf-design-validate.ts";
 import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
 
-// ── buildRequirementId(需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
+// ── buildRequirementId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
 describe("buildRequirementId", () => {
-  const base = { user: "wjq", type: "REFACTOR" as const, datetime: "20260620-143022" };
+  const base = { user: "wjq", type: "refactor" as const, branch: "async-export", datetime: "20260620-143022" };
 
-  test("all slots present → {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}", () => {
-    expect(buildRequirementId(base)).toBe("wjq-REFACTOR-20260620-143022");
+  test("全槽在场 → {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}", () => {
+    expect(buildRequirementId(base)).toBe("wjq-refactor-async-export-20260620-143022");
   });
   test("产出必过需求号闭集校验(构造器与校验器同住一个真相)", () => {
     expect(isRequirementId(buildRequirementId(base))).toBe(true);
   });
-  test("TYPE 闭集 FEAT|CHANGE|REFACTOR", () => {
-    expect([...REQUIREMENT_TYPES]).toEqual(["FEAT", "CHANGE", "REFACTOR"]);
+  test("TYPE 闭集 feature|refactor|fix", () => {
+    expect([...REQUIREMENT_TYPES]).toEqual(["feature", "refactor", "fix"]);
     expect(() => buildRequirementId({ ...base, type: "report" as never })).toThrow(RangeError);
+  });
+  test("branch 必填(缺或格式非法→拒)", () => {
+    expect(() => buildRequirementId({ ...base, branch: "" })).toThrow(/branch/);
+    expect(() => buildRequirementId({ ...base, branch: "Bad Branch" })).toThrow(/branch/);
   });
   test("datetime 强制 YYYYMMDD-HHMMSS(全局时间规约)", () => {
     expect(() => buildRequirementId({ ...base, datetime: "20260605T001500" })).toThrow(/datetime/);
     expect(() => buildRequirementId({ ...base, datetime: "20260620" })).toThrow(/datetime/);
   });
-  test("USER 槽消毒:内部 -/空白/斜杠 → _;空/全非法 → anon;槽内无 -", () => {
-    expect(buildRequirementId({ ...base, user: "w-jq" })).toBe("w_jq-REFACTOR-20260620-143022");
-    expect(buildRequirementId({ ...base, user: "a b/c" })).toBe("a_b_c-REFACTOR-20260620-143022");
-    expect(buildRequirementId({ ...base, user: "" })).toBe("anon-REFACTOR-20260620-143022");
+  test("USER 槽消毒:内部 -/空白/斜杠 → _;空/全非法 → anon;全小写", () => {
+    expect(buildRequirementId({ ...base, user: "w-jq" })).toBe("w_jq-refactor-async-export-20260620-143022");
+    expect(buildRequirementId({ ...base, user: "a b/c" })).toBe("a_b_c-refactor-async-export-20260620-143022");
+    expect(buildRequirementId({ ...base, user: "" })).toBe("anon-refactor-async-export-20260620-143022");
   });
 });
 

@@ -398,8 +398,9 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 
 **Type** — from code evidence, NOT user's wording:
 - No trace in code → **feature**
-- Functionality exists, user wants different behavior → **change**
-- Functionality exists, structure to change or code rotting → **refactor**
+- User reports a concrete bug (with evidence: logs/repro/trace) → **fix**
+- Functionality exists, changing structure/approach or adding variant → **refactor**
+Note: "change existing behaviour" is refactor unless it's so different it becomes a feature.
 Uncertain → ask user, show code evidence.
 Type goes two places: it picks the Step 2 questions, and it becomes the TYPE
 slot of the requirement folder name at Step 6.1.
@@ -649,9 +650,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-init.ts <slug> <FEAT|CHANGE|REFACTOR>`
-(TYPE from Step 1.5; the script prints `{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}` and
-creates the folder — second-level timestamp, no duplicate lookups needed).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-init.ts <slug> <feature|refactor|fix> <branch>`
+(TYPE from Step 1.5; BRANCH comes from the user — pick a short kebab name for the git branch.
+The script prints `{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
 ### 6.2 Draft → validate → freeze
 

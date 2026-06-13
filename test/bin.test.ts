@@ -57,20 +57,20 @@ describe("bin/sf-requirement-init (需求号生成 + 建夹)", () => {
     return { code, out: out.trim() };
   }
 
-  test("生成需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 并创建需求夹", async () => {
-    const { code, out } = await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"]);
+  test("生成需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 并创建需求夹", async () => {
+    const { code, out } = await runAn([SLUG, "refactor", "test-br", "w-jq", "20260620-143022"]);
     expect(code).toBe(0);
-    expect(out).toBe("w_jq-REFACTOR-20260620-143022"); // USER 槽内部 `-` 消毒为 `_`
+    expect(out).toBe("w_jq-refactor-test-br-20260620-143022");
     expect(existsSync(join(home, ".strictest-father", "projects", SLUG, out))).toBe(true);
   });
   test("显式时间撞名 → 报错(非 -p:绝不静默合并进旧夹)", async () => {
-    expect((await runAn([SLUG, "REFACTOR", "w-jq", "20260620-143022"])).code).not.toBe(0);
+    expect((await runAn([SLUG, "refactor", "test-br", "w-jq", "20260620-143022"])).code).not.toBe(0);
   });
   test("非法 TYPE → 非零退出", async () => {
-    expect((await runAn([SLUG, "report", "wjq", "20260620-143022"])).code).not.toBe(0);
+    expect((await runAn([SLUG, "report", "test-br", "wjq", "20260620-143022"])).code).not.toBe(0);
   });
   test("非法时间格式 → 非零退出(全局时间规约)", async () => {
-    expect((await runAn([SLUG, "FEAT", "wjq", "20260605T120000"])).code).not.toBe(0);
+    expect((await runAn([SLUG, "fix", "test-br", "wjq", "20260605T120000"])).code).not.toBe(0);
   });
 });
 

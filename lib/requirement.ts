@@ -41,12 +41,14 @@ function isValidStampCopy(s: string): boolean {
     && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
 }
 
-/** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。 */
-export const REQUIREMENT_TYPES = ["FEAT", "CHANGE", "REFACTOR"] as const;
+/** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。
+ *  change 已移除(变更已有功能=refactor;差别大到不像原功能=feature)。fix 是修 Bug。 */
+export const REQUIREMENT_TYPES = ["feature", "refactor", "fix"] as const;
 export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
 
-// 需求号形状(单一真相:构造器产出与一切校验共用这一个正则)。
-const REQUIREMENT_RE = /^[A-Za-z0-9_]+-(FEAT|CHANGE|REFACTOR)-\d{8}-\d{6}$/;
+// 需求号形状:USER-TYPE-BRANCH-YYYYMMDD-HHMMSS(分支名必填;单一真相)。
+// TYPE = feature|refactor|fix(小写全拼);USER 槽消毒后全小写(夹名统一小写)。
+const REQUIREMENT_RE = /^[a-z0-9_]+-(feature|refactor|fix)-[a-z0-9]([a-z0-9-]*[a-z0-9])?-\d{8}-\d{6}$/;
 
 /** 是否合法需求号(夹名/CLI 参数/supersedes 指针的格式校验都走这一个真相)。 */
 export function isRequirementId(s: string): boolean {
@@ -56,6 +58,7 @@ export function isRequirementId(s: string): boolean {
 export interface RequirementIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   type: RequirementType;
+  branch: string;   // 分支名(必填;小写字母数字横线)
   datetime: string; // YYYYMMDD-HHMMSS(plan Step 6 落盘那一刻,秒级防撞)
 }
 
@@ -71,19 +74,24 @@ function sanitizeUser(value: string): string {
 }
 
 /**
- * 构造需求号:{USER}-{TYPE}-{YYYYMMDD}-{HHMMSS}。
- * @param parts user/type/datetime
- * @throws RangeError type 越界,或 datetime 不符合全局时间规约
+ * 构造需求号:{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}。
+ * branch 必填(想写代码就得有分支);只允许 [a-z0-9-]。
+ * user 消毒为全小写(夹名统一小写)。
+ * @param parts user/type/branch/datetime
+ * @throws RangeError type 越界 / branch 缺或格式非法 / datetime 不符合全局时间规约
  */
 export function buildRequirementId(parts: RequirementIdParts): string {
   if (!(REQUIREMENT_TYPES as readonly string[]).includes(parts.type)) {
     throw new RangeError(`buildRequirementId: illegal type "${parts.type}" (allowed: ${REQUIREMENT_TYPES.join("|")})`);
   }
+  if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
+    throw new RangeError(`buildRequirementId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
+  }
   if (!isValidStampCopy(parts.datetime)) {
-    // 形 + 历双验:13 月 32 日这类假日期不许铸进夹名(夹名即身份,铸错终身错)
     throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
-  return `${sanitizeUser(parts.user)}-${parts.type}-${parts.datetime}`;
+  const user = sanitizeUser(parts.user).toLowerCase();
+  return `${user}-${parts.type}-${parts.branch}-${parts.datetime}`;
 }
 
 /** 某需求夹目录。需求号非法 → RangeError(调用方按参数错处理)。
