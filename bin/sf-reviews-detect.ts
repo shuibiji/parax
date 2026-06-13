@@ -1,21 +1,21 @@
 // sf-reviews-detect.ts — 扫需求夹里有哪些评审文件,吐 JSON。
 // 用法:bun sf-reviews-detect.ts <reqDir>
 // 消费方:scenarios Step 2(读哪个评审文件)。
-// 优先:autoplan.md > plan-review.md > tech-review.md(汇总 > 单审)。
+// 优先:autoplan.md > plan-review.md > eng-review.md(汇总 > 单审)。
 // 退出码:0 = 正常(有/无评审都正常);1 = 需求夹不存在/读不了。
 import { existsSync, readFileSync } from "node:fs";
 
 const REVIEW_FILES = [
   { key: "autoplan", file: "autoplan.md" },
   { key: "planReview", file: "plan-review.md" },
-  { key: "techReview", file: "tech-review.md" },
+  { key: "engReview", file: "eng-review.md" },
 ] as const;
 
 interface ReviewInfo { exists: boolean; verdict: string | null; }
 interface DetectResult {
   autoplan: ReviewInfo;
   planReview: ReviewInfo;
-  techReview: ReviewInfo;
+  engReview: ReviewInfo;
   reviewed: boolean;
   primarySource: string | null;
 }
@@ -44,7 +44,7 @@ function main(): void {
     result[key] = { exists, verdict };
   }
 
-  // 优先:autoplan > planReview > techReview
+  // 优先:autoplan > planReview > engReview
   let primarySource: string | null = null;
   for (const { key, file } of REVIEW_FILES) {
     if (result[key]!.exists) { primarySource = file; break; }
@@ -53,7 +53,7 @@ function main(): void {
   const out: DetectResult = {
     autoplan: result.autoplan!,
     planReview: result.planReview!,
-    techReview: result.techReview!,
+    engReview: result.engReview!,
     reviewed: primarySource !== null,
     primarySource,
   };

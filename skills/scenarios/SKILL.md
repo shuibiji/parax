@@ -146,7 +146,7 @@ This is a requirement-level gate: the autoplan verdict must be in.
    - `reviewed=true` → read the `primarySource` file. Use its findings:
      - `autoplan.md` → Concerns + Cross-Model + NOT in scope + What already exists
      - `plan-review.md` → Findings + Premise Gate
-     - `tech-review.md` → Findings + NOT in scope + What already exists
+     - `eng-review.md` → Findings + NOT in scope + What already exists
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
      If the user says proceed → use plan.md only.

@@ -1,9 +1,9 @@
 ---
-name: tech-review
+name: eng-review
 description: |
   Technical sub-review of a code-bearing design: architecture, existing-code
   reuse, failure modes, verification, performance, security. Runs only when
-  sf-code-detect returns code=true. Writes tech-review.md to the requirement
+  sf-code-detect returns code=true. Writes eng-review.md to the requirement
   folder — its own verdict file that autoplan reads to build the summary report.
   Use when asked to "tech review the plan", "review architecture".
 allowed-tools:
@@ -18,7 +18,7 @@ triggers:
 preamble-tier: 3
 metadata:
   sf-type: pipeline
-  sf-module: tech-review
+  sf-module: eng-review
   version: "3.0.0"
 ---
 
@@ -131,7 +131,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Technical review of a code-bearing design and write tech-review.md — a verdict
+Technical review of a code-bearing design and write eng-review.md — a verdict
 file following gstack's report format. Every finding must cite a specific
 sentence from the plan doc AND, where code facts are involved, a specific
 file:line from the codebase. The file is the authority; autoplan reads it to
@@ -171,7 +171,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> tech-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> eng-review`
 
 ---
 
@@ -301,20 +301,20 @@ Every finding: **dimension** / **design doc quote** / **code file:line**
 
 ---
 
-## Step 7 — Write tech-review.md
+## Step 7 — Write eng-review.md
 
-Write `tech-review.md` in the requirement folder (Write — it is a fresh file;
+Write `eng-review.md` in the requirement folder (Write — it is a fresh file;
 plan.md is never touched). The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
 
 ```markdown
-# Tech Review — <req-id>
+# Eng Review — <req-id>
 
 ## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
-| Tech Review | PASS | N |
-| Tech Review | FAIL | N |
+| Eng Review | PASS | N |
+| Eng Review | FAIL | N |
 
 Verdict: PASS | FAIL
 
@@ -338,7 +338,7 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 
 ## Completion
 
-- Findings presented to user via AUQ → verdict assigned → tech-review.md written.
-- Dispatched: autoplan reads tech-review.md to build its summary.
+- Findings presented to user via AUQ → verdict assigned → eng-review.md written.
+- Dispatched: autoplan reads eng-review.md to build its summary.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

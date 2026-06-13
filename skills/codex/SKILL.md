@@ -124,7 +124,7 @@ Applies by mode (not by design type):
   consult:   open question / design Q&A — when a fresh perspective helps
 
   outside-voice (called by other skills):
-    plan Step 4, plan-review, autoplan, tech-review, review — codex is the
+    plan Step 4, plan-review, autoplan, eng-review, review — codex is the
     independent voice merged per-dimension with Claude's own read.
 
 Not applicable:
@@ -134,7 +134,7 @@ Not applicable:
 
 ## Task Routing
 Called by: plan (Step 4 outside voice) and review directly; autoplan invokes the
-  adapter on behalf of plan-review / tech-review (they do not call codex themselves).
+  adapter on behalf of plan-review / eng-review (they do not call codex themselves).
   All callers go through bin/sf-codex-run.ts — the one codex invocation point.
 User can invoke /codex directly (review | challenge | consult).
 codex does NOT call other SF skills.
@@ -151,7 +151,7 @@ sharing only lib/codex-probe.ts types.
 
 ## Trigger Mechanism
 - Manual: user types /codex, or mentions "ask codex"/"second opinion"/"codex review"
-- Automatic: injected as the outside voice by plan/plan-review/autoplan/tech-review/review
+- Automatic: injected as the outside voice by plan/plan-review/autoplan/eng-review/review
 - Bare /codex (no args): run bin/sf-codex-detect.ts, then ask the user the mode
 - Agent Skills standard: description field helps the LLM auto-detect relevance
 

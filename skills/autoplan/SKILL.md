@@ -3,7 +3,7 @@ name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Reads the frozen plan.md in
   the requirement folder, dispatches sub-reviews (plan-review always;
-  tech-review when code), then reads their verdict files and writes the
+  eng-review when code), then reads their verdict files and writes the
   summary report to autoplan.md. Pure review — it writes nothing else.
   Use when asked to "review the plan", "autoplan".
 allowed-tools:
@@ -135,7 +135,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 
 Review the frozen design doc and write a summary report. plan.md stays
 frozen and read-only. Each sub-review writes its own verdict file
-(plan-review.md / tech-review.md); autoplan reads them and composes the
+(plan-review.md / eng-review.md); autoplan reads them and composes the
 summary with a Review Report table into autoplan.md.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
@@ -172,7 +172,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 1. **Code or not?**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-code-detect.ts plan.md` → `{code: true|false}`
-   - `code=true` → dispatch plan-review AND tech-review.
+   - `code=true` → dispatch plan-review AND eng-review.
    - `code=false` → dispatch plan-review only.
 
 2. **Dual-voice probe.**
@@ -184,7 +184,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 ## Step 2 — Dispatch reviewers (Agent tool, parallel)
 
-Each reviewer writes its OWN verdict file (plan-review.md / tech-review.md).
+Each reviewer writes its OWN verdict file (plan-review.md / eng-review.md).
 They run in parallel — they do not depend on each other.
 
 **Claude voice:**
@@ -195,9 +195,9 @@ They run in parallel — they do not depend on each other.
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
   skill file exactly."
 
-- Agent (only if code=true): "You are /tech-review. Run the six-dimension
+- Agent (only if code=true): "You are /eng-review. Run the six-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
-  **Write tech-review.md** in the requirement folder with the Verdict line,
+  **Write eng-review.md** in the requirement folder with the Verdict line,
   Findings table, NOT in scope, What already exists, and
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
   skill file exactly."
@@ -219,7 +219,7 @@ They run in parallel — they do not depend on each other.
 
 ## Step 3 — Synthesize (LLM judgment)
 
-You now have up to two verdict files (plan-review.md, tech-review.md).
+You now have up to two verdict files (plan-review.md, eng-review.md).
 
 ### 3.1 Read the verdict files
 
@@ -227,7 +227,7 @@ Read each file that was written. Extract:
 - The Verdict line and status
 - Findings count from the Review Report table
 - Premise Gate counts (plan-review only)
-- NOT in scope / What already exists (tech-review only)
+- NOT in scope / What already exists (eng-review only)
 - Any disagreements between voices (from their Findings)
 
 ### 3.2 Premise gate (hard rule)
@@ -256,8 +256,8 @@ sf-phase-gate parses it byte-for-byte.
 ## Review Report
 | Review | Status | Findings | Detail |
 |--------|--------|----------|--------|
-| {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {plan-review.md / tech-review.md} |
-| {Review} | {PASS\|FAIL} | {N} | {plan-review.md / tech-review.md} |
+| {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {plan-review.md / eng-review.md} |
+| {Review} | {PASS\|FAIL} | {N} | {plan-review.md / eng-review.md} |
 
 Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 
@@ -282,7 +282,7 @@ Before presenting the final gate, verify every item. Missing items → go
 back and produce them. Max 2 retries.
 
 - [ ] plan-review.md written and readable
-- [ ] tech-review.md written and readable (or code=false, skipped with note)
+- [ ] eng-review.md written and readable (or code=false, skipped with note)
 - [ ] Premise gate counts are recorded
 - [ ] Review Report table has one row per review
 - [ ] Cross-Model section present (or "none" with reason)
