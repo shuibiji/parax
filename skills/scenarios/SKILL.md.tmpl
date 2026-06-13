@@ -119,12 +119,18 @@ Then ...
 
 ## Step 4 — Coverage check
 
-Before validating, walk through plan.md's ## Premises and ## Constraints:
-- Every confirmed premise → at least one scenario exercises it
-- Every constraint (red line) → at least one scenario asserts it holds
-- A scenario that maps to NO premise/constraint → superfluous, remove it
-- A premise/constraint with NO scenario → gap, add one
-Coverage is CLAIMED in a short comment at end of file (no `> Traces:` header).
+1. **Get counts (script).**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-coverage-check.ts <plan.md> <scenarios.md>` → JSON:
+   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"happyPath":N,...}}`
+   This is your baseline — confirmed premises + constraints tell you what must be covered.
+
+2. **Walk through each premise and constraint.** Use the script counts as a checklist
+   so you don't skip any:
+   - Every confirmed premise → at least one scenario exercises it
+   - Every constraint (red line) → at least one scenario asserts it holds
+   - A scenario that maps to NO premise/constraint → superfluous, remove it
+   - A premise/constraint with NO scenario → gap, add one
+   Gap noted at end of file (no `> Traces:` header).
 
 ---
 

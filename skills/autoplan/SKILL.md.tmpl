@@ -42,10 +42,10 @@ summary with a Review Report table into autoplan.md.
 
 1. **Locate the requirement.**
    - Called from /plan: the requirement id is handed to you. Use it directly.
-   - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
-     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirements-list.ts <slug>` → JSON.
+     ├─ Empty → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly. "Reviewing: <req-id>"
-     └─ Multiple → list them, AskUserQuestion (reply with number or requirement id).
+     └─ Multiple → list them, AskUserQuestion (reply with number or id).
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
@@ -114,14 +114,15 @@ They run in parallel — they do not depend on each other.
 
 You now have up to two verdict files (plan-review.md, eng-review.md).
 
-### 3.1 Read the verdict files
+### 3.1 Get verdicts (script — no guessing)
 
-Read each file that was written. Extract:
-- The Verdict line and status
-- Findings count from the Review Report table
-- Premise Gate counts (plan-review only)
-- NOT in scope / What already exists (eng-review only)
-- Any disagreements between voices (from their Findings)
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-reviews-detect.ts <reqDir>` → JSON.
+It already has every review's Verdict and existence. Use this as the baseline.
+
+Then read the FINDINGS sections of each review file (not the whole file) to:
+- Extract Premise Gate counts (plan-review only)
+- Collect NOT in scope / What already exists (eng-review only)
+- Identify any disagreements between voices (from their Findings)
 
 ### 3.2 Premise gate (hard rule)
 

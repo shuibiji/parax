@@ -118,18 +118,10 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 1. **Locate the plan doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
-   - Standalone: list requirement folders under `~/.strictest-father/projects/<slug>/`:
-     `ls -t ~/.strictest-father/projects/<slug>/` (most recent first).
-     ├─ No folder with plan.md → stop. "No design doc. Run /plan first."
-     ├─ Exactly one → use it directly. "Reviewing: <req-id> — <plan.md first heading>"
-     └─ Multiple → list them, AskUserQuestion:
-
-       | # | 需求号 | 类型 | 标题 | 时间 |
-       |---|--------|------|------|------|
-       | 1 | <req-id> | <TYPE> | <title> | <date> |
-       | 2 | ... | ... | ... | ... |
-
-       Reply with a number or a requirement id; most recent first.
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirements-list.ts <slug>` → JSON.
+     ├─ Empty → stop. "No design doc. Run /plan first."
+     ├─ Exactly one → use it directly. "Reviewing: <req-id> — <title>"
+     └─ Multiple → list them, AskUserQuestion (reply with number or id).
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <plan.md> <slug>`
