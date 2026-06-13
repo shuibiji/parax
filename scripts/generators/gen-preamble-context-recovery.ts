@@ -10,9 +10,9 @@ On resume or after compaction, restore work state in two layers:
    | closed). Corrupt lines surface as WARN, never silently swallowed.
 
 2. **Content** — for the active requirement, read the artifact chain:
-   \`design.md\` (frozen scope + appended review verdict) →
-   \`tasks.jsonl\` (ledger rows). Each artifact knows exactly one thing;
-   there are no duplicate facts and no tombstone files.
+   \`design.md\` (frozen why-snapshot) → \`autoplan.md\` (review verdict +
+   resolutions + split records) → \`tasks.jsonl\` (ledger rows). Each artifact
+   knows exactly one thing; there are no duplicate facts and no tombstone files.
 
 Phase probe (script, not file-reading): rows open with \`todo\` in byStatus →
 /scenarios (it skips non-code tasks itself), no \`todo\` left → /implement.

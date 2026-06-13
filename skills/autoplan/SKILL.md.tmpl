@@ -3,9 +3,9 @@ name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Reads the frozen design.md in
   the requirement folder, dispatches sub-reviews (plan-review always;
-  tech-review when code), synthesizes findings, and appends review conclusions
-  directly into design.md. Pure review — it splits nothing and writes no
-  ledger; /split owns the ledger.
+  tech-review when code), synthesizes findings, and writes the review verdict
+  to autoplan.md — the mutable companion to the frozen design doc. Pure review
+  — it splits nothing and writes no ledger; /split owns the ledger.
   Use when asked to "review the plan", "autoplan", before splitting.
 allowed-tools:
   - Bash
@@ -27,10 +27,11 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the frozen design doc and append a verdict — the review conclusion is
-written directly into design.md. No separate autoplan.md. No ledger writes.
-Sub-reviews return findings via dialog (no intermediate files). The design
-doc's original content is never edited; findings are appended below it.
+Review the frozen design doc and record a verdict. design.md stays frozen and
+read-only; the review conclusion is written to autoplan.md — the mutable
+companion that carries the verdict and resolutions, and that /split later
+backfills with its Full-Verify and Split Record lines. No ledger writes.
+Sub-reviews return findings via dialog (no intermediate files).
 
 {{PRIOR_LEARNINGS}}
 
@@ -127,36 +128,35 @@ Count the design doc's premises that were confirmed during plan-review:
 
 ### 3.3 Compose the review conclusion
 
-Append the following sections to design.md (use Edit — append at end of file):
+Write autoplan.md in the requirement folder (Write — it is a fresh file; design.md
+is never touched). The `Verdict:` line MUST be top-anchored (column 0, exactly one
+in the file) — sf-phase-gate parses it byte-for-byte; a `###`-prefixed or indented
+line will NOT be read and the split gate stays shut.
 
 ```markdown
----
+# Review (autoplan, {date})
 
-## Review (autoplan, {date})
+Verdict: {PASS | PASS_WITH_CONCERNS | FAIL}
 
-### Verdict
-
-{PASS | PASS_WITH_CONCERNS | FAIL}
-
-### Premise Gate
+## Premise Gate
 
 - ✅ confirmed: {N}
 - ⚠️ revised: {N}
 - ❌ rejected: {N}
 
-### Concerns
+## Concerns
 
 {For each finding: dimension | design doc quote | severity | resolution | voice source}
 
-### NOT in scope
+## NOT in scope
 
 {From tech-review, or "none" if code=false}
 
-### What already exists
+## What already exists
 
 {From tech-review, or "none" if code=false}
 
-### Split Record
+## Split Record
 
 {Leave empty. /split backfills Full-Verify and split/re-split records here.}
 ```
@@ -172,7 +172,7 @@ back and produce them. Max 2 retries.
 - [ ] tech-review returned findings (or code=false, skipped with note)
 - [ ] Every dimension from every reviewer has a result
 - [ ] Premise gate counts are recorded
-- [ ] Review conclusion appended to design.md
+- [ ] Review conclusion written to autoplan.md (top-anchored Verdict line)
 - [ ] NOT in scope section present (or "none" if code=false)
 - [ ] What already exists section present (or "none" if code=false)
 - [ ] Outside voice ran (Claude, Codex if available — or noted unavailable)
@@ -189,7 +189,7 @@ Present the summary to the user via AskUserQuestion:
 - Premise gate status
 
 Options:
-- **A) Approve** — the verdict is final. design.md now carries the review.
+- **A) Approve** — the verdict is final. autoplan.md now carries the review.
 - **B) Approve with changes** — user specifies what to change, you update the
   Concerns section and re-present the gate.
 - **C) Revise the design** — back to /plan. Use the supersede route to create
@@ -202,7 +202,7 @@ Options:
 ## Exit
 
 - PASS / PASS_WITH_CONCERNS → "Run /split to create the task ledger."
-  /split's entry gate parses the Verdict from design.md.
+  /split's entry gate parses the Verdict from autoplan.md.
 - FAIL → "Back to /plan. Use supersede to replace this design with a revised one."
 - User selected C (revise) or D (reject) → same as FAIL: back to /plan.
 

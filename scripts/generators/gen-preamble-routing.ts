@@ -9,7 +9,7 @@ skill and consumes specific artifacts in the requirement folder.
 \`plan → autoplan → split → scenarios → implement → review\`
 
 - **plan** — the only writer of the requirement folder + frozen design.md.
-- **autoplan** — pure review; appends a Verdict directly into design.md.
+- **autoplan** — pure review; writes the Verdict to autoplan.md (design.md stays frozen).
 - **split** — the ONLY birthplace of the task ledger (tasks.jsonl). Mandatory.
 - **scenarios** — per-task Gherkin scenarios (scenarios/{Tnnn}.md).
 - **implement** — one task = one branch (group) + one commit tagged [req-Tnnn].
