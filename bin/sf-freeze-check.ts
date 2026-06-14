@@ -1,8 +1,10 @@
-// sf-freeze-check.ts — /freeze 的 PreToolUse hook 脚本。
-// 由 hooks/hooks.json 在每次 Write/Edit 时调用,读 hook JSON payload 判是否在冻结边界内。
-// 用法: bun bin/sf-freeze-check.ts (从 stdin 读 hook JSON)
-// 本壳只管 I/O 层的两种损坏(payload 坏 / 状态文件坏),都硬拦;
-// 正常判定与文案走 lib/hooks.ts 的 freezeDecision,唯一出处。
+/**
+ * @fileoverview /freeze 的 PreToolUse hook 脚本。
+ * 由 hooks/hooks.json 在每次 Write/Edit 时调用,读 hook JSON payload 判是否在冻结边界内。
+ * 用法: bun bin/sf-freeze-check.ts (从 stdin 读 hook JSON)
+ * 本壳只管 I/O 层的两种损坏(payload 坏 / 状态文件坏),都硬拦;
+ * 正常判定与文案走 lib/hooks.ts 的 freezeDecision,唯一出处。
+ */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { freezeDecision } from "../lib/hooks.ts";

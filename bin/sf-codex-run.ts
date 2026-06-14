@@ -1,10 +1,12 @@
-// sf-codex-run.ts — codex 统一适配器(外部声音 + 独立 /codex 的执行步共用)。
-// 链路:probe → 不可用即降级(不 spawn)→ spawn codex exec --json → analyzeCodexStreams → 结构化结果。
-// 设计要点:
-//   - 只产出 codex 这一票的数据(逐字 agent_text + 元数据),不做合并/共识(那是调用方的事)。
-//   - 永不抛、永不阻塞:一切失败都落到一个 status。
-//   - prompt 经 argv 数组 + stdin('-')传入,绝不拼进 shell(防注入)。
-//   - 超时用 AbortController 杀子进程;不带已废弃的 web_search_cached flag。
+/**
+ * @fileoverview codex 统一适配器(外部声音 + 独立 /codex 的执行步共用)。
+ * 链路:probe → 不可用即降级(不 spawn)→ spawn codex exec --json → analyzeCodexStreams → 结构化结果。
+ * 设计要点:
+ *   - 只产出 codex 这一票的数据(逐字 agent_text + 元数据),不做合并/共识(那是调用方的事)。
+ *   - 永不抛、永不阻塞:一切失败都落到一个 status。
+ *   - prompt 经 argv 数组 + stdin('-')传入,绝不拼进 shell(防注入)。
+ *   - 超时用 AbortController 杀子进程;不带已废弃的 web_search_cached flag。
+ */
 import { probeCodex, detectAuthFailure, type CheckResult, CHECK_RESULT } from "../lib/codex.ts";
 import { analyzeCodexStreams } from "../lib/codex.ts";
 

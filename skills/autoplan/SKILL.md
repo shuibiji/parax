@@ -149,7 +149,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 1. **Locate the requirement.**
    - Called from /plan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirements-list.ts <slug>` → JSON.
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-list.ts <slug>` → JSON.
      ├─ Empty → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly. "Reviewing: <req-id>"
      └─ Multiple → list them, AskUserQuestion (reply with number or id).
@@ -175,10 +175,11 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
    - `code=true` → dispatch plan-review AND eng-review.
    - `code=false` → dispatch plan-review only.
 
-2. **Dual-voice probe.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts probe` → JSON
-   - Available → each reviewer runs twice (Claude + Codex voice).
-   - Unavailable → single-voice. Degradation does NOT block the review.
+2. **Dual-voice.**
+   Each reviewer gets a second read by invoking the **codex skill** (it probes and
+   degrades internally — no separate probe step here, do NOT call codex's bin).
+   - codex available → each reviewer runs twice (Claude subagent + codex voice).
+   - codex unavailable → the codex skill reports it → single-voice. Does NOT block.
 
 ---
 
@@ -189,24 +190,24 @@ They run in parallel — they do not depend on each other.
 
 **Claude voice:**
 
-- Agent: "You are /plan-review. Run the six-dimension checklist against the
+- Agent: "You are /plan-review. Run the seven-dimension checklist against the
   design doc at `<plan.md path>`. **Write plan-review.md** in the requirement
   folder with the Verdict line, Premise Gate, Findings table, and
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
   skill file exactly."
 
-- Agent (only if code=true): "You are /eng-review. Run the six-dimension
+- Agent (only if code=true): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
   **Write eng-review.md** in the requirement folder with the Verdict line,
   Findings table, NOT in scope, What already exists, and
   `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
   skill file exactly."
 
-**Codex voice** (only if probe returned available):
+**Codex voice:**
 
-- Same prompts, routed through `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts consult`
-  (prompt on stdin → JSON {status, agent_text, …}). Mark the voice source in
-  the Cross-Model section.
+- Invoke the **codex skill** (Skill tool: skill=codex, mode=consult) with the same
+  review prompt. It returns codex's verbatim read, or degrades if unavailable. Do
+  NOT call codex's bin directly. Mark the voice source in the Cross-Model section.
 
 **Exception handling:**
 
@@ -223,7 +224,7 @@ You now have up to two verdict files (plan-review.md, eng-review.md).
 
 ### 3.1 Get verdicts (script — no guessing)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-reviews-detect.ts <reqDir>` → JSON.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-autoplan-status.ts <reqDir>` → JSON.
 It already has every review's Verdict and existence. Use this as the baseline.
 
 Then read the FINDINGS sections of each review file (not the whole file) to:

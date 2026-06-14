@@ -1,4 +1,6 @@
-// learnings.ts — 经验(Learning)的共享类型/常量。bin/sf-learnings-log.ts 与 search.ts 共用。
+/**
+ * @fileoverview 经验(Learning)的共享类型/常量。bin/sf-learnings-log.ts 与 search.ts 共用。
+ */
 
 // 经验种类(search 按它过滤、stats 按它分组):
 export const LEARNING_TYPES = [

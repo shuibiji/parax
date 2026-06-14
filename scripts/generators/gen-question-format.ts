@@ -1,5 +1,7 @@
-// gen-question-format.ts — Step 2+3 提问三段式格式。
-// 产出:证据标准 + 🟢🔴🟡 + BAD/GOOD 示例结构。
+/**
+ * @fileoverview Step 2+3 提问三段式格式。
+ * 产出:证据标准 + 🟢🔴🟡 + BAD/GOOD 示例结构。
+ */
 
 export function genQuestionFormat(): string {
   return `## Question Format

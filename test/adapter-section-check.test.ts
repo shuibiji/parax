@@ -1,6 +1,8 @@
-// adapter-section-check.test.ts — repo-check 两个纯函数测试:
-//   adapterSectionGaps(adapter 9 段 + 标记)、topLevelVersionOffenders(顶层 version)。
-// 都用内联 fixture,不读真实构建产物(避开 test-before-build 顺序坑)。
+/**
+ * @fileoverview repo-check 两个纯函数测试:
+ *   adapterSectionGaps(adapter 9 段 + 标记)、topLevelVersionOffenders(顶层 version)。
+ * 都用内联 fixture,不读真实构建产物(避开 test-before-build 顺序坑)。
+ */
 import { describe, expect, test } from "bun:test";
 import {
   adapterSectionGaps,

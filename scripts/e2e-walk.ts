@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-// e2e-walk.ts — 端到端管线走查(dev 工具):plan→autoplan→scenarios 整链
-// 在真实文件系统上走一遍,每个检查点断言化。
-// 隔离:HOME 建在临时目录,不碰真实数据;结束自动清理。
+/**
+ * @fileoverview 端到端管线走查(dev 工具):plan→autoplan→scenarios 整链
+ * 在真实文件系统上走一遍,每个检查点断言化。
+ * 隔离:HOME 建在临时目录,不碰真实数据;结束自动清理。
+ */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

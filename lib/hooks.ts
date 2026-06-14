@@ -1,5 +1,7 @@
-// hooks.ts — PreToolUse hook 的判定内核:freeze(写越界 deny,fail-closed)+ careful(破坏性命令 ask)。
-// 纯判定 + 决策包装:check* 是核心逻辑,freezeDecision/carefulDecision 是 hook 消费方的一站式入口。
+/**
+ * @fileoverview PreToolUse hook 的判定内核:freeze(写越界 deny,fail-closed)+ careful(破坏性命令 ask)。
+ * 纯判定 + 决策包装:check* 是核心逻辑,freezeDecision/carefulDecision 是 hook 消费方的一站式入口。
+ */
 
 import { isAbsolute, resolve, relative } from "node:path";
 

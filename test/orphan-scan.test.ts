@@ -1,4 +1,6 @@
-// orphan-scan.test.ts — 孤儿导出扫描的纯逻辑:注释不算引用(假活跃的根源)+ URL 不误剥。
+/**
+ * @fileoverview 孤儿导出扫描的纯逻辑:注释不算引用(假活跃的根源)+ URL 不误剥。
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +33,7 @@ describe("classifySymbolReachability(注释盲区回归)", () => {
 
   test("只有本文件注释提到的导出 → test-only/orphan,不算 prod-used", () => {
     const root = tmpRepo({
-      // 注释里点名 fooBar(当年让 freezeDecision 漏网的形态),生产代码零调用
+      // 注释里点名 fooBar(注释提及不算引用),生产代码零调用
       "lib/x.ts": "// fooBar 是消费方的一站式入口\nexport function fooBar(): number { return 1; }\n",
       "test/x.test.ts": "import { fooBar } from '../lib/x.ts';\nfooBar();\n",
     });

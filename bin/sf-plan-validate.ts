@@ -1,17 +1,19 @@
-// sf-plan-validate.ts — 校验 plan 落盘的设计文档结构(门禁式)。
-// 用法:bun sf-plan-validate.ts <designDocPath> [slug]
-//   给了 slug 且文档带 supersedes 头时,加验目标需求夹真实存在(防手滑指错号)。
-// 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
-// 文档是冻结快照:.draft- 草稿先过本关再 mv 成 plan.md,此后只读 —— 这是它一生唯一的结构关卡。
-// 正常文档无 frontmatter(type 住夹名/task_type 住台账行,文档头不设第三份表示);
-// 唯一例外:supersede 时带一行 `supersedes: <旧需求号>` 的头。段名集走 lib/design-sections.ts。
-// 内容地板:必备段不许空着(有没有字是结构问题;字说得对不对归 autoplan 评审)。
+/**
+ * @fileoverview 校验 plan 落盘的设计文档结构(门禁式)。
+ * 用法:bun sf-plan-validate.ts <designDocPath> [slug]
+ *   给了 slug 且文档带 supersedes 头时,加验目标需求夹真实存在(防手滑指错号)。
+ * 消费方契约:stdout = {ok, errors[]} JSON;结构非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
+ * 文档是冻结快照:.draft- 草稿先过本关再 mv 成 plan.md,此后只读 —— 这是它一生唯一的结构关卡。
+ * 正常文档无 frontmatter(type 住夹名,文档头不另设表示);
+ * 唯一例外:supersede 时带一行 `supersedes: <旧需求号>` 的头。段名集见本文件 SECTION_SET。
+ * 内容地板:必备段不许空着(有没有字是结构问题;字说得对不对归 autoplan 评审)。
+ */
 import { existsSync } from "node:fs";
 import { readFileOrExit, expandTilde } from "../lib/store.ts";
 
 import { isRequirementId, requirementDir } from "../lib/requirement.ts";
 
-// ── 段名集(原 lib/design-sections;唯一消费方就是本文件,单消费方件随消费方住)──
+// ── 段名集:唯一消费方就是本文件,故随消费方住在这里 ──
 /** 冻结 design doc 的全部合法段名,全部由 plan 一次产出(文档落盘即定格,无下游回填段)。
  *  只收纳技术设计相关段,不含市场/获客/教练向段;验收标准 = scenarios 产出的场景,
  *  不在本文档(故无 Success Criteria 段)。十二段全部必在场:无内容的段显式写"无"
@@ -41,7 +43,7 @@ export function hasSection(text: string, header: string): boolean {
 
 
 // plan 落盘时必须在场的段:十二段全必在(无内容写"无",不许整段缺席)。
-// Existing Architecture 三类都写(feature 写周边接入点,非深读全图)——消除旧的可选特例。
+// Existing Architecture 三类需求都写(feature 写周边接入点,非深读全图)。
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [
   "## Problem Statement",
   "## Status Quo",
@@ -74,7 +76,7 @@ export function checkOptionalHeader(doc: string): { errors: string[]; body: stri
     return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <requirement-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
   }
   if (!isRequirementId(kv[1]!)) {
-    return { errors: [`supersedes value "${kv[1]}" is not a requirement id (USER-TYPE-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
+    return { errors: [`supersedes value "${kv[1]}" is not a requirement id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
   }
   return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };
 }
@@ -99,8 +101,8 @@ function sectionBody(text: string, header: string): string | null {
  * 纯逻辑:校验设计文档结构。
  * ① 可选 supersedes 头:给了就必须严格合法(别的头一律拒)。
  * ② 文档里每个 `## ` 段标题都得在 SECTION_SET 内 —— 防写错段名,也防旧模板的回填段混入。
- * ③ plan 必备 7 段必须在场,且正文非空(空段 = 没回答,结构不合格)。
- * 不查 type/track/SC/CN:那些事实各有权威家(夹名/台账行),文档不再背第二份。
+ * ③ plan 必备十二段必须在场,且正文非空(空段 = 没回答,结构不合格)。
+ * 不查 type/track:那些事实另有权威家(夹名),文档不再背第二份。
  * @param doc 设计文档全文
  * @returns 错误列表(空 = 全合法)
  */
@@ -138,7 +140,7 @@ function main(): void {
   const slug = process.argv[3]; // 可选:给了才做 supersedes 目标存在性检查
   const doc = readFileOrExit(path, "sf-plan-validate"); // 读不了 → exit 2(不返回)
   const errors = validateDesignDoc(doc);
-  // supersedes 目标存在性:格式对但夹不存在 = 指错号,在落盘前抓住(6.3 关账才发现就晚了)
+  // supersedes 目标存在性:格式对但夹不存在 = 指错号,在落盘前抓住(否则后续才发现就晚了)
   const { supersedes } = checkOptionalHeader(doc);
   if (slug && supersedes && !existsSync(expandTilde(requirementDir(slug, supersedes)))) {
     errors.push(`supersedes target not found: ${supersedes} (no such requirement folder under ${slug})`);

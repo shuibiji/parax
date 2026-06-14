@@ -1,5 +1,7 @@
-// codex-parse-output.test.ts — 解析 codex --json 真实输出 + stderr 认证判定。
-// 真实 schema(实测两次一致):item.completed/agent_message 承载正文,thread/turn.* 无正文。
+/**
+ * @fileoverview 解析 codex --json 真实输出 + stderr 认证判定。
+ * 真实 schema(实测两次一致):item.completed/agent_message 承载正文,thread/turn.* 无正文。
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

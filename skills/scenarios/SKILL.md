@@ -138,7 +138,7 @@ This is a requirement-level gate: the autoplan verdict must be in.
    - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
 2. **Review findings**(script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-reviews-detect.ts <reqDir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-autoplan-status.ts <reqDir>`.
    It prints JSON:
    ```json
    {"reviewed":true,"primarySource":"autoplan.md","autoplan":{"exists":true,"verdict":"PASS"}, …}
@@ -218,7 +218,11 @@ Then ...
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenarios-validate.ts <req-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
 
-2. **Adversarial review** (dual-voice when codex available, single otherwise):
+2. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
+   skill** (Skill tool: skill=codex, mode=challenge) on the scenarios, and pair it
+   with your own Claude read. The codex skill probes/degrades internally — if codex
+   is unavailable it says so and you go single-voice. Do NOT call codex's bin directly.
+   Check, with both voices:
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
    - Does every scenario faithfully express a requirement from the plan doc?
    - Are there gaps a fresh reader would spot?

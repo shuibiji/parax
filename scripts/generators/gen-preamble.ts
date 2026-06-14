@@ -1,5 +1,7 @@
-// gen-preamble.ts — {{PREAMBLE}} 组装器。
-// 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
+/**
+ * @fileoverview {{PREAMBLE}} 组装器。
+ * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
+ */
 
 import { genPreambleEnv } from "./gen-preamble-env.ts";
 import { genPreambleVoice } from "./gen-preamble-voice.ts";

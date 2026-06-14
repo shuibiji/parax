@@ -323,7 +323,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 | Module structure | codegraph files | Glob top-level dirs + build files |
 | Related code | codegraph explore | Grep keywords + Read key files |
 | Caller relationships | codegraph callers | grep class/method name across project |
-| Deep read (change) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
 | Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
 
 ### Marking
@@ -337,8 +337,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 Judge from code evidence, NOT from user's wording:
 
 - No trace of this functionality in code → **feature**
-- Functionality exists, user wants different behavior → **change**
-- Functionality exists, structure to change or code is rotting → **refactor**
+- Functionality exists but is broken (a bug to fix) → **fix**
+- Functionality exists, behavior or structure needs to change → **refactor**
 
 Uncertain → ask the user, show code evidence.
 
@@ -578,8 +578,8 @@ B5. User picks one (direction choice — implementation alternatives live in the
 ## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
-again. It carries NO frontmatter normally — type lives in the folder name,
-type lives in the folder name. The ONLY exception: when this doc
+again. It carries NO frontmatter normally — type lives in the folder name.
+The ONLY exception: when this doc
 replaces an older requirement, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare `supersedes:` line outside the fences):
 
@@ -661,6 +661,6 @@ Only if this session produced a durable insight (see Capture learnings below).
 → "Frozen. Run /autoplan to review this design." (autoplan reads plan.md;
    /autoplan to review this design, then /scenarios to write the spec.)
 
-_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.
+_Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agent tool) AND get codex's read by **invoking the codex skill** (Skill tool: skill=codex, mode review|challenge|consult, with the relevant prompt). Do NOT call codex's bin/lib scripts directly — the codex skill owns them and handles probe/degrade/verbatim presentation. Codex returns its single read; YOU merge it with the subagent per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / codex unavailable=single voice, do not halt). Each runs once; never auto-applied.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

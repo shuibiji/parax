@@ -118,7 +118,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 
 1. **Locate the plan doc.**
    - Dispatched by autoplan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirements-list.ts <slug>` → JSON.
+   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-list.ts <slug>` → JSON.
      ├─ Empty → stop. "No design doc. Run /plan first."
      ├─ Exactly one → use it directly. "Reviewing: <req-id> — <title>"
      └─ Multiple → list them, AskUserQuestion (reply with number or id).

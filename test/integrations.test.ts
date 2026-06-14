@@ -1,11 +1,13 @@
-// I7 detection + I8 safety 测试。
-// (外部声音 codex 走纯 prose,无 TS 包装层。)
+/**
+ * @fileoverview code 检测 + 安全 hook(freeze/careful)测试。
+ * (外部声音 codex 走纯 prose,无 TS 包装层。)
+ */
 import { describe, expect, test } from "bun:test";
 import { detectCode } from "../bin/sf-code-detect.ts";
 import { checkFreeze, checkCareful } from "../lib/hooks.ts";
 
-// ── I7 detection ────────────────────────────────────────────────────────
-describe("I7 detection", () => {
+// ── detection ────────────────────────────────────────────────────────
+describe("detection", () => {
   test("code-bearing text → code=true", () => {
     expect(detectCode("implement a TypeScript function with import/export").code).toBe(true);
   });
@@ -14,8 +16,8 @@ describe("I7 detection", () => {
   });
 });
 
-// ── I8 safety: freeze ───────────────────────────────────────────────────
-describe("I8 freeze", () => {
+// ── safety: freeze ───────────────────────────────────────────────────
+describe("freeze", () => {
   const B = "/home/u/project/src";
   test("not frozen → PASS", () => expect(checkFreeze(null, "/anything")).toBe("PASS"));
   test("corrupt boundary (/ or relative) → DENY fail-closed", () => {
@@ -32,8 +34,8 @@ describe("I8 freeze", () => {
   });
 });
 
-// ── I8 safety: careful ──────────────────────────────────────────────────
-describe("I8 careful", () => {
+// ── safety: careful ──────────────────────────────────────────────────
+describe("careful", () => {
   test("rm -rf build-artifact whitelist → PASS", () => expect(checkCareful("rm -rf node_modules")).toBe("PASS"));
   test("rm -rf real path → ASK", () => expect(checkCareful("rm -rf src")).toBe("ASK"));
   test("rm -rf with .. → ASK", () => expect(checkCareful("rm -rf node_modules/../etc")).toBe("ASK"));

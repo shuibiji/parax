@@ -1,8 +1,10 @@
-// sf-plan-questions.ts — 按 type 打印 plan 的拷问题 + 固定维度表(按需加载,省上下文)。
-// 用法:bun sf-plan-questions.ts <feature|refactor|fix>
-// 消费方契约:stdout = 该 type 的 Step 2 两问 + Step 3.1 维度表(markdown);非法 type → exit 1。
-// 内容住这里而不烤进 SKILL.md:每次 plan 只用一个 type,烤三份等于每次白载 2/3。
-// 流程规则(一次一问/🟡 不堵/Common Exit)仍在 SKILL.md——行为约束必须常驻,内容才按需取。
+/**
+ * @fileoverview 按 type 打印 plan 的拷问题 + 固定维度表(按需加载,省上下文)。
+ * 用法:bun sf-plan-questions.ts <feature|refactor|fix>
+ * 消费方契约:stdout = 该 type 的 Step 2 两问 + Step 3.1 维度表(markdown);非法 type → exit 1。
+ * 内容住这里而不烤进 SKILL.md:每次 plan 只用一个 type,烤三份等于每次白载 2/3。
+ * 流程规则(一次一问/🟡 不堵/Common Exit)仍在 SKILL.md——行为约束必须常驻,内容才按需取。
+ */
 
 /** 一个 type 的全部提问材料(Step 2 拷问 + Step 3.1 固定维度)。 */
 interface TypeQuestions {
@@ -98,7 +100,7 @@ function main(): void {
   const type = process.argv[2] ?? "";
   const q = QUESTIONS[type];
   if (!q) {
-    process.stderr.write(`sf-plan-questions: illegal type "${type}" (feature|change|refactor)\n`);
+    process.stderr.write(`sf-plan-questions: illegal type "${type}" (feature|refactor|fix)\n`);
     process.exit(1);
   }
   process.stdout.write(`## Step 2 questions (${type})\n\n${q.soul}\n\n## Step 3.1 fixed dimensions (${type})\n\n${q.dimensions}\n`);

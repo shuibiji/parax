@@ -1,12 +1,14 @@
-// sf-scenarios-validate.ts — 校验需求级 scenarios.md 结构(门禁式)。
-// 用法:bun sf-scenarios-validate.ts <scenarios.md 路径>
-// 消费方契约:stdout = {ok, errors[]} JSON;非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
-// 结构契约:
-//   ① 标题行 `# Scenarios — <req-id>`
-//   ② 四个 ## 段:Happy Path / Boundary / Failure / Invalid Input,全部必在场
-//      (无场景的段标题保留,下面写 "none")
-//   ③ 每段下的 ### S<n>: 块各含 Given/When/Then 三件套
-//   ④ 文件末行可选 `Reviewed-by: codex|claude-fallback`
+/**
+ * @fileoverview 校验需求级 scenarios.md 结构(门禁式)。
+ * 用法:bun sf-scenarios-validate.ts <scenarios.md 路径>
+ * 消费方契约:stdout = {ok, errors[]} JSON;非法 → exit 1,合法 → exit 0;路径读不了 → exit 2。
+ * 结构契约:
+ *   ① 标题行 `# Scenarios — <req-id>`
+ *   ② 四个 ## 段:Happy Path / Boundary / Failure / Invalid Input,全部必在场
+ *      (无场景的段标题保留,下面写 "none")
+ *   ③ 每段下的 ### S<n>: 块各含 Given/When/Then 三件套
+ *   ④ 文件末行可选 `Reviewed-by: codex|claude-fallback`
+ */
 import { basename } from "node:path";
 import { readFileOrExit } from "../lib/store.ts";
 

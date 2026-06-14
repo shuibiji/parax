@@ -1,7 +1,9 @@
-// sf-codex-parse.ts — 解析 codex --json 真实输出 + stderr, 出结构化结论(CLI 入口,逻辑在 lib/codex)。
-// 用法: bun sf-codex-parse.ts <stderrPath> < stdin_jsonl
-// stdout: JSON {has_content, assistant_messages, malformed_lines, has_p1, has_recommendation, has_because, recommendation_valid, auth_failed, stderr, exitCode}
-// exit 0=有内容+格式OK, 1=格式fail, 2=无内容
+/**
+ * @fileoverview 解析 codex --json 真实输出 + stderr, 出结构化结论(CLI 入口,逻辑在 lib/codex)。
+ * 用法: bun sf-codex-parse.ts <stderrPath> < stdin_jsonl
+ * stdout: JSON {has_content, assistant_messages, malformed_lines, has_p1, has_recommendation, has_because, recommendation_valid, auth_failed, stderr, exitCode}
+ * exit 0=有内容+格式OK, 1=格式fail, 2=无内容
+ */
 import { readFileSync } from "node:fs";
 import { analyzeCodexStreams, type CodexOutputAnalysis } from "../lib/codex.ts";
 

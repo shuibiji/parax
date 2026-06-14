@@ -1,12 +1,14 @@
-// bin.test.ts — P1 bin 命令层测试(SC-1/2/3/4/7/8)。
-// 每个命令用 Bun.spawn 真起进程,断退出码 + stdout。
+/**
+ * @fileoverview bin 命令层测试。
+ * 每个命令用 Bun.spawn 真起进程,断退出码 + stdout。
+ */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { verdictToExit } from "../bin/sf-phase-gate.ts";
 
-/** 某 slug 的运行期项目目录(与 paths.ts 同根),用于 P3 落盘断言 + 清理。 */
+/** 某 slug 的运行期项目目录(与 paths.ts 同根),用于落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
 
 /** bin 命令绝对路径(import.meta.dir = test/,上溯到 bin/)。 */
@@ -24,14 +26,14 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   return { code, out: out.trim() };
 }
 
-describe("bin/sf-phase-gate verdictToExit (S3.3)", () => {
+describe("bin/sf-phase-gate verdictToExit", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
   });
 });
 
-describe("bin/sf-slug (S4.1/S4.2)", () => {
+describe("bin/sf-slug", () => {
   test("git URL → owner-repo", async () => {
     const { code, out } = await run("sf-slug.ts", ["git@github.com:owner/repo.git"]);
     expect(code).toBe(0);
@@ -74,9 +76,7 @@ describe("bin/sf-requirement-init (需求号生成 + 建夹)", () => {
   });
 });
 
-// (sf-phase-gate 的 CLI golden 已随台账化迁至 test/gate-json.test.ts,此处只留纯函数。)
-
-// ── P2:确定性评审命令 ───────────────────────────────────────────────────
+// ── 确定性评审命令 ───────────────────────────────────────────────────
 describe("bin/sf-plan-questions (按需加载)", () => {
   test("合法 type → 打印该 type 的两问 + 维度表", async () => {
     const { code, out } = await run("sf-plan-questions.ts", ["refactor"]);
@@ -90,7 +90,7 @@ describe("bin/sf-plan-questions (按需加载)", () => {
   });
 });
 
-describe("bin/sf-code-detect (SC-2)", () => {
+describe("bin/sf-code-detect", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-code-detect-"));
   const codeDoc = join(dir, "code.md");
   const writeDoc = join(dir, "write.md");
@@ -106,11 +106,11 @@ describe("bin/sf-code-detect (SC-2)", () => {
   });
 });
 
-describe("bin/sf-scenarios-validate (SC-2)", () => {
+describe("bin/sf-scenarios-validate", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
   const bad = join(dir, "bad.md");
-  const body = `# Scenarios — wjq-FEAT-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  const body = `# Scenarios — wjq-feature-login-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
   writeFileSync(ok, body);
   writeFileSync(bad, body.replace("When b\n", ""));
   test("valid scenarios → exit 0", async () => {
@@ -121,7 +121,7 @@ describe("bin/sf-scenarios-validate (SC-2)", () => {
   });
 });
 
-describe("bin/sf-routing-block (SC-12)", () => {
+describe("bin/sf-routing-block", () => {
   test("prints namespaced routing block", async () => {
     const { code, out } = await run("sf-routing-block.ts", []);
     expect(code).toBe(0);
@@ -131,7 +131,7 @@ describe("bin/sf-routing-block (SC-12)", () => {
   });
 });
 
-// ── P3:存储/查询命令 ────────────────────────────────────────────────────
+// ── 存储/查询命令 ────────────────────────────────────────────────────
 describe("sf-learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));

@@ -71,13 +71,13 @@ or end the session."
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
 `PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-freeze-check.ts` →
-`lib/write-guard.ts checkFreeze()`.
+`lib/hooks.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then
 checks whether the target file_path starts with that directory. If not → DENY. The
 boundary persists until the file is deleted (/unfreeze) or the session ends.
 
-Enforcement rules (checkFreeze, lib/write-guard.ts):
+Enforcement rules (checkFreeze, lib/hooks.ts):
 - no state file → PASS (no freeze active)
 - corrupt / "/" / relative boundary → DENY (fail-closed)
 - state file itself → PASS (must be writable to update/lift)

@@ -1,4 +1,6 @@
-// gen-dynamic-dimensions.ts — Step 3 动态维度获取。
+/**
+ * @fileoverview Step 3 动态维度获取。
+ */
 
 export function genDynamicDimensions(): string {
   return `## Dynamic Domain Checklist

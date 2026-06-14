@@ -1,4 +1,6 @@
-// I13/I14:build 注入引擎(自发现/抑制/具名报错/多趟/tier 验证) + 全部 tmpl 渲染无残留 + SC-6 对账。
+/**
+ * @fileoverview build 注入引擎(自发现/抑制/具名报错/多趟/tier 验证) + 全部 tmpl 渲染无残留 + 名册对账。
+ */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,7 +10,7 @@ import { reconcileRouting } from "../lib/skill-routing.ts";
 
 const SKILLS = join(import.meta.dir, "..", "skills");
 
-describe("I13 build", () => {
+describe("build", () => {
   test("renderTemplate resolves all placeholders (no {{ left), injects PREAMBLE", () => {
     const tmpl = "---\npreamble-tier: 2\n---\n{{PREAMBLE}}\n{{PRIOR_LEARNINGS}}\n{{OUTSIDE_VOICE}}\n{{CAPTURE_LEARNINGS}}\n";
     const out = renderTemplate(tmpl, "t");
@@ -24,7 +26,7 @@ describe("I13 build", () => {
     }
   });
 
-  test("SC-6: on-disk skills reconcile with routing roster", () => {
+  test("on-disk skills reconcile with routing roster", () => {
     const disk = readdirSync(SKILLS, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
     expect(reconcileRouting(disk).ok).toBe(true);
   });

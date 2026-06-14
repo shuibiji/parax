@@ -1,7 +1,9 @@
-// sf-codegraph-probe.ts — codegraph 可用性探测(db 存在+新鲜度+语言)。
-// 遵循 agentskills 标准目录。用法:bun check.ts [root]。
-// 消费方契约:stdout = {available,exitCode,reason,dbExists,stale,languages} JSON。
-// exit 0=可用 1=未初始化 2=过期(索引落后工作区)。所有非零退出均为 advisory(C1)。
+/**
+ * @fileoverview codegraph 可用性探测(db 存在+新鲜度+语言)。
+ * 遵循 agentskills 标准目录。用法:bun check.ts [root]。
+ * 消费方契约:stdout = {available,exitCode,reason,dbExists,stale,languages} JSON。
+ * exit 0=可用 1=未初始化 2=过期(索引落后工作区)。所有非零退出均为 advisory(不阻断)。
+ */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
@@ -46,7 +48,7 @@ function defaultNewestSrcMtime(root: string): bigint | null {
 
 /** 探测 codegraph 索引是否落后于工作区最新源文件。
  *  newestSrcMtimeFn/dbMtimeFn 可注入供测试;默认读真实 fs。
- *  任一函数返回 null 或抛错 → skip(exit 0),绝不向上抛(C4)。 */
+ *  任一函数返回 null 或抛错 → skip(exit 0),绝不向上抛。 */
 export function probeCodegraphStaleness(
   root: string,
   newestSrcMtimeFn: (r: string) => bigint | null = defaultNewestSrcMtime,

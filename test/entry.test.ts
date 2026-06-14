@@ -1,11 +1,13 @@
-// I9 routing(DAG/roster/reconcile)+ I10 cli/sf-hook 测试。
+/**
+ * @fileoverview routing(roster/reconcile)+ cli 退出码 + hook 写入守卫 测试。
+ */
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
 import { verdictToExit } from "../bin/sf-phase-gate.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
-// ── I9 routing ──────────────────────────────────────────────────────────
-describe("I9 routing", () => {
+// ── routing ──────────────────────────────────────────────────────────
+describe("routing", () => {
   test("roster has 15 skills incl scenarios + codegraph; split/reflect/health gone", () => {
     expect(SKILL_ROSTER).toHaveLength(15);
     expect(SKILL_ROSTER).toContain("scenarios");
@@ -23,16 +25,16 @@ describe("I9 routing", () => {
   });
 });
 
-// ── I10 cli ─────────────────────────────────────────────────────────────
-describe("I10 cli verdictToExit", () => {
-  test("PASS→0, FAIL→1 (SC-9)", () => {
+// ── cli ─────────────────────────────────────────────────────────────
+describe("cli verdictToExit", () => {
+  test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
   });
 });
 
-// ── I10 write-guard ────────────────────────────────────────────────────────
-describe("I10 write-guard", () => {
+// ── write-guard ────────────────────────────────────────────────────────
+describe("write-guard", () => {
   test("freeze: outside boundary → deny; inside → {}", () => {
     const deny = freezeDecision("/p/src", "/p/other.ts");
     expect((deny as any).permissionDecision).toBe("deny");

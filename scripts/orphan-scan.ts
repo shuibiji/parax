@@ -1,4 +1,6 @@
-// orphan-scan.ts — 生产引用可达性扫描:导出符号 / 生产引用 / 测试引用。
+/**
+ * @fileoverview 生产引用可达性扫描:导出符号 / 生产引用 / 测试引用。
+ */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 

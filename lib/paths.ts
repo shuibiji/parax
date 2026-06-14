@@ -1,6 +1,8 @@
-// paths.ts — 项目级数据路径(数据根 + 项目目录 + 项目级散文件)。
-// 需求级路径(需求夹/台账)住 lib/requirement.ts——按领域对象分家,这里只管项目这一层。
-// 返回规范形式(以 ~/.strictest-father 为根);真实 fs 使用时由 store.ts 展开 ~。
+/**
+ * @fileoverview 项目级数据路径(数据根 + 项目目录 + 项目级散文件)。
+ * 需求级路径(需求夹/台账)住 lib/requirement.ts——按领域对象分家,这里只管项目这一层。
+ * 返回规范形式(以 ~/.strictest-father 为根);真实 fs 使用时由 store.ts 展开 ~。
+ */
 
 /** 规范数据根。波浪号形式;I/O 边界负责展开为 $HOME。 */
 export const DATA_ROOT = "~/.strictest-father";

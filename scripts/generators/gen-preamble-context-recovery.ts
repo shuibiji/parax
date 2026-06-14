@@ -1,5 +1,7 @@
-// gen-preamble-context-recovery.ts — preamble 段:中断恢复栈(TIER2 管线成员+)。
-// 两层恢复:位置问需求夹(state),内容读产物链(design→autoplan→scenarios),每个事实只有一个家。
+/**
+ * @fileoverview preamble 段:中断恢复栈(TIER2 管线成员+)。
+ * 两层恢复:位置问需求夹(state),内容读产物链(plan→autoplan→scenarios),每个事实只有一个家。
+ */
 export function genPreambleContextRecovery(_tier: number): string {
   return `## Context Recovery
 

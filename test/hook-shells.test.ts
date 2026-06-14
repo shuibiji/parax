@@ -1,5 +1,7 @@
-// hook-shells.test.ts — 两个 PreToolUse hook 外壳的黑盒契约(stdin JSON → stdout JSON)。
-// 判定内核在 lib/hooks.ts 已单测;这里锁的是线缆格式 + 外壳自有的 I/O 损坏分支。
+/**
+ * @fileoverview 两个 PreToolUse hook 外壳的黑盒契约(stdin JSON → stdout JSON)。
+ * 判定内核在 lib/hooks.ts 已单测;这里锁的是线缆格式 + 外壳自有的 I/O 损坏分支。
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,4 +1,6 @@
-// skill-routing.ts — 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileRouting)。
+/**
+ * @fileoverview 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileRouting)。
+ */
 
 /**
  * 用户面可直接触发的 skill(非前缀名;渲染进全局 `## Skill routing` 块)。

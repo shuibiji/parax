@@ -1,7 +1,9 @@
-// sf-phase-gate.ts — 流水线某阶段的前置门禁:读需求夹产物 → 判 PASS/FAIL → 退出码。
-// 用法:bun sf-phase-gate.ts <phase> <slug> <req> [--json]
-//      phase ∈ scenarios (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
-// 退出码契约:0 = PASS;1 = FAIL;2 = 产物读不了。
+/**
+ * @fileoverview 流水线某阶段的前置门禁:读需求夹产物 → 判 PASS/FAIL → 退出码。
+ * 用法:bun sf-phase-gate.ts <phase> <slug> <req> [--json]
+ *      phase ∈ scenarios (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
+ * 退出码契约:0 = PASS;1 = FAIL;2 = 产物读不了。
+ */
 import { existsSync } from "node:fs";
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];

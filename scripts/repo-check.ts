@@ -1,7 +1,9 @@
-// repo-check.ts — 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
-// 多项一致性关:测试 / 类型 / lint / 构建+名册对账 / SKILL.md 同步 / 无死命令 / 流程符合性。
-// 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
-import { readdirSync, readFileSync } from "node:fs";
+/**
+ * @fileoverview 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
+ * 多项一致性关:测试 / 类型 / lint / 构建+名册对账 / SKILL.md 同步 / 无死命令 / 流程符合性。
+ * 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scanOrphanExports } from "./orphan-scan.ts";
 
@@ -18,10 +20,10 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["sf-requirement-init", "sf-plan-validate", "sf-plan-questions"],
-  "plan-review": ["sf-requirements-list", "sf-plan-validate"],
-  "eng-review": ["sf-requirements-list", "sf-plan-validate"],
-  autoplan: ["sf-requirements-list", "sf-code-detect", "sf-phase-gate", "sf-reviews-detect"],
-  "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-reviews-detect", "sf-coverage-check"],
+  "plan-review": ["sf-requirement-list", "sf-plan-validate"],
+  "eng-review": ["sf-requirement-list", "sf-plan-validate"],
+  autoplan: ["sf-requirement-list", "sf-code-detect", "sf-phase-gate", "sf-autoplan-status"],
+  "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-autoplan-status", "sf-coverage-check"],
   implement: ["sf-phase-gate"],
   review: ["sf-phase-gate"],
   learn: ["bin/sf-learnings-search.ts"],
@@ -43,12 +45,15 @@ export function missingRequiredCalls(
   return gaps;
 }
 
-// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格阶段编号。
-// 不硬禁裸 SC-N/CN-N:契约解析代码里它们是合法示例数据,靠 CLAUDE.md 约束而非这里。
+// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格编号。
+// 注释 = 业务逻辑本身怎样就写怎样,不带任何追加/变更记录。规格编号(I数字/SC-N/CN-N/S步骤/P档)
+// 只准出现在代码的字符串字面量(契约示例数据),不准进注释——本扫描只看注释,故能安全硬禁。
 const COMMENT_BANS: RegExp[] = [
   /gstack|garrytan|对标|Terraform|porcelain|\btailor\b/i, // 外部项目引用
   /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
   /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
+  /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号:I数字 / SC-N / CN-N / S步骤号
+  /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字(codex 的 [P1] 标记除外)
 ];
 
 /** 扫一份源码的注释行,返回命中三禁的注释(只看注释,不看代码 / 字符串字面量)。 */
@@ -194,6 +199,25 @@ export function preambleWiringGaps(tmpls: { skill: string; content: string }[]):
   return out;
 }
 
+/** skill 文档里引用的 bin/lib/scripts 文件若不存在即违规(防"文档指向幽灵文件"漂移)。
+ *  只认明确路径 token(bin|lib|scripts)/<名>.ts;花括号展开(sf-x-{a,b}.ts)是简写,跳过不查。
+ *  fileExists(相对仓根路径) 由调用方注入,便于纯测。 */
+export function docFileRefOffenders(
+  docs: { skill: string; content: string }[],
+  fileExists: (relPath: string) => boolean,
+): { skill: string; missing: string[] }[] {
+  const re = /\b(?:bin|lib|scripts)\/[A-Za-z0-9_-]+\.ts\b/g;
+  const out: { skill: string; missing: string[] }[] = [];
+  for (const { skill, content } of docs) {
+    // 显式标记待重写的 skill 暂免检查(标记即豁免;重写删标记后自动恢复,非硬编码白名单)
+    if (/<!--\s*STALE:/.test(content)) { continue; }
+    const refs = [...new Set(content.match(re) ?? [])];
+    const missing = refs.filter((p) => !fileExists(p));
+    if (missing.length) { out.push({ skill, missing }); }
+  }
+  return out;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
   return Bun.spawnSync(cmd, { cwd: ROOT, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
@@ -305,6 +329,14 @@ function main(): void {
     note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
   });
 
+  // ⑥b 文档文件引用:skill 文档里提到的 bin/lib/scripts/*.ts 必须真实存在(防幽灵引用)。
+  const refGaps = docFileRefOffenders(skillEntries, (p) => existsSync(join(ROOT, p)));
+  results.push({
+    name: "doc file refs exist (no phantom bin/lib paths)",
+    ok: refGaps.length === 0,
+    note: refGaps.length ? refGaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+  });
+
   // ⑦ 注释三禁:递归扫 bin/lib/scripts/test 全部 .ts 的注释,有违禁 token 即红。
   // 必须递归:子目录(如 scripts/generators/)不递归就是盲区,禁令名存实亡。
   const banOffenders: string[] = [];
@@ -329,16 +361,12 @@ function main(): void {
   });
 
   // ⑧ 孤儿导出:lib/ 里有没有"测试在测但生产没人调"的假活跃符号。
-  //    防止上次 upsertSection(9 测试、0 生产调用)重演。
   const orphans = orphanExports();
   results.push({
     name: "no orphan exports (lib symbols reachable from prod)",
     ok: orphans.length === 0,
     note: orphans.length ? orphans.join(", ") : undefined,
   });
-
-  // 状态生命周期检查已退役:任务台账 tasks.jsonl 和 sf-tasks CLI 已删除,
-  // 不再有可枚举的"任务状态档",done 物证现在挂在 review.md 的 APPROVE 行。
 
   // 汇总
   process.stdout.write("\n=== check ===\n");

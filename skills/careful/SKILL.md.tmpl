@@ -60,14 +60,14 @@ These are allowed without warning:
 ## How it works
 
 The hook script (`bin/sf-careful-check.ts`) reads the Bash command from
-the hook JSON payload, then calls `checkCareful()` in `lib/write-guard.ts`:
+the hook JSON payload, then calls `checkCareful()` in `lib/hooks.ts`:
 
 - no command / empty → `{}` (PASS, silent)
 - matched destructive pattern → `{ permissionDecision: "ask", message: "..." }` (warn, user can proceed)
 - build-artifact whitelist match → `{}` (PASS, no warning)
 - unparseable command → `{}` (PASS, fail-open — never block normal work)
 
-The enforcement logic is pure (unit-tested via `lib/write-guard.ts`). The hook script
+The enforcement logic is pure (unit-tested via `lib/hooks.ts`). The hook script
 is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
 ## Notes

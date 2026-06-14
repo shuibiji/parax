@@ -1,9 +1,11 @@
-// scenarios-validate.test.ts — 需求级 scenarios.md 校验(4 段 + Given/When/Then)。
+/**
+ * @fileoverview 需求级 scenarios.md 校验(4 段 + Given/When/Then)。
+ */
 import { describe, expect, test } from "bun:test";
 import { validateScenarioFile } from "../bin/sf-scenarios-validate.ts";
 
 const GOOD_BLOCK = "### S1: 正常路径\nGiven a\nWhen b\nThen c\n";
-const FULL_BODY = `# Scenarios — wjq-FEAT-20260613-101500
+const FULL_BODY = `# Scenarios — wjq-feature-login-20260613-101500
 
 ## Happy Path
 ${GOOD_BLOCK}

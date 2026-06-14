@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
-// build-skills.ts — I13 build(dev 工具,允许在 scripts/)。
-// 注入引擎:正则扫 skills/<name>/SKILL.md.tmpl 自发现 {{占位符}},按 generators/index.ts
-// 的 RESOLVERS 注册表解析 → 写出 SKILL.md。注册表没有的名字、解析后仍有残留、
-// preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
-// 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
+/**
+ * @fileoverview 构建引擎(dev 工具,允许在 scripts/)。
+ * 正则扫 skills/<name>/SKILL.md.tmpl 自发现 {{占位符}},按 generators/index.ts
+ * 的 RESOLVERS 注册表解析 → 写出 SKILL.md。注册表没有的名字、解析后仍有残留、
+ * preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
+ * 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
+ */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reconcileRouting } from "../lib/skill-routing.ts";

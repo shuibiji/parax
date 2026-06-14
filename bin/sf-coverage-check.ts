@@ -1,7 +1,9 @@
-// sf-coverage-check.ts — 对账:plan.md 的前提/红线 vs scenarios.md 的场景覆盖。
-// 用法:bun sf-coverage-check.ts <plan.md路径> <scenarios.md路径>
-// 只给 LLM 当参考资料,不判 PASS/FAIL(覆盖够不够由 scenarios Step 4 判)。
-// 退出码:0 = 正常;1 = 文件读不了。
+/**
+ * @fileoverview 对账:plan.md 的前提/红线 vs scenarios.md 的场景覆盖。
+ * 用法:bun sf-coverage-check.ts <plan.md路径> <scenarios.md路径>
+ * 只给 LLM 当参考资料,不判 PASS/FAIL(覆盖够不够由 scenarios Step 4 判)。
+ * 退出码:0 = 正常;1 = 文件读不了。
+ */
 import { existsSync, readFileSync } from "node:fs";
 
 interface CoverageInfo {

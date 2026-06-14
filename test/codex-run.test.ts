@@ -1,5 +1,7 @@
-// codex-run.test.ts — 统一适配器 run.ts 的核心编排测试(注入 probe/spawn,不真调 codex)。
-// 链路:probe → 不可用即降级(不 spawn)→ spawn codex → 分析 → 结构化结果。永不抛、永不阻塞。
+/**
+ * @fileoverview 统一适配器 run.ts 的核心编排测试(注入 probe/spawn,不真调 codex)。
+ * 链路:probe → 不可用即降级(不 spawn)→ spawn codex → 分析 → 结构化结果。永不抛、永不阻塞。
+ */
 import { describe, expect, test } from "bun:test";
 import { runCodexOutsideVoice } from "../bin/sf-codex-run.ts";
 import { CHECK_RESULT } from "../lib/codex.ts";

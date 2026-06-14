@@ -1,7 +1,9 @@
-// sf-learnings-search.ts — 经验检索/统计/导出/清理(读侧)。
-// 用法:bun bin/sf-learnings-search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
-// 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
-// 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
+/**
+ * @fileoverview 经验检索/统计/导出/清理(读侧)。
+ * 用法:bun bin/sf-learnings-search.ts <search <slug> <query> | stats <slug> | export <slug> | prune <slug>>
+ * 消费方契约:log → 校验+追加(非法 → 抛错 exit 非零);search/stats → JSON;export → markdown;prune → JSON。未知子命令 → exit 1。
+ * 经验库逻辑内联(单消费者);路径走 lib/paths.ts,jsonl/文本 走 lib/store.ts。
+ */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
 import { learningsPath } from "../lib/paths.ts";

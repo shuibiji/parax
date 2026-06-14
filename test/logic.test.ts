@@ -1,5 +1,7 @@
-// scenario 校验纯逻辑测试:块拆分 + Given/When/Then 三件套。
-// (场景即验收标准本身,不再回链任何编号声明;门禁推演见 test/gate-convergence.test.ts。)
+/**
+ * @fileoverview scenario 校验纯逻辑测试:块拆分 + Given/When/Then 三件套。
+ * (场景即验收标准本身,不再回链任何编号声明。)
+ */
 import { describe, expect, test } from "bun:test";
 import { extractScenarios, validateScenario } from "../bin/sf-scenarios-validate.ts";
 

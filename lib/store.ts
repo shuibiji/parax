@@ -1,5 +1,7 @@
-// store.ts — 文件 I/O 层。读/写文本、读/写 jsonl、展开 ~。
-// 提供两种"读文件":readText(缺文件→空)用于项目数据存档,readFileOrExit(缺文件→报错 exit 2)用于命令必需输入。
+/**
+ * @fileoverview 文件 I/O 层。读/写文本、读/写 jsonl、展开 ~。
+ * 提供两种"读文件":readText(缺文件→空)用于项目数据存档,readFileOrExit(缺文件→报错 exit 2)用于命令必需输入。
+ */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
@@ -36,7 +38,7 @@ export function expandTilde(p: string): string {
   return p;
 }
 
-/** 读文本;文件缺失 → 空串(F1 的文本侧)。 */
+/** 读文本;文件缺失 → 空串。 */
 export function readText(path: string): string {
   const real = expandTilde(path);
   return existsSync(real) ? readFileSync(real, "utf8") : "";

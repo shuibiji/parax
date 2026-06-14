@@ -1,4 +1,6 @@
-// paths.test.ts — 项目级路径:slug 消毒(防目录逃逸)+ 散文件路径。
+/**
+ * @fileoverview 项目级路径:slug 消毒(防目录逃逸)+ 散文件路径。
+ */
 import { describe, expect, test } from "bun:test";
 import { projectDir, learningsPath, DATA_ROOT } from "../lib/paths.ts";
 

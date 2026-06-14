@@ -1,5 +1,7 @@
-// gen-ask-user-format.ts — AUQ 标准格式,跨 skill 共享。
-// 每处省略的机制都就地注明理由,不允许无故缺段。
+/**
+ * @fileoverview AUQ 标准格式,跨 skill 共享。
+ * 每处省略的机制都就地注明理由,不允许无故缺段。
+ */
 
 export function genAskUserFormat(): string {
   return `## AskUserQuestion Format

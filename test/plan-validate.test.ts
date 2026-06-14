@@ -1,4 +1,6 @@
-// plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
+/**
+ * @fileoverview plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
+ */
 import { describe, expect, test } from "bun:test";
 import { validateDesignDoc, checkOptionalHeader } from "../bin/sf-plan-validate.ts";
 import { SECTION_SET } from "../bin/sf-plan-validate.ts";

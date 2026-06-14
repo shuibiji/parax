@@ -1,5 +1,7 @@
-// gen-code-investigation.ts — Step 1 代码调查降级规则。
-// 产出:codegraph优先→Glob/Read/grep降级 + 标注格式。
+/**
+ * @fileoverview Step 1 代码调查降级规则。
+ * 产出:codegraph优先→Glob/Read/grep降级 + 标注格式。
+ */
 
 export function genCodeInvestigation(): string {
   return `## Code Investigation Rules
@@ -20,7 +22,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 | Module structure | codegraph files | Glob top-level dirs + build files |
 | Related code | codegraph explore | Grep keywords + Read key files |
 | Caller relationships | codegraph callers | grep class/method name across project |
-| Deep read (change) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
 | Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
 
 ### Marking
@@ -34,8 +36,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 Judge from code evidence, NOT from user's wording:
 
 - No trace of this functionality in code → **feature**
-- Functionality exists, user wants different behavior → **change**
-- Functionality exists, structure to change or code is rotting → **refactor**
+- Functionality exists but is broken (a bug to fix) → **fix**
+- Functionality exists, behavior or structure needs to change → **refactor**
 
 Uncertain → ask the user, show code evidence.`;
 }

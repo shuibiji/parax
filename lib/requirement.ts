@@ -1,5 +1,7 @@
-// requirement.ts — 需求(requirement)这个领域对象的家:需求号 + 需求夹路径。
-// 需求号 {USER}-{TYPE}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / supersedes 指针。
+/**
+ * @fileoverview 需求(requirement)这个领域对象的家:需求号 + 需求夹路径。
+ * 需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / supersedes 指针。
+ */
 import { projectDir } from "./paths.ts";
 
 /** 当前时刻的 YYYYMMDD-HHMMSS 字符串(全局时间规约)。 */
@@ -13,11 +15,11 @@ export function nowStamp(d: Date = new Date()): string {
   return `${Y}${M}${D}-${h}${m}${s}`;
 }
 
-/** isValidStamp:形 + 历双验(13 月 32 日这类假日期拒之)。 */
+/** 时间戳合法性:形(YYYYMMDD-HHMMSS)+ 历(拒 13 月、32 日这类不存在的日期)双验。 */
 function isValidStamp(s: string): boolean {
   if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
   const y = parseInt(s.slice(0, 4), 10);
-  const mo = parseInt(s.slice(4, 6), 10) - 1;
+  const mo = parseInt(s.slice(4, 6), 10) - 1; // JS 月份 0 起算
   const d = parseInt(s.slice(6, 8), 10);
   const hh = parseInt(s.slice(9, 11), 10);
   const mm = parseInt(s.slice(11, 13), 10);
@@ -27,22 +29,8 @@ function isValidStamp(s: string): boolean {
     && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
 }
 
-// 保持向下兼容(旧调用点 isValidStampCopy → 统一走 isValidStamp)。
-function isValidStampCopy(s: string): boolean {
-  if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
-  const y = parseInt(s.slice(0, 4), 10);
-  const m = parseInt(s.slice(4, 6), 10) - 1; // JS month 0-based
-  const d = parseInt(s.slice(6, 8), 10);
-  const hh = parseInt(s.slice(9, 11), 10);
-  const mm = parseInt(s.slice(11, 13), 10);
-  const ss = parseInt(s.slice(13, 15), 10);
-  const dt = new Date(y, m, d, hh, mm, ss);
-  return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d
-    && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
-}
-
-/** 需求类型闭集(plan Step 1.5 定性 → Step 6 落盘进夹名)。
- *  change 已移除(变更已有功能=refactor;差别大到不像原功能=feature)。fix 是修 Bug。 */
+/** 需求类型闭集(plan 定性 → 落盘进夹名)。
+ *  不设 change:变更已有功能归 refactor,差别大到不像原功能归 feature,修 Bug 归 fix。 */
 export const REQUIREMENT_TYPES = ["feature", "refactor", "fix"] as const;
 export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
 
@@ -59,7 +47,7 @@ export interface RequirementIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   type: RequirementType;
   branch: string;   // 分支名(必填;小写字母数字横线)
-  datetime: string; // YYYYMMDD-HHMMSS(plan Step 6 落盘那一刻,秒级防撞)
+  datetime: string; // YYYYMMDD-HHMMSS(plan 落盘那一刻,秒级防撞)
 }
 
 /**
@@ -87,7 +75,7 @@ export function buildRequirementId(parts: RequirementIdParts): string {
   if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
     throw new RangeError(`buildRequirementId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
   }
-  if (!isValidStampCopy(parts.datetime)) {
+  if (!isValidStamp(parts.datetime)) {
     throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
   const user = sanitizeUser(parts.user).toLowerCase();
@@ -98,7 +86,7 @@ export function buildRequirementId(parts: RequirementIdParts): string {
  *  严格闭集校验而非消毒:需求号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。 */
 export function requirementDir(slug: string, requirement: string): string {
   if (!isRequirementId(requirement)) {
-    throw new RangeError(`illegal requirement id "${requirement}" (expect USER-TYPE-YYYYMMDD-HHMMSS)`);
+    throw new RangeError(`illegal requirement id "${requirement}" (expect USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`);
   }
   return `${projectDir(slug)}/${requirement}`;
 }

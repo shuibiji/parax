@@ -1,11 +1,13 @@
-// gen-plan-sections.ts — Step 6 冻结设计文档结构(正常无头 + 12 节,全段必在)。
+/**
+ * @fileoverview Step 6 冻结设计文档结构(正常无头 + 12 节,全段必在)。
+ */
 
 export function genDocSections(): string {
   return `## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
-again. It carries NO frontmatter normally — type lives in the folder name,
-type lives in the folder name. The ONLY exception: when this doc
+again. It carries NO frontmatter normally — type lives in the folder name.
+The ONLY exception: when this doc
 replaces an older requirement, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare \`supersedes:\` line outside the fences):
 

@@ -1,65 +1,53 @@
-// sf-codex-detect.ts — 检测 git diff + plan 文件, 建议 codex 模式。
-// 用法: bun auto-detect.ts [root]
-// stdout: JSON {diff_exists, plan_exists, plan_file, suggested_mode}
-// suggested_mode ∈ {"review", "consult", "ask"}:与真实模式对齐(review/challenge/consult);
-//   "ask" 表示无建议、让用户选。challenge 不自动建议(对抗是用户主动选择,无法从仓库状态推断)。
-
+/**
+ * @fileoverview 检测当前仓库有没有"待处理的改动",给光秃秃 /codex 建议模式。
+ * 用法: bun sf-codex-detect.ts
+ * stdout: JSON {diff_exists, suggested_mode}
+ *   suggested_mode ∈ {"review","ask"}:有改动 → review(也可 challenge);没有 → ask(开放 consult)。
+ * 只用通用 git,不碰任何流水线产物 —— codex 是独立 skill。
+ * challenge 永不自动建议(对抗是用户主动选择,无法从仓库状态推断)。
+ */
 import { execSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { homedir } from "node:os";
 
 export interface AutoDetectResult {
   diff_exists: boolean;
-  plan_exists: boolean;
-  plan_file: string | null;
-  suggested_mode: "review" | "consult" | "ask";
+  suggested_mode: "review" | "ask";
 }
 
-/** 解析 slug(轻量版,跟 sf-slug.ts 保持一致)。 */
-function resolveSlug(root: string): string {
+/** 跑一条 git,失败 / 无 git / 非仓库 → 空串(全程不抛)。 */
+function git(cmd: string): string {
   try {
-    const url = execSync("git remote get-url origin", { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    const m = url.match(/[:/]([^/]+)\/([^/]+?)(?:\.git)?$/);
-    if (m) {return `${m[1]}-${m[2]}`;}
-  } catch { /* no remote */ }
-  return root.split("/").pop() ?? "unknown";
+    return execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
 }
 
-/** 核心逻辑:diffFn/planFn 可注入供测试。 */
-export function autoDetectAction(
-  diffFn: () => string = () => {
-    try {
-      return execSync("git diff --stat", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch { return ""; }
-  },
-  planFn: () => string | null = () => {
-    const slug = resolveSlug(process.cwd());
-    const dir = join(homedir(), ".strictest-father", "projects", slug);
-    if (!existsSync(dir)) {return null;}
-    const files = readdirSync(dir)
-      .filter((f) => f.endsWith("-design-") || f.includes("-design-"))
-      .filter((f) => !f.includes("review-restore"))
-      .sort()
-      .reverse();
-    return files[0] ?? null;
-  },
-): AutoDetectResult {
-  let diff_output = "";
-  try { diff_output = diffFn(); } catch { /* diff failed → no diff */ }
-  const diff_exists = diff_output.trim().length > 0;
+/** base 分支名:origin 默认分支 → main → master → 兜底 main。 */
+function resolveBase(): string {
+  const ref = git("git symbolic-ref refs/remotes/origin/HEAD"); // refs/remotes/origin/<name>
+  const m = ref.match(/([^/]+)$/);
+  if (m) { return m[1]!; }
+  for (const b of ["main", "master"]) {
+    if (git(`git rev-parse --verify ${b}`)) { return b; }
+  }
+  return "main";
+}
 
-  let plan_file: string | null = null;
-  try { plan_file = planFn(); } catch { /* plan lookup failed */ }
-  const plan_exists = plan_file !== null && plan_file.trim().length > 0;
+/**
+ * 默认 diff 探测:对着 base 两点比(覆盖 已提交 + 已暂存 + 未暂存),origin/<base> 优先、退本地 <base>。
+ * 两点 `git diff <base>` = base 提交 vs 当前工作树,一条命令同时覆盖三种状态(未跟踪文件不算待审)。
+ */
+function defaultDiff(): string {
+  const base = resolveBase();
+  return git(`git diff origin/${base} --stat`) || git(`git diff ${base} --stat`);
+}
 
-  // 对齐真实模式:有 diff → review;无 diff 有 plan → consult(开放讨论 plan);都没有 → ask。
-  let suggested_mode: AutoDetectResult["suggested_mode"];
-  if (diff_exists) { suggested_mode = "review"; }
-  else if (plan_exists) { suggested_mode = "consult"; }
-  else { suggested_mode = "ask"; }
-
-  return { diff_exists, plan_exists, plan_file, suggested_mode };
+/** 核心逻辑:diffFn 可注入供测试。有活 → review,没活 → ask。 */
+export function autoDetectAction(diffFn: () => string = defaultDiff): AutoDetectResult {
+  let out = "";
+  try { out = diffFn(); } catch { /* git 不可用 → 当无改动 */ }
+  const diff_exists = out.trim().length > 0;
+  return { diff_exists, suggested_mode: diff_exists ? "review" : "ask" };
 }
 
 function main(): void {

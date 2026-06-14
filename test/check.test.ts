@@ -1,7 +1,9 @@
-// check.test.ts — scripts/repo-check.ts 的纯逻辑测试(死命令判定 + 状态闭环)。
-// 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的部分。
+/**
+ * @fileoverview scripts/repo-check.ts 的纯逻辑测试(死命令 / 流程符合性 / 接线 / 注释三禁)。
+ * 编排部分(spawn bun test/tsc/build)是 I/O,不在此单测;这里只测可纯化的部分。
+ */
 import { describe, expect, test } from "bun:test";
-import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, preambleWiringGaps, commentBanHits, adapterSectionGaps } from "../scripts/repo-check.ts";
+import { deadCommands, missingRequiredCalls, SKILL_REQUIRED_CALLS, preambleWiringGaps, commentBanHits, adapterSectionGaps, docFileRefOffenders } from "../scripts/repo-check.ts";
 
 describe("preambleWiringGaps (tier ⟺ token 接线)", () => {
   test("声明 tier + 恰一个 token → 无违规", () => {
@@ -87,6 +89,18 @@ describe("commentBanHits(注释三禁扫描)", () => {
   test("块注释行(* 开头)命中 → 报", () => {
     expect(commentBanHits(" * Phase 3 的遗留").length).toBe(1);
   });
+  test("规格编号 I数字 / SC-N / CN-N / S步骤 在注释里 → 报", () => {
+    expect(commentBanHits("// I" + "13 的实现阶段").length).toBe(1);
+    expect(commentBanHits("// 见 SC" + "-6 对账").length).toBe(1);
+    expect(commentBanHits("// 约束 CN" + "-3").length).toBe(1);
+    expect(commentBanHits("// 步骤 S" + "3.3 的断言").length).toBe(1);
+  });
+  test("裸 P档号在注释里 → 报", () => {
+    expect(commentBanHits("// 优先 P" + "1 先做").length).toBe(1);
+  });
+  test("codex 的 [P1] 标记不算规格号 → 不报", () => {
+    expect(commentBanHits("// codex 的 [P1] 优先级标记")).toEqual([]);
+  });
   test("纯代码行不报;无禁词注释不报", () => {
     expect(commentBanHits("const customBuilt = 1;\n// 正常注释")).toEqual([]);
   });
@@ -96,5 +110,28 @@ describe("adapterSectionGaps(名册缺 skill 分支)", () => {
   test("名册里的 skill 在清单里找不到 → 显式上报,不静默跳过", () => {
     const gaps = adapterSectionGaps([{ skill: "codex", content: "sf-type: adapter\n" }]);
     expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes("<skill not found>"))).toBe(true);
+  });
+});
+
+describe("docFileRefOffenders(文档幽灵文件引用)", () => {
+  const exists = (p: string): boolean => p === "bin/sf-codex-run.ts" || p === "lib/codex.ts";
+  test("引用真实文件 → 无违规", () => {
+    const docs = [{ skill: "codex", content: "see bin/sf-codex-run.ts and lib/codex.ts" }];
+    expect(docFileRefOffenders(docs, exists)).toEqual([]);
+  });
+  test("引用不存在的文件 → 报该 skill + 缺失路径", () => {
+    const docs = [{ skill: "codex", content: "uses lib/codex-probe.ts and bin/sf-codex-check.ts" }];
+    const gaps = docFileRefOffenders(docs, exists);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]!.missing).toContain("lib/codex-probe.ts");
+    expect(gaps[0]!.missing).toContain("bin/sf-codex-check.ts");
+  });
+  test("花括号展开(sf-x-{a,b}.ts)是简写,跳过不查", () => {
+    const docs = [{ skill: "codex", content: "bin/sf-codex-{probe,parse,detect}.ts" }];
+    expect(docFileRefOffenders(docs, exists)).toEqual([]);
+  });
+  test("带 STALE 标记的 skill 暂免检查(即便引用幽灵文件)", () => {
+    const docs = [{ skill: "implement", content: "<!-- STALE: rewrite pending -->\nbin/sf-tasks.ts" }];
+    expect(docFileRefOffenders(docs, exists)).toEqual([]);
   });
 });

@@ -1,7 +1,9 @@
-// index.ts — RESOLVERS 注册表:{{占位符名}} → 生成函数。
-// 注入引擎(build-skills)用正则扫模板自发现占位符,按本表解析;表里没有的名字 = 构建报错。
-// 每个 resolver 收构建上下文,返回替换文本。今天没有 resolver 需要逐 skill 门控
-// (同类守卫住在 repo-check 的名册门禁里),真有消费方那天再加门控形态。
+/**
+ * @fileoverview RESOLVERS 注册表:{{占位符名}} → 生成函数。
+ * 注入引擎(build-skills)用正则扫模板自发现占位符,按本表解析;表里没有的名字 = 构建报错。
+ * 每个 resolver 收构建上下文,返回替换文本。今天没有 resolver 需要逐 skill 门控
+ * (同类守卫住在 repo-check 的名册门禁里),真有消费方那天再加门控形态。
+ */
 
 import { genPreamble } from "./gen-preamble.ts";
 import { genAskUserFormat } from "./gen-ask-user-format.ts";
@@ -40,7 +42,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   PRIOR_LEARNINGS: () =>
     "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
   OUTSIDE_VOICE: () =>
-    "_Outside voice (optional)_: dual-voice challenge — a Claude subagent (Agent tool) AND codex via the unified adapter `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-codex-run.ts <mode>` (prompt on stdin; returns JSON {status, agent_text, has_p1, ...} — present agent_text verbatim, never invoke the codex CLI directly). You merge their judgments per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / status≠ok=single voice, do not halt). Each runs once; never auto-applied.",
+    "_Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agent tool) AND get codex's read by **invoking the codex skill** (Skill tool: skill=codex, mode review|challenge|consult, with the relevant prompt). Do NOT call codex's bin/lib scripts directly — the codex skill owns them and handles probe/degrade/verbatim presentation. Codex returns its single read; YOU merge it with the subagent per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / codex unavailable=single voice, do not halt). Each runs once; never auto-applied.",
   CAPTURE_LEARNINGS: () =>
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 

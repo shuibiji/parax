@@ -1,6 +1,8 @@
-// gen-preamble-project-env.ts — preamble 段:目标项目环境发现(TIER3 重型工序+)。
-// 构建期静态文本不可能预知目标项目的技术栈,所以这里只放发现规则:
-// 验证命令一律从目标项目自己的构建配置里读出来,绝不凭习惯假设。
+/**
+ * @fileoverview preamble 段:目标项目环境发现(TIER3 重型工序+)。
+ * 构建期静态文本不可能预知目标项目的技术栈,所以这里只放发现规则:
+ * 验证命令一律从目标项目自己的构建配置里读出来,绝不凭习惯假设。
+ */
 export function genPreambleProjectEnv(_tier: number): string {
   return `## Project Environment Discovery
 

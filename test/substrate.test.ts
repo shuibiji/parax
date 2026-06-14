@@ -1,4 +1,6 @@
-// I1 substrate 测试:store(fs + jsonl 兜底 + ~ 展开 + 段覆写)/ slug / config。
+/**
+ * @fileoverview substrate 测试:store(fs + jsonl 兜底 + ~ 展开)/ slug。
+ */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
@@ -19,8 +21,8 @@ describe("store.expandTilde", () => {
   test("absolute path unchanged", () => expect(expandTilde("/tmp/x")).toBe("/tmp/x"));
 });
 
-describe("store.readJsonl (F1 + 坏行)", () => {
-  test("S10.1 missing file → []", () => expect(readJsonl(join(dir, "nope.jsonl"))).toEqual([]));
+describe("store.readJsonl (缺文件 + 坏行)", () => {
+  test("missing file → []", () => expect(readJsonl(join(dir, "nope.jsonl"))).toEqual([]));
   test("empty file → []", () => {
     const p = join(dir, "e.jsonl");
     writeFileSync(p, "");

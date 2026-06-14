@@ -1,9 +1,11 @@
-// sf-requirement-init.ts — 生成需求号并创建需求夹(plan Step 6 的落盘起点)。
-// 用法:bun sf-requirement-init.ts <slug> <feature|refactor|fix> <branch> [user] [datetime]
-//   user 缺省取环境 USER;datetime 缺省取当前时刻(YYYYMMDD-HHMMSS)。
-// 行为:在 projects/{slug}/ 下建需求夹(非递归 mkdir——同秒撞名绝不静默合并进旧夹,
-//   缺省时间时秒级递增重试,显式给了时间则直接报错)。
-// 消费方契约:stdout = 需求号(exit 0);参数非法/撞名不可解 → exit 1。
+/**
+ * @fileoverview 生成需求号并创建需求夹(plan Step 6 的落盘起点)。
+ * 用法:bun sf-requirement-init.ts <slug> <feature|refactor|fix> <branch> [user] [datetime]
+ *   user 缺省取环境 USER;datetime 缺省取当前时刻(YYYYMMDD-HHMMSS)。
+ * 行为:在 projects/{slug}/ 下建需求夹(非递归 mkdir——同秒撞名绝不静默合并进旧夹,
+ *   缺省时间时秒级递增重试,显式给了时间则直接报错)。
+ * 消费方契约:stdout = 需求号(exit 0);参数非法/撞名不可解 → exit 1。
+ */
 import { mkdirSync } from "node:fs";
 import { buildRequirementId, requirementDir, type RequirementType } from "../lib/requirement.ts";
 import { projectDir } from "../lib/paths.ts";
