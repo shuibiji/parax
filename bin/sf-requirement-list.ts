@@ -1,7 +1,9 @@
-// sf-requirements-list.ts — 列某项目下所有需求夹的元数据,吐 JSON。
-// 用法:bun sf-requirements-list.ts <slug>
-// 替代 plan-review/eng-review/autoplan Step 0 的手动 ls + read。
-// 退出码:0 = 正常(含空数组);1 = 项目目录不存在。
+/**
+ * @fileoverview 列某项目下所有需求夹的元数据,吐 JSON。
+ * 用法:bun sf-requirement-list.ts <slug>
+ * 替代 plan-review/eng-review/autoplan Step 0 的手动 ls + read。
+ * 退出码:0 = 正常(含空数组);1 = 项目目录不存在。
+ */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { projectDir } from "../lib/paths.ts";
 import { expandTilde } from "../lib/store.ts";
@@ -34,7 +36,7 @@ function main(): void {
   const slug = process.argv[2] ?? "";
   const proj = expandTilde(projectDir(slug));
   if (!existsSync(proj)) {
-    process.stderr.write(`sf-requirements-list: project dir not found: "${proj}"\n`);
+    process.stderr.write(`sf-requirement-list: project dir not found: "${proj}"\n`);
     process.exit(1);
   }
 
