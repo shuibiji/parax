@@ -5,7 +5,8 @@
  *   init <slug> <type> <branch> [user] [datetime]     → 建需求夹 + 发号,stdout=需求号。非法/撞名 → exit 1
  *   list <slug>                                       → 列该项目所有需求夹的元数据 JSON。项目不存在 → exit 1
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
- * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
+ *   classify <docPath>                                → 判这份需求的性质,JSON {code,codeHits,writingHits}。读不了→2
+ * review 们也调 `validate`/`list`/`classify`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import {
@@ -322,6 +323,41 @@ function createRequirement(
   return { error: `requirement dir collision not resolvable: ${requirement}` };
 }
 
+// ── classify:判需求性质(读 plan.md;驱动后续派哪些 review / 要不要用例等分支)────────
+// 今天只判"代码 / 非代码";以后扩展(如 ui/ux)只往输出加标签,文件名/命令名不变。
+const CODE_KW = [
+  "ts", "tsx", "js", "jsx", "html", "css", "vue", "react", "java", "python", "go", "golang",
+  "ruby", "rust", "spring", "fastapi", "django", "express", "nestjs", "bash", "sh", "shell",
+  "script", "dockerfile", "function", "class", "method", "module", "import", "export",
+];
+const WRITING_KW = [
+  "readme", "blog post", "article", "marketing copy", "documentation", "tutorial",
+  "guide", "changelog", "release notes", "abstract", "methodology", "citation",
+];
+
+/**
+ * 判断一份需求文本是不是代码型工作。code 默认 true,仅当"写作关键词 ≥2 且 code 关键词 =0"才翻 false。
+ * @returns code 结论 + 两类关键词命中数(命中数供 LLM 在模糊时自行裁断)
+ */
+export function detectCode(text: string): { code: boolean; codeHits: number; writingHits: number } {
+  const codeHits = countMatches(text, CODE_KW);
+  const writingHits = countMatches(text, WRITING_KW);
+  return { code: !(writingHits >= 2 && codeHits === 0), codeHits, writingHits };
+}
+
+/** 词边界、大小写不敏感地数命中的关键词种数。 */
+function countMatches(text: string, kws: string[]): number {
+  const lower = text.toLowerCase();
+  let n = 0;
+  for (const kw of kws) {
+    const re = new RegExp(`(?<![a-z0-9])${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i");
+    if (re.test(lower)) {
+      n++;
+    }
+  }
+  return n;
+}
+
 // ── 分发 ────────────────────────────────────────────────────────────────
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
@@ -372,8 +408,14 @@ function dispatch(cmd: string): number {
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
     }
+    case "classify": {
+      // readFileOrExit 读不了直接 exit 2(不返回)
+      const doc = readFileOrExit(process.argv[3] ?? "", "plan classify");
+      process.stdout.write(JSON.stringify(detectCode(doc)));
+      return 0;
+    }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|list|validate)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|list|validate|classify)\n`);
       return 1;
     }
   }

@@ -60,10 +60,10 @@ This is a requirement-level gate: the autoplan verdict must be in.
    - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
 2. **Review findings**(script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/autoplan.ts status <reqDir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`.
    It prints JSON:
    ```json
-   {"reviewed":true,"primarySource":"autoplan.md","autoplan":{"exists":true,"verdict":"PASS"}, …}
+   {"reviewed":true,"primarySource":"autoplan.md","reviews":{"autoplan.md":{"exists":true,"verdict":"PASS"},"plan-review.md":{"exists":true,"verdict":"PASS"}}}
    ```
    - `reviewed=true` → read the `primarySource` file. Use its findings:
      - `autoplan.md` → Concerns + Cross-Model + NOT in scope + What already exists

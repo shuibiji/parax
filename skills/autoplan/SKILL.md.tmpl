@@ -64,7 +64,7 @@ summary with a Review Report table into autoplan.md.
 ## Step 1 — Track routing (script decisions, not LLM guesses)
 
 1. **Code or not?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/autoplan.ts code-detect plan.md` → `{code: true|false}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify plan.md` → `{code: true|false}`
    - `code=true` → dispatch plan-review AND eng-review.
    - `code=false` → dispatch plan-review only.
 
@@ -117,7 +117,7 @@ You now have up to two verdict files (plan-review.md, eng-review.md).
 
 ### 3.1 Get verdicts (script — no guessing)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/autoplan.ts status <reqDir>` → JSON.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → JSON.
 It already has every review's Verdict and existence. Use this as the baseline.
 
 Then read the FINDINGS sections of each review file (not the whole file) to:
