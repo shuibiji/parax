@@ -21,3 +21,8 @@ export function projectDir(slug: string): string {
 export function learningsPath(slug: string): string {
   return `${projectDir(slug)}/learnings.jsonl`;
 }
+
+/** 全局用户偏好(一份,所有项目通用)。 */
+export function configPath(): string {
+  return `${DATA_ROOT}/config.json`;
+}

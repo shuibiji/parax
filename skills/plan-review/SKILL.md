@@ -319,20 +319,24 @@ line — no trailing content.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
-Read the track once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md>`
-→ `{code: true|false}`. Present the matching options via AskUserQuestion, then STOP
-and let the user pick. Do NOT run the next skill yourself.
+Before presenting, read the output preference:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+(terse = trim the prose to the bare options).
+
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+→ `{type: software|document|mixed, ...}`. Present the matching options via
+AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 This applies only when the user ran this review STANDALONE. When /autoplan dispatched
 you, it owns the hand-off — just write your verdict file and return.
 
 Standalone, by latest Verdict:
-- **FAIL** (either track) → 1) Back to /plan (supersede — a new requirement that
+- **FAIL** (any type) → 1) Back to /plan (supersede — a new requirement that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
-- **PASS / PASS_WITH_CONCERNS, code** → 1) /autoplan — complete + summarize reviews
-  (recommended) · 2) /eng-review — add the technical review if not run · 3) /scenarios —
-  write the spec · 4) Re-review if still unsure.
-- **PASS / PASS_WITH_CONCERNS, non-code** → 1) /implement — produce the deliverable
+- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
+  reviews (recommended) · 2) /eng-review — add the technical review if not run ·
+  3) /scenarios — write the spec · 4) Re-review if still unsure.
+- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

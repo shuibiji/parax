@@ -62,12 +62,12 @@ Re-reviews add new timestamped files, never overwrite — consumers read the lat
 
 ---
 
-## Step 1 — Track routing (script decisions, not LLM guesses)
+## Step 1 — Project routing (script decisions, not LLM guesses)
 
-1. **Code or not?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify plan.md` → `{code: true|false}`
-   - `code=true` → dispatch plan-review AND eng-review.
-   - `code=false` → dispatch plan-review only.
+1. **Project type?**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, subtype, evidence}`
+   - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
+   - `type=document` → dispatch plan-review only (no code to engineer-review).
 
 2. **Dual-voice.**
    Each reviewer gets a second read by invoking the **codex skill** (it probes and
@@ -91,7 +91,7 @@ depend on each other.
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
-- Agent (only if code=true): "You are /eng-review. Run the eight-dimension
+- Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
   **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
   requirement folder with the Verdict line, Findings table, NOT in scope, What
@@ -181,7 +181,7 @@ Before presenting the final gate, verify every item. Missing items → go
 back and produce them. Max 2 retries.
 
 - [ ] the plan-review file written and readable
-- [ ] the eng-review file written and readable (or code=false, skipped with note)
+- [ ] the eng-review file written and readable (or type=document, skipped with note)
 - [ ] Premise gate counts are recorded
 - [ ] Review Report table has one row per review
 - [ ] Cross-Model section present (or "none" with reason)

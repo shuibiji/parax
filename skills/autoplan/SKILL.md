@@ -169,12 +169,12 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ---
 
-## Step 1 — Track routing (script decisions, not LLM guesses)
+## Step 1 — Project routing (script decisions, not LLM guesses)
 
-1. **Code or not?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify plan.md` → `{code: true|false}`
-   - `code=true` → dispatch plan-review AND eng-review.
-   - `code=false` → dispatch plan-review only.
+1. **Project type?**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, subtype, evidence}`
+   - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
+   - `type=document` → dispatch plan-review only (no code to engineer-review).
 
 2. **Dual-voice.**
    Each reviewer gets a second read by invoking the **codex skill** (it probes and
@@ -198,7 +198,7 @@ depend on each other.
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
-- Agent (only if code=true): "You are /eng-review. Run the eight-dimension
+- Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
   **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
   requirement folder with the Verdict line, Findings table, NOT in scope, What
@@ -288,7 +288,7 @@ Before presenting the final gate, verify every item. Missing items → go
 back and produce them. Max 2 retries.
 
 - [ ] the plan-review file written and readable
-- [ ] the eng-review file written and readable (or code=false, skipped with note)
+- [ ] the eng-review file written and readable (or type=document, skipped with note)
 - [ ] Premise gate counts are recorded
 - [ ] Review Report table has one row per review
 - [ ] Cross-Model section present (or "none" with reason)
@@ -318,17 +318,21 @@ Options:
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
-Read the track once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md>`
-→ `{code: true|false}`. Present the matching options via AskUserQuestion, then STOP
-and let the user pick. Do NOT run the next skill yourself.
+Before presenting, read the output preference:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+(terse = trim the prose to the bare options).
+
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+→ `{type: software|document|mixed, ...}`. Present the matching options via
+AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 By the summary Verdict:
-- **FAIL** (either track) → Back to /plan (supersede — a fresh requirement replaces this
+- **FAIL** (any type) → Back to /plan (supersede — a fresh requirement replaces this
   one; the frozen plan.md is never edited).
-- **PASS / PASS_WITH_CONCERNS, code** → 1) /scenarios — write the behavior spec
-  (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
+- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /scenarios — write the behavior
+  spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
   (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
-- **PASS / PASS_WITH_CONCERNS, non-code** → 1) /implement — produce the deliverable,
+- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable,
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

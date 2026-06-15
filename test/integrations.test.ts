@@ -1,20 +1,9 @@
 /**
- * @fileoverview code 检测 + 安全 hook(freeze/careful)测试。
- * (外部声音 codex 走纯 prose,无 TS 包装层。)
+ * @fileoverview 安全 hook(freeze/careful)测试。
+ * (项目类型判定见 project-type.test.ts;外部声音 codex 走纯 prose,无 TS 包装层。)
  */
 import { describe, expect, test } from "bun:test";
-import { detectCode } from "../bin/plan.ts";
 import { checkFreeze, checkCareful } from "../lib/hooks.ts";
-
-// ── detection ────────────────────────────────────────────────────────
-describe("detection", () => {
-  test("code-bearing text → code=true", () => {
-    expect(detectCode("implement a TypeScript function with import/export").code).toBe(true);
-  });
-  test("pure writing (≥2 writing kw, 0 code kw) → code=false", () => {
-    expect(detectCode("Write a blog post and a tutorial guide for the changelog").code).toBe(false);
-  });
-});
 
 // ── safety: freeze ───────────────────────────────────────────────────
 describe("freeze", () => {

@@ -90,19 +90,25 @@ describe("plan questions (按需加载)", () => {
   });
 });
 
-describe("plan classify", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-cd-"));
-  const codeDoc = join(dir, "code.md");
-  const writeDoc = join(dir, "write.md");
-  writeFileSync(codeDoc, "Build a TypeScript function and API endpoint with tests.\n");
-  writeFileSync(writeDoc, "Write the blog post copy and documentation prose for readers.\n");
-  test("code-bearing doc → code:true", async () => {
-    const { code, out } = await run("plan.ts", ["classify", codeDoc]);
+describe("plan classify (扫项目目录)", () => {
+  test("有源码的目录 → software", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sf-cls-sw-"));
+    writeFileSync(join(dir, "package.json"), "{}");
+    writeFileSync(join(dir, "a.ts"), "export const x = 1;");
+    const { code, out } = await run("plan.ts", ["classify", dir]);
     expect(code).toBe(0);
-    expect(JSON.parse(out).code).toBe(true);
+    expect(JSON.parse(out).type).toBe("software");
+    rmSync(dir, { recursive: true, force: true });
   });
-  test("missing file → exit 2 (distinct from gate FAIL=1)", async () => {
-    expect((await run("plan.ts", ["classify", "/no/such/path.md"])).code).toBe(2);
+  test("纯文档目录 → document + markdown", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sf-cls-doc-"));
+    writeFileSync(join(dir, "a.md"), "# x");
+    writeFileSync(join(dir, "b.md"), "# y");
+    const { out } = await run("plan.ts", ["classify", dir]);
+    const r = JSON.parse(out);
+    expect(r.type).toBe("document");
+    expect(r.subtype).toBe("markdown");
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

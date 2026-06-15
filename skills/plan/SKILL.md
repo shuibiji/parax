@@ -662,14 +662,18 @@ plan.md is frozen.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
-Read the track once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md>`
-→ `{code: true|false}`. Present the matching options via AskUserQuestion, then STOP
-and let the user pick. Do NOT run the next skill yourself.
+Before presenting, read the output preference:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+(terse = trim the prose to the bare options).
+
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+→ `{type: software|document|mixed, ...}`. Present the matching options via
+AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 plan.md is frozen. Offer:
-- **code**: 1) /autoplan — one-shot, runs every review (recommended) ·
+- **software / mixed**: 1) /autoplan — one-shot, runs every review (recommended) ·
   2) /plan-review — just the foundational review · 3) Not now — leave it; review later.
-- **non-code**: 1) /plan-review — foundational review (recommended) · 2) Not now.
+- **document**: 1) /plan-review — foundational review (recommended) · 2) Not now.
 
 "Not now" is a plain suggestion — nothing is recorded; the frozen plan.md just waits.
 

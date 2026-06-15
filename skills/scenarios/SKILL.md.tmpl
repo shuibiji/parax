@@ -39,11 +39,11 @@ as the acceptance standard for this requirement.
 1. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-2. **Code-only check.** Scenarios are written for CODE requirements only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md path>` → `{code: true|false}`
-   - `code=false` → STOP. "Non-code requirement — scenarios are skipped; acceptance is
+2. **Software-only check.** Scenarios are written for software projects only.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, ...}`
+   - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
-   - `code=true` → proceed.
+   - `type=software` (or `mixed`) → proceed.
 
 ## Step 1 — Gate
 
