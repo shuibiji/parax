@@ -26,7 +26,7 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   "scenarios": ["sf-phase-gate", "sf-scenarios-validate", "sf-autoplan-status", "sf-coverage-check"],
   implement: ["sf-phase-gate"],
   review: ["sf-phase-gate"],
-  learn: ["bin/sf-learnings-search.ts"],
+  learn: ["bin/learnings.ts"],
 };
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。
@@ -246,9 +246,9 @@ function main(): void {
     note: dirty ? "skills/ changed after rebuild — was stale; review & commit" : undefined,
   });
 
-  // ⑤ 死命令:每个 bin/sf-*.ts 是否被某个 skill 真实调用。
+  // ⑤ 死命令:每个 bin/*.ts 是否被某个 skill 真实调用(不限 sf- 前缀)。
   const binNames = readdirSync(join(ROOT, "bin"))
-    .filter((f) => f.startsWith("sf-") && f.endsWith(".ts"))
+    .filter((f) => f.endsWith(".ts"))
     .map((f) => f.replace(/\.ts$/, ""));
   const skillsDir = join(ROOT, "skills");
   const skillContents = readdirSync(skillsDir, { withFileTypes: true })

@@ -140,7 +140,7 @@ deliverable and note which design requirement each section satisfies (LLM-judged
 not script-verified). Progress needs no notes file: the ledger stamp + the
 tagged commit ARE the progress record.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Step 1 — Pick the group, open the branch
 
@@ -191,4 +191,4 @@ After all rows of the group are done → the merge gate:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-merge-gate.ts <slug> <req> <group>`
 (① group all done ② diff ⊆ files union ③ Full-Verify green) → merge the branch.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -107,7 +107,7 @@ following gstack's report format. Every finding must cite a specific sentence
 from the plan doc. The file is the authority; autoplan reads it to build the
 summary table.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -133,7 +133,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 4. **Read the plan doc** in full. This is the only artifact under review.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> plan-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 
 ---
@@ -315,4 +315,4 @@ line — no trailing content.
 - Findings presented to user via AUQ → verdict assigned → plan-review.md written.
 - Dispatched: autoplan reads plan-review.md to build its summary.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

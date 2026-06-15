@@ -7,7 +7,7 @@ import { execSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoDetectAction } from "../bin/sf-codex-detect.ts";
+import { autoDetectAction } from "../bin/codex.ts";
 
 describe("autoDetectAction(注入 diffFn)", () => {
   test("diff 非空 → review", () => {
@@ -33,11 +33,11 @@ describe("autoDetectAction(注入 diffFn)", () => {
 });
 
 describe("真实仓集成(实跑默认 diff 探测)", () => {
-  const DETECT = join(import.meta.dir, "..", "bin", "sf-codex-detect.ts");
+  const CODEX = join(import.meta.dir, "..", "bin", "codex.ts");
 
   /** 在给定 cwd 跑探测器,返回解析后的结果。 */
   function runIn(cwd: string): { diff_exists: boolean; suggested_mode: string } {
-    const out = execSync(`bun ${DETECT}`, { cwd, encoding: "utf8" });
+    const out = execSync(`bun ${CODEX} detect`, { cwd, encoding: "utf8" });
     return JSON.parse(out);
   }
 

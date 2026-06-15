@@ -138,7 +138,7 @@ frozen and read-only. Each sub-review writes its own verdict file
 (plan-review.md / eng-review.md); autoplan reads them and composes the
 summary with a Review Report table into autoplan.md.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -164,7 +164,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 4. **Read the plan doc** in full.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> autoplan`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
 ---
 
@@ -317,4 +317,4 @@ Options:
 - FAIL → "Back to /plan. Use supersede to replace this design with a revised one."
 - User selected C (revise) or D (reject) → same as FAIL: back to /plan.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

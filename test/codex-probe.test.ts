@@ -1,5 +1,5 @@
 /**
- * @fileoverview bin/sf-codex-probe.ts 探活测试。
+ * @fileoverview codex 探活测试(lib/codex.ts 的 probe 核心)。
  */
 import { describe, expect, test } from "bun:test";
 import {

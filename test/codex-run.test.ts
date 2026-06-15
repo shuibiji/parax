@@ -3,7 +3,7 @@
  * 链路:probe → 不可用即降级(不 spawn)→ spawn codex → 分析 → 结构化结果。永不抛、永不阻塞。
  */
 import { describe, expect, test } from "bun:test";
-import { runCodexOutsideVoice } from "../bin/sf-codex-run.ts";
+import { runCodexOutsideVoice } from "../bin/codex.ts";
 import { CHECK_RESULT } from "../lib/codex.ts";
 
 const okProbe = () => ({ available: true, exitCode: CHECK_RESULT.AVAILABLE });

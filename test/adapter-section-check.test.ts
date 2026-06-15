@@ -18,7 +18,7 @@ describe("rawCodexExecOffenders", () => {
       .toEqual(["skills/plan/SKILL.md.tmpl"]);
   });
   test("run.ts 自身允许 codex exec", () => {
-    expect(rawCodexExecOffenders([{ path: "bin/sf-codex-run.ts", content: "Bun.spawnSync([\"codex\",\"exec\"])" }]))
+    expect(rawCodexExecOffenders([{ path: "bin/codex-run.ts", content: "Bun.spawnSync([\"codex\",\"exec\"])" }]))
       .toEqual([]);
   });
   test("不含 codex exec 的模板 → 干净", () => {

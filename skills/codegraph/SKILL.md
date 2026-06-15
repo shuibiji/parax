@@ -281,4 +281,4 @@ After presenting output, add one limitation note (from codegraph's own docs):
 Dynamic dispatch, reflection, and DI may miss edges. Cross-verify critical
 call relationships with Read/grep."
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

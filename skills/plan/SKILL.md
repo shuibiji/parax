@@ -255,7 +255,7 @@ problem with it?
 
 No assumptions, no conclusions before asking. One question at a time.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — never a half-formed plan.md on disk
 
@@ -284,7 +284,7 @@ empty folder — zero traces. `plan.md` never exists in a broken state.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -663,4 +663,4 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 _Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agent tool) AND get codex's read by **invoking the codex skill** (Skill tool: skill=codex, mode review|challenge|consult, with the relevant prompt). Do NOT call codex's bin/lib scripts directly — the codex skill owns them and handles probe/degrade/verbatim presentation. Codex returns its single read; YOU merge it with the subagent per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / codex unavailable=single voice, do not halt). Each runs once; never auto-applied.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

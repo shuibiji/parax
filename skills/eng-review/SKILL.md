@@ -137,7 +137,7 @@ sentence from the plan doc AND, where code facts are involved, a specific
 file:line from the codebase. The file is the authority; autoplan reads it to
 build the summary table.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -171,7 +171,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-l
 5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-search.ts search <slug> eng-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> eng-review`
 
 ---
 
@@ -380,4 +380,4 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 - Findings presented to user via AUQ → verdict assigned → eng-review.md written.
 - Dispatched: autoplan reads eng-review.md to build its summary.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-learnings-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
