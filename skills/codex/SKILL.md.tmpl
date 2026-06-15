@@ -128,6 +128,9 @@ Degrade paths:
   - empty / malformed output → parse-output flags it; attach captured stderr
 
 ## Step 0 — Probe (scripted, not LLM-guess)
+**Self-check first.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/`
+directory. If not → stop. "Plugin not installed." (The probe below depends on it.)
+
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe`. This is the single
 scripted authority for codex availability — it checks CLI presence, multi-signal
 auth (CODEX_API_KEY / OPENAI_API_KEY / ~/.codex/auth.json), and version.
