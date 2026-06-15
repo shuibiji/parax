@@ -3,7 +3,7 @@ name: eng-review
 description: |
   Technical sub-review of a code-bearing design: architecture, existing-code
   reuse, failure modes, verification, performance, security. Runs only when
-  sf-code-detect returns code=true. Writes eng-review.md to the requirement
+  the code signal is true (autoplan code-detect). Writes eng-review.md to the requirement
   folder — its own verdict file that autoplan reads to build the summary report.
   Use when asked to "tech review the plan", "review architecture".
 allowed-tools:

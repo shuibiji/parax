@@ -90,19 +90,19 @@ describe("plan questions (按需加载)", () => {
   });
 });
 
-describe("bin/sf-code-detect", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sf-code-detect-"));
+describe("autoplan code-detect", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-cd-"));
   const codeDoc = join(dir, "code.md");
   const writeDoc = join(dir, "write.md");
   writeFileSync(codeDoc, "Build a TypeScript function and API endpoint with tests.\n");
   writeFileSync(writeDoc, "Write the blog post copy and documentation prose for readers.\n");
   test("code-bearing doc → code:true", async () => {
-    const { code, out } = await run("sf-code-detect.ts", [codeDoc]);
+    const { code, out } = await run("autoplan.ts", ["code-detect", codeDoc]);
     expect(code).toBe(0);
     expect(JSON.parse(out).code).toBe(true);
   });
   test("missing file → exit 2 (distinct from gate FAIL=1)", async () => {
-    expect((await run("sf-code-detect.ts", ["/no/such/path.md"])).code).toBe(2);
+    expect((await run("autoplan.ts", ["code-detect", "/no/such/path.md"])).code).toBe(2);
   });
 });
 
