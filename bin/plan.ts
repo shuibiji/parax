@@ -38,7 +38,7 @@ interface RequirementEntry {
   hasEngReview: boolean;
   hasAutoplan: boolean;
   hasScenarios: boolean;
-  reviewed: boolean;
+  hasReview: boolean;   // 派生:三种评审任一存在(= 评审过)
 }
 
 // ── questions:按 type 的拷问 + 维度(按需加载,省上下文)──────────────────────
@@ -275,7 +275,7 @@ function listRequirements(slug: string, query?: string): RequirementEntry[] | nu
       hasEngReview,
       hasAutoplan,
       hasScenarios: existsSync(`${reqDir}/scenarios.md`),
-      reviewed: hasAutoplan || hasPlanReview || hasEngReview,
+      hasReview: hasAutoplan || hasPlanReview || hasEngReview,
     });
   }
   entries.sort((a, b) => b.id.localeCompare(a.id));
