@@ -46,9 +46,11 @@ build the summary table.
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop.
 
-3. **Read the project rules.** Read CLAUDE.md.
+3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
+   eng-review is for software/mixed; `type=document` → there is no engineering to review,
+   stop and tell the user this requirement does not need an eng-review.
 
-4. **Probe /codegraph.**
+4. **Probe /codegraph** (software/mixed only).
    Call `/codegraph` (external adapter — it owns the availability probe).
    - Available → use codegraph callers/callees/impact/explore for architecture
      and existing-code dimensions.

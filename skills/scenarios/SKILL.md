@@ -114,10 +114,10 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-2. **Locate the requirement.** Requirements pile up (plan runs many times), so
+1. **Locate the requirement.** Requirements pile up (plan runs many times), so
 pin down which one this run is for. List only the requirements that have been reviewed (hasReview = true; an unreviewed one would just be blocked at the gate):
 - Dispatched (review called by /autoplan): the requirement id is handed to you — use it.
 - A requirement id was given → use it directly.
@@ -131,11 +131,18 @@ From the JSON, keep only entries where `hasReview` is true, then:
 - Multiple → list them (id · type · title · which artifacts exist) and ask the user
   via AskUserQuestion to pick (reply with number or id).
 
-3. **Software-only check.** Scenarios are written for software projects only.
+2. **Software-only check.** Scenarios are written for software projects only.
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, ...}`
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.
+
+3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+   — confirm plan.md exists and is structurally valid before building scenarios from it.
+   exit ≠ 0 → BLOCKED, point back to /plan.
+
+4. **Load prior learnings.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
 
 ## Step 1 — Gate
 

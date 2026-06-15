@@ -135,11 +135,17 @@ From the JSON, keep only entries where `hasPlan` is true, then:
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-3. **Read the project rules.** Read CLAUDE.md.
+3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
+   This gates the code-context step below and informs scope findings (is this already
+   built / half-built elsewhere?).
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 
-5. **Load prior learnings.**
+5. **Probe the codebase** (only if `type` is software/mixed; document → skip).
+   Call `/codegraph` to check whether the proposed work already exists or is
+   half-built — a key input to the Scope dimension. Unavailable → degrade to grep.
+
+6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 

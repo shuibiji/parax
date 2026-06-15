@@ -36,16 +36,23 @@ as the acceptance standard for this requirement.
 
 ## Step 0 — Pre-flight
 
-1. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-2. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_REQUIREMENT}}
 
-3. **Software-only check.** Scenarios are written for software projects only.
+2. **Software-only check.** Scenarios are written for software projects only.
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, ...}`
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.
+
+3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+   — confirm plan.md exists and is structurally valid before building scenarios from it.
+   exit ≠ 0 → BLOCKED, point back to /plan.
+
+4. **Load prior learnings.**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
 
 ## Step 1 — Gate
 

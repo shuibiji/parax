@@ -277,7 +277,8 @@ empty folder — zero traces. `plan.md` never exists in a broken state.
 
 2. **Gate check.** Skipped — plan creates the plan doc. There is nothing to validate yet.
 
-3. **Read the rules.** Read CLAUDE.md (project rules).
+3. **Project rules.** CLAUDE.md is auto-loaded by Claude Code at session start —
+   already in context, no manual read needed.
 
 4. **Read the input.** The user's stated ask lives in the conversation —
    Step 0 reads it but never consumes it, Step 1 picks it up verbatim.

@@ -167,11 +167,9 @@ From the JSON, keep only entries where `hasPlan` is true, then:
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-3. **Read the rules.** Read CLAUDE.md.
+3. **Read the plan doc** in full.
 
-4. **Read the plan doc** in full.
-
-5. **Load prior learnings.**
+4. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
 ---
