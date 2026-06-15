@@ -8,7 +8,7 @@ import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
-import { SECTION_SET } from "../bin/sf-plan-validate.ts";
+import { SECTION_SET } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/sf-phase-gate.ts";
 
 // ── buildRequirementId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──

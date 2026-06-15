@@ -45,13 +45,13 @@ describe("bin/sf-slug", () => {
   });
 });
 
-describe("bin/sf-requirement-init (需求号生成 + 建夹)", () => {
+describe("plan init (需求号生成 + 建夹)", () => {
   const home = mkdtempSync(join(tmpdir(), "sf-an-home-"));
   const SLUG = "an-proj";
   afterAll(() => rmSync(home, { recursive: true, force: true }));
   /** 带 HOME 覆盖跑生成器(落盘进临时目录,不碰真实数据)。 */
   async function runAn(args: string[]): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(["bun", pathTo("sf-requirement-init.ts"), ...args], {
+    const proc = Bun.spawn(["bun", pathTo("plan.ts"), "init", ...args], {
       stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
     });
     const out = await new Response(proc.stdout).text();
@@ -77,16 +77,16 @@ describe("bin/sf-requirement-init (需求号生成 + 建夹)", () => {
 });
 
 // ── 确定性评审命令 ───────────────────────────────────────────────────
-describe("bin/sf-plan-questions (按需加载)", () => {
+describe("plan questions (按需加载)", () => {
   test("合法 type → 打印该 type 的两问 + 维度表", async () => {
-    const { code, out } = await run("sf-plan-questions.ts", ["refactor"]);
+    const { code, out } = await run("plan.ts", ["questions", "refactor"]);
     expect(code).toBe(0);
     expect(out).toContain("Step 2 questions (refactor)");
     expect(out).toContain("R3");
     expect(out).not.toContain("F3"); // 只载当前 type,不混入别家维度
   });
   test("非法 type → exit 1", async () => {
-    expect((await run("sf-plan-questions.ts", ["bogus"])).code).toBe(1);
+    expect((await run("plan.ts", ["questions", "bogus"])).code).toBe(1);
   });
 });
 

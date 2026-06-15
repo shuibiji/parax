@@ -42,7 +42,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (draft-first, freeze on mv)
 
-- The requirement folder + id come from \`sf-requirement-init.ts <slug> <TYPE>\` (Step 6.1)
+- The requirement folder + id come from \`plan.ts init <slug> <TYPE>\` (Step 6.1)
 - Write the draft as \`.draft-plan.md\` INSIDE the requirement folder, validate
   the draft, and only \`mv\` it to \`plan.md\` on validation pass + explicit user
   approval — the mv IS the freeze moment; plan.md never exists half-formed

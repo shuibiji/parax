@@ -261,7 +261,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 Draft first, freeze on rename: write `.draft-plan.md` inside the requirement
 folder, validate it via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <draft> <slug>` (Step 6.2),
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <draft> <slug>` (Step 6.2),
 and only `mv` it to `plan.md` on (a) validation pass and (b) explicit user
 approval. The mv is the freeze moment. On abort, delete the draft and the
 empty folder — zero traces. `plan.md` never exists in a broken state.
@@ -449,7 +449,7 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 
 ### Load the questions for the detected type (on demand)
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-questions.ts <feature|refactor|fix>`
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions <feature|refactor|fix>`
 (type from Step 1.5). It prints this type's two Step 2 questions (with 🟢/🔴
 criteria and BAD/GOOD demonstrations) AND the Step 3.1 fixed-dimension table —
 content is loaded only for the one type in play, never all three. Ask the two
@@ -475,7 +475,7 @@ conversationally — no further splitting step exists.
 
 ### 3.1 Fixed Dimensions
 
-Cover every dimension in the table that `sf-plan-questions.ts` printed at Step 2
+Cover every dimension in the table that `plan.ts questions` printed at Step 2
 (F3/F4 for feature, F3/F4 for fix, R3/R4 for refactor — including the wedge
 follow-through where present). These are NOT questions to recite in order —
 they are gaps to fill conversationally.
@@ -614,7 +614,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (draft-first, freeze on mv)
 
-- The requirement folder + id come from `sf-requirement-init.ts <slug> <TYPE>` (Step 6.1)
+- The requirement folder + id come from `plan.ts init <slug> <TYPE>` (Step 6.1)
 - Write the draft as `.draft-plan.md` INSIDE the requirement folder, validate
   the draft, and only `mv` it to `plan.md` on validation pass + explicit user
   approval — the mv IS the freeze moment; plan.md never exists half-formed
@@ -622,7 +622,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-requirement-init.ts <slug> <feature|refactor|fix> <branch>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> <feature|refactor|fix> <branch>`
 (TYPE from Step 1.5; BRANCH comes from the user — pick a short kebab name for the git branch.
 The script prints `{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
@@ -639,7 +639,7 @@ supersedes: <old requirement id>
 ```
 
 Then validate (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-plan-validate.ts <draft> <slug>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <draft> <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
 - pass + user's explicit nod → `mv .draft-plan.md plan.md` ← the freeze
   moment; from now on nothing may write this file
