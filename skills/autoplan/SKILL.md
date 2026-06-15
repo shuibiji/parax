@@ -316,9 +316,19 @@ Options:
 
 ## Exit
 
-- PASS / PASS_WITH_CONCERNS → "Run /scenarios to write the behavior spec."
-  /scenarios entry gate parses the Verdict from autoplan.md.
-- FAIL → "Back to /plan. Use supersede to replace this design with a revised one."
-- User selected C (revise) or D (reject) → same as FAIL: back to /plan.
+## Next Steps (suggest + stop — never auto-invoke)
+
+Read the track once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md>`
+→ `{code: true|false}`. Present the matching options via AskUserQuestion, then STOP
+and let the user pick. Do NOT run the next skill yourself.
+
+By the summary Verdict:
+- **FAIL** (either track) → Back to /plan (supersede — a fresh requirement replaces this
+  one; the frozen plan.md is never edited).
+- **PASS / PASS_WITH_CONCERNS, code** → 1) /scenarios — write the behavior spec
+  (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
+  (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
+- **PASS / PASS_WITH_CONCERNS, non-code** → 1) /implement — produce the deliverable,
+  scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
