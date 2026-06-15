@@ -52,14 +52,16 @@ function main(): void {
   writeFileSync(join(reqDir(REQ), "plan.md"), design);
   rmSync(join(reqDir(REQ), ".draft-plan.md"));
 
-  // ── autoplan 门禁:scenarios gate 读 autoplan.md Verdict ──
-  check("scenarios gate shut without autoplan", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
-  writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: FAIL\n");
-  check("scenarios gate shut on Verdict: FAIL", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
-  writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: PASS\n");
-  check("scenarios gate open on Verdict: PASS", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
-  writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: PASS_WITH_CONCERNS\n");
-  check("scenarios gate open on Verdict: PASS_WITH_CONCERNS", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
+  // ── scenarios 门禁:读最新一份评审(<type>-<dt>.md)的 Verdict;重评审只新增不覆盖 ──
+  const ap = (dt: string): string => join(reqDir(REQ), `autoplan-${dt}.md`);
+  check("scenarios gate shut without any review", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
+  writeFileSync(ap("20260612-100100"), "# A\n\nVerdict: FAIL\n");
+  check("scenarios gate shut on latest Verdict: FAIL", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
+  // 重评审:新增更晚的一份 PASS,门禁应取最新那份放行(旧的 FAIL 不动)
+  writeFileSync(ap("20260612-100200"), "# A\n\nVerdict: PASS\n");
+  check("re-review (later PASS) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
+  writeFileSync(ap("20260612-100300"), "# A\n\nVerdict: PASS_WITH_CONCERNS\n");
+  check("scenarios gate open on latest Verdict: PASS_WITH_CONCERNS", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
 
   // ── scenarios:新格式校验(需求级,4 段) ──
   const scenariosBody = `# Scenarios — ${REQ}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;

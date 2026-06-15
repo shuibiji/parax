@@ -97,13 +97,15 @@ Every finding carries: **dimension name** / **exact quote from plan.md** /
 
 ---
 
-## Step 7 — Write plan-review.md
+## Step 7 — Write the plan-review file
 
-Write `plan-review.md` in the requirement folder (Write — it is a fresh file;
-plan.md is never touched). The `Verdict:` line MUST be top-anchored (column 0,
-exactly one in the file). `NO UNRESOLVED DECISIONS` MUST be the final
-non-whitespace line — a bolded variant or trailing prose each FAIL the gate that
-consumes this file.
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
+→ e.g. `plan-review-20260101-120000.md`. Write your verdict file under THAT name
+in the requirement folder (Write — a fresh file; plan.md is never touched).
+Re-reviews ADD a new timestamped file, never overwrite — the gate reads the latest.
+The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
+`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded variant
+or trailing prose each FAIL the gate that consumes this file.
 
 ```markdown
 # Plan Review — <req-id>

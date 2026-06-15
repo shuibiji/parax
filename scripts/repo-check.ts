@@ -20,9 +20,9 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["plan.ts init", "plan.ts validate", "plan.ts questions"],
-  "plan-review": ["plan.ts list", "plan.ts validate"],
-  "eng-review": ["plan.ts list", "plan.ts validate"],
-  autoplan: ["plan.ts list", "plan.ts classify", "phase-gate", "reviews.ts status"],
+  "plan-review": ["plan.ts list", "plan.ts validate", "reviews.ts name"],
+  "eng-review": ["plan.ts list", "plan.ts validate", "reviews.ts name"],
+  autoplan: ["plan.ts list", "plan.ts classify", "phase-gate", "reviews.ts status", "reviews.ts name"],
   "scenarios": ["phase-gate", "plan.ts classify", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
   implement: ["phase-gate"],
   review: ["phase-gate"],

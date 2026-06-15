@@ -69,14 +69,14 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
 
 2. **Review findings**(script — no guessing). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`.
-   It prints JSON:
+   It already picks each review type's LATEST file (`<type>-<dt>.md`) and prints JSON:
    ```json
-   {"reviewed":true,"primarySource":"autoplan.md","reviews":{"autoplan.md":{"exists":true,"verdict":"PASS"},"plan-review.md":{"exists":true,"verdict":"PASS"}}}
+   {"reviewed":true,"primarySource":"autoplan-20260101-120000.md","reviews":{"autoplan-20260101-120000.md":{"exists":true,"verdict":"PASS"},"plan-review-20260101-110000.md":{"exists":true,"verdict":"PASS"}}}
    ```
-   - `reviewed=true` → read the `primarySource` file. Use its findings:
-     - `autoplan.md` → Concerns + Cross-Model + NOT in scope + What already exists
-     - `plan-review.md` → Findings + Premise Gate
-     - `eng-review.md` → Findings + NOT in scope + What already exists
+   - `reviewed=true` → read the `primarySource` file. Use its findings by type:
+     - an `autoplan-*` file → Concerns + Cross-Model + NOT in scope + What already exists
+     - a `plan-review-*` file → Findings + Premise Gate
+     - an `eng-review-*` file → Findings + NOT in scope + What already exists
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
      If the user says proceed → use plan.md only.
@@ -156,10 +156,16 @@ Then ...
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
    - Does every scenario faithfully express a requirement from the plan doc?
    - Are there gaps a fresh reader would spot?
-   - Scenario-level finding → fix the block in place.
-   - Design-level finding (the design itself has a hole) → backbone → ask the user
-     → resolution lands in autoplan.md (plan.md stays frozen), then re-gen the
-     affected scenarios. ≤3 cycles.
+   - Scenario-level finding (the scenario is wrong) → fix the block in place.
+   - Design-level finding (the design itself has a hole) → do NOT write a review file
+     yourself. Ask the user, then send the problem back to whoever reviewed this
+     requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
+     plan-review / eng-review). The re-review reads three things together — plan.md
+     (frozen) + the latest prior review of that type + this new problem — and writes
+     a NEW timestamped file (`<type>-<dt>.md`, never overwriting the old). Then
+     re-read via `reviews.ts status`, re-generate only the affected scenario blocks,
+     and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
+     ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
 
 3. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).

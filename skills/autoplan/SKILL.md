@@ -134,9 +134,10 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 <!-- /PREAMBLE -->
 
 Review the frozen design doc and write a summary report. plan.md stays
-frozen and read-only. Each sub-review writes its own verdict file
-(plan-review.md / eng-review.md); autoplan reads them and composes the
-summary with a Review Report table into autoplan.md.
+frozen and read-only. Each sub-review writes its own timestamped verdict file
+(`plan-review-<dt>.md` / `eng-review-<dt>.md`); autoplan reads the latest of each
+and composes the summary with a Review Report table into `autoplan-<dt>.md`.
+Re-reviews add new timestamped files, never overwrite — consumers read the latest.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -185,23 +186,24 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 2 — Dispatch reviewers (Agent tool, parallel)
 
-Each reviewer writes its OWN verdict file (plan-review.md / eng-review.md).
-They run in parallel — they do not depend on each other.
+Each reviewer writes its OWN verdict file under a timestamped name
+(`<type>-<dt>.md` via `reviews.ts name`). They run in parallel — they do not
+depend on each other.
 
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the seven-dimension checklist against the
-  design doc at `<plan.md path>`. **Write plan-review.md** in the requirement
-  folder with the Verdict line, Premise Gate, Findings table, and
-  `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
-  skill file exactly."
+  design doc at `<plan.md path>`. **Write your verdict file** (filename from
+  `reviews.ts name plan-review`) in the requirement folder with the Verdict line,
+  Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
+  Follow the template in your skill file exactly."
 
 - Agent (only if code=true): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
-  **Write eng-review.md** in the requirement folder with the Verdict line,
-  Findings table, NOT in scope, What already exists, and
-  `NO UNRESOLVED DECISIONS` as the final line. Follow the template in your
-  skill file exactly."
+  **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
+  requirement folder with the Verdict line, Findings table, NOT in scope, What
+  already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
+  template in your skill file exactly."
 
 **Codex voice:**
 
@@ -246,11 +248,13 @@ If both Claude and Codex voices ran, compare their findings:
 - Different conclusion → DISAGREE. Present to user via AskUserQuestion.
 - One voice only → mark as single-voice finding.
 
-### 3.4 Compose autoplan.md
+### 3.4 Compose the autoplan summary
 
-Write autoplan.md in the requirement folder (Write — it is a fresh file;
-plan.md is never touched). The `Verdict:` line MUST be top-anchored —
-phase-gate parses it byte-for-byte.
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
+→ e.g. `autoplan-20260101-120000.md`. Write the summary under THAT name in the
+requirement folder (Write — a fresh file; plan.md is never touched). A re-synthesis
+ADDS a new timestamped file, never overwrites — the gate reads the latest.
+The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.
 
 ```markdown
 # Autoplan — <req-id>
@@ -258,8 +262,8 @@ phase-gate parses it byte-for-byte.
 ## Review Report
 | Review | Status | Findings | Detail |
 |--------|--------|----------|--------|
-| {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {plan-review.md / eng-review.md} |
-| {Review} | {PASS\|FAIL} | {N} | {plan-review.md / eng-review.md} |
+| {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
+| {Review} | {PASS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
 
 Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 
@@ -283,12 +287,12 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
 Before presenting the final gate, verify every item. Missing items → go
 back and produce them. Max 2 retries.
 
-- [ ] plan-review.md written and readable
-- [ ] eng-review.md written and readable (or code=false, skipped with note)
+- [ ] the plan-review file written and readable
+- [ ] the eng-review file written and readable (or code=false, skipped with note)
 - [ ] Premise gate counts are recorded
 - [ ] Review Report table has one row per review
 - [ ] Cross-Model section present (or "none" with reason)
-- [ ] autoplan.md written with top-anchored Verdict line
+- [ ] the autoplan summary file written with top-anchored Verdict line
 - [ ] `NO UNRESOLVED DECISIONS` is the final non-whitespace line
 
 ---

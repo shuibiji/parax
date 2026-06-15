@@ -332,10 +332,13 @@ Edge-case table:
 
 ---
 
-## Step 7 — Write eng-review.md
+## Step 7 — Write the eng-review file
 
-Write `eng-review.md` in the requirement folder (Write — it is a fresh file;
-plan.md is never touched). The `Verdict:` line MUST be top-anchored.
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`
+→ e.g. `eng-review-20260101-120000.md`. Write your verdict file under THAT name in
+the requirement folder (Write — a fresh file; plan.md is never touched).
+Re-reviews ADD a new timestamped file, never overwrite — consumers read the latest.
+The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
 
 ```markdown
