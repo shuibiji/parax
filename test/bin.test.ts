@@ -114,10 +114,10 @@ describe("bin/sf-scenarios-validate", () => {
   writeFileSync(ok, body);
   writeFileSync(bad, body.replace("When b\n", ""));
   test("valid scenarios → exit 0", async () => {
-    expect((await run("sf-scenarios-validate.ts", [ok])).code).toBe(0);
+    expect((await run("scenarios.ts", ["validate", ok])).code).toBe(0);
   });
   test("missing When → exit 1", async () => {
-    expect((await run("sf-scenarios-validate.ts", [bad])).code).toBe(1);
+    expect((await run("scenarios.ts", ["validate", bad])).code).toBe(1);
   });
 });
 

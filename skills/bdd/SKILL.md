@@ -44,7 +44,7 @@ there is no separate numbered criteria list it points back to. The **validated u
 they become inert text between blocks, never a scenario boundary). This matches scenarios's
 flat `### title` rule. Each scenario is:
 
-- a `### title` block (markdown H3; `###` is the only block delimiter — what `sf-scenarios-validate` splits on),
+- a `### title` block (markdown H3; `###` is the only block delimiter — what `scenarios.ts validate` splits on),
 - containing `Given` / `When` / `Then` (strict order).
 
 ## Guiding principles (universal)
@@ -133,4 +133,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's `### + Given/When/Then` artifact contract (`sf-scenarios-validate`).
+Reconciled to this project's `### + Given/When/Then` artifact contract (`scenarios.ts validate`).

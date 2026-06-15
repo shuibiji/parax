@@ -64,12 +64,12 @@ function main(): void {
   // ── scenarios:新格式校验(需求级,4 段) ──
   const scenariosBody = `# Scenarios — ${REQ}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
   writeFileSync(join(reqDir(REQ), "scenarios.md"), scenariosBody);
-  check("scenarios validates (new format)", run([bin("sf-scenarios-validate.ts"), join(reqDir(REQ), "scenarios.md")]).code === 0);
+  check("scenarios validates (new format)", run([bin("scenarios.ts"), "validate", join(reqDir(REQ), "scenarios.md")]).code === 0);
 
   // 缺段 → 报错
   const badBody = scenariosBody.replace("## Boundary\nnone\n", "");
   writeFileSync(join(reqDir(REQ), "scenarios-bad.md"), badBody);
-  check("scenarios rejects missing section", run([bin("sf-scenarios-validate.ts"), join(reqDir(REQ), "scenarios-bad.md")]).code === 1);
+  check("scenarios rejects missing section", run([bin("scenarios.ts"), "validate", join(reqDir(REQ), "scenarios-bad.md")]).code === 1);
 
   console.log(`\nALL ${step} CHECKPOINTS PASS`);
   cleanup();

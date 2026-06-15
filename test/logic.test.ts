@@ -3,7 +3,7 @@
  * (场景即验收标准本身,不再回链任何编号声明。)
  */
 import { describe, expect, test } from "bun:test";
-import { extractScenarios, validateScenario } from "../bin/sf-scenarios-validate.ts";
+import { extractScenarios, validateScenario } from "../bin/scenarios.ts";
 
 describe("scenario 块拆分 + 结构校验", () => {
   const text = `### S1 title

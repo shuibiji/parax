@@ -198,7 +198,7 @@ Then ...
 ## Step 4 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-coverage-check.ts <plan.md> <scenarios.md>` → JSON:
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts coverage <plan.md> <scenarios.md>` → JSON:
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"happyPath":N,...}}`
    This is your baseline — confirmed premises + constraints tell you what must be covered.
 
@@ -215,7 +215,7 @@ Then ...
 ## Step 5 — Validate + adversarial
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-scenarios-validate.ts <req-dir>/scenarios.md`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
 
 2. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
