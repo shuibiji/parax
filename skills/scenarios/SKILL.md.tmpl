@@ -34,19 +34,27 @@ as the acceptance standard for this requirement.
 
 ---
 
-## Step 0 — Self-check
+## Step 0 — Pre-flight
 
-Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
-If not → stop. "Plugin not installed."
+1. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+   If not → stop. "Plugin not installed."
+
+2. **Code-only check.** Scenarios are written for CODE requirements only.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify <plan.md path>` → `{code: true|false}`
+   - `code=false` → STOP. "Non-code requirement — scenarios are skipped; acceptance is
+     traced to deliverable sections, not test scenarios."
+   - `code=true` → proceed.
 
 ## Step 1 — Gate
 
-This is a requirement-level gate: the autoplan verdict must be in.
+The plan must have been reviewed: **autoplan.md (the summary, preferred) OR
+plan-review.md (the base review)** with a PASS / PASS_WITH_CONCERNS verdict.
+eng-review is a technical supplement — it does NOT open the gate on its own.
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
 - exit 0 → PASS. Proceed.
-- exit 1 → FAIL. "autoplan review has not passed — run /autoplan first."
-- exit 2 → the autoplan.md file is unreadable or missing its Verdict line.
+- exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
+- exit 2 → a review file exists but is missing its Verdict line (broken artifact — fix it).
 
 ---
 
