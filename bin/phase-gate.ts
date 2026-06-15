@@ -1,6 +1,6 @@
 /**
  * @fileoverview 流水线某阶段的前置门禁:读需求夹产物 → 判 PASS/FAIL → 退出码。
- * 用法:bun sf-phase-gate.ts <phase> <slug> <req> [--json]
+ * 用法:bun phase-gate.ts <phase> <slug> <req> [--json]
  *      phase ∈ scenarios (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
  * 退出码契约:0 = PASS;1 = FAIL;2 = 产物读不了。
  */
@@ -28,7 +28,7 @@ function main(): void {
     if (json) {
       process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "invalid-requirement" } }));
     } else {
-      process.stderr.write(`sf-phase-gate: ${(e as Error).message}\n`);
+      process.stderr.write(`phase-gate: ${(e as Error).message}\n`);
     }
     process.exit(2);
   }
@@ -49,7 +49,7 @@ function main(): void {
     process.exit(ok ? 0 : 1);
   }
 
-  process.stderr.write(`sf-phase-gate: unknown phase "${phase}" (scenarios)\n`);
+  process.stderr.write(`phase-gate: unknown phase "${phase}" (scenarios)\n`);
   process.exit(2);
 }
 

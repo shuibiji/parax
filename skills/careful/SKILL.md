@@ -17,7 +17,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-careful-check.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/careful.ts"
 metadata:
   sf-type: auxiliary
   sf-module: careful
@@ -27,7 +27,7 @@ metadata:
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -67,7 +67,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-careful-check.ts`.
+`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/careful.ts`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected
@@ -89,7 +89,7 @@ These are allowed without warning:
 
 ## How it works
 
-The hook script (`bin/sf-careful-check.ts`) reads the Bash command from
+The hook script (`bin/careful.ts`) reads the Bash command from
 the hook JSON payload, then calls `checkCareful()` in `lib/hooks.ts`:
 
 - no command / empty → `{}` (PASS, silent)

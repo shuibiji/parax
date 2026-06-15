@@ -18,7 +18,7 @@ hooks:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-freeze-check.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts"
 metadata:
   sf-type: auxiliary
   sf-module: freeze
@@ -28,7 +28,7 @@ metadata:
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -100,7 +100,7 @@ or end the session."
 ## How it works
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
-`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-freeze-check.ts` →
+`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts` →
 `lib/hooks.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then

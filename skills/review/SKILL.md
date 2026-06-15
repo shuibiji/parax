@@ -28,7 +28,7 @@ metadata:
 <!-- PREAMBLE (tier 3) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -68,7 +68,7 @@ skill and consumes specific artifacts in the requirement folder.
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
 - **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
-Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
+Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -82,7 +82,7 @@ First run, once per project: if the project root CLAUDE.md has no
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the output of
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts` to `./CLAUDE.md`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/routing-block.ts` to `./CLAUDE.md`
   (optionally git add + commit).
 - Decline → `touch ~/.strictest-father/projects/{slug}/routing-declined`.
 
@@ -145,7 +145,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 ## Step 1 — Mode split + gate
 
 Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>`.
-- Row exists → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts review <slug> <req> <id>`
+- Row exists → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts review <slug> <req> <id>`
   (exit 0 = implement claimed, there is work to review; exit 1 = FAIL, prompt
   /implement; exit 2 = ledger unreadable).
 - No row (or explicit standalone ask) → **standalone mode**: no gate, review

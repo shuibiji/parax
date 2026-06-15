@@ -30,32 +30,32 @@ describe("preambleWiringGaps (tier ⟺ token 接线)", () => {
 
 describe("deadCommands", () => {
   test("命令被某个 skill 以 bin/<名> 真实调用 → 不算死", () => {
-    const bins = ["sf-phase-gate"];
-    const skills = ["...run `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <doc>`..."];
+    const bins = ["phase-gate"];
+    const skills = ["...run `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts implement <doc>`..."];
     expect(deadCommands(bins, skills)).toEqual([]);
   });
   test("没有任何 skill 调用 → 算死命令", () => {
     expect(deadCommands(["sf-orphan"], ["nothing here"])).toEqual(["sf-orphan"]);
   });
   test("只是裸名提及(不带 bin/ 路径)→ 仍算死(防被 preamble 提及骗到)", () => {
-    expect(deadCommands(["sf-slug"], ["see e.g. sf-slug for details"])).toEqual(["sf-slug"]);
+    expect(deadCommands(["slug"], ["see e.g. slug for details"])).toEqual(["slug"]);
   });
   test("混合:活的剔除,死的保留", () => {
-    const bins = ["sf-phase-gate", "sf-orphan"];
-    const skills = ["bun .../bin/sf-phase-gate.ts review <doc>"];
+    const bins = ["phase-gate", "sf-orphan"];
+    const skills = ["bun .../bin/phase-gate.ts review <doc>"];
     expect(deadCommands(bins, skills)).toEqual(["sf-orphan"]);
   });
 });
 
 describe("missingRequiredCalls (flow conformance)", () => {
   test("全部契约命令以 bin/<名> 在场 → 无缺口", () => {
-    const req = { review: ["sf-phase-gate", "sf-merge-gate"] };
-    const get = () => "bun .../bin/sf-phase-gate.ts review <doc> ... bun .../bin/sf-merge-gate.ts <slug> <json>";
+    const req = { review: ["phase-gate", "sf-merge-gate"] };
+    const get = () => "bun .../bin/phase-gate.ts review <doc> ... bun .../bin/sf-merge-gate.ts <slug> <json>";
     expect(missingRequiredCalls(req, get)).toEqual([]);
   });
   test("命令只在散文里提、没有 bin/ 调用 → 记为缺失(正是 review 丢 timeline 那类洞)", () => {
-    const req = { review: ["sf-phase-gate", "sf-merge-gate"] };
-    const get = () => "bun .../bin/sf-phase-gate.ts review <doc> ... write timeline review-audit";
+    const req = { review: ["phase-gate", "sf-merge-gate"] };
+    const get = () => "bun .../bin/phase-gate.ts review <doc> ... write timeline review-audit";
     expect(missingRequiredCalls(req, get)).toEqual([{ skill: "review", missing: ["sf-merge-gate"] }]);
   });
   test("多 skill 各自核对,只报有缺的", () => {

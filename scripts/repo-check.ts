@@ -10,7 +10,7 @@ import { scanOrphanExports } from "./orphan-scan.ts";
 const ROOT = join(import.meta.dir, "..");
 
 /** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
-// 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. sf-slug" 这种提及骗到。
+// 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. slug" 这种提及骗到。
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
   return binNames.filter((name) => !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
@@ -22,10 +22,10 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["plan.ts init", "plan.ts validate", "plan.ts questions"],
   "plan-review": ["plan.ts list", "plan.ts validate"],
   "eng-review": ["plan.ts list", "plan.ts validate"],
-  autoplan: ["plan.ts list", "autoplan.ts code-detect", "sf-phase-gate", "autoplan.ts status"],
-  "scenarios": ["sf-phase-gate", "scenarios.ts validate", "autoplan.ts status", "scenarios.ts coverage"],
-  implement: ["sf-phase-gate"],
-  review: ["sf-phase-gate"],
+  autoplan: ["plan.ts list", "autoplan.ts code-detect", "phase-gate", "autoplan.ts status"],
+  "scenarios": ["phase-gate", "scenarios.ts validate", "autoplan.ts status", "scenarios.ts coverage"],
+  implement: ["phase-gate"],
+  review: ["phase-gate"],
   learn: ["bin/learnings.ts"],
 };
 

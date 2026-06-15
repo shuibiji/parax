@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { verdictToExit } from "../bin/sf-phase-gate.ts";
+import { verdictToExit } from "../bin/phase-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
@@ -26,21 +26,21 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   return { code, out: out.trim() };
 }
 
-describe("bin/sf-phase-gate verdictToExit", () => {
+describe("bin/phase-gate verdictToExit", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
     expect(verdictToExit("FAIL")).toBe(1);
   });
 });
 
-describe("bin/sf-slug", () => {
+describe("bin/slug", () => {
   test("git URL → owner-repo", async () => {
-    const { code, out } = await run("sf-slug.ts", ["git@github.com:owner/repo.git"]);
+    const { code, out } = await run("slug.ts", ["git@github.com:owner/repo.git"]);
     expect(code).toBe(0);
     expect(out).toBe("owner-repo");
   });
   test("empty → unknown", async () => {
-    const { out } = await run("sf-slug.ts", [""]);
+    const { out } = await run("slug.ts", [""]);
     expect(out).toBe("unknown");
   });
 });
@@ -121,9 +121,9 @@ describe("bin/sf-scenarios-validate", () => {
   });
 });
 
-describe("bin/sf-routing-block", () => {
+describe("bin/routing-block", () => {
   test("prints namespaced routing block", async () => {
-    const { code, out } = await run("sf-routing-block.ts", []);
+    const { code, out } = await run("routing-block.ts", []);
     expect(code).toBe(0);
     expect(out).toContain("## Skill routing");
     expect(out).toContain("/strictest-father:plan");

@@ -11,7 +11,7 @@ First run, once per project: if the project root CLAUDE.md has no
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the output of
-  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts\` to \`./CLAUDE.md\`
+  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/routing-block.ts\` to \`./CLAUDE.md\`
   (optionally git add + commit).
 - Decline → \`touch ~/.strictest-father/projects/{slug}/routing-declined\`.
 

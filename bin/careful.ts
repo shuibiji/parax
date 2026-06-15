@@ -1,7 +1,7 @@
 /**
  * @fileoverview /careful 的 PreToolUse hook 脚本。
  * 由 hooks/hooks.json 在每次 Bash 时调用,读 hook JSON payload 判是否为破坏性命令。
- * 用法: bun bin/sf-careful-check.ts (从 stdin 读 hook JSON)
+ * 用法: bun bin/careful.ts (从 stdin 读 hook JSON)
  * 判定与文案走 lib/hooks.ts 的 carefulDecision,唯一出处;本壳只管 stdin I/O。
  */
 import { carefulDecision } from "../lib/hooks.ts";

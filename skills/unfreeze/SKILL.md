@@ -20,7 +20,7 @@ metadata:
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -77,6 +77,6 @@ Tell the user the result. The /freeze hook is still registered in the freeze ski
 — it will simply allow everything since no state file exists (PASS on all paths). To
 re-freeze, run `/freeze` again.
 
-The enforcement chain: PreToolUse(Write|Edit) → `bin/sf-freeze-check.ts` →
+The enforcement chain: PreToolUse(Write|Edit) → `bin/freeze.ts` →
 `lib/hooks.ts checkFreeze()`. Unfreeze removes the state file; the hook's
 existing logic handles "no state = no restriction" without any change.

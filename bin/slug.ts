@@ -1,6 +1,6 @@
 /**
  * @fileoverview 把 remote URL / 目录名规整成项目 slug。
- * 用法:bun sf-slug.ts <input>   消费方契约:stdout = slug 字符串(始终 exit 0)。
+ * 用法:bun slug.ts <input>   消费方契约:stdout = slug 字符串(始终 exit 0)。
  * 逻辑内联:只有本命令用 slugify。纯函数;真实 git remote 读取由调用方传入。
  */
 

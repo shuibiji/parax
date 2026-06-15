@@ -9,7 +9,7 @@ import {
   probeCodegraphDb,
   probeCodegraphStaleness,
   probeCodegraphLanguages,
-} from "../bin/sf-codegraph-probe.ts";
+} from "../bin/codegraph.ts";
 import { CHECK_RESULT } from "../lib/codex.ts";
 
 function tmpRepo(): { dir: string; cleanup: () => void } {

@@ -43,7 +43,7 @@ If not → stop. "Plugin not installed."
 
 This is a requirement-level gate: the autoplan verdict must be in.
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
 - exit 0 → PASS. Proceed.
 - exit 1 → FAIL. "autoplan review has not passed — run /autoplan first."
 - exit 2 → the autoplan.md file is unreadable or missing its Verdict line.

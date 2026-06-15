@@ -16,7 +16,7 @@ skill and consumes specific artifacts in the requirement folder.
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
 - **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
-Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
+Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive

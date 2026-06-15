@@ -48,7 +48,7 @@ qualify). Group = branch unit:
 
 Loop tasks of the group in deps order. Per task `<id>`:
 
-1. **Gate**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts implement <slug> <req> <id> [--code]`
+1. **Gate**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts implement <slug> <req> <id> [--code]`
    (exit 0 = PASS; exit 1 = FAIL, show the printed prompt — code track needs the
    scenarios stamp + scenarios/{Tnnn}.md on disk, non-code needs the autoplan
    verdict; exit 2 = ledger unreadable, fix that first).

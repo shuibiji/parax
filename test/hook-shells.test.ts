@@ -7,8 +7,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const CAREFUL = join(import.meta.dir, "..", "bin", "sf-careful-check.ts");
-const FREEZE = join(import.meta.dir, "..", "bin", "sf-freeze-check.ts");
+const CAREFUL = join(import.meta.dir, "..", "bin", "careful.ts");
+const FREEZE = join(import.meta.dir, "..", "bin", "freeze.ts");
 
 /** 喂 stdin 跑 hook 外壳,返回 stdout 解析后的 decision 对象。 */
 async function runHook(bin: string, stdin: string, home?: string): Promise<Record<string, unknown>> {
@@ -23,7 +23,7 @@ async function runHook(bin: string, stdin: string, home?: string): Promise<Recor
   return JSON.parse(out);
 }
 
-describe("sf-careful-check 外壳契约", () => {
+describe("careful 外壳契约", () => {
   test("无害命令 → 空对象放行", async () => {
     const d = await runHook(CAREFUL, JSON.stringify({ tool_input: { command: "ls -la" } }));
     expect(d).toEqual({});
@@ -39,7 +39,7 @@ describe("sf-careful-check 外壳契约", () => {
   });
 });
 
-describe("sf-freeze-check 外壳契约", () => {
+describe("freeze 外壳契约", () => {
   /** 建临时 HOME;state = undefined 不建状态文件,"" 建空文件,其余写为边界。 */
   function homeWith(state?: string): string {
     const home = mkdtempSync(join(tmpdir(), "sf-freeze-home-"));

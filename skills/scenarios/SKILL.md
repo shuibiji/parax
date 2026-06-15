@@ -27,7 +27,7 @@ metadata:
 <!-- PREAMBLE (tier 2) -->
 <!-- preamble:env -->
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -67,7 +67,7 @@ skill and consumes specific artifacts in the requirement folder.
 - **implement** — one requirement = one branch + commits tagged [<req-id>].
 - **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
 
-Gates (sf-phase-gate) enforce artifact presence before each phase. Done stamps
+Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -81,7 +81,7 @@ First run, once per project: if the project root CLAUDE.md has no
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the output of
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-routing-block.ts` to `./CLAUDE.md`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/routing-block.ts` to `./CLAUDE.md`
   (optionally git add + commit).
 - Decline → `touch ~/.strictest-father/projects/{slug}/routing-declined`.
 
@@ -121,7 +121,7 @@ If not → stop. "Plugin not installed."
 
 This is a requirement-level gate: the autoplan verdict must be in.
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-phase-gate.ts scenarios <slug> <req>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
 - exit 0 → PASS. Proceed.
 - exit 1 → FAIL. "autoplan review has not passed — run /autoplan first."
 - exit 2 → the autoplan.md file is unreadable or missing its Verdict line.

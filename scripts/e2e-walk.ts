@@ -53,13 +53,13 @@ function main(): void {
   rmSync(join(reqDir(REQ), ".draft-plan.md"));
 
   // ── autoplan 门禁:scenarios gate 读 autoplan.md Verdict ──
-  check("scenarios gate shut without autoplan", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
+  check("scenarios gate shut without autoplan", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
   writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: FAIL\n");
-  check("scenarios gate shut on Verdict: FAIL", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
+  check("scenarios gate shut on Verdict: FAIL", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 1);
   writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: PASS\n");
-  check("scenarios gate open on Verdict: PASS", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
+  check("scenarios gate open on Verdict: PASS", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
   writeFileSync(join(reqDir(REQ), "autoplan.md"), "# A\n\nVerdict: PASS_WITH_CONCERNS\n");
-  check("scenarios gate open on Verdict: PASS_WITH_CONCERNS", run([bin("sf-phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
+  check("scenarios gate open on Verdict: PASS_WITH_CONCERNS", run([bin("phase-gate.ts"), "scenarios", SLUG, REQ]).code === 0);
 
   // ── scenarios:新格式校验(需求级,4 段) ──
   const scenariosBody = `# Scenarios — ${REQ}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;

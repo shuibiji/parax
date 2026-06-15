@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
-import { verdictToExit } from "../bin/sf-phase-gate.ts";
+import { verdictToExit } from "../bin/phase-gate.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 // ── routing ──────────────────────────────────────────────────────────
