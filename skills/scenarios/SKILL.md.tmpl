@@ -157,7 +157,15 @@ Then ...
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
 
-2. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
+2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
+   findings feed the challenge):
+
+   {{WEB_VERIFY}}
+
+   Any standard edge case / failure mode the industry tests but these scenarios miss →
+   add the missing scenario block.
+
+3. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
    skill** (Skill tool: skill=codex, mode=challenge) on the scenarios, and pair it
    with your own Claude read. The codex skill probes/degrades internally — if codex
    is unavailable it says so and you go single-voice. Do NOT call codex's bin directly.
@@ -176,7 +184,7 @@ Then ...
      and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
      ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
 
-3. **After adversarial review passes**, append a Reviewed-by line to the file:
+4. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).
 
 ---

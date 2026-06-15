@@ -247,7 +247,29 @@ Then ...
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
 
-2. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
+2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
+   findings feed the challenge):
+
+   **Web-verify the standard test scenarios for this kind of feature** (software/mixed only; skipped for document projects).
+
+Gated by the global preference: `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get web_search`
+→ `off` → skip this step, mark 🟡 "web-verify skipped — web_search off". `on` → continue.
+
+Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
+2. One targeted search (native WebSearch), at most one: "<feature type> test cases edge cases" / "<feature> scenarios to test".
+   The question to answer: What edge cases / failure modes does the industry routinely test for this kind of feature that these scenarios miss?
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
+4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
+   or niche; flag for the user to confirm it is intended, not a guess".
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+
+   Any standard edge case / failure mode the industry tests but these scenarios miss →
+   add the missing scenario block.
+
+3. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
    skill** (Skill tool: skill=codex, mode=challenge) on the scenarios, and pair it
    with your own Claude read. The codex skill probes/degrades internally — if codex
    is unavailable it says so and you go single-voice. Do NOT call codex's bin directly.
@@ -266,7 +288,7 @@ Then ...
      and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
      ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
 
-3. **After adversarial review passes**, append a Reviewed-by line to the file:
+4. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).
 
 ---

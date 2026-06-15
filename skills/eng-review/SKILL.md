@@ -341,6 +341,29 @@ Edge-case table:
 
 ---
 
+## Step 6.5 — Web-verify (external evidence)
+
+**Web-verify the libraries / patterns / architecture chosen** (software/mixed only; skipped for document projects).
+
+Gated by the global preference: `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get web_search`
+→ `off` → skip this step, mark 🟡 "web-verify skipped — web_search off". `on` → continue.
+
+Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
+2. One targeted search (native WebSearch), at most one: "<library> known CVE / deprecated" / "<pattern> anti-pattern".
+   The question to answer: Does the chosen stack have known security issues, deprecations, or well-documented anti-patterns? Is there a current better-supported option?
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
+4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
+   or niche; flag for the user to confirm it is intended, not a guess".
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+
+Fold any finding (known CVE, deprecation, anti-pattern, better-supported option) into the
+relevant dimension before writing the verdict.
+
+---
+
 ## Step 7 — Write the eng-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`

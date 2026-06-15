@@ -278,6 +278,29 @@ Every finding carries: **dimension name** / **exact quote from plan.md** /
 
 ---
 
+## Step 6.5 — Web-verify (external evidence)
+
+**Web-verify the approach's maturity and precedent** (software/mixed only; skipped for document projects).
+
+Gated by the global preference: `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get web_search`
+→ `off` → skip this step, mark 🟡 "web-verify skipped — web_search off". `on` → continue.
+
+Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
+2. One targeted search (native WebSearch), at most one: "<generalized approach> best practice 2026" / "<approach> known issues / pitfalls".
+   The question to answer: Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
+4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
+   or niche; flag for the user to confirm it is intended, not a guess".
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+
+Fold any precedent / counter-evidence into the Direction & Alternatives findings before
+writing the verdict (e.g. "industry now uses X — plan chose dated Y without rationale").
+
+---
+
 ## Step 7 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
