@@ -41,12 +41,7 @@ Re-reviews add new timestamped files, never overwrite — consumers read the lat
 0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-1. **Locate the requirement.**
-   - Called from /plan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug>` → JSON.
-     ├─ Empty → stop. "No design doc. Run /plan first."
-     ├─ Exactly one → use it directly. "Reviewing: <req-id>"
-     └─ Multiple → list them, AskUserQuestion (reply with number or id).
+1. {{LOCATE_REQUIREMENT}}
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`

@@ -148,12 +148,19 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 0. **Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
    If not → stop. "Plugin not installed."
 
-1. **Locate the requirement.**
-   - Called from /plan: the requirement id is handed to you. Use it directly.
-   - Standalone: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug>` → JSON.
-     ├─ Empty → stop. "No design doc. Run /plan first."
-     ├─ Exactly one → use it directly. "Reviewing: <req-id>"
-     └─ Multiple → list them, AskUserQuestion (reply with number or id).
+1. **Locate the requirement.** Requirements pile up (plan can run many times),
+so pin down which one this run is for:
+- Dispatched (review called by /autoplan): the requirement id is handed to you — use it.
+- A requirement id was given → use it directly.
+- A keyword was given (title / branch / id fragment) →
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> <keyword>` → JSON.
+- Nothing given →
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug>` → JSON (all piled-up requirements).
+Then:
+- Empty → STOP. "No matching requirement. Run /plan first."
+- Exactly one → use it. State "Working on: <req-id> — <title>".
+- Multiple → list them (id · type · title · which artifacts exist) and ask the user
+  via AskUserQuestion to pick (reply with number or id).
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`

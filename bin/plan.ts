@@ -3,7 +3,7 @@
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
  *   init <slug> <type> <branch> [user] [datetime]     → 建需求夹 + 发号,stdout=需求号。非法/撞名 → exit 1
- *   list <slug>                                       → 列该项目所有需求夹的元数据 JSON。项目不存在 → exit 1
+ *   list <slug> [query]                               → 列需求夹元数据 JSON;query 按 id/title/branch 模糊过滤。项目不存在 → exit 1
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  *   classify [projectRoot]                            → 扫项目目录判类型,JSON {type,subtype,evidence}。现算不落盘
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
@@ -237,11 +237,13 @@ function readTitle(path: string): string | null {
 }
 
 /** 扫项目目录,返回每个合法需求夹的元数据(按需求号倒序,最新在前)。项目目录不存在 → null。 */
-function listRequirements(slug: string): RequirementEntry[] | null {
+/** 列需求夹元数据;给了 query 则按 id/title/branch 模糊过滤(大小写不敏感)。项目目录不存在 → null。 */
+function listRequirements(slug: string, query?: string): RequirementEntry[] | null {
   const proj = expandTilde(projectDir(slug));
   if (!existsSync(proj)) {
     return null;
   }
+  const q = query?.toLowerCase().trim();
   const entries: RequirementEntry[] = [];
   for (const d of readdirSync(proj, { withFileTypes: true })) {
     if (!d.isDirectory()) {
@@ -252,15 +254,22 @@ function listRequirements(slug: string): RequirementEntry[] | null {
       continue;
     }
     const reqDir = `${proj}/${d.name}`;
+    const files = readdirSync(reqDir);
     const hasPlan = existsSync(`${reqDir}/plan.md`);
-    const hasPlanReview = existsSync(`${reqDir}/plan-review.md`);
-    const hasEngReview = existsSync(`${reqDir}/eng-review.md`);
-    const hasAutoplan = existsSync(`${reqDir}/autoplan.md`);
+    // 评审产物是时间戳文件 <type>-<dt>.md,按前缀判在场(不再认裸名)
+    const hasPlanReview = files.some((f) => f.startsWith("plan-review-"));
+    const hasEngReview = files.some((f) => f.startsWith("eng-review-"));
+    const hasAutoplan = files.some((f) => f.startsWith("autoplan-"));
+    const title = hasPlan ? readTitle(`${reqDir}/plan.md`) : null;
+    // query 过滤:命中 id / title / branch 任一即保留
+    if (q && !(d.name.toLowerCase().includes(q) || (title?.toLowerCase().includes(q) ?? false) || m[3]!.toLowerCase().includes(q))) {
+      continue;
+    }
     entries.push({
       id: d.name,
       type: m[2]!,
       branch: m[3]!,
-      title: hasPlan ? readTitle(`${reqDir}/plan.md`) : null,
+      title,
       hasPlan,
       hasPlanReview,
       hasEngReview,
@@ -397,7 +406,7 @@ function dispatch(cmd: string): number {
       return 0;
     }
     case "list": {
-      const entries = listRequirements(process.argv[3] ?? "");
+      const entries = listRequirements(process.argv[3] ?? "", process.argv[4]);
       if (entries === null) {
         process.stderr.write(`plan list: project dir not found for slug "${process.argv[3] ?? ""}"\n`);
         return 1;
