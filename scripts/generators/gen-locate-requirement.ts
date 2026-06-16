@@ -1,7 +1,8 @@
 /**
  * @fileoverview 定位需求的共享步骤:单独跑某下游 skill 时,从堆积的需求里确定要处理哪个。
- * 需求可堆积(plan 多次产出),所以 review/autoplan/scenarios 单独跑都要先"定位",不能凭空假设 req。
- * 各 skill 该列的需求阶段不同:评审类列"有计划的"(hasPlan),scenarios 列"评审过的"(hasReview)。
+ * 需求可堆积(plan 多次产出),所以 review/autoplan/scenarios/implement 单独跑都要先"定位",不能凭空假设 req。
+ * 各 skill 该列的需求阶段不同:评审类列"有计划的",scenarios 列"评审过的",
+ * implement 列"评审过但还没实现的"(做过的点名才续做)。
  */
 import type { BuildContext } from "./index.ts";
 
@@ -16,6 +17,9 @@ export function genLocateRequirement(ctx: BuildContext): string {
     case "scenarios":
       // 评审过才写用例:status 不是 `plan`(已离开规划态,进入了某种评审/之后)。
       return locate("`status` is NOT `plan` (i.e. already reviewed — an unreviewed one would just be blocked at the gate)");
+    case "implement":
+      // 评审过、还没实现的才默认列:plan 没评审挡掉,implement/review 做过的点名才续做,终态隐藏。
+      return locate("`status` is one of `plan-review` / `eng-review` / `autoplan` / `scenarios` (reviewed but not yet implemented) — exclude `plan` (unreviewed); `implement` / `review` (already built) stay off the default list and are reachable only by naming the id to resume or redo");
     default:
       return "";
   }

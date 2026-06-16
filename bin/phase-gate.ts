@@ -1,8 +1,10 @@
 /**
  * @fileoverview 流水线某阶段的前置门禁:读需求夹产物 → 判 PASS/FAIL → 退出码。
  * 用法:bun phase-gate.ts <phase> <slug> <req> [--json]
- *      phase ∈ scenarios (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
- * scenarios 门:方案被审过才放行 —— autoplan(汇总,优先)或 plan-review(根本审)的
+ *      phase ∈ scenarios | implement (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
+ * 评审闸:scenarios 与 implement 共用同一道 —— 方案被审过才放行,查的是同一件事,
+ *   故两个 phase 名走同一段逻辑(implement 不另造一道闸,只多认一个名)。
+ *   放行条件:autoplan(汇总,优先)或 plan-review(根本审)的
  *   最新一份 PASS/PASS_WITH_CONCERNS。eng-review 是技术补充,不单独开门。
  *   评审文件按 <type>-<dt>.md 取时间戳最新的那份(重评审只新增不覆盖)。
  * 退出码契约:0 = PASS;1 = FAIL(未审/未过);2 = 产物损坏(评审文件在但缺 Verdict)/参数非法。
@@ -50,7 +52,7 @@ function main(): void {
     process.exit(2);
   }
 
-  if (phase === "scenarios") {
+  if (phase === "scenarios" || phase === "implement") {
     // 选权威源:autoplan 在就用它(已汇总 plan-review),否则退 plan-review。两者皆无 → 未审。
     const ap = latestVerdict(reqDir, "autoplan");
     const pr = latestVerdict(reqDir, "plan-review");
@@ -79,7 +81,7 @@ function main(): void {
     process.exit(ok ? 0 : 1);
   }
 
-  process.stderr.write(`phase-gate: unknown phase "${phase}" (scenarios)\n`);
+  process.stderr.write(`phase-gate: unknown phase "${phase}" (scenarios | implement)\n`);
   process.exit(2);
 }
 
