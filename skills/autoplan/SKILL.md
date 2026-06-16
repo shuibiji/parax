@@ -189,6 +189,8 @@ From the JSON, keep anything in the list (all of them have a plan and are ready 
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, subtype, evidence}`
    - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
    - `type=document` → dispatch plan-review only (no code to engineer-review).
+   - classify errors / returns no type → default to **mixed** → dispatch BOTH (an extra
+     eng-review is harmless), note "classification failed, treating as mixed."
 
 2. **Dual-voice.**
    Each reviewer gets a second read by invoking the **codex skill** (it probes and
@@ -219,6 +221,9 @@ depend on each other.
   already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
   template in your skill file exactly."
 
+**Both Agent prompts MUST also say:** "You are dispatched by /autoplan — write your
+verdict file ONLY; do NOT call `manifest.ts set`. autoplan owns the unified status."
+
 **Codex voice:**
 
 - Invoke the **codex skill** (Skill tool: skill=codex, mode=consult) with the same
@@ -248,6 +253,11 @@ Then read the FINDINGS sections of each review file (not the whole file) to:
 - Collect NOT in scope / What already exists (eng-review only)
 - Identify any disagreements between voices (from their Findings)
 
+If `reviews.ts status` reports a review with verdict=null (file exists but its
+top-anchored Verdict line is missing/garbled), that reviewer's output is unusable:
+mark its Report row "malformed — reviewer error" and do NOT let the summary claim PASS
+while any review that ran is unparseable.
+
 ### 3.2 Premise gate (hard rule)
 
 Count the plan doc's premises confirmed during plan-review:
@@ -265,9 +275,13 @@ If both Claude and Codex voices ran, compare their findings:
 ### 3.4 Compose the autoplan summary
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
-→ e.g. `autoplan-20260101-120000.md`. Write the summary under THAT name in the
-requirement folder (Write — a fresh file; plan.md is never touched). A re-synthesis
-ADDS a new timestamped file, never overwrites — the gate reads the latest.
+→ e.g. `autoplan-20260101-120000.md`.
+- name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
+- Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).
+
+Write the summary under THAT name in the requirement folder (Write — a fresh file;
+plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
+the gate reads the latest.
 The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.
 
 ```markdown
@@ -294,6 +308,16 @@ The Review Report table has one row per review that ran. The Detail column
 points to the verdict file that holds the full findings. `Verdict:` is
 top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
 
+### 3.5 Register the status
+
+After the summary file is on disk:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> autoplan`
+This records only the PHASE (autoplan ran). The PASS/FAIL verdict lives inside the summary
+file, separately — so every Step 5 outcome (approve / revise / reject) leaves status =
+`autoplan`; Step 5 only decides where the user goes next, not the phase reached.
+- set fails → not fatal. autoplan-*.md is the truth; the next `manifest.ts list` self-heals
+  (deriveStatus maps the autoplan-*.md file → `autoplan`).
+
 ---
 
 ## Step 4 — Pre-gate checklist (confirm before asking the user)
@@ -301,8 +325,8 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
 Before presenting the final gate, verify every item. Missing items → go
 back and produce them. Max 2 retries.
 
-- [ ] the plan-review file written and readable
-- [ ] the eng-review file written and readable (or type=document, skipped with note)
+- [ ] the plan-review file written, readable, AND its top-anchored Verdict parses
+- [ ] the eng-review file written, readable, AND its Verdict parses (or type=document, skipped with note)
 - [ ] Premise gate counts are recorded
 - [ ] Review Report table has one row per review
 - [ ] Cross-Model section present (or "none" with reason)
