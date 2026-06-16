@@ -177,6 +177,9 @@ From the JSON, keep anything in the list (all of them have a plan and are ready 
 3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
    eng-review is for software/mixed; `type=document` → there is no engineering to review,
    stop and tell the user this requirement does not need an eng-review.
+   - classify errors / returns no type → default to **mixed** and proceed (eng-review only
+     runs when code is in play; over-reviewing is harmless), note "classification failed,
+     treating as mixed."
 
 4. **Probe /codegraph** (software/mixed only).
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -376,8 +379,14 @@ relevant dimension before writing the verdict.
 ## Step 7 — Write the eng-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`
-→ e.g. `eng-review-20260101-120000.md`. Write your verdict file under THAT name in
-the requirement folder (Write — a fresh file; plan.md is never touched).
+→ e.g. `eng-review-20260101-120000.md`.
+- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp —
+  a guessed/duplicate stamp breaks "latest timestamp wins" for every downstream reader.
+- Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
+  with no artifact on disk you must not claim eng-review ran.
+
+Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — consumers read the latest.
 The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
@@ -416,6 +425,20 @@ NO UNRESOLVED DECISIONS
 
 The review Report table has exactly ONE row (this review). The Verdict line is
 top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
+
+### 7.1 Register the status (standalone only)
+
+After the file is on disk, record the phase — but ONLY when you ran standalone:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> eng-review`
+
+- **Dispatched by /autoplan → SKIP this.** autoplan writes the single `autoplan` status
+  when the whole review batch finishes. (Set it by mistake? No harm — autoplan's later
+  set has a newer timestamp and wins.)
+- **set fails → not fatal.** eng-review-*.md is the source of truth; the next
+  `manifest.ts list` self-heals (its built-in reindex rebuilds the row via deriveStatus,
+  which maps the eng-review-*.md file → `eng-review`).
+- **Re-review of an advanced requirement** (status was e.g. `scenarios`) → set APPENDS an
+  `eng-review` row; latest timestamp wins, so the status correctly falls back to eng-review.
 
 ---
 
