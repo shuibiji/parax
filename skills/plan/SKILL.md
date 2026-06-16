@@ -257,14 +257,15 @@ No assumptions, no conclusions before asking. One question at a time.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Iron contract — never a half-formed plan.md on disk
+## Iron contract — a plan.md on disk is always a frozen, validated one
 
-Draft first, freeze on rename: write `.draft-plan.md` inside the requirement
-folder, validate it via
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <draft> <slug>` (Step 6.2),
-and only `mv` it to `plan.md` on (a) validation pass and (b) explicit user
-approval. The mv is the freeze moment. On abort, delete the draft and the
-empty folder — zero traces. `plan.md` never exists in a broken state.
+Write `plan.md` directly, then validate it (Step 6.2,
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`). It is "frozen"
+once (a) validation passes and (b) the user explicitly approves — from that moment
+nothing rewrites it. If validation never passes (max 3 tries) or the user walks
+away, delete plan.md + the folder — zero traces. So any plan.md that survives on
+disk is a validated, approved one; the freeze is enforced by "fail ⇒ delete",
+not by a rename dance.
 
 ---
 
@@ -291,13 +292,26 @@ empty folder — zero traces. `plan.md` never exists in a broken state.
 
 ### Scan existing requirements
 
-List folders under `~/.strictest-father/projects/<slug>/` (if any).
-├─ No folders → straight to Step 1.
-├─ Folders exist, you arrived WITH a requirement:
-│   ├─ Same work → recommend resuming at the right phase, EXIT plan.
-│   └─ Different work → one-line reminder, default B (proceed, old folder untouched).
-└─ Invoked BARE (no ask stated) → AUQ three-way:
-    A) Continue an existing one  B) Start new  C) Replace an old one.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON list of active
+requirements (each: id · type · branch · title · status). Completed ones
+(done / superseded / dropped) are already hidden.
+
+- **Read fails / not a list** → "Couldn't read the requirement list; proceeding as new." → Step 1.
+- **Empty list** → straight to Step 1 (nothing to resume).
+- **You arrived WITH an ask** (`/plan <something>`): extract 2-3 keywords, filter via
+  `manifest.ts list <slug> <keyword>`.
+  - A match → "Related requirement found: '<title>' (<status>). Continue it?" — if yes,
+    point the user at its next step (see Next Steps by status) and EXIT plan; if no,
+    one-line reminder, proceed to Step 1 (old requirement untouched).
+  - No match → Step 1.
+- **Invoked BARE** (no ask): show the list and AUQ.
+  - Exactly one → "Continue this one / Start new / Replace it".
+  - Multiple → A) Continue an existing one  B) Start new  C) Replace an old one.
+    - **A) Continue** → look at the chosen requirement's `status`, hand the user the
+      matching next-step options (same logic as the exit Next Steps), then EXIT plan.
+    - **B) Start new** → Step 1.
+    - **C) Replace** → Step 1, remember the old id (Step 6.4 supersede).
+
 Only check ONCE. Do not force.
 
 ---
@@ -613,13 +627,14 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
 
-### Write Rules (draft-first, freeze on mv)
+### Write Rules (write → validate → freeze; fail ⇒ delete)
 
 - The requirement folder + id come from `plan.ts init <slug> <TYPE>` (Step 6.1)
-- Write the draft as `.draft-plan.md` INSIDE the requirement folder, validate
-  the draft, and only `mv` it to `plan.md` on validation pass + explicit user
-  approval — the mv IS the freeze moment; plan.md never exists half-formed
-- Abort path: delete the draft and the empty folder — zero traces left behind
+- Write `plan.md` directly INSIDE the requirement folder, then validate it
+  (`plan.ts validate plan.md <slug>`). It is frozen once validation passes AND
+  the user explicitly approves — from then on nothing rewrites it
+- Fail path: validation never passes (max 3 tries) or the user walks away →
+  delete plan.md + the folder, zero traces. Any plan.md that survives is validated
 
 ### 6.1 Requirement id + folder
 
@@ -627,11 +642,11 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 (TYPE from Step 1.5; BRANCH comes from the user — pick a short kebab name for the git branch.
 The script prints `{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
-### 6.2 Draft → validate → freeze
+### 6.2 Write plan.md → validate → freeze
 
-Write `.draft-plan.md` inside the new folder. Normally it carries NO
-frontmatter; route C is the only exception — prepend exactly this 3-line block
-(the validator rejects a bare `supersedes:` line and any other header key):
+Write `plan.md` directly inside the new folder. Normally NO frontmatter; route C
+is the only exception — prepend exactly this 3-line block (the validator rejects a
+bare `supersedes:` line and any other header key):
 
 ```text
 ---
@@ -639,20 +654,23 @@ supersedes: <old requirement id>
 ---
 ```
 
-Then validate (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <draft> <slug>`
-(passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here, not at 6.3)
-- pass + user's explicit nod → `mv .draft-plan.md plan.md` ← the freeze
-  moment; from now on nothing may write this file
-- fail → fix the draft per printed errors, re-validate (no half-formed
-  plan.md ever exists on disk)
-- user walks away → delete the draft and the empty folder, exit with zero traces
+Validate (script, not by eye):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`
+(passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here)
+- **pass + user's explicit nod** → frozen. From now on nothing may write this file.
+  → register: `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> plan`
+  (if that set fails, not fatal — plan.md exists; the next `manifest.ts list` self-heals.)
+- **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
+  Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
+  (likely a generation issue) — here are the errors", delete plan.md + the folder.
+- **user walks away** → delete plan.md + the folder, exit with zero traces.
 
 ### 6.3 Supersede branch (route C only)
 
-Old folder → write the new design.doc with the supersedes frontmatter header
-(see §6.2). The supersedes pointer in the new design doc is the whole link —
-there is no further cleanup needed.
+After THIS requirement's plan.md is frozen (6.2 done), mark the old one superseded:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <old req> superseded <new req>`
+The old folder and its plan.md are never touched — the supersedes pointer + this
+manifest mark are the whole link (the old one now hides from the list).
 ### 6.4 (Optional) Learnings
 
 Only if this session produced a durable insight (see Capture learnings below).

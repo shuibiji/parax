@@ -40,11 +40,12 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
 
-### Write Rules (draft-first, freeze on mv)
+### Write Rules (write → validate → freeze; fail ⇒ delete)
 
 - The requirement folder + id come from \`plan.ts init <slug> <TYPE>\` (Step 6.1)
-- Write the draft as \`.draft-plan.md\` INSIDE the requirement folder, validate
-  the draft, and only \`mv\` it to \`plan.md\` on validation pass + explicit user
-  approval — the mv IS the freeze moment; plan.md never exists half-formed
-- Abort path: delete the draft and the empty folder — zero traces left behind`;
+- Write \`plan.md\` directly INSIDE the requirement folder, then validate it
+  (\`plan.ts validate plan.md <slug>\`). It is frozen once validation passes AND
+  the user explicitly approves — from then on nothing rewrites it
+- Fail path: validation never passes (max 3 tries) or the user walks away →
+  delete plan.md + the folder, zero traces. Any plan.md that survives is validated`;
 }

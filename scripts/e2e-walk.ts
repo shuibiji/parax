@@ -46,11 +46,10 @@ function main(): void {
 
   const design = `# Design: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
 
-  writeFileSync(join(reqDir(REQ), ".draft-plan.md"), design);
-  const dv = run([bin("plan.ts"), "validate", join(reqDir(REQ), ".draft-plan.md")]);
-  check("design draft validates", dv.code === 0, dv.out);
+  // 写盘:直接写 plan.md → validate → 通过即冻结
   writeFileSync(join(reqDir(REQ), "plan.md"), design);
-  rmSync(join(reqDir(REQ), ".draft-plan.md"));
+  const dv = run([bin("plan.ts"), "validate", join(reqDir(REQ), "plan.md")]);
+  check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
 
   // ── scenarios 门禁:读最新一份评审(<type>-<dt>.md)的 Verdict;重评审只新增不覆盖 ──
   const ap = (dt: string): string => join(reqDir(REQ), `autoplan-${dt}.md`);
