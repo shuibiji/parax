@@ -149,17 +149,19 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
    If not → stop. "Plugin not installed."
 
 1. **Locate the requirement.** Requirements pile up (plan runs many times), so
-pin down which one this run is for. List only the requirements that have a plan.md (ready to review):
+pin down which one this run is for. The list comes from the requirement manifest
+(each entry: id · type · branch · title · status); completed/superseded ones are
+already hidden by default.
 - Dispatched (review called by /autoplan): the requirement id is handed to you — use it.
 - A requirement id was given → use it directly.
 - A keyword was given (title / branch / id fragment) →
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> <keyword>` → JSON.
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug> <keyword>` → JSON.
 - Nothing given →
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug>` → JSON (all piled-up requirements).
-From the JSON, keep only entries where `hasPlan` is true, then:
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON (all active requirements).
+From the JSON, keep anything in the list (all of them have a plan and are ready to review), then:
 - None → STOP. "No matching requirement at this stage. Run the prior step first."
 - Exactly one → use it. State "Working on: <req-id> — <title>".
-- Multiple → list them (id · type · title · which artifacts exist) and ask the user
+- Multiple → list them (id · type · title · status) and ask the user
   via AskUserQuestion to pick (reply with number or id).
 
 2. **Gate the plan doc.**

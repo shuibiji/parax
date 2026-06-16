@@ -3,7 +3,6 @@
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
  *   init <slug> <type> <branch> [user] [datetime]     → 建需求夹 + 发号,stdout=需求号。非法/撞名 → exit 1
- *   list <slug> [query]                               → 列需求夹元数据 JSON;query 按 id/title/branch 模糊过滤。项目不存在 → exit 1
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  *   classify [projectRoot]                            → 扫项目目录判类型,JSON {type,subtype,evidence}。现算不落盘
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
@@ -27,19 +26,6 @@ interface TypeQuestions {
   dimensions: string; // 维度表(含红旗引语)
 }
 
-/** 一个需求夹的元数据(list 输出的一行)。 */
-interface RequirementEntry {
-  id: string;
-  type: string;
-  branch: string;
-  title: string | null;
-  hasPlan: boolean;
-  hasPlanReview: boolean;
-  hasEngReview: boolean;
-  hasAutoplan: boolean;
-  hasScenarios: boolean;
-  hasReview: boolean;   // 派生:三种评审任一存在(= 评审过)
-}
 
 // ── questions:按 type 的拷问 + 维度(按需加载,省上下文)──────────────────────
 const QUESTIONS: Record<string, TypeQuestions> = {
@@ -225,63 +211,6 @@ function sectionBody(text: string, header: string): string | null {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
-// ── list:列项目下所有需求夹 ───────────────────────────────────────────────
-/** 从 plan.md 取第一行标题(# 后面的文字)。 */
-function readTitle(path: string): string | null {
-  try {
-    const m = readFileSync(path, "utf8").match(/^# (.+)$/m);
-    return m ? m[1]!.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 扫项目目录,返回每个合法需求夹的元数据(按需求号倒序,最新在前)。项目目录不存在 → null。 */
-/** 列需求夹元数据;给了 query 则按 id/title/branch 模糊过滤(大小写不敏感)。项目目录不存在 → null。 */
-function listRequirements(slug: string, query?: string): RequirementEntry[] | null {
-  const proj = expandTilde(projectDir(slug));
-  if (!existsSync(proj)) {
-    return null;
-  }
-  const q = query?.toLowerCase().trim();
-  const entries: RequirementEntry[] = [];
-  for (const d of readdirSync(proj, { withFileTypes: true })) {
-    if (!d.isDirectory()) {
-      continue;
-    }
-    const m = d.name.match(/^([a-z0-9_]+)-(feature|refactor|fix)-([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-(\d{8}-\d{6})$/);
-    if (!m) {
-      continue;
-    }
-    const reqDir = `${proj}/${d.name}`;
-    const files = readdirSync(reqDir);
-    const hasPlan = existsSync(`${reqDir}/plan.md`);
-    // 评审产物是时间戳文件 <type>-<dt>.md,按前缀判在场(不再认裸名)
-    const hasPlanReview = files.some((f) => f.startsWith("plan-review-"));
-    const hasEngReview = files.some((f) => f.startsWith("eng-review-"));
-    const hasAutoplan = files.some((f) => f.startsWith("autoplan-"));
-    const title = hasPlan ? readTitle(`${reqDir}/plan.md`) : null;
-    // query 过滤:命中 id / title / branch 任一即保留
-    if (q && !(d.name.toLowerCase().includes(q) || (title?.toLowerCase().includes(q) ?? false) || m[3]!.toLowerCase().includes(q))) {
-      continue;
-    }
-    entries.push({
-      id: d.name,
-      type: m[2]!,
-      branch: m[3]!,
-      title,
-      hasPlan,
-      hasPlanReview,
-      hasEngReview,
-      hasAutoplan,
-      hasScenarios: existsSync(`${reqDir}/scenarios.md`),
-      hasReview: hasAutoplan || hasPlanReview || hasEngReview,
-    });
-  }
-  entries.sort((a, b) => b.id.localeCompare(a.id));
-  return entries;
-}
-
 // ── init:建需求夹 + 发号 ──────────────────────────────────────────────────
 /** 非递归建夹:父目录可 recursive 先备好,需求夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
 function makeRequirementDir(slug: string, requirement: string): boolean {
@@ -405,15 +334,6 @@ function dispatch(cmd: string): number {
       process.stdout.write(r.id);
       return 0;
     }
-    case "list": {
-      const entries = listRequirements(process.argv[3] ?? "", process.argv[4]);
-      if (entries === null) {
-        process.stderr.write(`plan list: project dir not found for slug "${process.argv[3] ?? ""}"\n`);
-        return 1;
-      }
-      process.stdout.write(JSON.stringify(entries));
-      return 0;
-    }
     case "validate": {
       const path = process.argv[3] ?? "";
       const slug = process.argv[4]; // 可选:给了才做 supersedes 目标存在性检查
@@ -433,7 +353,7 @@ function dispatch(cmd: string): number {
       return 0;
     }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|list|validate|classify)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|classify)\n`);
       return 1;
     }
   }
