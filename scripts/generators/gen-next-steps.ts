@@ -16,6 +16,8 @@ export function genNextSteps(ctx: BuildContext): string {
       return REVIEW_EXIT;
     case "autoplan":
       return AUTOPLAN_EXIT;
+    case "scenarios":
+      return SCENARIOS_EXIT;
     default:
       return "";
   }
@@ -65,3 +67,13 @@ By the summary Verdict:
   (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
 - **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable,
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).`;
+
+const SCENARIOS_EXIT = `${HEADER}
+
+scenarios only runs for software/mixed — a document project stopped at Step 0.2 — so there
+is a single option set, regardless of the classify read above.
+
+scenarios.md is the acceptance standard. Offer:
+- 1) /implement — build it against these scenarios (recommended)
+- 2) Revise scenarios — re-run /scenarios to regenerate (this OVERWRITES scenarios.md)
+- 3) Not now — leave it; the frozen plan + scenarios.md just wait.`;

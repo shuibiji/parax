@@ -145,6 +145,9 @@ From the JSON, keep `status` is NOT `plan` (i.e. already reviewed — an unrevie
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.
+   - classify errors / returns no type → default to **mixed** and proceed (the requirement
+     reached scenarios, so it's almost certainly code), note "classification failed,
+     treating as mixed."
 
 3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
@@ -195,6 +198,9 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
 
 Write `scenarios.md` in the requirement folder. The file has exactly FOUR
 `##` sections, always present (write "none" if a section has no scenarios).
+
+Write fails (perm/disk) → report and STOP; do not proceed to coverage / validate / the
+status register — no acceptance file means scenarios did not run.
 
 **Structure rules:**
 - Skeleton (section headings / Given / When / Then / `### S<n>`) is ENGLISH, fixed.
@@ -302,9 +308,33 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 
 ---
 
-## Step 6 — Exit
+## Step 6 — Register + Exit
 
-scenarios.md is the acceptance standard for this requirement. The requirement
-is now ready for implementation.
+scenarios.md is validated and adversarially reviewed → record the phase:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> scenarios`
+- set fails → not fatal; the next `manifest.ts list` self-heals (deriveStatus maps
+  scenarios.md → scenarios).
+- A design-level hole sent this back for re-review (Step 5.3)? That re-review already
+  reset the status; you only reach here once scenarios truly pass.
+
+scenarios.md is the acceptance standard for this requirement. Ready for implementation.
+
+## Next Steps (suggest + stop — never auto-invoke)
+
+Before presenting, read the output preference:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+(terse = trim the prose to the bare options).
+
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+→ `{type: software|document|mixed, ...}`. Present the matching options via
+AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
+
+scenarios only runs for software/mixed — a document project stopped at Step 0.2 — so there
+is a single option set, regardless of the classify read above.
+
+scenarios.md is the acceptance standard. Offer:
+- 1) /implement — build it against these scenarios (recommended)
+- 2) Revise scenarios — re-run /scenarios to regenerate (this OVERWRITES scenarios.md)
+- 3) Not now — leave it; the frozen plan + scenarios.md just wait.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

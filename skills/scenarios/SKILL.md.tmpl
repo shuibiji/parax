@@ -46,6 +46,9 @@ as the acceptance standard for this requirement.
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.
+   - classify errors / returns no type → default to **mixed** and proceed (the requirement
+     reached scenarios, so it's almost certainly code), note "classification failed,
+     treating as mixed."
 
 3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
@@ -96,6 +99,9 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
 
 Write `scenarios.md` in the requirement folder. The file has exactly FOUR
 `##` sections, always present (write "none" if a section has no scenarios).
+
+Write fails (perm/disk) → report and STOP; do not proceed to coverage / validate / the
+status register — no acceptance file means scenarios did not run.
 
 **Structure rules:**
 - Skeleton (section headings / Given / When / Then / `### S<n>`) is ENGLISH, fixed.
@@ -189,9 +195,17 @@ Then ...
 
 ---
 
-## Step 6 — Exit
+## Step 6 — Register + Exit
 
-scenarios.md is the acceptance standard for this requirement. The requirement
-is now ready for implementation.
+scenarios.md is validated and adversarially reviewed → record the phase:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> scenarios`
+- set fails → not fatal; the next `manifest.ts list` self-heals (deriveStatus maps
+  scenarios.md → scenarios).
+- A design-level hole sent this back for re-review (Step 5.3)? That re-review already
+  reset the status; you only reach here once scenarios truly pass.
+
+scenarios.md is the acceptance standard for this requirement. Ready for implementation.
+
+{{NEXT_STEPS}}
 
 {{CAPTURE_LEARNINGS}}
