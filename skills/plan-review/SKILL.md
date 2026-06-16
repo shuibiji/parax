@@ -120,12 +120,19 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 pin down which one this run is for. The list comes from the requirement manifest
 (each entry: id · type · branch · title · status); completed/superseded ones are
 already hidden by default.
-- Dispatched (review called by /autoplan): the requirement id is handed to you — use it.
-- A requirement id was given → use it directly.
+- Dispatched (review called by /autoplan) or a requirement id was given → use it directly.
+  If that id's status is terminal (`superseded` / `dropped`), warn
+  "this requirement is <status> — proceed anyway?" and confirm before continuing.
 - A keyword was given (title / branch / id fragment) →
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug> <keyword>` → JSON.
 - Nothing given →
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON (all active requirements).
+
+A non-zero exit from `list` is a real environment error, NOT "empty": the command
+self-heals an empty/stale manifest and skips corrupt lines internally, so a non-zero
+exit means something is genuinely wrong → STOP "Can't read the requirement manifest —
+verify the project." Never treat it as "no requirements" (that wrongly routes to /plan).
+
 From the JSON, keep anything in the list (all of them have a plan and are ready to review), then:
 - None → STOP. "No matching requirement at this stage. Run the prior step first."
 - Exactly one → use it. State "Working on: <req-id> — <title>".
@@ -140,6 +147,8 @@ From the JSON, keep anything in the list (all of them have a plan and are ready 
 3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
    This gates the code-context step below and informs scope findings (is this already
    built / half-built elsewhere?).
+   - classify errors / returns no type → default to **mixed** (probe the code anyway —
+     over-probing is harmless), note "classification failed, treating as mixed."
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 
@@ -306,8 +315,14 @@ writing the verdict (e.g. "industry now uses X — plan chose dated Y without ra
 ## Step 7 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
-→ e.g. `plan-review-20260101-120000.md`. Write your verdict file under THAT name
-in the requirement folder (Write — a fresh file; plan.md is never touched).
+→ e.g. `plan-review-20260101-120000.md`.
+- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp —
+  a guessed/duplicate stamp breaks "latest timestamp wins" for every downstream reader.
+- Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
+  with no artifact on disk you must not claim plan-review ran.
+
+Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — the gate reads the latest.
 The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded variant
@@ -347,6 +362,20 @@ after this review's interrogation. Findings table lists every finding above
 confidence-threshold, each with the dimension name, the exact design doc quote,
 severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
 line — no trailing content.
+
+### 7.1 Register the status (standalone only)
+
+After the file is on disk, record the phase — but ONLY when you ran standalone:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> plan-review`
+
+- **Dispatched by /autoplan → SKIP this.** autoplan writes the single `autoplan` status
+  when the whole review batch finishes. (Set it by mistake? No harm — autoplan's later
+  set has a newer timestamp and wins.)
+- **set fails → not fatal.** plan-review-*.md is the source of truth; the next
+  `manifest.ts list` self-heals (its built-in reindex rebuilds the row via deriveStatus,
+  which maps the plan-review-*.md file → `plan-review`).
+- **Re-review of an advanced requirement** (status was e.g. `scenarios`) → set APPENDS a
+  `plan-review` row; latest timestamp wins, so the status correctly falls back to plan-review.
 
 ---
 
