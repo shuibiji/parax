@@ -1,11 +1,9 @@
 ---
-<!-- STALE: this skill has not been updated for the requirement-level pivot. It still references per-task concepts (sf-tasks, Tnnn, groups). Rewrite pending. -->
+<!-- STALE: requirement-level flow not yet written. Body stripped of the deleted ledger model (per-task review files, branch-per-group, done/merge gates). Full flow pending design. -->
 name: review
 description: |
-  Per-task code review. One task = one reviews/{Tnnn}.md whose top-anchored
-  `Verdict: APPROVE|BLOCKED` machine line is what the done gate parses.
-  Reviews the task's tagged commit diff against its scenario file; mechanical
-  findings are FIXED ON THE SPOT; BLOCKED re-reviews overwrite the same file.
+  Code-review phase. Review a requirement's implementation against its frozen
+  plan.md and scenarios.md; the verdict is what closes the requirement.
   Use when asked to "review the code", "code review".
 allowed-tools:
   - Bash
@@ -27,79 +25,9 @@ metadata:
 
 {{PREAMBLE}}
 
-Review one task's work and stamp it with evidence. The diff under review is
-small by construction (one task ≤ 5-10 files, one tagged commit) — problems
-are caught in place, not by implicating the whole batch. Mechanical findings
-are fixed on the spot; judgment calls go to the user. No fix-task queue, no
-bounce loop.
-
 {{PRIOR_LEARNINGS}}
 
-## Step 1 — Mode split + gate
-
-Pipeline mode reviews a task row: `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts get <slug> <req> <id>`.
-- Row exists → run `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts review <slug> <req> <id>`
-  (exit 0 = implement claimed, there is work to review; exit 1 = FAIL, prompt
-  /implement; exit 2 = ledger unreadable).
-- No row (or explicit standalone ask) → **standalone mode**: no gate, review
-  the working diff on its own merits, report inline, write nothing.
-
-## Step 2 — Load (pipeline)
-
-- The task's commits: `git log --oneline --fixed-strings --grep="[<req>-<id>]"`
-  and their combined diff — that is the review surface.
-- The row itself (files / verify / why) + scenarios/{Tnnn}.md (the acceptance
-  standard; non-code rows have none) + plan.md for constraints (read-only).
-- /codegraph for structure facts (degrade to Read/grep when unavailable).
-
-## Step 3 — Judge
-
-`track` comes from the row; it gates the scenario line and test-quality.
-- **Scenario line (track=code)**: does the implementation honor each scenario
-  block (or its Covered-by source) — Given/When/Then realized by a real test?
-  Spot-check translation fidelity: scenario→test is the one link no script can
-  verify, so READ the test against the scenario text. For refactor rows,
-  confirm characterization tests were green on the OLD code first (git history
-  shows the test commit preceding the restructure).
-  For `track=non-code`: judge deliverable-vs-design coverage by reading.
-- **Diff check (both)**: changed files ⊆ the row's `files[]`; row's `verify[]`
-  re-run green. Stray changes are findings.
-- **Dimension line**: 1 quality · 2 security (critical pass) · 3 test quality
-  (code track) · 4 ops & consistency · 5 (optional) codex adversarial
-  ({{OUTSIDE_VOICE}}; terminal phase → single voice; unavailable → note
-  degradation, continue single-voice).
-
-## Step 4 — Resolve findings on the spot
-
-- Mechanical (behavior-preserving: naming, dead code, missed error path, doc
-  drift) → **AUTO-FIX applied directly**, recorded in the verdict file
-  (file + before→after), amended into the task's commit (`git commit --amend`
-  or a follow-up `[<req>-<id>]` commit). Re-run the row's verify; a fix that
-  breaks it is reverted and downgraded to a finding.
-- Behavior/intent-change → never auto-fix; ask the user (backbone changes
-  route to /plan supersede).
-- Observation → record only (a genuinely new work item goes to /split re-split,
-  not into this file).
-
-## Step 5 — Stamp the verdict (machine line, done gate's evidence)
-
-Write `reviews/{Tnnn}.md` in the requirement folder:
-- title `# Review: <Tnnn>`
-- the machine line, top-anchored, exactly one: `Verdict: APPROVE` or `Verdict: BLOCKED`
-  (the done gate parses it — only APPROVE lets done stamp)
-- `Commits: <short-hashes>` (human convention — the done gate checks git log itself)
-- `## Scenario Line` (per scenario: realized-by which test) · `## Diff Check` · `## Findings`
-
-Then advance the row:
-- APPROVE → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review`
-  then `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> done`
-  (the CLI verifies: APPROVE line + a `[<req>-<id>]` commit in git log + clean worktree).
-- BLOCKED → leave status at review; fix via /implement, then re-review
-  **overwrites this same file** (latest verdict is the only valid one) and the
-  first round's blocker gets one line in the row's note:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-tasks.ts set-status <slug> <req> <id> review "first round BLOCKED: <gist>, fixed"`
-
-All rows of the group done → `bun ${CLAUDE_PLUGIN_ROOT}/bin/sf-merge-gate.ts <slug> <req> <group>` → merge.
-All rows of the ledger done/close → the requirement is closed (the ledger IS the tombstone).
+The requirement-level code-review flow is being rewritten. The previous
+ledger model no longer applies; the new flow is designed before it lands here.
 
 {{CAPTURE_LEARNINGS}}
