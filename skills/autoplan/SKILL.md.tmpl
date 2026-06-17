@@ -58,7 +58,7 @@ Re-reviews add new timestamped files, never overwrite — consumers read the lat
 ## Step 1 — Project routing (script decisions, not LLM guesses)
 
 1. **Project type?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, subtype, evidence}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, subtype, evidence}`
    - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
    - `type=document` → dispatch plan-review only (no code to engineer-review).
    - classify errors / returns no type → default to **mixed** → dispatch BOTH (an extra

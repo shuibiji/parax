@@ -168,7 +168,7 @@ From the JSON, keep `status` is one of `plan-review` / `eng-review` / `autoplan`
 - Multiple → list them (id · type · title · status) and ask the user
   via AskUserQuestion to pick (reply with number or id).
 
-2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
+2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
    - `software` / `mixed` → code path (TDD).
    - `document` → non-code path (produce the deliverable, no test cycle).
    - classify errors / returns no type → default to **mixed** (code path),
@@ -274,7 +274,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

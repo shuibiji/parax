@@ -40,7 +40,7 @@ notes file.
 
 1. {{LOCATE_REQUIREMENT}}
 
-2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` → `{type, ...}`.
+2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
    - `software` / `mixed` → code path (TDD).
    - `document` → non-code path (produce the deliverable, no test cycle).
    - classify errors / returns no type → default to **mixed** (code path),

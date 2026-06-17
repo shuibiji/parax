@@ -42,7 +42,7 @@ as the acceptance standard for this requirement.
 1. {{LOCATE_REQUIREMENT}}
 
 2. **Software-only check.** Scenarios are written for software projects only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, ...}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, ...}`
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.

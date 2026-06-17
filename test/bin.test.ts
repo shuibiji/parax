@@ -90,12 +90,12 @@ describe("plan questions (按需加载)", () => {
   });
 });
 
-describe("plan classify (扫项目目录)", () => {
+describe("project-type (扫项目目录)", () => {
   test("有源码的目录 → software", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sf-cls-sw-"));
     writeFileSync(join(dir, "package.json"), "{}");
     writeFileSync(join(dir, "a.ts"), "export const x = 1;");
-    const { code, out } = await run("plan.ts", ["classify", dir]);
+    const { code, out } = await run("project-type.ts", [dir]);
     expect(code).toBe(0);
     expect(JSON.parse(out).type).toBe("software");
     rmSync(dir, { recursive: true, force: true });
@@ -104,7 +104,7 @@ describe("plan classify (扫项目目录)", () => {
     const dir = mkdtempSync(join(tmpdir(), "sf-cls-doc-"));
     writeFileSync(join(dir, "a.md"), "# x");
     writeFileSync(join(dir, "b.md"), "# y");
-    const { out } = await run("plan.ts", ["classify", dir]);
+    const { out } = await run("project-type.ts", [dir]);
     const r = JSON.parse(out);
     expect(r.type).toBe("document");
     expect(r.subtype).toBe("markdown");

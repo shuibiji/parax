@@ -186,7 +186,7 @@ From the JSON, keep anything in the list (all of them have a plan and are ready 
 ## Step 1 — Project routing (script decisions, not LLM guesses)
 
 1. **Project type?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, subtype, evidence}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, subtype, evidence}`
    - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
    - `type=document` → dispatch plan-review only (no code to engineer-review).
    - classify errors / returns no type → default to **mixed** → dispatch BOTH (an extra
@@ -360,7 +360,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

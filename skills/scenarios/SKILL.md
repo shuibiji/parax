@@ -141,7 +141,7 @@ From the JSON, keep `status` is NOT `plan` (i.e. already reviewed — an unrevie
   via AskUserQuestion to pick (reply with number or id).
 
 2. **Software-only check.** Scenarios are written for software projects only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify` (scans the project dir) → `{type, ...}`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, ...}`
    - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
      traced to deliverable sections, not test scenarios."
    - `type=software` (or `mixed`) → proceed.
@@ -325,7 +325,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts classify`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

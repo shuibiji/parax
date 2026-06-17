@@ -4,11 +4,9 @@
  *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
  *   init <slug> <type> <branch> [user] [datetime]     → 建需求夹 + 发号,stdout=需求号。非法/撞名 → exit 1
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
- *   classify [projectRoot]                            → 扫项目目录判类型,JSON {type,subtype,evidence}。现算不落盘
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { classifyFiles, type ProjectType } from "../lib/project-type.ts";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
   buildRequirementId,
   requirementDir,
@@ -262,49 +260,6 @@ function createRequirement(
   return { error: `requirement dir collision not resolvable: ${requirement}` };
 }
 
-// ── classify:判项目类型(扫目标项目目录,现算不落盘)────────────────────────────
-// 靠"构建文件 + 源码/文档后缀占比",与语言无关(中文项目也准);不靠关键词。
-const IGNORE_DIRS = new Set([
-  "node_modules", ".git", "dist", "build", "vendor", "coverage", ".next", ".turbo", "target", "__pycache__",
-]);
-const MAX_SCAN_DEPTH = 4; // 深层下钻上限,够找到信号又不扫爆大仓
-
-/** 递归扫项目目录,收集(剔除忽略目录后的)所有文件名,深度有上限。 */
-function scanFiles(root: string, depth = 0): string[] {
-  if (depth > MAX_SCAN_DEPTH) {
-    return [];
-  }
-  let out: string[] = [];
-  let entries: import("node:fs").Dirent[];
-  try {
-    entries = readdirSync(root, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  for (const e of entries) {
-    if (e.isDirectory()) {
-      if (!IGNORE_DIRS.has(e.name) && !e.name.startsWith(".")) {
-        out = out.concat(scanFiles(`${root}/${e.name}`, depth + 1));
-      }
-    } else {
-      out.push(e.name);
-    }
-  }
-  return out;
-}
-
-/** 扫项目根 → 判类型(software/document/mixed + subtype + evidence)。现算,不落盘。 */
-export function classifyProject(root: string): ProjectType {
-  const allFiles = scanFiles(root);
-  let baseNames: string[] = [];
-  try {
-    baseNames = readdirSync(root, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
-  } catch {
-    // 根读不了 → 空,classifyFiles 会按空仓兜底 software
-  }
-  return classifyFiles(allFiles, baseNames);
-}
-
 // ── 分发 ────────────────────────────────────────────────────────────────
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
@@ -346,14 +301,8 @@ function dispatch(cmd: string): number {
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
     }
-    case "classify": {
-      // 入参是目标项目根(默认当前目录)。现算,不落盘。
-      const root = process.argv[3] ?? process.cwd();
-      process.stdout.write(JSON.stringify(classifyProject(root)));
-      return 0;
-    }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|classify)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate)\n`);
       return 1;
     }
   }
