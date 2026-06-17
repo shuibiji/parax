@@ -569,10 +569,9 @@ B5. User picks one (direction choice — implementation alternatives live in the
     "Correct? How will you know it's done right? What can't I touch? What dependencies
     aren't ready yet?"
 
-5.2 (Optional) outside voice:
-    Concurrent: Claude subagent (Agent tool) + codex (run.ts).
-    Per dimension: agree = CONFIRMED / differ = DISAGREE → ask user.
-    Codex unavailable → single voice, do not block.
+5.2 (Optional) outside voice — second opinion before finalizing:
+
+_Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agent tool) AND get codex's read by **invoking the codex skill** (Skill tool: skill=codex, mode review|challenge|consult, with the relevant prompt). Do NOT call codex's bin/lib scripts directly — the codex skill owns them and handles probe/degrade/verbatim presentation. Codex returns its single read; YOU merge it with the subagent per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / codex unavailable=single voice, do not halt). Each runs once; never auto-applied.
 
 ---
 
