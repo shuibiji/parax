@@ -3,6 +3,7 @@
  * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
  */
 
+import { genPreambleSelfcheck } from "./gen-preamble-selfcheck.ts";
 import { genPreambleEnv } from "./gen-preamble-env.ts";
 import { genPreambleVoice } from "./gen-preamble-voice.ts";
 import { genPreambleCompletionStatus } from "./gen-preamble-completion-status.ts";
@@ -16,6 +17,7 @@ import { genPreambleTriage } from "./gen-preamble-triage.ts";
 function tier1(tier: number): string {
   return [
     "<!-- preamble:env -->",
+    genPreambleSelfcheck(tier),
     genPreambleEnv(tier),
     genPreambleVoice(tier),
     genPreambleCompletionStatus(tier),

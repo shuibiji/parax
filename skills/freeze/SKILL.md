@@ -27,6 +27,8 @@ metadata:
 
 <!-- PREAMBLE (tier 1) -->
 <!-- preamble:env -->
+Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
+If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + requirement folders
