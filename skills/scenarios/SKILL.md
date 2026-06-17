@@ -125,7 +125,8 @@ On resume or after compaction, restore work state in two layers:
    one thing; there are no duplicate facts and no tombstone files.
 
 Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
-→ /scenarios ready. `scenarios.md` present → /implement ready.
+→ /scenarios ready. `scenarios.md` present → /implement ready. A
+`review-<dt>.md` file present → the requirement is already done (closed).
 <!-- /PREAMBLE -->
 
 Consume plan.md + autoplan.md and write scenarios.md — a single file with
