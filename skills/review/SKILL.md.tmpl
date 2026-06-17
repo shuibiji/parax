@@ -1,16 +1,15 @@
 ---
-<!-- STALE: requirement-level flow not yet written. Body stripped of the deleted ledger model (per-task review files, branch-per-group, done/merge gates). Full flow pending design. -->
 name: review
 description: |
-  Code-review phase. Review a requirement's implementation against its frozen
-  plan.md and scenarios.md; the verdict is what closes the requirement.
+  Code-review phase, last in the pipeline. Review a requirement's implementation
+  against its frozen plan.md and scenarios.md; an APPROVE verdict closes the
+  requirement (done). Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review".
 allowed-tools:
   - Bash
   - Read
   - Write
   - Edit
-  - Agent
   - AskUserQuestion
 triggers:
   - review the code
@@ -20,14 +19,151 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 {{PREAMBLE}}
 
+Review one requirement's implementation against the standard it was built to:
+its frozen plan.md (the boundaries) and its scenarios.md (the acceptance bar).
+The verdict closes the requirement: APPROVE = done; BLOCKED = back to /implement.
+Every finding cites `file:line` — "looks fine" is not a finding.
+
 {{PRIOR_LEARNINGS}}
 
-The requirement-level code-review flow is being rewritten. The previous
-ledger model no longer applies; the new flow is designed before it lands here.
+---
+
+## Step 0 — Pre-flight
+
+1. {{LOCATE_REQUIREMENT}}
+
+2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
+   - `software` / `mixed` → code path.
+   - `document` → non-code path (review the deliverable, Step 2-doc).
+   - classify errors / no type → default to **mixed** (code path), note it.
+
+3. **Gate: is there an implementation to review?**
+   `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?
+   - None → STOP. "Nothing implemented yet — run /implement first."
+   - Non-code → the deliverable must exist in the requirement folder; absent → STOP, run /implement.
+
+4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
+   Available → use callers/impact/explore for the audit. Unavailable → degrade to
+   Glob + Read + grep, mark degraded findings 🟡. Degradation does NOT block.
+
+---
+
+## Step 1 — Assemble what to review
+
+- **The change**: `git diff` of the `[<req-id>]` commits — and Read the FULL files they
+  touch, not just the hunks (a defect often hides in code the hunk doesn't show).
+- **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
+- **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → read the
+  latest eng-review's reuse / failure-mode / security points; confirm they were honoured.
+
+---
+
+## Step 2 — Audit (code path)
+
+### 2.1 Scenarios acceptance (the hardest standard — do this first)
+
+For EACH scenario in scenarios.md, judge against the diff + tests:
+- Is it actually implemented? Does the behaviour match its Given/When/Then?
+- Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
+- Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
+
+### 2.2 Boundaries
+
+Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
+is it a justified improvement, or a problematic departure? Flag departures for the user.
+
+### 2.3 Defect & quality checklists (read on demand)
+
+Look at what the diff actually touches, then Read ONLY the relevant checklists from
+`references/` and walk each item, citing `file:line`:
+
+- `references/correctness.md` — always
+- `references/performance.md` — always
+- `references/maintainability.md` — always
+- `references/testing.md` — always
+- `references/engineering.md` — always
+- `references/security.md` — its items each name a scenario (injection / auth / crypto / …);
+  walk only the ones the diff touches.
+
+Each file's top says `applies-to`; each item carries its authority (CWE / OWASP / Fowler /
+ISTQB / Google). Don't recite items the diff doesn't touch.
+
+### 2.4 Evidence gate (every finding)
+
+- Quote the `file:line` and the offending code. **Can't quote it → it's unverified → drop it**
+  (or mark confidence < 5, suppressed).
+- "This looks fine" is not a finding: either cite evidence it's safe, or flag it unverified.
+- Claiming "handled elsewhere" / "tested" → read and cite the handling code / the test.
+
+---
+
+## Step 2-doc — Audit (non-code path)
+
+Review the deliverable against plan.md (no code, no scenarios). Check, citing `section`:
+- **Completeness** — no TODO / TBD / placeholder / unfinished section.
+- **Consistency** — no internal contradiction.
+- **Clarity** — nothing ambiguous enough that a downstream reader builds the wrong thing.
+- **Acceptance** — each plan goal is met and traceable in the deliverable.
+
+---
+
+## Step 3 — Verdict + write (write ONLY on APPROVE)
+
+Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
+
+- Mechanical issues (typo, dead import, obvious rename) → fix in place, note it.
+- Behavioural / design issues → report, do NOT silently fix.
+
+Present findings to the user via AskUserQuestion.
+
+{{ASK_USER_FORMAT}}
+
+**APPROVE** → write the review file (its existence ON DISK is what marks the requirement done):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
+- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
+- Write fails → report and STOP (no file = not done).
+Write it under that name in the requirement folder (Write — plan.md is never touched):
+
+```markdown
+# Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Review | APPROVE | N |
+
+Verdict: APPROVE
+
+### Findings
+| dimension | file:line | severity | confidence | note |
+|-----------|-----------|----------|------------|------|
+
+### Scenarios Acceptance
+| scenario | implemented? | test asserts it? |
+|----------|--------------|------------------|
+
+NO UNRESOLVED DECISIONS
+```
+
+**BLOCKED** → do NOT write a review file. Present the blocking findings and route back to
+/implement to fix, then re-run /review. (No file written = requirement stays at its prior
+status, not done.)
+
+---
+
+## Step 4 — Register + exit
+
+- **APPROVE** (file written) → `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> done`.
+  - set fails → not fatal: the review-*.md file is the source of truth; the next
+    `manifest.ts list` self-heals (deriveStatus maps a review-*.md file → `done`).
+- **BLOCKED** → nothing to set; the requirement is still in flight.
+
+{{NEXT_STEPS}}
 
 {{CAPTURE_LEARNINGS}}

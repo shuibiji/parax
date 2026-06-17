@@ -1,16 +1,15 @@
 ---
-<!-- STALE: requirement-level flow not yet written. Body stripped of the deleted ledger model (per-task review files, branch-per-group, done/merge gates). Full flow pending design. -->
 name: review
 description: |
-  Code-review phase. Review a requirement's implementation against its frozen
-  plan.md and scenarios.md; the verdict is what closes the requirement.
+  Code-review phase, last in the pipeline. Review a requirement's implementation
+  against its frozen plan.md and scenarios.md; an APPROVE verdict closes the
+  requirement (done). Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review".
 allowed-tools:
   - Bash
   - Read
   - Write
   - Edit
-  - Agent
   - AskUserQuestion
 triggers:
   - review the code
@@ -20,7 +19,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: review
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -156,9 +155,236 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
+Review one requirement's implementation against the standard it was built to:
+its frozen plan.md (the boundaries) and its scenarios.md (the acceptance bar).
+The verdict closes the requirement: APPROVE = done; BLOCKED = back to /implement.
+Every finding cites `file:line` — "looks fine" is not a finding.
+
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-The requirement-level code-review flow is being rewritten. The previous
-ledger model no longer applies; the new flow is designed before it lands here.
+---
+
+## Step 0 — Pre-flight
+
+1. 
+
+2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
+   - `software` / `mixed` → code path.
+   - `document` → non-code path (review the deliverable, Step 2-doc).
+   - classify errors / no type → default to **mixed** (code path), note it.
+
+3. **Gate: is there an implementation to review?**
+   `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?
+   - None → STOP. "Nothing implemented yet — run /implement first."
+   - Non-code → the deliverable must exist in the requirement folder; absent → STOP, run /implement.
+
+4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
+   Available → use callers/impact/explore for the audit. Unavailable → degrade to
+   Glob + Read + grep, mark degraded findings 🟡. Degradation does NOT block.
+
+---
+
+## Step 1 — Assemble what to review
+
+- **The change**: `git diff` of the `[<req-id>]` commits — and Read the FULL files they
+  touch, not just the hunks (a defect often hides in code the hunk doesn't show).
+- **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
+- **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → read the
+  latest eng-review's reuse / failure-mode / security points; confirm they were honoured.
+
+---
+
+## Step 2 — Audit (code path)
+
+### 2.1 Scenarios acceptance (the hardest standard — do this first)
+
+For EACH scenario in scenarios.md, judge against the diff + tests:
+- Is it actually implemented? Does the behaviour match its Given/When/Then?
+- Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
+- Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
+
+### 2.2 Boundaries
+
+Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
+is it a justified improvement, or a problematic departure? Flag departures for the user.
+
+### 2.3 Defect & quality checklists (read on demand)
+
+Look at what the diff actually touches, then Read ONLY the relevant checklists from
+`references/` and walk each item, citing `file:line`:
+
+- `references/correctness.md` — always
+- `references/performance.md` — always
+- `references/maintainability.md` — always
+- `references/testing.md` — always
+- `references/engineering.md` — always
+- `references/security.md` — its items each name a scenario (injection / auth / crypto / …);
+  walk only the ones the diff touches.
+
+Each file's top says `applies-to`; each item carries its authority (CWE / OWASP / Fowler /
+ISTQB / Google). Don't recite items the diff doesn't touch.
+
+### 2.4 Evidence gate (every finding)
+
+- Quote the `file:line` and the offending code. **Can't quote it → it's unverified → drop it**
+  (or mark confidence < 5, suppressed).
+- "This looks fine" is not a finding: either cite evidence it's safe, or flag it unverified.
+- Claiming "handled elsewhere" / "tested" → read and cite the handling code / the test.
+
+---
+
+## Step 2-doc — Audit (non-code path)
+
+Review the deliverable against plan.md (no code, no scenarios). Check, citing `section`:
+- **Completeness** — no TODO / TBD / placeholder / unfinished section.
+- **Consistency** — no internal contradiction.
+- **Clarity** — nothing ambiguous enough that a downstream reader builds the wrong thing.
+- **Acceptance** — each plan goal is met and traceable in the deliverable.
+
+---
+
+## Step 3 — Verdict + write (write ONLY on APPROVE)
+
+Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
+
+- Mechanical issues (typo, dead import, obvious rename) → fix in place, note it.
+- Behavioural / design issues → report, do NOT silently fix.
+
+Present findings to the user via AskUserQuestion.
+
+## AskUserQuestion Format
+
+### Tool resolution (read first)
+
+"AskUserQuestion" can resolve to two tools at runtime: the **host MCP variant**
+(e.g. `mcp__<host>__AskUserQuestion` — appears in your tool list when the host
+registers it) or the **native** Claude Code tool.
+
+**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.
+Hosts may disable native AUQ via `--disallowedTools AskUserQuestion` and route
+through their MCP variant; calling native there silently fails. Same
+questions/options shape; same decision-brief format applies.
+
+If AskUserQuestion is unavailable (no variant in your tool list) OR a call to it
+fails, do NOT silently auto-decide or write the decision to the plan file as a
+substitute. Follow the **failure fallback** below.
+
+### When AskUserQuestion is unavailable or a call fails
+
+1. **Genuine failure** — no variant in your tool list, OR the variant is present
+   but the call returns an error / missing result (MCP transport error, empty
+   result, host bug).
+   - If it was present and **errored** (not absent), retry the SAME call **once**
+     — but only if no answer could have surfaced (a missing-result error can
+     arrive after the user already saw the question; retrying would
+     double-prompt, so if it may have reached them, treat as pending, don't
+     retry).
+   - Then branch:
+     - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
+       (no human can answer).
+     - `interactive` → **prose fallback** (below).
+     // SF omits "spawned" (no conductor multi-session) and "auto-decide denial"
+     // (no preference-tuning hook). Re-add with a real consumer if either arrives.
+
+**Prose fallback — render the decision brief as a markdown message, not a tool
+call.** Same information as the tool format below, different structure
+(paragraphs, not ✅/❌ bullets). It MUST surface this triad:
+
+1. **A clear ELI10 of the issue itself** — plain English on what's being decided
+   and why it matters (the question, not per-choice), naming the stakes. Lead
+   with it.
+2. **Completeness scores per choice** — explicit `Completeness: X/10` on EACH
+   choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
+   options differ in kind not coverage, but never silently drop the score.
+3. **The recommendation and why** — a `Recommendation: <choice> because <reason>`
+   line plus the `(recommended)` marker on that choice.
+
+Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
+reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
+the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+
+### Format
+
+Every AskUserQuestion is a decision brief sent as tool_use, not prose:
+
+```
+D<N> — <one-line question title>
+Project/branch/task: <1 short grounding sentence>
+ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
+Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
+Recommendation: <choice> because <one-line reason>
+Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
+Pros / cons:
+A) <option label> (recommended)
+  ✅ <pro — concrete, observable, ≥40 chars>
+  ❌ <con — honest, ≥40 chars>
+B) <option label>
+  ✅ <pro>
+  ❌ <con>
+Net: <one-line synthesis of what you're actually trading off>
+```
+
+D-numbering: first question in a skill invocation is `D1`; increment yourself.
+
+### Self-check before emitting
+
+Before calling AskUserQuestion, verify every item:
+
+- [ ] D<N> header present
+- [ ] ELI10 paragraph present (stakes line too)
+- [ ] Recommendation line present with concrete reason
+- [ ] Completeness scored (coverage) OR kind-note present (kind)
+- [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
+- [ ] (recommended) label on one option (even for neutral-posture)
+- [ ] Dual-scale effort labels on effort-bearing options (human / CC)
+- [ ] Net line closes the decision
+- [ ] You are calling the tool, not writing prose — unless the documented failure
+  fallback applies (then: prose with the mandatory triad — issue ELI10,
+  per-choice Completeness, Recommendation + `(recommended)` — and a "reply
+  with a letter" instruction, then STOP)
+- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
+
+**APPROVE** → write the review file (its existence ON DISK is what marks the requirement done):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
+- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
+- Write fails → report and STOP (no file = not done).
+Write it under that name in the requirement folder (Write — plan.md is never touched):
+
+```markdown
+# Review — <req-id>
+
+## Review Report
+| Review | Status | Findings |
+|--------|--------|----------|
+| Review | APPROVE | N |
+
+Verdict: APPROVE
+
+### Findings
+| dimension | file:line | severity | confidence | note |
+|-----------|-----------|----------|------------|------|
+
+### Scenarios Acceptance
+| scenario | implemented? | test asserts it? |
+|----------|--------------|------------------|
+
+NO UNRESOLVED DECISIONS
+```
+
+**BLOCKED** → do NOT write a review file. Present the blocking findings and route back to
+/implement to fix, then re-run /review. (No file written = requirement stays at its prior
+status, not done.)
+
+---
+
+## Step 4 — Register + exit
+
+- **APPROVE** (file written) → `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> done`.
+  - set fails → not fatal: the review-*.md file is the source of truth; the next
+    `manifest.ts list` self-heals (deriveStatus maps a review-*.md file → `done`).
+- **BLOCKED** → nothing to set; the requirement is still in flight.
+
+
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
