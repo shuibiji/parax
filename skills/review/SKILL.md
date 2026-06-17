@@ -208,8 +208,9 @@ From the JSON, keep `status` is `implement` (built, awaiting code review) — ot
 
 ## Step 1 — Assemble what to review
 
-- **The change**: `git diff` of the `[<req-id>]` commits — and Read the FULL files they
-  touch, not just the hunks (a defect often hides in code the hunk doesn't show).
+- **The change**: `git diff` of the `[<req-id>]` commits. You MUST Read the FULL files the
+  diff touches — not just the hunks, and not a `head`/preview slice. A defect hides in code
+  the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
@@ -219,6 +220,21 @@ From the JSON, keep `status` is `implement` (built, awaiting code review) — ot
 ---
 
 ## Step 2 — Audit (code path)
+
+**Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
+move to the verdict (Step 3) with any box unticked — an unticked box means the audit is
+incomplete, and an incomplete audit may not APPROVE.
+
+```
+Audit — <req-id>
+- [ ] Read the FULL files the diff touches (not hunks/preview)
+- [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
+- [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
+- [ ] 2.3 Read & walked every applicable references/ checklist:
+        [ ] correctness  [ ] performance  [ ] maintainability
+        [ ] testing      [ ] engineering  [ ] security (only diff-relevant scenarios)
+- [ ] 2.4 Evidence gate: every finding cites file:line
+```
 
 ### 2.1 Acceptance (the hardest standard — do this first)
 
@@ -239,8 +255,9 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 ### 2.3 Defect & quality checklists (read on demand)
 
-Look at what the diff actually touches, then Read ONLY the relevant checklists from
-`references/` and walk each item, citing `file:line`:
+Look at what the diff actually touches, then — for each checklist below — you MUST Read the
+file (the Read tool, the whole file) and MUST walk every item in it, citing `file:line` for
+any hit. Reading the list from memory does not count: open the file.
 
 - `references/correctness.md` — always
 - `references/performance.md` — always
@@ -255,14 +272,22 @@ ISTQB / Google). Don't recite items the diff doesn't touch.
 
 ### 2.4 Evidence gate (every finding)
 
-- Quote the `file:line` and the offending code. **Can't quote it → it's unverified → drop it**
-  (or mark confidence < 5, suppressed).
+- Every finding MUST quote the `file:line` and the offending code. **Can't quote it →
+  unverified → drop it** (or mark confidence < 5, suppressed).
 - "This looks fine" is not a finding: either cite evidence it's safe, or flag it unverified.
 - Claiming "handled elsewhere" / "tested" → read and cite the handling code / the test.
 
 ---
 
 ## Step 2-doc — Audit (non-code path)
+
+**Copy this checklist into your response and tick each box.** You MUST NOT move to the
+verdict with any box unticked.
+
+```
+Doc audit — <req-id>
+- [ ] Completeness   - [ ] Consistency   - [ ] Clarity   - [ ] Acceptance
+```
 
 Review the deliverable against plan.md (no code, no scenarios). Check, citing `section`:
 - **Completeness** — no TODO / TBD / placeholder / unfinished section.
@@ -273,6 +298,9 @@ Review the deliverable against plan.md (no code, no scenarios). Check, citing `s
 ---
 
 ## Step 3 — Verdict + write (write ONLY on APPROVE)
+
+**Gate:** every box in the Step 2 (or Step 2-doc) audit checklist MUST be ticked first. An
+unticked box = the audit is incomplete → you may not decide the verdict yet; finish it.
 
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
 
