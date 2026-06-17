@@ -90,25 +90,18 @@ describe("plan questions (按需加载)", () => {
   });
 });
 
-describe("project-type (扫项目目录)", () => {
-  test("有源码的目录 → software", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sf-cls-sw-"));
-    writeFileSync(join(dir, "package.json"), "{}");
-    writeFileSync(join(dir, "a.ts"), "export const x = 1;");
-    const { code, out } = await run("project-type.ts", [dir]);
+describe("diff-scope (扫改动域)", () => {
+  test("对本项目跑 → 退出0,返回 stacks/scopes/diffLines/testFw", async () => {
+    const { code, out } = await run("diff-scope.ts", ["origin/main", "."]);
     expect(code).toBe(0);
-    expect(JSON.parse(out).type).toBe("software");
-    rmSync(dir, { recursive: true, force: true });
-  });
-  test("纯文档目录 → document + markdown", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sf-cls-doc-"));
-    writeFileSync(join(dir, "a.md"), "# x");
-    writeFileSync(join(dir, "b.md"), "# y");
-    const { out } = await run("project-type.ts", [dir]);
     const r = JSON.parse(out);
-    expect(r.type).toBe("document");
-    expect(r.subtype).toBe("markdown");
-    rmSync(dir, { recursive: true, force: true });
+    expect(r).toHaveProperty("stacks");
+    expect(r).toHaveProperty("scopes");
+    expect(r).toHaveProperty("diffLines");
+    expect(r).toHaveProperty("testFw");
+    expect(Array.isArray(r.stacks)).toBe(true);
+    expect(Array.isArray(r.scopes)).toBe(true);
+    expect(typeof r.diffLines).toBe("number");
   });
 });
 

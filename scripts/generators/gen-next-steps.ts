@@ -2,7 +2,7 @@
  * @fileoverview 出口"下一步"指引,跨阶段共享:跑完一步 → 动态列选项 → 建议 + 停。
  * 原则(对齐手动 opt-in 流水线):skill 跑完绝不自动调下一个,只呈现选项让用户点。
  * 选项随两件事变:① 当前 skill(plan / 评审 / autoplan)② 项目类型(software/document)
- *   (来自 project-type.ts 扫项目目录;出口处现读一次,不落盘)。
+ *   (来自 diff-scope.ts 扫项目目录;出口处现读一次,不落盘)。
  */
 import type { BuildContext } from "./index.ts";
 
@@ -32,7 +32,7 @@ Before presenting, read the output preference:
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level\` → \`default\` | \`terse\`
 (terse = trim the prose to the bare options).
 
-Read the project type once: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts\`
+Read the project type once: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts\`
 → \`{type: software|document|mixed, ...}\`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.`;
 

@@ -1,6 +1,6 @@
 /**
  * @fileoverview 安全 hook(freeze/careful)测试。
- * (项目类型判定见 project-type.test.ts;外部声音 codex 走纯 prose,无 TS 包装层。)
+ * (项目类型外置,由 diff-scope 负责。)
  */
 import { describe, expect, test } from "bun:test";
 import { checkFreeze, checkCareful } from "../lib/hooks.ts";

@@ -42,11 +42,11 @@ summary table.
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
-   This gates the code-context step below and informs scope findings (is this already
-   built / half-built elsewhere?).
-   - classify errors / returns no type → default to **mixed** (probe the code anyway —
-     over-probing is harmless), note "classification failed, treating as mixed."
+3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   This gates the code-context step below (probe only when code is in play).
+   - scopes has `backend` / `frontend`, or stacks non-empty → code is in play, probe the codebase.
+   - Otherwise → skip the codebase probe (no code to inspect).
+   - diff-scope errors / empty → default to probe (over-probing is harmless).
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 

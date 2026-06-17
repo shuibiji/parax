@@ -9,7 +9,7 @@ import { execSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { analyzeDiff } from "../lib/diff-scope.ts";
 
-// ══ 递归扫项目目录(project-type 原有能力:4 层深,剔除忽略目录) ═══════════════
+// ══ 递归扫项目目录(递归扫项目目录:4 层深,剔除忽略目录) ═══════════════
 const IGNORE_DIRS = new Set([
   "node_modules", ".git", "dist", "build", "vendor", "coverage",
   ".next", ".turbo", "target", "__pycache__",

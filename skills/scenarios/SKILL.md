@@ -148,13 +148,12 @@ Whether that requirement is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Software-only check.** Scenarios are written for software projects only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, ...}`
-   - `type=document` → STOP. "Document project — scenarios are skipped; acceptance is
-     traced to deliverable sections, not test scenarios."
-   - `type=software` (or `mixed`) → proceed.
-   - classify errors / returns no type → default to **mixed** and proceed (the requirement
-     reached scenarios, so it's almost certainly code), note "classification failed,
-     treating as mixed."
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`
+   - no `backend` or `frontend` in scopes AND stacks empty → STOP. "No code detected —
+     scenarios are skipped; acceptance is traced to deliverable sections."
+   - Otherwise → proceed.
+   - diff-scope errors / empty → default to proceed (the requirement reached scenarios,
+     so code is almost certainly in play).
 
 3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
@@ -415,7 +414,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

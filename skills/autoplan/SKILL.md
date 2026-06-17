@@ -192,12 +192,12 @@ skill's own gate below (not here).
 
 ## Step 1 — Project routing (script decisions, not LLM guesses)
 
-1. **Project type?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` (scans the project dir) → `{type, subtype, evidence}`
-   - `type=software` (or `mixed`) → dispatch plan-review AND eng-review.
-   - `type=document` → dispatch plan-review only (no code to engineer-review).
-   - classify errors / returns no type → default to **mixed** → dispatch BOTH (an extra
-     eng-review is harmless), note "classification failed, treating as mixed."
+1. **Code in play?**
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`
+   - `backend` or `frontend` in scopes, or stacks non-empty → code is in play →
+     dispatch plan-review AND eng-review.
+   - Otherwise → dispatch plan-review only (no code to engineer-review).
+   - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
 
 2. **Dual-voice.**
    Each reviewer gets a second read by invoking the **codex skill** (it probes and
@@ -447,7 +447,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

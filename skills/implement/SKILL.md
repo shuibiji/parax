@@ -175,11 +175,10 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that requirement is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
-   - `software` / `mixed` → code path (TDD).
-   - `document` → non-code path (produce the deliverable, no test cycle).
-   - classify errors / returns no type → default to **mixed** (code path),
-     note "classification failed, treating as mixed."
+2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - `backend` or `frontend` in scopes, or stacks non-empty → code path (TDD).
+   - Otherwise → non-code path (produce the deliverable, no test cycle).
+   - diff-scope errors / empty → default to code path.
 
 3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — exit ≠ 0 → BLOCKED, point back to /plan.
@@ -293,7 +292,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

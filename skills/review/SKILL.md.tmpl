@@ -37,10 +37,10 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 1. {{LOCATE_REQUIREMENT}}
 
-2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
-   - `software` / `mixed` → code path.
-   - `document` → non-code path (review the deliverable, Step 2-doc).
-   - classify errors / no type → default to **mixed** (code path), note it.
+2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - `backend` or `frontend` in scopes, or stacks non-empty → code path.
+   - Otherwise → non-code path (review the deliverable, Step 2-doc).
+   - diff-scope errors / empty → default to code path.
 
 3. **Gate: is there an implementation to review?**
    `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?

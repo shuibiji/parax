@@ -181,12 +181,10 @@ skill's own gate below (not here).
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop.
 
-3. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
-   eng-review is for software/mixed; `type=document` → there is no engineering to review,
-   stop and tell the user this requirement does not need an eng-review.
-   - classify errors / returns no type → default to **mixed** and proceed (eng-review only
-     runs when code is in play; over-reviewing is harmless), note "classification failed,
-     treating as mixed."
+3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   eng-review is for projects with code; no `backend`/`frontend` in scopes AND no stacks
+   → there is no engineering to review, stop.
+   - diff-scope errors / empty → default to proceed (over-reviewing is harmless).
 
 4. **Probe /codegraph** (software/mixed only).
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -443,7 +441,7 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts`
+Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 

@@ -142,7 +142,7 @@ function detectScopes(diffPaths: string[]): string[] {
   return [...s].sort();
 }
 
-// ══ stack 检测(构建文件 + 全项目源码后缀:project-type 递归扫能力并入) ═════
+// ══ stack 检测(构建文件 + 全项目源码后缀从项目文件清单推语言栈)) ═════
 
 function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: string[]): string[] {
   const stacks = new Set<string>();
@@ -153,7 +153,7 @@ function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: st
     if (s) { stacks.add(s); }
   }
 
-  // 兜底1:全项目递归扫出的源码后缀(project-type 原有能力)
+  // 兜底1:全项目递归扫出的源码后缀(递归扫项目目录)
   if (stacks.size === 0) {
     for (const name of projectFiles) {
       const s = SRC_EXT_TO_STACK[extOf(name)];

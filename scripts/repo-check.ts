@@ -20,12 +20,12 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["plan.ts init", "plan.ts validate", "plan.ts questions", "requirement.ts latest"],
-  "plan-review": ["requirement.ts latest", "plan.ts validate", "project-type.ts", "reviews.ts name"],
-  "eng-review": ["requirement.ts latest", "plan.ts validate", "project-type.ts", "reviews.ts name"],
-  autoplan: ["requirement.ts latest", "project-type.ts", "phase-gate", "reviews.ts status", "reviews.ts name"],
-  "scenarios": ["requirement.ts latest", "phase-gate", "project-type.ts", "plan.ts validate", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
-  implement: ["requirement.ts latest", "phase-gate", "project-type.ts", "plan.ts validate", "reviews.ts status"],
-  review: ["requirement.ts latest", "project-type.ts", "reviews.ts status", "reviews.ts name"],
+  "plan-review": ["requirement.ts latest", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
+  "eng-review": ["requirement.ts latest", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
+  autoplan: ["requirement.ts latest", "diff-scope.ts", "phase-gate", "reviews.ts status", "reviews.ts name"],
+  "scenarios": ["requirement.ts latest", "phase-gate", "diff-scope.ts", "plan.ts validate", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
+  implement: ["requirement.ts latest", "phase-gate", "diff-scope.ts", "plan.ts validate", "reviews.ts status"],
+  review: ["requirement.ts latest", "diff-scope.ts", "reviews.ts status", "reviews.ts name"],
   learn: ["bin/learnings.ts"],
 };
 
