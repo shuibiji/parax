@@ -20,6 +20,9 @@ export function genLocateRequirement(ctx: BuildContext): string {
     case "implement":
       // 评审过、还没实现的才默认列:plan 没评审挡掉,implement/review 做过的点名才续做,终态隐藏。
       return locate("`status` is one of `plan-review` / `eng-review` / `autoplan` / `scenarios` (reviewed but not yet implemented) — exclude `plan` (unreviewed); `implement` / `review` (already built) stay off the default list and are reachable only by naming the id to resume or redo");
+    case "review":
+      // 已实现、待终审的才默认列:status=`implement`;done 是终态已隐藏,未实现的还没代码可审。
+      return locate("`status` is `implement` (built, awaiting code review) — others are either not yet built or already done (terminal, hidden)");
     default:
       return "";
   }

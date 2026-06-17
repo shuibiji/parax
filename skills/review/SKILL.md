@@ -166,7 +166,28 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. 
+1. **Locate the requirement.** Requirements pile up (plan runs many times), so
+pin down which one this run is for. The list comes from the requirement manifest
+(each entry: id · type · branch · title · status); completed/superseded ones are
+already hidden by default.
+- Dispatched (review called by /autoplan) or a requirement id was given → use it directly.
+  If that id's status is terminal (`superseded` / `dropped`), warn
+  "this requirement is <status> — proceed anyway?" and confirm before continuing.
+- A keyword was given (title / branch / id fragment) →
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug> <keyword>` → JSON.
+- Nothing given →
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON (all active requirements).
+
+A non-zero exit from `list` is a real environment error, NOT "empty": the command
+self-heals an empty/stale manifest and skips corrupt lines internally, so a non-zero
+exit means something is genuinely wrong → STOP "Can't read the requirement manifest —
+verify the project." Never treat it as "no requirements" (that wrongly routes to /plan).
+
+From the JSON, keep `status` is `implement` (built, awaiting code review) — others are either not yet built or already done (terminal, hidden), then:
+- None → STOP. "No matching requirement at this stage. Run the prior step first."
+- Exactly one → use it. State "Working on: <req-id> — <title>".
+- Multiple → list them (id · type · title · status) and ask the user
+  via AskUserQuestion to pick (reply with number or id).
 
 2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
    - `software` / `mixed` → code path.
