@@ -69,4 +69,12 @@ describe("deriveStatus(从产物推导)", () => {
     expect(deriveStatus(d)).toBe("scenarios");
     rmSync(d, { recursive: true, force: true });
   });
+  test("有 review 时间戳文件 → done(压过 scenarios,reindex 不退回)", () => {
+    const d = mkdtempSync(join(tmpdir(), "sf-d-"));
+    writeFileSync(join(d, "plan.md"), "x");
+    writeFileSync(join(d, "scenarios.md"), "x");
+    writeFileSync(join(d, "review-20260101-100000.md"), "x");
+    expect(deriveStatus(d)).toBe("done");
+    rmSync(d, { recursive: true, force: true });
+  });
 });

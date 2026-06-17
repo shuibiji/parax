@@ -13,11 +13,12 @@ import { nowStamp } from "./requirement.ts";
 const REQ_DIR = /^([a-z0-9_]+)-(feature|refactor|fix)-([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-(\d{8}-\d{6})$/;
 
 // 状态值 = skill 阶段名(活跃,列表显示) + 终态(完结,列表隐藏)。
-// implement/review 待重写,现在 deriveStatus 还推不出,但枚举先留位。
+// implement 无独立产物,deriveStatus 推不出(降级到 scenarios,靠 implement 的 git 进度检测兜底);
+// review 通过才落 review-*.md,故能推出 done。
 export const ACTIVE_STATUSES = [
   "plan", "plan-review", "eng-review", "autoplan", "scenarios", "implement", "review",
 ] as const;
-export const TERMINAL_STATUSES = ["superseded", "dropped"] as const;
+export const TERMINAL_STATUSES = ["done", "superseded", "dropped"] as const;
 export type ReqStatus = (typeof ACTIVE_STATUSES)[number] | (typeof TERMINAL_STATUSES)[number];
 
 /**
@@ -108,6 +109,10 @@ export function deriveStatus(reqDir: string): ReqStatus {
   const dir = expandTilde(reqDir);
   const files = existsSync(dir) ? readdirSync(dir) : [];
   // 由后往前:有越靠后阶段的产物,状态越靠后。
+  // review 产物只在通过(APPROVE)时落盘,故它在场即需求已完结 → done(终态,列表隐藏)。
+  if (files.some((f) => f.startsWith("review-"))) {
+    return "done";
+  }
   if (files.includes("scenarios.md")) {
     return "scenarios";
   }
