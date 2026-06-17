@@ -156,9 +156,6 @@ Degrade paths:
 ---
 
 ## Step 0 — Probe
-**Self-check first.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/`
-directory. If not → stop. "Plugin not installed." (The probe below depends on it.)
-
 Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/codegraph.ts [root]`.
 This is the single scripted authority for codegraph availability.
 Consume the exit code per the Script Fallback table above.

@@ -56,11 +56,6 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 Query and maintain the project's learnings store. Each skill's capture
 step) writes it via `bin/learnings.ts`; this reads/maintains it.
 
-## Pre-flight
-
-**Self-check.** Verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
-If not → stop. "Plugin not installed. Run the install step first."
-
 ## When to invoke this skill
 
 Review, search, prune, and export what SF has learned across sessions.
