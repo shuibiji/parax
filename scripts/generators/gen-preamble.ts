@@ -4,6 +4,7 @@
  */
 
 import { genPreambleSelfcheck } from "./gen-preamble-selfcheck.ts";
+import { genSearchBeforeBuilding } from "./gen-search-before-building.ts";
 import { genPreambleEnv } from "./gen-preamble-env.ts";
 import { genPreambleVoice } from "./gen-preamble-voice.ts";
 import { genPreambleCompletionStatus } from "./gen-preamble-completion-status.ts";
@@ -21,6 +22,7 @@ function tier1(tier: number): string {
     genPreambleEnv(tier),
     genPreambleVoice(tier),
     genPreambleCompletionStatus(tier),
+    genSearchBeforeBuilding(),
   ].join("\n");
 }
 

@@ -59,6 +59,28 @@ When completing a skill workflow, report status using one of:
 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
+## Search Before Building
+
+**Core rule: every claim needs evidence.** Whether the user says it or you propose
+it — answer: what's the source? Has anyone done this? Has anyone pointed out a
+problem with it?
+
+**Three-layer verification:**
+
+1. **Layer 1 (Established convention)** — official docs exist: cite directly.
+2. **Layer 2 (Emerging practice)** — no stable consensus: cite source, mark "for reference".
+3. **Layer 3 (First principles)** — docs absent: reason from first principles, mark as
+   "first-principles inference".
+
+**Valid evidence:**
+
+| Type | Required content |
+|------|-----------------|
+| Source code | file path + line number + code snippet |
+| Official docs | URL + direct quote |
+| Official issue | URL + issue number + key reply |
+
+No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
@@ -233,29 +255,6 @@ Before calling AskUserQuestion, verify every item:
   per-choice Completeness, Recommendation + `(recommended)` — and a "reply
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
-
-## Search Before Building
-
-**Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
-
-**Three-layer verification:**
-
-1. **Layer 1 (Established convention)** — official docs exist: cite directly.
-2. **Layer 2 (Emerging practice)** — no stable consensus: cite source, mark "for reference".
-3. **Layer 3 (First principles)** — docs absent: reason from first principles, mark as
-   "first-principles inference".
-
-**Valid evidence:**
-
-| Type | Required content |
-|------|-----------------|
-| Source code | file path + line number + code snippet |
-| Official docs | URL + direct quote |
-| Official issue | URL + issue number + key reply |
-
-No assumptions, no conclusions before asking. One question at a time.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 

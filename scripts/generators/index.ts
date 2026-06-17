@@ -7,7 +7,6 @@
 
 import { genPreamble } from "./gen-preamble.ts";
 import { genAskUserFormat } from "./gen-ask-user-format.ts";
-import { genSearchBeforeBuilding } from "./gen-search-before-building.ts";
 import { genCodeInvestigation } from "./gen-code-investigation.ts";
 import { genQuestionFormat } from "./gen-question-format.ts";
 import { genDynamicDimensions } from "./gen-dynamic-dimensions.ts";
@@ -41,7 +40,6 @@ export const RESOLVERS: Record<string, Resolver> = {
 
   // ── 跨 skill 共享 ──────────────────────────────────────────────────────
   ASK_USER_FORMAT: () => genAskUserFormat(),
-  SEARCH_BEFORE_BUILDING: () => genSearchBeforeBuilding(),
   PRIOR_LEARNINGS: () =>
     "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
   OUTSIDE_VOICE: () =>
