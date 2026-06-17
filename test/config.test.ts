@@ -39,9 +39,9 @@ describe("resolveGet(默认回落)", () => {
 
 describe("resolveList(来源标注)", () => {
   test("已设标 set,未设标 default,覆盖全部已知 key", () => {
-    const rows = resolveList({ web_search: "off" });
+    const rows = resolveList({ explain_level: "terse" });
     expect(rows).toHaveLength(Object.keys(CONFIG_KEYS).length);
-    expect(rows.find((r) => r.key === "web_search")).toEqual({ key: "web_search", value: "off", source: "set" });
+    expect(rows.find((r) => r.key === "explain_level")).toEqual({ key: "explain_level", value: "terse", source: "set" });
     expect(rows.find((r) => r.key === "auto_commit")!.source).toBe("default");
   });
 });

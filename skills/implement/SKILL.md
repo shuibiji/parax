@@ -255,6 +255,21 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 
+When picking a library / API / version to write against, verify it before relying on it:
+
+**Web-verify the library / API / version chosen while writing the code** (software/mixed only; skipped for document projects).
+
+Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
+2. One targeted search (native WebSearch), at most one: "<library> <version> current best practice" / "<API> deprecated breaking change".
+   The question to answer: Is this library/API current and non-deprecated? Right version & signature? A now-standard alternative? When a result raises doubt, surface it and ask the user before relying on it.
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
+4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
+   or niche; flag for the user to confirm it is intended, not a guess".
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+
 ---
 
 ## Step 4 — Register + exit

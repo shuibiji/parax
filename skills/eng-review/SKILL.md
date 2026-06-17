@@ -356,9 +356,6 @@ Edge-case table:
 
 **Web-verify the libraries / patterns / architecture chosen** (software/mixed only; skipped for document projects).
 
-Gated by the global preference: `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get web_search`
-→ `off` → skip this step, mark 🟡 "web-verify skipped — web_search off". `on` → continue.
-
 Run BEFORE the adversarial review so its findings become ammunition for the challenge:
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
    internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
