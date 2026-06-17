@@ -212,19 +212,25 @@ From the JSON, keep `status` is `implement` (built, awaiting code review) — ot
   touch, not just the hunks (a defect often hides in code the hunk doesn't show).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → read the
-  latest eng-review's reuse / failure-mode / security points; confirm they were honoured.
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
+  eng-review exists, read its latest reuse / failure-mode / security points and confirm they
+  were honoured. (eng-review is optional — absent is fine, just nothing extra to confirm.)
 
 ---
 
 ## Step 2 — Audit (code path)
 
-### 2.1 Scenarios acceptance (the hardest standard — do this first)
+### 2.1 Acceptance (the hardest standard — do this first)
 
-For EACH scenario in scenarios.md, judge against the diff + tests:
+**`scenarios.md` present** → for EACH scenario, judge against the diff + tests:
 - Is it actually implemented? Does the behaviour match its Given/When/Then?
 - Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
 - Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
+
+**`scenarios.md` absent** (scenarios is optional — the requirement may have gone
+plan → review → implement without it) → there is no scenario bar, so accept against
+plan.md instead: does the implementation deliver the plan's `## Narrowest Wedge` and its
+success criteria? Note in the verdict "no scenarios — accepted against plan".
 
 ### 2.2 Boundaries
 
