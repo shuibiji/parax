@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { buildRequirementId, REQUIREMENT_TYPES, latestRequirementId } from "../lib/requirement.ts";
+import { analyzeDiff } from "../lib/diff-scope.ts";
 import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
@@ -56,6 +57,42 @@ describe("latestRequirementId", () => {
       "wjq-refactor-mmm-20260102-235959",
     ]);
     expect(got).toBe("wjq-fix-aaa-20260103-090000");
+  });
+});
+
+// ── analyzeDiff(从 diff 文件清单析出 stack + scope) ─────────────────
+describe("analyzeDiff", () => {
+  test("空 diff → 空 stack 空 scope", () => {
+    expect(analyzeDiff([], [])).toEqual({ stacks: [], scopes: [] });
+  });
+  test("package.json+前端文件 → node+frontend", () => {
+    const r = analyzeDiff(
+      ["src/App.tsx", "src/components/Header.tsx"],
+      ["package.json", "README.md"],
+    );
+    expect(r.stacks).toContain("node");
+    expect(r.scopes).toContain("frontend");
+  });
+  test("go.mod+后端文件 → go+backend", () => {
+    const r = analyzeDiff(
+      ["internal/handler/user.go", "internal/service/auth.go"],
+      ["go.mod", "go.sum", "README.md"],
+    );
+    expect(r.stacks).toContain("go");
+    expect(r.scopes).toContain("backend");
+    expect(r.scopes).toContain("auth");
+  });
+  test("auth 文件名加路径命中 → auth scope", () => {
+    const r = analyzeDiff(["src/handler/auth.ts"], ["package.json"]);
+    expect(r.scopes).toContain("auth");
+  });
+  test("migration SQL 文件 → db scope", () => {
+    const r = analyzeDiff(["migrations/001_init.sql"], ["package.json"]);
+    expect(r.scopes).toContain("db");
+  });
+  test("proto 文件 → api scope", () => {
+    const r = analyzeDiff(["api/hello.proto"], ["go.mod"]);
+    expect(r.scopes).toContain("api");
   });
 });
 
