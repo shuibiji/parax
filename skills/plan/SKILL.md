@@ -318,7 +318,7 @@ Only check ONCE. Do not force.
 
 All facts come from codegraph or Read. LLM does not fabricate.
 
-## Code Investigation Rules
+## Codegraph Probe Rules
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 
@@ -326,8 +326,8 @@ Every fact must come from codegraph or Read, or be marked "unverified". Do not f
 
 Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
 - Available → use all codegraph structured data
-- Unavailable → codegraph outputs "unavailable", plan degrades to Glob + Read + grep
-- Plan does NOT re-run codegraph's own probe (but does execute the fallback below)
+- Unavailable → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
 
 ### Degrade path
 
@@ -344,16 +344,6 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - codegraph source → mark "[source: codegraph]"
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
-
-### Type determination
-
-Judge from code evidence, NOT from user's wording:
-
-- No trace of this functionality in code → **feature**
-- Functionality exists but is broken (a bug to fix) → **fix**
-- Functionality exists, behavior or structure needs to change → **refactor**
-
-Uncertain → ask the user, show code evidence.
 
 ### 1.1 Call /codegraph
 

@@ -1,10 +1,10 @@
 /**
- * @fileoverview Step 1 代码调查降级规则。
- * 产出:codegraph优先→Glob/Read/grep降级 + 标注格式。
+ * @fileoverview 查代码的共享规则:codegraph 优先 → Glob/Read/grep 降级 + 来源标注。
+ * 凡是要读代码结构的 skill 共用(plan/plan-review/eng-review/implement)。
  */
 
-export function genCodeInvestigation(): string {
-  return `## Code Investigation Rules
+export function genCodegraphProbe(): string {
+  return `## Codegraph Probe Rules
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 
@@ -12,8 +12,8 @@ Every fact must come from codegraph or Read, or be marked "unverified". Do not f
 
 Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
 - Available → use all codegraph structured data
-- Unavailable → codegraph outputs "unavailable", plan degrades to Glob + Read + grep
-- Plan does NOT re-run codegraph's own probe (but does execute the fallback below)
+- Unavailable → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
 
 ### Degrade path
 
@@ -29,15 +29,5 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 - codegraph source → mark "[source: codegraph]"
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
-- Neither available → mark "🟡 not obtained"
-
-### Type determination
-
-Judge from code evidence, NOT from user's wording:
-
-- No trace of this functionality in code → **feature**
-- Functionality exists but is broken (a bug to fix) → **fix**
-- Functionality exists, behavior or structure needs to change → **refactor**
-
-Uncertain → ask the user, show code evidence.`;
+- Neither available → mark "🟡 not obtained"`;
 }

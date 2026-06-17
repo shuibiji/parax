@@ -7,7 +7,7 @@
 
 import { genPreamble } from "./gen-preamble.ts";
 import { genAskUserFormat } from "./gen-ask-user-format.ts";
-import { genCodeInvestigation } from "./gen-code-investigation.ts";
+import { genCodegraphProbe } from "./gen-codegraph-probe.ts";
 import { genQuestionFormat } from "./gen-question-format.ts";
 import { genDynamicDimensions } from "./gen-dynamic-dimensions.ts";
 import { genDocSections } from "./gen-plan-sections.ts";
@@ -50,8 +50,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   CAPTURE_LEARNINGS: () =>
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
-  // ── plan 专属 ──────────────────────────────────────────────────────────
-  CODE_INVESTIGATION: () => genCodeInvestigation(),
+  CODEGRAPH_PROBE: () => genCodegraphProbe(),
   QUESTION_FORMAT: () => genQuestionFormat(),
   DYNAMIC_DIMENSIONS: () => genDynamicDimensions(),
   PLAN_SECTIONS: () => genDocSections(),
