@@ -5,8 +5,8 @@ import { describe, expect, test } from "bun:test";
 import { isKnownKey, validateSet, resolveGet, resolveList, CONFIG_KEYS } from "../lib/config.ts";
 
 describe("已知 key + 默认值", () => {
-  test("codex_reviews 默认 enabled", () => {
-    expect(CONFIG_KEYS["codex_reviews"]!.default).toBe("enabled");
+  test("auto_commit 默认 off", () => {
+    expect(CONFIG_KEYS["auto_commit"]!.default).toBe("off");
   });
   test("未知 key → 不认", () => {
     expect(isKnownKey("bogus")).toBe(false);
@@ -15,10 +15,10 @@ describe("已知 key + 默认值", () => {
 
 describe("validateSet(闭集校验)", () => {
   test("合法值 → 通过(null)", () => {
-    expect(validateSet("codex_reviews", "disabled")).toBeNull();
+    expect(validateSet("auto_commit", "on")).toBeNull();
   });
   test("非法值 → 拒绝(返回错误串)", () => {
-    expect(validateSet("codex_reviews", "yes")).toContain("illegal value");
+    expect(validateSet("auto_commit", "yes")).toContain("illegal value");
   });
   test("未知 key → 拒绝", () => {
     expect(validateSet("bogus", "x")).toContain("unknown key");
@@ -27,7 +27,7 @@ describe("validateSet(闭集校验)", () => {
 
 describe("resolveGet(默认回落)", () => {
   test("已设 → 用存的", () => {
-    expect(resolveGet({ codex_reviews: "disabled" }, "codex_reviews")).toBe("disabled");
+    expect(resolveGet({ auto_commit: "on" }, "auto_commit")).toBe("on");
   });
   test("未设 → 走默认", () => {
     expect(resolveGet({}, "explain_level")).toBe("default");
@@ -42,6 +42,6 @@ describe("resolveList(来源标注)", () => {
     const rows = resolveList({ web_search: "off" });
     expect(rows).toHaveLength(Object.keys(CONFIG_KEYS).length);
     expect(rows.find((r) => r.key === "web_search")).toEqual({ key: "web_search", value: "off", source: "set" });
-    expect(rows.find((r) => r.key === "codex_reviews")!.source).toBe("default");
+    expect(rows.find((r) => r.key === "auto_commit")!.source).toBe("default");
   });
 });

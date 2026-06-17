@@ -13,12 +13,14 @@ interface KeySpec {
 
 /** 偏好 key 的单一真相:默认值 + 闭集。新增偏好只往这里加一行。 */
 export const CONFIG_KEYS: Record<string, KeySpec> = {
-  // codex 跨模型双声评审总开关。关掉 = 全程不调 codex(省 token / 省钱)。
-  codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
   // 输出详细度:default = 正常带解释;terse = 精简无铺垫。
   explain_level: { default: "default", values: ["default", "terse"] },
   // plan 阶段是否允许联网查领域清单。off = 不联网,且跳过每次的隐私询问。
   web_search: { default: "on", values: ["on", "off"] },
+  // implement 每个单元完成后是否自动提交。off = 提交前先问(默认关,稳妥)。
+  auto_commit: { default: "off", values: ["on", "off"] },
+  // 评审通过/合并后是否自动 push。off = 留本地,由用户自己推(默认关,不误触 CI)。
+  auto_push: { default: "off", values: ["on", "off"] },
 };
 
 /** key 是否已知(未知 key 一律拒绝读写)。 */
