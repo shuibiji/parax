@@ -194,16 +194,10 @@ Then ...
 
 ---
 
-## Step 6 — Register + Exit
+## Step 6 — Exit
 
-scenarios.md is validated and adversarially reviewed → record the phase:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> scenarios`
-- set fails → not fatal; the next `manifest.ts list` self-heals (deriveStatus maps
-  scenarios.md → scenarios).
-- A design-level hole sent this back for re-review (Step 5.3)? That re-review already
-  reset the status; you only reach here once scenarios truly pass.
-
-scenarios.md is the acceptance standard for this requirement. Ready for implementation.
+scenarios.md is validated and adversarially reviewed. It is the acceptance standard
+for this requirement. Ready for implementation.
 
 {{NEXT_STEPS}}
 

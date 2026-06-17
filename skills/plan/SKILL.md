@@ -115,21 +115,18 @@ First run, once per project: if the project root CLAUDE.md has no
 Skip silently if already present or declined.
 ## Context Recovery
 
-On resume or after compaction, restore work state in two layers:
+On resume or after compaction, restore work state from the filesystem — state is
+the requirement folder + git, never a separate registry:
 
-1. **Position** — list requirement folders at
-   `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a plan.md when plan completed; an autoplan.md when
-   review passed; a scenarios.md when the spec is written.
+1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>`
+   → the current requirement (latest by datetime). Empty = nothing in flight.
 
-2. **Content** — for the active requirement, read the artifact chain:
-   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
-   one thing; there are no duplicate facts and no tombstone files.
-
-Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
-→ /scenarios ready. `scenarios.md` present → /implement ready. A
-`review-<dt>.md` file present → the requirement is already done (closed).
+2. **What phase** — look at that requirement's folder + git:
+   - `plan.md` → planned (frozen why-snapshot).
+   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `scenarios.md` → behaviour spec written; /implement ready.
+   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -289,27 +286,20 @@ not by a rename dance.
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
-### Scan existing requirements
+### Check for an in-flight requirement
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON list of active
-requirements (each: id · type · branch · title · status). Completed ones
-(done / superseded / dropped) are already hidden.
+One requirement at a time: the "current" one is simply the latest folder. No backlog.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>` → the latest requirement id
+(empty = none yet).
 
-- **Read fails / not a list** → "Couldn't read the requirement list; proceeding as new." → Step 1.
-- **Empty list** → straight to Step 1 (nothing to resume).
-- **You arrived WITH an ask** (`/plan <something>`): extract 2-3 keywords, filter via
-  `manifest.ts list <slug> <keyword>`.
-  - A match → "Related requirement found: '<title>' (<status>). Continue it?" — if yes,
-    point the user at its next step (see Next Steps by status) and EXIT plan; if no,
-    one-line reminder, proceed to Step 1 (old requirement untouched).
-  - No match → Step 1.
-- **Invoked BARE** (no ask): show the list and AUQ.
-  - Exactly one → "Continue this one / Start new / Replace it".
-  - Multiple → A) Continue an existing one  B) Start new  C) Replace an old one.
-    - **A) Continue** → look at the chosen requirement's `status`, hand the user the
-      matching next-step options (same logic as the exit Next Steps), then EXIT plan.
-    - **B) Start new** → Step 1.
-    - **C) Replace** → Step 1, remember the old id (Step 6.4 supersede).
+- **Empty** → no prior work; proceed to Step 1 (fresh requirement).
+- **A latest exists** → is it already done? (a `review-*.md` file in its folder = reviewed and closed.)
+  - **Done** → proceed to Step 1 for the new requirement. Being newer, it automatically becomes
+    "the latest" — that is how a new requirement supersedes an old one: by recency, no marking needed.
+  - **In-flight** (no `review-*.md`) → ask via AskUserQuestion: "An in-flight requirement exists:
+    <req-id>. Continue it, or start a new one (the new one becomes the latest)?"
+    - **Continue** → EXIT plan; point the user at its next step.
+    - **Start new** → Step 1.
 
 Only check ONCE. Do not force.
 
@@ -646,24 +636,17 @@ Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here)
 - **pass + user's explicit nod** → frozen. From now on nothing may write this file.
-  → register: `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> plan`
-  (if that set fails, not fatal — plan.md exists; the next `manifest.ts list` self-heals.)
+  The frozen plan.md in the folder is the record — no status to register.
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
   Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
   (likely a generation issue) — here are the errors", delete plan.md + the folder.
 - **user walks away** → delete plan.md + the folder, exit with zero traces.
 
-### 6.3 Supersede branch (route C only)
-
-After THIS requirement's plan.md is frozen (6.2 done), mark the old one superseded:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <old req> superseded <new req>`
-The old folder and its plan.md are never touched — the supersedes pointer + this
-manifest mark are the whole link (the old one now hides from the list).
-### 6.4 (Optional) Learnings
+### 6.3 (Optional) Learnings
 
 Only if this session produced a durable insight (see Capture learnings below).
 
-### 6.5 Exit
+### 6.4 Exit
 
 plan.md is frozen.
 

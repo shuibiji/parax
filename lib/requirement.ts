@@ -43,6 +43,18 @@ export function isRequirementId(s: string): boolean {
   return REQUIREMENT_RE.test(s);
 }
 
+/**
+ * 从一组夹名里取"当前需求" = datetime 最新的那个合法需求号;无合法项 → null。
+ * 末 15 位是 YYYYMMDD-HHMMSS(定宽),字典序即时间序,故按夹名尾段排序即可。
+ * 无状态:不关心需求走到哪一步——阶段由各 skill 看产物/git 自判,这里只回答"哪个最新"。
+ */
+export function latestRequirementId(names: string[]): string | null {
+  const valid = names
+    .filter(isRequirementId)
+    .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
+  return valid.length ? valid[valid.length - 1]! : null;
+}
+
 export interface RequirementIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   type: RequirementType;

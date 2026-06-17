@@ -111,21 +111,18 @@ First run, once per project: if the project root CLAUDE.md has no
 Skip silently if already present or declined.
 ## Context Recovery
 
-On resume or after compaction, restore work state in two layers:
+On resume or after compaction, restore work state from the filesystem — state is
+the requirement folder + git, never a separate registry:
 
-1. **Position** — list requirement folders at
-   `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a plan.md when plan completed; an autoplan.md when
-   review passed; a scenarios.md when the spec is written.
+1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>`
+   → the current requirement (latest by datetime). Empty = nothing in flight.
 
-2. **Content** — for the active requirement, read the artifact chain:
-   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
-   one thing; there are no duplicate facts and no tombstone files.
-
-Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
-→ /scenarios ready. `scenarios.md` present → /implement ready. A
-`review-<dt>.md` file present → the requirement is already done (closed).
+2. **What phase** — look at that requirement's folder + git:
+   - `plan.md` → planned (frozen why-snapshot).
+   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `scenarios.md` → behaviour spec written; /implement ready.
+   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - a `review-<dt>.md` file → reviewed and closed (done).
 <!-- /PREAMBLE -->
 
 A soft MCP adapter, not a pipeline phase. Wraps the external codegraph MCP

@@ -91,7 +91,7 @@ depend on each other.
   template in your skill file exactly."
 
 **Both Agent prompts MUST also say:** "You are dispatched by /autoplan — write your
-verdict file ONLY; do NOT call `manifest.ts set`. autoplan owns the unified status."
+verdict file ONLY, then return; the verdict file is your whole output."
 
 **Codex voice:**
 
@@ -178,18 +178,6 @@ NO UNRESOLVED DECISIONS
 The Review Report table has one row per review that ran. The Detail column
 points to the verdict file that holds the full findings. `Verdict:` is
 top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
-
-### 3.5 Register the status
-
-After the summary file is on disk:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> autoplan`
-This records only the PHASE (autoplan ran). The PASS/FAIL verdict lives inside the summary
-file, separately — so every Step 5 outcome (approve / revise / reject) leaves status =
-`autoplan`; Step 5 only decides where the user goes next, not the phase reached.
-- set fails → not fatal. autoplan-*.md is the truth; the next `manifest.ts list` self-heals
-  (deriveStatus maps the autoplan-*.md file → `autoplan`).
-
----
 
 ## Step 4 — Pre-gate checklist (confirm before asking the user)
 

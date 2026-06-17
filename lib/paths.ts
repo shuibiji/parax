@@ -22,11 +22,6 @@ export function learningsPath(slug: string): string {
   return `${projectDir(slug)}/learnings.jsonl`;
 }
 
-/** 每项目 manifest.jsonl:需求状态登记簿(append-only,各需求走到哪一步)。 */
-export function manifestPath(slug: string): string {
-  return `${projectDir(slug)}/manifest.jsonl`;
-}
-
 /** 全局用户偏好(一份,所有项目通用)。 */
 export function configPath(): string {
   return `${DATA_ROOT}/config.json`;

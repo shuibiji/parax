@@ -3,7 +3,7 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildRequirementId, REQUIREMENT_TYPES } from "../lib/requirement.ts";
+import { buildRequirementId, REQUIREMENT_TYPES, latestRequirementId } from "../lib/requirement.ts";
 import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
@@ -37,6 +37,25 @@ describe("buildRequirementId", () => {
     expect(buildRequirementId({ ...base, user: "w-jq" })).toBe("w_jq-refactor-async-export-20260620-143022");
     expect(buildRequirementId({ ...base, user: "a b/c" })).toBe("a_b_c-refactor-async-export-20260620-143022");
     expect(buildRequirementId({ ...base, user: "" })).toBe("anon-refactor-async-export-20260620-143022");
+  });
+});
+
+// ── latestRequirementId(取 datetime 最新的需求夹,无状态定位)──────
+describe("latestRequirementId", () => {
+  test("空 → null", () => {
+    expect(latestRequirementId([])).toBeNull();
+  });
+  test("剔除非法夹名,只认合法需求号", () => {
+    expect(latestRequirementId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
+      .toBe("wjq-feature-a-20260101-100000");
+  });
+  test("多个 → 取末段 datetime 最新(跨不同 branch 也按时间,不按名字序)", () => {
+    const got = latestRequirementId([
+      "wjq-feature-zzz-20260101-100000",
+      "wjq-fix-aaa-20260103-090000",
+      "wjq-refactor-mmm-20260102-235959",
+    ]);
+    expect(got).toBe("wjq-fix-aaa-20260103-090000");
   });
 });
 

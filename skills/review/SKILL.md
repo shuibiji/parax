@@ -110,21 +110,18 @@ First run, once per project: if the project root CLAUDE.md has no
 Skip silently if already present or declined.
 ## Context Recovery
 
-On resume or after compaction, restore work state in two layers:
+On resume or after compaction, restore work state from the filesystem — state is
+the requirement folder + git, never a separate registry:
 
-1. **Position** — list requirement folders at
-   `~/.strictest-father/projects/<slug>/` to find the active requirement.
-   Each folder holds a plan.md when plan completed; an autoplan.md when
-   review passed; a scenarios.md when the spec is written.
+1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>`
+   → the current requirement (latest by datetime). Empty = nothing in flight.
 
-2. **Content** — for the active requirement, read the artifact chain:
-   `plan.md` (frozen why-snapshot) → `autoplan.md` (review verdict +
-   summary) → `scenarios.md` (behavior spec). Each artifact knows exactly
-   one thing; there are no duplicate facts and no tombstone files.
-
-Phase probe: `autoplan.md` with `Verdict: PASS` or `PASS_WITH_CONCERNS`
-→ /scenarios ready. `scenarios.md` present → /implement ready. A
-`review-<dt>.md` file present → the requirement is already done (closed).
+2. **What phase** — look at that requirement's folder + git:
+   - `plan.md` → planned (frozen why-snapshot).
+   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `scenarios.md` → behaviour spec written; /implement ready.
+   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -167,28 +164,16 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the requirement.** Requirements pile up (plan runs many times), so
-pin down which one this run is for. The list comes from the requirement manifest
-(each entry: id · type · branch · title · status); completed/superseded ones are
-already hidden by default.
-- Dispatched (review called by /autoplan) or a requirement id was given → use it directly.
-  If that id's status is terminal (`superseded` / `dropped`), warn
-  "this requirement is <status> — proceed anyway?" and confirm before continuing.
-- A keyword was given (title / branch / id fragment) →
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug> <keyword>` → JSON.
-- Nothing given →
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts list <slug>` → JSON (all active requirements).
+1. **Locate the requirement.** Requirements are folders under the project; the
+current one is simply the latest by datetime (no backlog, no status registry).
+- Dispatched, or a requirement id was given → use it directly.
+- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>`
+  → prints the latest requirement id (empty = none yet).
+  - Empty → STOP. "No requirement found — run /plan first."
+  - Otherwise → use it. State "Working on: <req-id>".
 
-A non-zero exit from `list` is a real environment error, NOT "empty": the command
-self-heals an empty/stale manifest and skips corrupt lines internally, so a non-zero
-exit means something is genuinely wrong → STOP "Can't read the requirement manifest —
-verify the project." Never treat it as "no requirements" (that wrongly routes to /plan).
-
-From the JSON, keep `status` is `implement` (built, awaiting code review) — others are either not yet built or already done (terminal, hidden), then:
-- None → STOP. "No matching requirement at this stage. Run the prior step first."
-- Exactly one → use it. State "Working on: <req-id> — <title>".
-- Multiple → list them (id · type · title · status) and ask the user
-  via AskUserQuestion to pick (reply with number or id).
+Whether that requirement is at the right phase for THIS step is decided by this
+skill's own gate below (not here).
 
 2. **Classify the project.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/project-type.ts` → `{type, ...}`.
    - `software` / `mixed` → code path.
@@ -434,12 +419,11 @@ status, not done.)
 
 ---
 
-## Step 4 — Register + exit
+## Step 4 — Exit
 
-- **APPROVE** (file written) → `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> done`.
-  - set fails → not fatal: the review-*.md file is the source of truth; the next
-    `manifest.ts list` self-heals (deriveStatus maps a review-*.md file → `done`).
-- **BLOCKED** → nothing to set; the requirement is still in flight.
+- **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
+  the requirement folder means this requirement is reviewed and closed. Nothing else to record.
+- **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 
 

@@ -191,12 +191,11 @@ status, not done.)
 
 ---
 
-## Step 4 — Register + exit
+## Step 4 — Exit
 
-- **APPROVE** (file written) → `bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> done`.
-  - set fails → not fatal: the review-*.md file is the source of truth; the next
-    `manifest.ts list` self-heals (deriveStatus maps a review-*.md file → `done`).
-- **BLOCKED** → nothing to set; the requirement is still in flight.
+- **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
+  the requirement folder means this requirement is reviewed and closed. Nothing else to record.
+- **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 {{NEXT_STEPS}}
 

@@ -87,7 +87,7 @@ cannot name its evidence.
 ### 3.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
-- `git checkout <branch>` (the branch is named on the requirement / its manifest entry;
+- `git checkout <branch>` (the branch name is the BRANCH segment of the requirement id;
   it doesn't exist yet → `git checkout -b <branch>`).
 
 ### 3.2 Detect progress (every entry — first run and resume)
@@ -131,15 +131,12 @@ When picking a library / API / version to write against, verify it before relyin
 
 ---
 
-## Step 4 — Register + exit
+## Step 4 — Exit
 
 When every scenario / logical unit is built, all `[<req-id>]` commits are in, and verify is
-fully green:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/manifest.ts set <slug> <req> implement`
-- set fails → not fatal, but note: implement leaves no artifact file, so `manifest.ts list`
-  CANNOT self-heal this status by scanning the folder (it lives only in the manifest log).
-- Stopped before finishing → do NOT set; the status stays at `scenarios`, so the requirement
-  is still listed as "to implement" and the next run resumes (Step 3.2).
+fully green, the implementation is complete. The tagged commits on the branch ARE the
+record — there is no status file to write. Stopped early → the next /implement run resumes
+via the git-log progress detection (Step 3.2). Ready for /review.
 
 {{NEXT_STEPS}}
 
