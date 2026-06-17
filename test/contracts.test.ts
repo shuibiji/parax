@@ -63,36 +63,60 @@ describe("latestRequirementId", () => {
 // ── analyzeDiff(从 diff 文件清单析出 stack + scope) ─────────────────
 describe("analyzeDiff", () => {
   test("空 diff → 空 stack 空 scope", () => {
-    expect(analyzeDiff([], [])).toEqual({ stacks: [], scopes: [] });
+    const r = analyzeDiff([], [], [], 0);
+    expect(r.stacks).toEqual([]);
+    expect(r.scopes).toEqual([]);
   });
   test("package.json+前端文件 → node+frontend", () => {
     const r = analyzeDiff(
       ["src/App.tsx", "src/components/Header.tsx"],
       ["package.json", "README.md"],
+      [], 120,
     );
     expect(r.stacks).toContain("node");
     expect(r.scopes).toContain("frontend");
+    expect(r.diffLines).toBe(120);
   });
   test("go.mod+后端文件 → go+backend", () => {
     const r = analyzeDiff(
       ["internal/handler/user.go", "internal/service/auth.go"],
       ["go.mod", "go.sum", "README.md"],
+      [], 85,
     );
     expect(r.stacks).toContain("go");
     expect(r.scopes).toContain("backend");
     expect(r.scopes).toContain("auth");
   });
-  test("auth 文件名加路径命中 → auth scope", () => {
-    const r = analyzeDiff(["src/handler/auth.ts"], ["package.json"]);
-    expect(r.scopes).toContain("auth");
+  test("全项目源码后缀兜底(根无构建文件,靠 projectFiles 推 stack)", () => {
+    const r = analyzeDiff(
+      ["src/main.go", "cmd/root.go"],
+      [],                                   // 根无任何构建文件
+      ["src/main.go", "cmd/root.go", "go.mod", "go.sum"],
+      60,
+    );
+    expect(r.stacks).toContain("go");
   });
-  test("migration SQL 文件 → db scope", () => {
-    const r = analyzeDiff(["migrations/001_init.sql"], ["package.json"]);
+  test("auth 文件名 + 后端后缀(非前端) → auth+backend", () => {
+    const r = analyzeDiff(["src/handler/auth.ts"], ["package.json"], [], 30);
+    expect(r.scopes).toContain("auth");
+    expect(r.scopes).toContain("backend");
+  });
+  test("migration SQL + 测试文件 → db+tests", () => {
+    const r = analyzeDiff(
+      ["migrations/001_init.sql", "src/__tests__/auth.test.ts"],
+      ["package.json"], [], 200,
+    );
     expect(r.scopes).toContain("db");
+    expect(r.scopes).toContain("tests");
+    expect(r.diffLines).toBe(200);
   });
   test("proto 文件 → api scope", () => {
-    const r = analyzeDiff(["api/hello.proto"], ["go.mod"]);
+    const r = analyzeDiff(["api/hello.proto"], ["go.mod"], [], 10);
     expect(r.scopes).toContain("api");
+  });
+  test("testFw:根有 jest.config → 检测到 jest", () => {
+    const r = analyzeDiff(["src/app.ts"], ["package.json","jest.config.ts"], [], 5);
+    expect(r.testFw).toContain("jest");
   });
 });
 

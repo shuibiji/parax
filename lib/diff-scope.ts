@@ -4,10 +4,12 @@
  * 纯逻辑:不碰 fs/git,便于单测;IO 层住 bin/diff-scope.ts。
  */
 
-/** diff 分析结果:技术栈 + 改动域。 */
+/** diff 分析结果:技术栈 + 改动域 + diff行数 + 测试框架。 */
 export interface DiffScope {
-  stacks: string[];  // 项目技术栈(go/node/python/…),从构建文件推
-  scopes: string[];  // 改动域(frontend/backend/auth/api/db/tests/docs/config)
+  stacks: string[];    // 项目技术栈(go/node/python/…)
+  scopes: string[];    // 改动域(frontend/backend/auth/api/db/tests/docs/config)
+  diffLines: number;   // 改动行数(insertions + deletions)
+  testFw: string[];    // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
 }
 
 // ══ stack 映射:构建文件 → 技术栈名 ────────────────────────────────────────────
@@ -140,36 +142,73 @@ function detectScopes(diffPaths: string[]): string[] {
   return [...s].sort();
 }
 
-// ══ stack 检测(从项目根构建文件) ════════════════════════════════════════════
+// ══ stack 检测(构建文件 + 全项目源码后缀:project-type 递归扫能力并入) ═════
 
-function detectStacks(rootFiles: string[], diffPaths: string[]): string[] {
+function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: string[]): string[] {
   const stacks = new Set<string>();
 
-  // 强信号:项目根构建文件(看全项目,因为 stack 不会每次 diff 变)
+  // 强信号:项目根构建文件(看全项目,stack 不随单次 diff 变)
   for (const name of rootFiles) {
     const s = BUILD_FILE_TO_STACK[name.toLowerCase()];
     if (s) { stacks.add(s); }
   }
 
-  // 兜底:从 diff 源码后缀反推(无构建文件或构建文件不全时)
-  for (const p of diffPaths) {
-    const s = SRC_EXT_TO_STACK[extOf(p)];
-    if (s) { stacks.add(s); }
+  // 兜底1:全项目递归扫出的源码后缀(project-type 原有能力)
+  if (stacks.size === 0) {
+    for (const name of projectFiles) {
+      const s = SRC_EXT_TO_STACK[extOf(name)];
+      if (s) { stacks.add(s); }
+    }
+  }
+
+  // 兜底2:diff 后缀(最窄)
+  if (stacks.size === 0) {
+    for (const p of diffPaths) {
+      const s = SRC_EXT_TO_STACK[extOf(p)];
+      if (s) { stacks.add(s); }
+    }
   }
 
   return [...stacks].sort();
 }
 
+// ══ 测试框架检测(项目根测试配置文件) ═════════════════════════════════════════
+
+const TEST_FW_CONFIGS: Array<{ fw: string; files: string[] }> = [
+  { fw: "jest",     files: ["jest.config.ts","jest.config.js","jest.config.mjs"] },
+  { fw: "vitest",   files: ["vitest.config.ts","vitest.config.js","vitest.config.mts"] },
+  { fw: "rspec",    files: [".rspec","spec/spec_helper.rb"] },
+  { fw: "pytest",   files: ["pytest.ini","conftest.py","pyproject.toml"] },
+  { fw: "go-test",  files: ["go.mod"] }, // Go 项目自带 go test
+];
+
+function detectTestFw(rootFiles: string[]): string[] {
+  const fws = new Set<string>();
+  for (const { fw, files } of TEST_FW_CONFIGS) {
+    if (files.some((f) => rootFiles.includes(f))) { fws.add(fw); }
+  }
+  return fws.size ? [...fws].sort() : [];
+}
+
 // ══ 入口 ══════════════════════════════════════════════════════════════════════
 
 /**
- * 从 diff 文件清单 + 项目根文件清单析出 scope。
- * @param diffPaths git diff --name-only 产生的文件路径列表
- * @param rootFiles 项目根目录的文件名列表(用于判构建文件/stack)
+ * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFw。
+ * @param diffPaths  git diff --name-only 产生的文件路径列表
+ * @param rootFiles  项目根目录的文件名列表
+ * @param projectFiles 全项目文件清单(递归扫,用于 stack 检测的强兜底)
+ * @param diffLines  git diff --stat 解析出的改动行数(insertions+deletions,bin 层传入)
  */
-export function analyzeDiff(diffPaths: string[], rootFiles: string[]): DiffScope {
+export function analyzeDiff(
+  diffPaths: string[],
+  rootFiles: string[],
+  projectFiles: string[],
+  diffLines: number,
+): DiffScope {
   return {
-    stacks: detectStacks(rootFiles, diffPaths),
+    stacks: detectStacks(rootFiles, diffPaths, projectFiles),
     scopes: detectScopes(diffPaths),
+    diffLines,
+    testFw: detectTestFw(rootFiles),
   };
 }
