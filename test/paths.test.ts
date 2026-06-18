@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { projectDir, DATA_ROOT } from "../lib/paths.ts";
-import { learningsPath } from "../lib/learnings.ts";
+import { learningsPath } from "../bin/learnings.ts";
 
 describe("projectDir(slug 消毒)", () => {
   test("正常 slug 原样落位", () => {

@@ -6,19 +6,47 @@
  *   stats <slug>           → 条数 + 按 type 分布 + 平均置信度 JSON
  *   export <slug>          → markdown 汇总(人读)
  *   prune <slug>           → 清理低置信/失效条目,JSON {kept,removed}
- * 未知子命令 → exit 1。经验库逻辑内联(单消费者);路径走 lib/learnings,jsonl/文本走 lib/fs。
+ * 未知子命令 → exit 1。经验库逻辑内联;jsonl/文本走 lib/fs。
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
 import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/fs.ts";
-import {
-  type Learning,
-  type LearningType,
-  type LearningSource,
-  LEARNING_TYPES,
-  LEARNING_SOURCES,
-  learningsPath,
-} from "../lib/learnings.ts";
+import { projectDir } from "../lib/paths.ts";
+
+/** 每项目 learnings.jsonl(经验存档,一项目一份)。 */
+export function learningsPath(slug: string): string {
+  return `${projectDir(slug)}/learnings.jsonl`;
+}
+
+export const LEARNING_TYPES = [
+  "pattern",
+  "pitfall",
+  "preference",
+  "architecture",
+  "tool",
+  "operational",
+  "investigation",
+] as const;
+export type LearningType = (typeof LEARNING_TYPES)[number];
+
+export const LEARNING_SOURCES = [
+  "observed",
+  "user-stated",
+  "inferred",
+  "cross-model",
+] as const;
+export type LearningSource = (typeof LEARNING_SOURCES)[number];
+
+export interface Learning {
+  skill?: string;
+  type: LearningType;
+  key: string;
+  insight: string;
+  confidence: number;
+  source?: LearningSource;
+  files?: string[];
+  ts: string;
+}
 
 /** 写入校验:type/key/confidence/insight/source 合规,且 insight 不含指令样注入片段。 */
 function validate(rec: Omit<Learning, "ts">): void {

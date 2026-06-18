@@ -131,4 +131,4 @@ append):
 - invalid/rejected → non-zero exit
 
 Shared libs: `lib/fs.ts` (JSONL I/O + injection sanitization),
-`lib/learnings.ts` (types).
+`bin/learnings.ts` (types).
