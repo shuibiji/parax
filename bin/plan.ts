@@ -13,11 +13,11 @@ import {
   isRequirementId,
   type RequirementType,
 } from "../lib/requirement.ts";
-import { nowStamp } from "../lib/timestamp.ts";
+import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
-import { readFileOrExit, expandTilde } from "../lib/store.ts";
+import { readFileOrExit, expandTilde } from "../lib/fs.ts";
 
-// ── 类型 ────────────────────────────────────────────────────────────────
+// 类型
 /** 一个 type 的全部提问材料(拷问 + 固定维度)。 */
 interface TypeQuestions {
   soul: string;       // 两问(含 🟢/🔴 判据与 BAD/GOOD 示范)
@@ -25,7 +25,7 @@ interface TypeQuestions {
 }
 
 
-// ── questions:按 type 的拷问 + 维度(按需加载,省上下文)──────────────────────
+// questions:按 type 的拷问 + 维度(按需加载,省上下文)
 const QUESTIONS: Record<string, TypeQuestions> = {
   feature: {
     soul: `Q1: Is this requirement real or do you just think it should exist?
@@ -110,7 +110,7 @@ version has no value, the value is not thought through; it does not mean it must
   },
 };
 
-// ── validate:plan.md 结构校验(冻结文档的唯一结构关卡)────────────────────────
+// validate:plan.md 结构校验(冻结文档的唯一结构关卡)
 /** 冻结 design doc 的全部合法段名,全部由 plan 一次产出(文档落盘即定格,无下游回填段)。
  *  十二段全部必在场:无内容的段显式写"无",缺段与"漏填"在冻结文档里有歧义,故不许整段省略。 */
 export const SECTION_SET: ReadonlySet<string> = new Set([
@@ -209,7 +209,7 @@ function sectionBody(text: string, header: string): string | null {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
-// ── init:建需求夹 + 发号 ──────────────────────────────────────────────────
+// init:建需求夹 + 发号
 /** 非递归建夹:父目录可 recursive 先备好,需求夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
 function makeRequirementDir(slug: string, requirement: string): boolean {
   mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
@@ -228,7 +228,7 @@ function makeRequirementDir(slug: string, requirement: string): boolean {
 function bumpSeconds(datetime: string, n: number): string {
   const m = datetime.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/)!;
   const d = new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]! + n);
-  return nowStamp(d);
+  return getTimestamp(d);
 }
 
 /** 生成需求号并建夹。成功 → {id};失败 → {error}(参数非法 / 撞名不可解)。 */
@@ -240,7 +240,7 @@ function createRequirement(
   }
   let requirement: string;
   try {
-    requirement = buildRequirementId({ user, type, branch, datetime: givenDt ?? nowStamp() });
+    requirement = buildRequirementId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -260,7 +260,7 @@ function createRequirement(
   return { error: `requirement dir collision not resolvable: ${requirement}` };
 }
 
-// ── 分发 ────────────────────────────────────────────────────────────────
+// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {

@@ -29,7 +29,7 @@ export function carefulDecision(command: string | null): HookDecision {
     : {};
 }
 
-// ── freeze:目录写边界(Write/Edit),硬拦,fail-closed ───────────────────
+// freeze:目录写边界(Write/Edit),硬拦,fail-closed
 /**
  * @param boundary 冻结边界绝对路径;null/"" = 未冻结
  * @param filePath 目标文件;null = 非文件操作
@@ -54,7 +54,7 @@ export function checkFreeze(
   return inside ? "PASS" : "DENY";
 }
 
-// ── careful:破坏性命令(每条 Bash),软拦 ask,用户可继续 ─────────────────
+// careful:破坏性命令(每条 Bash),软拦 ask,用户可继续
 const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
 
 /** Bash 命令破坏性判定:命中 → ASK(软,可继续);否则 PASS。 */

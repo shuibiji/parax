@@ -4,7 +4,7 @@
  */
 
 /** 当前时刻的 YYYYMMDD-HHMMSS 字符串(全局时间规约)。 */
-export function nowStamp(d: Date = new Date()): string {
+export function getTimestamp(d: Date = new Date()): string {
   const Y = String(d.getFullYear());
   const M = String(d.getMonth() + 1).padStart(2, "0");
   const D = String(d.getDate()).padStart(2, "0");
@@ -15,7 +15,7 @@ export function nowStamp(d: Date = new Date()): string {
 }
 
 /** 时间戳合法性:形(YYYYMMDD-HHMMSS)+ 历(拒 13 月、32 日这类不存在的日期)双验。 */
-export function isValidStamp(s: string): boolean {
+export function isValidTimestamp(s: string): boolean {
   if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
   const y = parseInt(s.slice(0, 4), 10);
   const mo = parseInt(s.slice(4, 6), 10) - 1; // JS 月份 0 起算

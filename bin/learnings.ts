@@ -10,7 +10,7 @@
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/store.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/fs.ts";
 import {
   type Learning,
   type LearningType,
@@ -21,7 +21,7 @@ import {
 } from "../lib/learnings.ts";
 export { type Learning, type LearningType, type LearningSource, LEARNING_TYPES, LEARNING_SOURCES };
 
-// ── 写侧 ────────────────────────────────────────────────────────────────
+// 写侧
 /** 写入校验:type/key/confidence/insight/source 合规,且 insight 不含指令样注入片段。 */
 function validate(rec: Omit<Learning, "ts">): void {
   if (!LEARNING_TYPES.includes(rec.type)) {
@@ -52,7 +52,7 @@ export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
   appendJsonl(file, { ...rec, ts });
 }
 
-// ── 读侧 ────────────────────────────────────────────────────────────────
+// 读侧
 /** 一条记录字段是否齐全(挡住"合法 JSON 但缺字段"的坏行,防下游对 undefined 取值崩)。 */
 function isWellFormedLearning(r: unknown): r is Learning {
   if (typeof r !== "object" || r === null) {
@@ -193,7 +193,7 @@ export function pruneLearnings(
   return { kept: kept.length, removed: all.length - kept.length };
 }
 
-// ── 分发 ────────────────────────────────────────────────────────────────
+// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   const slug = process.argv[3] ?? "";

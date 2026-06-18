@@ -2,7 +2,7 @@
  * @fileoverview 评审文件名规约纯逻辑测试:解析 + 每 type 取最新。
  */
 import { describe, expect, test } from "bun:test";
-import { parseReviewFile, latestReviews, newReviewFile } from "../lib/review-files.ts";
+import { parseReviewFile, getLatestReviews } from "../lib/review.ts";
 
 describe("parseReviewFile", () => {
   test("合法名 → {type, dt, file}", () => {
@@ -20,14 +20,14 @@ describe("parseReviewFile", () => {
   });
 });
 
-describe("latestReviews(每 type 取最新)", () => {
+describe("getLatestReviews(每 type 取最新)", () => {
   test("同 type 多份 → 取时间戳最大", () => {
     const names = [
       "plan-review-20260101-120000.md",
       "plan-review-20260103-080000.md", // 最新
       "plan-review-20260102-090000.md",
     ];
-    const latest = latestReviews(names);
+    const latest = getLatestReviews(names);
     expect(latest).toHaveLength(1);
     expect(latest[0]!.dt).toBe("20260103-080000");
   });
@@ -39,7 +39,7 @@ describe("latestReviews(每 type 取最新)", () => {
       "plan.md",          // 忽略
       "scenarios.md",     // 忽略
     ];
-    const byType = Object.fromEntries(latestReviews(names).map((r) => [r.type, r.dt]));
+    const byType = Object.fromEntries(getLatestReviews(names).map((r) => [r.type, r.dt]));
     expect(byType).toEqual({
       "plan-review": "20260101-120000",
       "eng-review": "20260101-130000",
@@ -47,12 +47,6 @@ describe("latestReviews(每 type 取最新)", () => {
     });
   });
   test("空 → 空", () => {
-    expect(latestReviews([])).toEqual([]);
-  });
-});
-
-describe("newReviewFile", () => {
-  test("拼 <type>-<dt>.md", () => {
-    expect(newReviewFile("eng-review", "20260105-101500")).toBe("eng-review-20260105-101500.md");
+    expect(getLatestReviews([])).toEqual([]);
   });
 });

@@ -7,8 +7,8 @@
  */
 import { readdirSync } from "node:fs";
 import { projectDir } from "../lib/paths.ts";
-import { latestRequirementId } from "../lib/requirement.ts";
-import { expandTilde } from "../lib/store.ts";
+import { getLatestRequirementId } from "../lib/requirement.ts";
+import { expandTilde } from "../lib/fs.ts";
 
 /** 项目夹下所有子目录名(项目夹不存在 → 空)。 */
 function dirNames(slug: string): string[] {
@@ -28,7 +28,7 @@ function main(): void {
     process.stderr.write("requirement: usage: requirement.ts latest <slug>\n");
     process.exit(1);
   }
-  process.stdout.write(latestRequirementId(dirNames(slug)) ?? "");
+  process.stdout.write(getLatestRequirementId(dirNames(slug)) ?? "");
 }
 
 if (import.meta.main) {

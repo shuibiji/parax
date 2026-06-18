@@ -9,7 +9,7 @@ import { execSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { analyzeDiff } from "../lib/diff-scope.ts";
 
-// ══ 递归扫项目目录(递归扫项目目录:4 层深,剔除忽略目录) ═══════════════
+// 递归扫项目目录(递归扫项目目录:4 层深,剔除忽略目录)
 const IGNORE_DIRS = new Set([
   "node_modules", ".git", "dist", "build", "vendor", "coverage",
   ".next", ".turbo", "target", "__pycache__",
@@ -32,7 +32,7 @@ function scanFiles(root: string, depth = 0): string[] {
   return out;
 }
 
-// ══ git 层 ════════════════════════════════════════════════════════════════════
+// git 层
 
 function diffFileNames(base: string): string[] {
   try {
@@ -51,7 +51,7 @@ function diffLines(base: string): number {
   } catch { return 0; }
 }
 
-// ══ 本地层 ════════════════════════════════════════════════════════════════════
+// 本地层
 
 function rootFileNames(root: string): string[] {
   try {
@@ -60,7 +60,7 @@ function rootFileNames(root: string): string[] {
   } catch { return []; }
 }
 
-// ══ main ══════════════════════════════════════════════════════════════════════
+// main
 
 function main(): void {
   const base = process.argv[2] ?? "origin/main";

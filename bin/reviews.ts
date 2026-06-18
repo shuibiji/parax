@@ -8,11 +8,10 @@
  * 消费方:scenarios(读哪份 findings + 是否评审过)、autoplan(取各审判决拼汇总)。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
-import { latestReviews, newReviewFile } from "../lib/review-files.ts";
-import { nowStamp } from "../lib/timestamp.ts";
+import { getLatestReviews, parseReviewVerdict } from "../lib/review.ts";
+import { getTimestamp } from "../lib/timestamp.ts";
 
-// ── 类型 ────────────────────────────────────────────────────────────────
+// 类型
 interface ReviewInfo {
   exists: boolean;
   verdict: string | null;
@@ -27,11 +26,10 @@ interface ReviewState {
 // autoplan 是汇总,优先级最高;子审里 plan-review(根本审)优先于 eng-review,未知类型(ui-review…)排后。
 const TYPE_PRIORITY = ["autoplan", "plan-review", "eng-review"];
 
-// ── 扫描 ────────────────────────────────────────────────────────────────
-/** 读一份评审文件的存在性 + 顶格 Verdict(同格式,共用 machine-lines 解析纪律:剥围栏 + 恰好一条)。 */
+/** 读一份评审文件的存在性 + 顶格 Verdict。 */
 function readReview(path: string): ReviewInfo {
   const exists = existsSync(path);
-  return { exists, verdict: exists ? parseAutoplanVerdict(readFileSync(path, "utf8")) : null };
+  return { exists, verdict: exists ? parseReviewVerdict(readFileSync(path, "utf8")) : null };
 }
 
 /** 评审类型优先级排序:已知的(autoplan→plan-review→eng-review)在前,未知的按名排后。 */
@@ -56,7 +54,7 @@ function scanReviews(reqDir: string): ReviewState | null {
     return null;
   }
   // 每个 type 取时间戳最新的那份(plan-review-{dt}.md / autoplan-{dt}.md …)
-  const latest = latestReviews(readdirSync(reqDir)).sort((a, b) => byPriority(a.type, b.type));
+  const latest = getLatestReviews(readdirSync(reqDir)).sort((a, b) => byPriority(a.type, b.type));
 
   const reviews: Record<string, ReviewInfo> = {};
   for (const r of latest) {
@@ -68,7 +66,7 @@ function scanReviews(reqDir: string): ReviewState | null {
   return { reviewed: primarySource !== null, primarySource, reviews };
 }
 
-// ── 分发 ────────────────────────────────────────────────────────────────
+// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {
@@ -88,7 +86,7 @@ function dispatch(cmd: string): number {
         process.stderr.write(`reviews name: illegal type "${type}" (lowercase kebab, e.g. plan-review)\n`);
         return 1;
       }
-      process.stdout.write(newReviewFile(type, nowStamp()));
+      process.stdout.write(`${type}-${getTimestamp()}.md`);
       return 0;
     }
     default: {

@@ -12,7 +12,7 @@ export interface DiffScope {
   testFw: string[];    // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
 }
 
-// ══ stack 映射:构建文件 → 技术栈名 ────────────────────────────────────────────
+// stack 映射:构建文件 → 技术栈名
 const BUILD_FILE_TO_STACK: Record<string, string> = {
   "package.json":        "node",
   "tsconfig.json":       "node",
@@ -48,7 +48,7 @@ const SRC_EXT_TO_STACK: Record<string, string> = {
   ".vue": "node", ".svelte": "node", ".astro": "node",
 };
 
-// ══ scope 检测:逐文件 case 匹配(top-down,先命中的先定) ───────────────────────
+// scope 检测:逐文件 case 匹配(top-down,先命中的先定)
 
 /** 取文件名的小写后缀(含点);无后缀 → "". */
 function extOf(name: string): string {
@@ -84,7 +84,7 @@ function detectScopes(diffPaths: string[]): string[] {
     const ext = extOf(path);
     const base = path.split("/").pop() ?? path;
 
-    // ═══ 1. FRONTEND ═══
+    // 1. FRONTEND
     // 前端样式
     if ([".css",".scss",".less",".sass",".pcss",".module.css",".module.scss"].includes(ext)) { s.add("frontend"); }
     // 前端组件框架
@@ -97,40 +97,40 @@ function detectScopes(diffPaths: string[]): string[] {
     if (base.startsWith("tailwind.config.") || base.startsWith("postcss.config.")) { s.add("frontend"); }
     if (globAny(path, ["app/views/*","*/components/*","styles/*","css/*","app/assets/stylesheets/*"])) { s.add("frontend"); }
 
-    // ═══ 2. PROMPTS(生成代码/prompt/评估服务) ═══
+    // 2. PROMPTS(生成代码/prompt/评估服务)
     if (matchesAny(base, ["prompt_builder","generation_service","writer_service","designer_service"])) { s.add("prompts"); }
     if (matchesAny(base, ["evaluator","scorer","classifier_service","analyzer"])) { s.add("prompts"); }
     if (matchesAny(base, ["voice","writing","prompt","token"]) && [".rb",".py",".ts"].includes(ext)) { s.add("prompts"); }
     if (globAny(path, ["app/services/chat_tools/*","app/services/x_thread_tools/*"])) { s.add("prompts"); }
     if (path.includes("config/system_prompts/")) { s.add("prompts"); }
 
-    // ═══ 3. TESTS ═══
+    // 3. TESTS
     if (matchesAny(base, [".test.",".spec.","_test.","_spec."])) { s.add("tests"); }
     if (globAny(path, ["test/*","tests/*","spec/*","__tests__/*","cypress/*","e2e/*"])) { s.add("tests"); }
 
-    // ═══ 4. DOCS ═══
+    // 4. DOCS
     if (ext === ".md") { s.add("docs"); }
 
-    // ═══ 5. CONFIG ═══
+    // 5. CONFIG
     if (["package.json","package-lock.json","yarn.lock","bun.lock","bun.lockb"].includes(base)) { s.add("config"); }
     if (["gemfile","gemfile.lock"].includes(base.toLowerCase())) { s.add("config"); }
     if ([".yml",".yaml"].includes(ext)) { s.add("config"); }
     if (path.startsWith(".github/")) { s.add("config"); }
     if (["requirements.txt","pyproject.toml","go.mod","cargo.toml","composer.json"].includes(base)) { s.add("config"); }
 
-    // ═══ 6. MIGRATIONS ═══
+    // 6. MIGRATIONS
     if (globAny(path, ["migrations/*","db/migrate/*","*/migrations/*","alembic/*","prisma/migrations/*"])) { s.add("db"); }
     if ([".sql",".prisma"].includes(ext)) { s.add("db"); } // SQL/prisma 无论路径
 
-    // ═══ 7. API ═══
+    // 7. API
     if (matchesAny(path, ["controller","route","endpoint","/api/"]) || path.startsWith("api/")) { s.add("api"); }
     if ([".graphql",".gql"].includes(ext)) { s.add("api"); }
     if (matchesAny(base, ["openapi.","swagger."]) && [".yml",".yaml",".json"].includes(ext)) { s.add("api"); }
 
-    // ═══ 8. AUTH ═══
+    // 8. AUTH
     if (matchesAny(base, ["auth","session","jwt","oauth","permission","role"])) { s.add("auth"); }
 
-    // ═══ 9. BACKEND(源码后缀,且还没被前端命中) ═══
+    // 9. BACKEND(源码后缀,且还没被前端命中)
     // 非前端组件 TS/JS 就算 backend
     if (!s.has("frontend")) {
       const backendExts = [".rb",".py",".go",".rs",".java",".php",".ex",".exs",
@@ -142,7 +142,7 @@ function detectScopes(diffPaths: string[]): string[] {
   return [...s].sort();
 }
 
-// ══ stack 检测(构建文件 + 全项目源码后缀从项目文件清单推语言栈)) ═════
+// stack 检测(构建文件 + 全项目源码后缀从项目文件清单推语言栈))
 
 function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: string[]): string[] {
   const stacks = new Set<string>();
@@ -172,7 +172,7 @@ function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: st
   return [...stacks].sort();
 }
 
-// ══ 测试框架检测(项目根测试配置文件) ═════════════════════════════════════════
+// 测试框架检测(项目根测试配置文件)
 
 const TEST_FW_CONFIGS: Array<{ fw: string; files: string[] }> = [
   { fw: "jest",     files: ["jest.config.ts","jest.config.js","jest.config.mjs"] },
@@ -190,7 +190,7 @@ function detectTestFw(rootFiles: string[]): string[] {
   return fws.size ? [...fws].sort() : [];
 }
 
-// ══ 入口 ══════════════════════════════════════════════════════════════════════
+// 入口
 
 /**
  * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFw。

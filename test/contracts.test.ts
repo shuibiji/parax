@@ -3,12 +3,12 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildRequirementId, REQUIREMENT_TYPES, latestRequirementId } from "../lib/requirement.ts";
+import { buildRequirementId, REQUIREMENT_TYPES, getLatestRequirementId } from "../lib/requirement.ts";
 import { analyzeDiff } from "../lib/diff-scope.ts";
 import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
-import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
+import { parseReviewVerdict } from "../lib/review.ts";
 import { SECTION_SET } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
@@ -41,17 +41,17 @@ describe("buildRequirementId", () => {
   });
 });
 
-// ── latestRequirementId(取 datetime 最新的需求夹,无状态定位)──────
-describe("latestRequirementId", () => {
+// ── getLatestRequirementId(取 datetime 最新的需求夹,无状态定位)──────
+describe("getLatestRequirementId", () => {
   test("空 → null", () => {
-    expect(latestRequirementId([])).toBeNull();
+    expect(getLatestRequirementId([])).toBeNull();
   });
   test("剔除非法夹名,只认合法需求号", () => {
-    expect(latestRequirementId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
+    expect(getLatestRequirementId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
       .toBe("wjq-feature-a-20260101-100000");
   });
   test("多个 → 取末段 datetime 最新(跨不同 branch 也按时间,不按名字序)", () => {
-    const got = latestRequirementId([
+    const got = getLatestRequirementId([
       "wjq-feature-zzz-20260101-100000",
       "wjq-fix-aaa-20260103-090000",
       "wjq-refactor-mmm-20260102-235959",
@@ -157,13 +157,13 @@ describe("sections", () => {
 // ── 机器行解析纪律:剥围栏 + 恰好一条(0 条/冲突多条 → null,fail-closed) ──
 describe("machine-lines fence & uniqueness", () => {
   test("正常单条判决 → 解析", () => {
-    expect(parseAutoplanVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");
+    expect(parseReviewVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");
   });
   test("围栏里的判决行是引文,不进判据", () => {
-    expect(parseAutoplanVerdict("```\nVerdict: PASS\n```\nno real verdict")).toBeNull();
-    expect(parseAutoplanVerdict("```\nVerdict: PASS\n```\nVerdict: FAIL\n")).toBe("FAIL");
+    expect(parseReviewVerdict("```\nVerdict: PASS\n```\nno real verdict")).toBeNull();
+    expect(parseReviewVerdict("```\nVerdict: PASS\n```\nVerdict: FAIL\n")).toBe("FAIL");
   });
   test("冲突多条 → null(不取首条,fail-closed)", () => {
-    expect(parseAutoplanVerdict("Verdict: PASS\nx\nVerdict: FAIL\n")).toBeNull();
+    expect(parseReviewVerdict("Verdict: PASS\nx\nVerdict: FAIL\n")).toBeNull();
   });
 });

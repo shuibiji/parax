@@ -3,7 +3,7 @@
  * 需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 一串通杀:夹名 / supersedes 指针。
  */
 import { projectDir } from "./paths.ts";
-import { isValidStamp } from "./timestamp.ts";
+import { isValidTimestamp } from "./timestamp.ts";
 
 /** 需求类型闭集(plan 定性 → 落盘进夹名)。
  *  不设 change:变更已有功能归 refactor,差别大到不像原功能归 feature,修 Bug 归 fix。 */
@@ -24,7 +24,7 @@ export function isRequirementId(s: string): boolean {
  * 末 15 位是 YYYYMMDD-HHMMSS(定宽),字典序即时间序,故按夹名尾段排序即可。
  * 无状态:不关心需求走到哪一步——阶段由各 skill 看产物/git 自判,这里只回答"哪个最新"。
  */
-export function latestRequirementId(names: string[]): string | null {
+export function getLatestRequirementId(names: string[]): string | null {
   const valid = names
     .filter(isRequirementId)
     .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
@@ -63,7 +63,7 @@ export function buildRequirementId(parts: RequirementIdParts): string {
   if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
     throw new RangeError(`buildRequirementId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
   }
-  if (!isValidStamp(parts.datetime)) {
+  if (!isValidTimestamp(parts.datetime)) {
     throw new RangeError(`buildRequirementId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
   }
   const user = sanitizeUser(parts.user).toLowerCase();

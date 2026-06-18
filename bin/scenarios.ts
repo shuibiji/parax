@@ -6,9 +6,9 @@
  * 都是搞 scenarios.md 这个产物的活,归此处。
  */
 import { existsSync, readFileSync } from "node:fs";
-import { readFileOrExit } from "../lib/store.ts";
+import { readFileOrExit } from "../lib/fs.ts";
 
-// ── 类型 ────────────────────────────────────────────────────────────────
+// 类型
 export interface ScenarioBlock {
   title: string;
   body: string;
@@ -20,7 +20,7 @@ interface CoverageInfo {
   scenarios: { happyPath: number; boundary: number; failure: number; invalidInput: number; total: number };
 }
 
-// ── validate:scenarios.md 结构(标题 + 四段 + GWT 三件套)─────────────────────
+// validate:scenarios.md 结构(标题 + 四段 + GWT 三件套)
 /** 四个必须的 ## 分组段名(无场景的段保留标题,下面写 "none")。 */
 export const REQUIRED_SECTIONS = ["## Happy Path", "## Boundary", "## Failure", "## Invalid Input"] as const;
 
@@ -106,7 +106,7 @@ function sectionBody(text: string, header: string): string | null {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
-// ── coverage:plan.md 的前提/红线 vs scenarios.md 的场景计数(参考,不判)──────────
+// coverage:plan.md 的前提/红线 vs scenarios.md 的场景计数(参考,不判)
 /** 从 plan.md 的 Premises 数 ✅confirmed / ⚠️revised / ❌rejected。 */
 function countPremises(text: string): CoverageInfo["premises"] {
   let confirmed = 0, revised = 0, rejected = 0;
@@ -162,7 +162,7 @@ function countScenarios(text: string): CoverageInfo["scenarios"] {
   return { happyPath, boundary, failure, invalidInput, total: happyPath + boundary + failure + invalidInput };
 }
 
-// ── 分发 ────────────────────────────────────────────────────────────────
+// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {

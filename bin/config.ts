@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { expandTilde } from "../lib/store.ts";
+import { expandTilde } from "../lib/fs.ts";
 import { validateSet, resolveGet, resolveList, configPath } from "../lib/config.ts";
 
 /** 读已落盘的偏好(缺文件/坏 JSON → 空,全走默认)。 */

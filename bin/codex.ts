@@ -22,7 +22,7 @@ import {
   type CodexOutputAnalysis,
 } from "../lib/codex.ts";
 
-// ── 类型 ────────────────────────────────────────────────────────────────
+// 类型
 export type CodexRunStatus = "ok" | "auth_failed" | "unavailable" | "no_content";
 
 export interface CodexRunResult {
@@ -55,7 +55,7 @@ export interface AutoDetectResult {
   suggested_mode: "review" | "ask";
 }
 
-// ── run:统一适配器(外部声音 + 独立 /codex 的执行步共用)────────────────────
+// run:统一适配器(外部声音 + 独立 /codex 的执行步共用)
 /**
  * 编排 codex 一次调用:探活 → 不可用即降级(不 spawn)→ spawn → 解析 → 结构化结果。
  * 永不抛、永不阻塞,一切失败落到 status。probe/spawn 可注入供测试。
@@ -134,7 +134,7 @@ function defaultSpawn(prompt: string): SpawnResult {
   }
 }
 
-// ── detect:光秃秃 /codex 的模式建议(只用通用 git,不碰流水线产物)───────────
+// detect:光秃秃 /codex 的模式建议(只用通用 git,不碰流水线产物)
 /**
  * 有"待处理改动" → 建议 review,否则 → ask(开放 consult)。diffFn 可注入供测试。
  * challenge 永不自动建议(对抗是用户主动选择,无法从仓库状态推断)。
@@ -183,7 +183,7 @@ function defaultDiff(): string {
   return git(`git diff origin/${base} --stat`) || git(`git diff ${base} --stat`);
 }
 
-// ── parse:解析 codex --json 输出(文件版,读 stderr 文件后委托给纯核心)────────
+// parse:解析 codex --json 输出(文件版,读 stderr 文件后委托给纯核心)
 /** stderr 文件缺失按空处理;正文解析与认证判定走 lib/codex.ts 的纯核心。 */
 export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutputAnalysis {
   let rawStderr = "";
@@ -195,7 +195,7 @@ export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutp
   return analyzeCodexStreams(stdin, rawStderr);
 }
 
-// ── probe:探活链(CLI → 认证 → 版本),写 JSON 到 stdout,返回退出码 ────────────
+// probe:探活链(CLI → 认证 → 版本),写 JSON 到 stdout,返回退出码
 /** 链式探活;写结果 JSON 到 stdout,返回退出码(不自己退出,交给 main 统一收口)。 */
 function runProbe(): number {
   try {
@@ -226,7 +226,7 @@ function runProbe(): number {
 // detectAuthFailure 由 lib 提供,这里 re-export 让消费方走单一入口(codex 相关一处取齐)。
 export { detectAuthFailure };
 
-// ── 分发 ────────────────────────────────────────────────────────────────
+// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {

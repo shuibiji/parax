@@ -13,25 +13,24 @@ import { existsSync, readdirSync } from "node:fs";
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
 import { requirementDir } from "../lib/requirement.ts";
-import { readText, expandTilde } from "../lib/store.ts";
-import { parseAutoplanVerdict, type AutoplanVerdict } from "../lib/machine-lines.ts";
-import { latestReviews } from "../lib/review-files.ts";
+import { readText, expandTilde } from "../lib/fs.ts";
+import { getLatestReviews, parseReviewVerdict, type ReviewVerdict } from "../lib/review.ts";
 
 export function verdictToExit(verdict: GateVerdict): number {
   return verdict === "PASS" ? 0 : 1;
 }
 
 /** 某 type 最新一份评审的判决 + 文件名。该 type 无文件 → undefined;有但缺判决 → {file, verdict:null}。 */
-function latestVerdict(reqDir: string, type: string): { file: string; verdict: AutoplanVerdict | null } | undefined {
+function latestVerdict(reqDir: string, type: string): { file: string; verdict: ReviewVerdict | null } | undefined {
   const dir = expandTilde(reqDir);
   if (!existsSync(dir)) {
     return undefined;
   }
-  const latest = latestReviews(readdirSync(dir)).find((r) => r.type === type);
+  const latest = getLatestReviews(readdirSync(dir)).find((r) => r.type === type);
   if (!latest) {
     return undefined;
   }
-  return { file: latest.file, verdict: parseAutoplanVerdict(readText(`${reqDir}/${latest.file}`)) };
+  return { file: latest.file, verdict: parseReviewVerdict(readText(`${reqDir}/${latest.file}`)) };
 }
 
 function main(): void {
