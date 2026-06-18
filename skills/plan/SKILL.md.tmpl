@@ -2,9 +2,9 @@
 name: plan
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  frozen design doc inside a fresh requirement folder. Search before building,
+  frozen plan.md inside a fresh plan folder. Search before building,
   evidence over claims, the user decides. 
-  plan produces the requirement folder and the frozen plan.md.
+  plan produces the plan folder and the frozen plan.md.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -29,7 +29,7 @@ metadata:
 
 {{PREAMBLE}}
 
-Turn a fuzzy request into a frozen design doc in its own requirement folder.
+Turn a fuzzy request into a frozen plan.md in its own plan folder.
 Downstream reads it as a why-snapshot; execution truth lives in the
 implementation. No code is written here.
 
@@ -70,7 +70,7 @@ not by a rename dance.
 ### Check for an in-flight requirement
 
 One requirement at a time: the "current" one is simply the latest folder. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>` → the latest requirement id
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>` → the latest plan id
 (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
@@ -125,7 +125,7 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 Note: "change existing behaviour" is refactor unless it's so different it becomes a feature.
 Uncertain → ask user, show code evidence.
 Type goes two places: it picks the Step 2 questions, and it becomes the TYPE
-slot of the requirement folder name at Step 6.1.
+slot of the plan folder name at Step 6.1.
 
 **Track** — from what Step 1 actually found:
 - Code must be written or changed → **code**
@@ -261,7 +261,7 @@ bare `supersedes:` line and any other header key):
 
 ```text
 ---
-supersedes: <old requirement id>
+supersedes: <old plan id>
 ---
 ```
 

@@ -51,7 +51,7 @@ This applies only when the user ran this review STANDALONE. When /autoplan dispa
 you, it owns the hand-off — just write your verdict file and return.
 
 Standalone, by latest Verdict:
-- **FAIL** (any type) → 1) Back to /plan (supersede — a new requirement that
+- **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
 - **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·
@@ -62,7 +62,7 @@ Standalone, by latest Verdict:
 const AUTOPLAN_EXIT = `${HEADER}
 
 By the summary Verdict:
-- **FAIL** (any type) → Back to /plan (supersede — a fresh requirement replaces this
+- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this
   one; the frozen plan.md is never edited).
 - **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /scenarios — write the behavior
   spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
@@ -82,7 +82,7 @@ scenarios.md is the acceptance standard. Offer:
 
 const IMPLEMENT_EXIT = `${HEADER}
 
-The implementation is committed (one branch, commits tagged [<req-id>]). Offer:
+The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 1) /review — code-review this implementation (recommended)
-- 2) Next requirement — pick the next one to implement
+- 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.`;

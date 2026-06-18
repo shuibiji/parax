@@ -28,7 +28,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -79,15 +79,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -125,16 +125,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
@@ -178,15 +178,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the requirement.** Requirements are folders under the project; the
+1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
-- Dispatched, or a requirement id was given → use it directly.
+- Dispatched, or a plan id was given → use it directly.
 - Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest requirement id (empty = none yet).
-  - Empty → STOP. "No requirement found — run /plan first."
-  - Otherwise → use it. State "Working on: <req-id>".
+  → prints the latest plan id (empty = none yet).
+  - Empty → STOP. "No plan found — run /plan first."
+  - Otherwise → use it. State "Working on: <plan-id>".
 
-Whether that requirement is at the right phase for THIS step is decided by this
+Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
@@ -238,7 +238,7 @@ cannot name its evidence.
 ### 3.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
-- `git checkout <branch>` (the branch name is the BRANCH segment of the requirement id;
+- `git checkout <branch>` (the branch name is the BRANCH segment of the plan id;
   it doesn't exist yet → `git checkout -b <branch>`).
 
 ### 3.2 Detect progress (every entry — first run and resume)
@@ -310,9 +310,9 @@ Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 → `{type: software|document|mixed, ...}`. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
-The implementation is committed (one branch, commits tagged [<req-id>]). Offer:
+The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 1) /review — code-review this implementation (recommended)
-- 2) Next requirement — pick the next one to implement
+- 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -12,7 +12,7 @@ import { genQuestionFormat } from "./gen-question-format.ts";
 import { genDynamicDimensions } from "./gen-dynamic-dimensions.ts";
 import { genDocSections } from "./gen-plan-sections.ts";
 import { genNextSteps } from "./gen-next-steps.ts";
-import { genLocateRequirement } from "./gen-locate-requirement.ts";
+import { genLocatePlan } from "./gen-locate-plan.ts";
 import { genWebVerify } from "./gen-web-verify.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
@@ -45,7 +45,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   OUTSIDE_VOICE: () =>
     "_Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agent tool) AND get codex's read by **invoking the codex skill** (Skill tool: skill=codex, mode review|challenge|consult, with the relevant prompt). Do NOT call codex's bin/lib scripts directly — the codex skill owns them and handles probe/degrade/verbatim presentation. Codex returns its single read; YOU merge it with the subagent per-dimension (agree=CONFIRMED / differ=DISAGREE→ask user / codex unavailable=single voice, do not halt). Each runs once; never auto-applied.",
   NEXT_STEPS: (ctx) => genNextSteps(ctx),
-  LOCATE_REQUIREMENT: () => genLocateRequirement(),
+  LOCATE_PLAN: () => genLocatePlan(),
   WEB_VERIFY: (ctx) => genWebVerify(ctx),
   CAPTURE_LEARNINGS: () =>
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",

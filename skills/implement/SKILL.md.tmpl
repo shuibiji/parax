@@ -35,7 +35,7 @@ notes file.
 
 ## Step 0 — Pre-flight
 
-1. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_PLAN}}
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
    - `backend` or `frontend` in scopes, or stacks non-empty → code path (TDD).
@@ -86,7 +86,7 @@ cannot name its evidence.
 ### 3.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
-- `git checkout <branch>` (the branch name is the BRANCH segment of the requirement id;
+- `git checkout <branch>` (the branch name is the BRANCH segment of the plan id;
   it doesn't exist yet → `git checkout -b <branch>`).
 
 ### 3.2 Detect progress (every entry — first run and resume)

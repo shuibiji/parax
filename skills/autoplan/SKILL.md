@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Reads the frozen plan.md in
-  the requirement folder, dispatches sub-reviews (plan-review always;
+  the plan folder, dispatches sub-reviews (plan-review always;
   eng-review when code), then reads their verdict files and writes the
   summary report to autoplan.md. Pure review — it writes nothing else.
   Use when asked to "review the plan", "autoplan".
@@ -30,7 +30,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -81,15 +81,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -127,16 +127,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
@@ -169,7 +169,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Review the frozen design doc and write a summary report. plan.md stays
+Review the frozen plan.md and write a summary report. plan.md stays
 frozen and read-only. Each sub-review writes its own timestamped verdict file
 (`plan-review-<dt>.md` / `eng-review-<dt>.md`); autoplan reads the latest of each
 and composes the summary with a Review Report table into `autoplan-<dt>.md`.
@@ -181,15 +181,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the requirement.** Requirements are folders under the project; the
+1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
-- Dispatched, or a requirement id was given → use it directly.
+- Dispatched, or a plan id was given → use it directly.
 - Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest requirement id (empty = none yet).
-  - Empty → STOP. "No requirement found — run /plan first."
-  - Otherwise → use it. State "Working on: <req-id>".
+  → prints the latest plan id (empty = none yet).
+  - Empty → STOP. "No plan found — run /plan first."
+  - Otherwise → use it. State "Working on: <plan-id>".
 
-Whether that requirement is at the right phase for THIS step is decided by this
+Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.**
@@ -230,15 +230,15 @@ depend on each other.
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the seven-dimension checklist against the
-  design doc at `<plan.md path>`. **Write your verdict file** (filename from
-  `reviews.ts name plan-review`) in the requirement folder with the Verdict line,
+  plan doc at `<plan.md path>`. **Write your verdict file** (filename from
+  `reviews.ts name plan-review`) in the plan folder with the Verdict line,
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
 - Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
   **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
-  requirement folder with the Verdict line, Findings table, NOT in scope, What
+  plan folder with the Verdict line, Findings table, NOT in scope, What
   already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
   template in your skill file exactly."
 
@@ -392,7 +392,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
 - name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
 - Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).
 
-Write the summary under THAT name in the requirement folder (Write — a fresh file;
+Write the summary under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
 the gate reads the latest.
 The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.
@@ -466,7 +466,7 @@ Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 By the summary Verdict:
-- **FAIL** (any type) → Back to /plan (supersede — a fresh requirement replaces this
+- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this
   one; the frozen plan.md is never edited).
 - **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /scenarios — write the behavior
   spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure

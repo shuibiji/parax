@@ -6,15 +6,15 @@ export function genPreambleRouting(_tier: number): string {
   return `## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 \`plan → autoplan → scenarios → implement → review\`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.

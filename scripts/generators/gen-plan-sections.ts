@@ -8,12 +8,12 @@ export function genDocSections(): string {
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name.
 The ONLY exception: when this doc
-replaces an older requirement, prepend exactly this 3-line block (the validator
+replaces an older plan, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare \`supersedes:\` line outside the fences):
 
 \`\`\`text
 ---
-supersedes: <old requirement id>
+supersedes: <old plan id>
 ---
 \`\`\`
 
@@ -34,7 +34,7 @@ supersedes: <old requirement id>
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
 | 12 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled); "none" if all settled | Human reference |
 
-Acceptance criteria are NOT a doc section: per-requirement scenarios produced by
+Acceptance criteria are NOT a doc section: per-plan scenarios produced by
 scenarios ARE the acceptance standard (so there is no Success Criteria section).
 Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
@@ -42,8 +42,8 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → validate → freeze; fail ⇒ delete)
 
-- The requirement folder + id come from \`plan.ts init <slug> <TYPE>\` (Step 6.1)
-- Write \`plan.md\` directly INSIDE the requirement folder, then validate it
+- The plan folder + id come from \`plan.ts init <slug> <TYPE>\` (Step 6.1)
+- Write \`plan.md\` directly INSIDE the plan folder, then validate it
   (\`plan.ts validate plan.md <slug>\`). It is frozen once validation passes AND
   the user explicitly approves — from then on nothing rewrites it
 - Fail path: validation never passes (max 3 tries) or the user walks away →

@@ -28,7 +28,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -79,15 +79,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -125,16 +125,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
@@ -179,15 +179,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the requirement.** Requirements are folders under the project; the
+1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
-- Dispatched, or a requirement id was given → use it directly.
+- Dispatched, or a plan id was given → use it directly.
 - Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest requirement id (empty = none yet).
-  - Empty → STOP. "No requirement found — run /plan first."
-  - Otherwise → use it. State "Working on: <req-id>".
+  → prints the latest plan id (empty = none yet).
+  - Empty → STOP. "No plan found — run /plan first."
+  - Otherwise → use it. State "Working on: <plan-id>".
 
-Whether that requirement is at the right phase for THIS step is decided by this
+Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.**
@@ -330,7 +330,7 @@ file:line. Present findings via AskUserQuestion using the format above.
 
 ### Finding format
 
-Every finding: **dimension** / **design doc quote** / **code file:line**
+Every finding: **dimension** / **plan doc quote** / **code file:line**
 (if applicable) / **severity** / **confidence** (1-10).
 
 - Confidence < 5 → suppress.
@@ -401,7 +401,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`
 - Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
   with no artifact on disk you must not claim eng-review ran.
 
-Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+Write your verdict file under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — consumers read the latest.
 The `Verdict:` line MUST be top-anchored.
@@ -463,7 +463,7 @@ This applies only when the user ran this review STANDALONE. When /autoplan dispa
 you, it owns the hand-off — just write your verdict file and return.
 
 Standalone, by latest Verdict:
-- **FAIL** (any type) → 1) Back to /plan (supersede — a new requirement that
+- **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
 - **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·

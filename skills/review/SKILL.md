@@ -28,7 +28,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -79,15 +79,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -125,16 +125,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
@@ -178,15 +178,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the requirement.** Requirements are folders under the project; the
+1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
-- Dispatched, or a requirement id was given → use it directly.
+- Dispatched, or a plan id was given → use it directly.
 - Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest requirement id (empty = none yet).
-  - Empty → STOP. "No requirement found — run /plan first."
-  - Otherwise → use it. State "Working on: <req-id>".
+  → prints the latest plan id (empty = none yet).
+  - Empty → STOP. "No plan found — run /plan first."
+  - Otherwise → use it. State "Working on: <plan-id>".
 
-Whether that requirement is at the right phase for THIS step is decided by this
+Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
@@ -197,7 +197,7 @@ skill's own gate below (not here).
 3. **Gate: is there an implementation to review?**
    `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?
    - None → STOP. "Nothing implemented yet — run /implement first."
-   - Non-code → the deliverable must exist in the requirement folder; absent → STOP, run /implement.
+   - Non-code → the deliverable must exist in the plan folder; absent → STOP, run /implement.
 
 4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
    Available → use callers/impact/explore for the audit. Unavailable → degrade to
@@ -404,7 +404,7 @@ Before calling AskUserQuestion, verify every item:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (no file = not done).
-Write it under that name in the requirement folder (Write — plan.md is never touched):
+Write it under that name in the plan folder (Write — plan.md is never touched):
 
 ```markdown
 # Review — <req-id>
@@ -436,7 +436,7 @@ status, not done.)
 ## Step 4 — Exit
 
 - **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
-  the requirement folder means this requirement is reviewed and closed. Nothing else to record.
+  the plan folder means this requirement is reviewed and closed. Nothing else to record.
 - **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 

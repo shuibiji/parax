@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Reads the frozen plan.md in
-  the requirement folder, dispatches sub-reviews (plan-review always;
+  the plan folder, dispatches sub-reviews (plan-review always;
   eng-review when code), then reads their verdict files and writes the
   summary report to autoplan.md. Pure review — it writes nothing else.
   Use when asked to "review the plan", "autoplan".
@@ -26,7 +26,7 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the frozen design doc and write a summary report. plan.md stays
+Review the frozen plan.md and write a summary report. plan.md stays
 frozen and read-only. Each sub-review writes its own timestamped verdict file
 (`plan-review-<dt>.md` / `eng-review-<dt>.md`); autoplan reads the latest of each
 and composes the summary with a Review Report table into `autoplan-<dt>.md`.
@@ -38,7 +38,7 @@ Re-reviews add new timestamped files, never overwrite — consumers read the lat
 
 ## Step 0 — Pre-flight (every run)
 
-1. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
@@ -78,15 +78,15 @@ depend on each other.
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the seven-dimension checklist against the
-  design doc at `<plan.md path>`. **Write your verdict file** (filename from
-  `reviews.ts name plan-review`) in the requirement folder with the Verdict line,
+  plan doc at `<plan.md path>`. **Write your verdict file** (filename from
+  `reviews.ts name plan-review`) in the plan folder with the Verdict line,
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
 - Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
   **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
-  requirement folder with the Verdict line, Findings table, NOT in scope, What
+  plan folder with the Verdict line, Findings table, NOT in scope, What
   already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
   template in your skill file exactly."
 
@@ -150,7 +150,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
 - name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
 - Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).
 
-Write the summary under THAT name in the requirement folder (Write — a fresh file;
+Write the summary under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
 the gate reads the latest.
 The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.

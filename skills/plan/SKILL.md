@@ -2,9 +2,9 @@
 name: plan
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  frozen design doc inside a fresh requirement folder. Search before building,
+  frozen plan.md inside a fresh plan folder. Search before building,
   evidence over claims, the user decides. 
-  plan produces the requirement folder and the frozen plan.md.
+  plan produces the plan folder and the frozen plan.md.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -33,7 +33,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -84,15 +84,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -130,16 +130,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 ## Project Environment Discovery
 
@@ -172,7 +172,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Turn a fuzzy request into a frozen design doc in its own requirement folder.
+Turn a fuzzy request into a frozen plan.md in its own plan folder.
 Downstream reads it as a why-snapshot; execution truth lives in the
 implementation. No code is written here.
 
@@ -303,7 +303,7 @@ not by a rename dance.
 ### Check for an in-flight requirement
 
 One requirement at a time: the "current" one is simply the latest folder. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>` → the latest requirement id
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>` → the latest plan id
 (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
@@ -383,7 +383,7 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 Note: "change existing behaviour" is refactor unless it's so different it becomes a feature.
 Uncertain → ask user, show code evidence.
 Type goes two places: it picks the Step 2 questions, and it becomes the TYPE
-slot of the requirement folder name at Step 6.1.
+slot of the plan folder name at Step 6.1.
 
 **Track** — from what Step 1 actually found:
 - Code must be written or changed → **code**
@@ -587,12 +587,12 @@ _Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agen
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
 again. It carries NO frontmatter normally — type lives in the folder name.
 The ONLY exception: when this doc
-replaces an older requirement, prepend exactly this 3-line block (the validator
+replaces an older plan, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare `supersedes:` line outside the fences):
 
 ```text
 ---
-supersedes: <old requirement id>
+supersedes: <old plan id>
 ---
 ```
 
@@ -613,7 +613,7 @@ supersedes: <old requirement id>
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
 | 12 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled); "none" if all settled | Human reference |
 
-Acceptance criteria are NOT a doc section: per-requirement scenarios produced by
+Acceptance criteria are NOT a doc section: per-plan scenarios produced by
 scenarios ARE the acceptance standard (so there is no Success Criteria section).
 Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
@@ -621,8 +621,8 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → validate → freeze; fail ⇒ delete)
 
-- The requirement folder + id come from `plan.ts init <slug> <TYPE>` (Step 6.1)
-- Write `plan.md` directly INSIDE the requirement folder, then validate it
+- The plan folder + id come from `plan.ts init <slug> <TYPE>` (Step 6.1)
+- Write `plan.md` directly INSIDE the plan folder, then validate it
   (`plan.ts validate plan.md <slug>`). It is frozen once validation passes AND
   the user explicitly approves — from then on nothing rewrites it
 - Fail path: validation never passes (max 3 tries) or the user walks away →
@@ -642,7 +642,7 @@ bare `supersedes:` line and any other header key):
 
 ```text
 ---
-supersedes: <old requirement id>
+supersedes: <old plan id>
 ---
 ```
 

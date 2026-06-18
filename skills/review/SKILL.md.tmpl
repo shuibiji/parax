@@ -35,7 +35,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 0 — Pre-flight
 
-1. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_PLAN}}
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
    - `backend` or `frontend` in scopes, or stacks non-empty → code path.
@@ -45,7 +45,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 3. **Gate: is there an implementation to review?**
    `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?
    - None → STOP. "Nothing implemented yet — run /implement first."
-   - Non-code → the deliverable must exist in the requirement folder; absent → STOP, run /implement.
+   - Non-code → the deliverable must exist in the plan folder; absent → STOP, run /implement.
 
 4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
    Available → use callers/impact/explore for the audit. Unavailable → degrade to
@@ -162,7 +162,7 @@ Present findings to the user via AskUserQuestion.
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (no file = not done).
-Write it under that name in the requirement folder (Write — plan.md is never touched):
+Write it under that name in the plan folder (Write — plan.md is never touched):
 
 ```markdown
 # Review — <req-id>
@@ -194,7 +194,7 @@ status, not done.)
 ## Step 4 — Exit
 
 - **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
-  the requirement folder means this requirement is reviewed and closed. Nothing else to record.
+  the plan folder means this requirement is reviewed and closed. Nothing else to record.
 - **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 {{NEXT_STEPS}}

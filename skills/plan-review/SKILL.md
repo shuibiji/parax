@@ -1,9 +1,9 @@
 ---
 name: plan-review
 description: |
-  Sub-review of a design doc's approach/premises/scope/alternatives/
+  Sub-review of a plan doc's approach/premises/scope/alternatives/
   consistency/wording, before building. Always runs (code or not). Writes
-  plan-review.md to the requirement folder — its own verdict file that
+  plan-review.md to the plan folder — its own verdict file that
   autoplan reads to build the summary report.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
@@ -28,7 +28,7 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + requirement folders
+and reuse it for every per-project store path: learnings + plan folders
 under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
@@ -79,15 +79,15 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 SF gates work through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the requirement folder.
+skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the requirement folder + frozen plan.md.
+- **plan** — the only writer of the plan folder + frozen plan.md.
 - **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
-- **scenarios** — writes per-requirement behavior scenarios (scenarios.md).
-- **implement** — one requirement = one branch + commits tagged [<req-id>].
-- **review** — per-requirement verdict file (review.md); APPROVE unlocks done.
+- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
 
 Gates (phase-gate) enforce artifact presence before each phase. Done stamps
 require script-verified evidence, never LLM self-report.
@@ -125,16 +125,16 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
-   - `[<req-id>]` commits on the branch (`git log --grep`) → implementation under way.
+   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
 <!-- /PREAMBLE -->
 
@@ -149,15 +149,15 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the requirement.** Requirements are folders under the project; the
+1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
-- Dispatched, or a requirement id was given → use it directly.
+- Dispatched, or a plan id was given → use it directly.
 - Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest requirement id (empty = none yet).
-  - Empty → STOP. "No requirement found — run /plan first."
-  - Otherwise → use it. State "Working on: <req-id>".
+  → prints the latest plan id (empty = none yet).
+  - Empty → STOP. "No plan found — run /plan first."
+  - Otherwise → use it. State "Working on: <plan-id>".
 
-Whether that requirement is at the right phase for THIS step is decided by this
+Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.**
@@ -339,7 +339,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
 - Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
   with no artifact on disk you must not claim plan-review ran.
 
-Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+Write your verdict file under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — the gate reads the latest.
 The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
@@ -377,7 +377,7 @@ NO UNRESOLVED DECISIONS
 The review Report table has exactly ONE row (this review). The Verdict line is
 top-anchored. The Premise Gate counts are from the plan doc's Premises section
 after this review's interrogation. Findings table lists every finding above
-confidence-threshold, each with the dimension name, the exact design doc quote,
+confidence-threshold, each with the dimension name, the exact plan doc quote,
 severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
 line — no trailing content.
 
@@ -402,7 +402,7 @@ This applies only when the user ran this review STANDALONE. When /autoplan dispa
 you, it owns the hand-off — just write your verdict file and return.
 
 Standalone, by latest Verdict:
-- **FAIL** (any type) → 1) Back to /plan (supersede — a new requirement that
+- **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
 - **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·

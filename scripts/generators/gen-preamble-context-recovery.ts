@@ -6,15 +6,15 @@ export function genPreambleContextRecovery(_tier: number): string {
   return `## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the requirement folder + git, never a separate registry:
+the plan folder + git, never a separate registry:
 
-1. **Which requirement** — \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>\`
-   → the current requirement (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>\`
+   → the current plan (latest by datetime). Empty = nothing in flight.
 
-2. **What phase** — look at that requirement's folder + git:
+2. **What phase** — look at that plan's folder + git:
    - \`plan.md\` → planned (frozen why-snapshot).
    - an \`autoplan-<dt>.md\` / \`plan-review-<dt>.md\` with \`Verdict: PASS\` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - \`scenarios.md\` → behaviour spec written; /implement ready.
-   - \`[<req-id>]\` commits on the branch (\`git log --grep\`) → implementation under way.
+   - \`[<plan-id>]\` commits on the branch (\`git log --grep\`) → implementation under way.
    - a \`review-<dt>.md\` file → reviewed and closed (done).`;
 }

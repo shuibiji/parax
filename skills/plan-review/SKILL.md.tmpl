@@ -1,9 +1,9 @@
 ---
 name: plan-review
 description: |
-  Sub-review of a design doc's approach/premises/scope/alternatives/
+  Sub-review of a plan doc's approach/premises/scope/alternatives/
   consistency/wording, before building. Always runs (code or not). Writes
-  plan-review.md to the requirement folder — its own verdict file that
+  plan-review.md to the plan folder — its own verdict file that
   autoplan reads to build the summary report.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
@@ -35,7 +35,7 @@ summary table.
 
 ## Step 0 — Pre-flight (every run)
 
-1. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
@@ -115,7 +115,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
 - Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
   with no artifact on disk you must not claim plan-review ran.
 
-Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+Write your verdict file under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — the gate reads the latest.
 The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
@@ -153,7 +153,7 @@ NO UNRESOLVED DECISIONS
 The review Report table has exactly ONE row (this review). The Verdict line is
 top-anchored. The Premise Gate counts are from the plan doc's Premises section
 after this review's interrogation. Findings table lists every finding above
-confidence-threshold, each with the dimension name, the exact design doc quote,
+confidence-threshold, each with the dimension name, the exact plan doc quote,
 severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
 line — no trailing content.
 

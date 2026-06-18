@@ -36,7 +36,7 @@ build the summary table.
 
 ## Step 0 — Pre-flight (every run)
 
-1. {{LOCATE_REQUIREMENT}}
+1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
@@ -88,7 +88,7 @@ file:line. Present findings via AskUserQuestion using the format above.
 
 ### Finding format
 
-Every finding: **dimension** / **design doc quote** / **code file:line**
+Every finding: **dimension** / **plan doc quote** / **code file:line**
 (if applicable) / **severity** / **confidence** (1-10).
 
 - Confidence < 5 → suppress.
@@ -148,7 +148,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`
 - Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
   with no artifact on disk you must not claim eng-review ran.
 
-Write your verdict file under THAT name in the requirement folder (Write — a fresh file;
+Write your verdict file under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched).
 Re-reviews ADD a new timestamped file, never overwrite — consumers read the latest.
 The `Verdict:` line MUST be top-anchored.
