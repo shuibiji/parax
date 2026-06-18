@@ -5,8 +5,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { parseJsonlLines } from "./jsonl.ts";
-
 // 提示注入模式:经验/记录里的自由文本(insight)会在未来被重新注入进 agent 上下文,
 // 一旦命中这些指令样片段,就会被当作指令执行。故在写入时拒绝,挡在库外。这是唯一一份,
 // 调用方导入使用,不要再声明第二份。
@@ -29,6 +27,26 @@ const INJECTION_PATTERNS: readonly RegExp[] = [
 /** 文本是否含指令样的注入片段。 */
 export function hasInjection(text: string): boolean {
   return INJECTION_PATTERNS.some((p) => p.test(text));
+}
+
+/**
+ * 解析 JSONL 文本:逐行 JSON.parse;坏行跳过 + warning(含行号),空白行忽略。
+ * 文件缺失 → 空集的规则在上层 readJsonl,因为那里管 fs。
+ */
+export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
+  const records: unknown[] = [];
+  const warnings: string[] = [];
+  if (content.length === 0) {return { records, warnings };}
+  const lines = content.split("\n");
+  lines.forEach((line, idx) => {
+    if (line.trim().length === 0) {return;}
+    try {
+      records.push(JSON.parse(line));
+    } catch (e) {
+      warnings.push(`line ${idx + 1}: malformed JSON, skipped (${(e as Error).message})`);
+    }
+  });
+  return { records, warnings };
 }
 
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */

@@ -7,7 +7,7 @@ import { buildPlanId, PLAN_TYPES, getLatestPlanId } from "../lib/plan-id.ts";
 import { analyzeDiff } from "../lib/diff-scope.ts";
 import {  } from "../lib/paths.ts";
 import { isPlanId } from "../lib/plan-id.ts";
-import { parseJsonlLines } from "../lib/jsonl.ts";
+import { parseJsonlLines } from "../lib/fs.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
 import { SECTION_SET } from "../lib/plan-doc.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
