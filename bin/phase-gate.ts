@@ -10,11 +10,12 @@
  * 退出码契约:0 = PASS;1 = FAIL(未审/未过);2 = 产物损坏(评审文件在但缺 Verdict)/参数非法。
  */
 import { existsSync, readdirSync } from "node:fs";
-export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
-export type GateVerdict = (typeof GATE_VERDICTS)[number];
 import { planDir } from "../lib/paths.ts";
 import { readText, expandTilde } from "../lib/fs.ts";
 import { getLatestReviews, parseReviewVerdict, type ReviewVerdict } from "../lib/review.ts";
+
+export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
+export type GateVerdict = (typeof GATE_VERDICTS)[number];
 
 export function verdictToExit(verdict: GateVerdict): number {
   return verdict === "PASS" ? 0 : 1;
@@ -60,7 +61,6 @@ function main(): void {
     const v = chosen?.verdict ?? null;
 
     if (src === null) {
-      // 没有任何根本审 → 未审,拦(exit 1)
       const reason = "not reviewed — run /autoplan (or /plan-review) first";
       process.stdout.write(json ? JSON.stringify({ verdict: "FAIL", reason }) : reason);
       process.exit(1);
@@ -84,4 +84,6 @@ function main(): void {
   process.exit(2);
 }
 
-if (import.meta.main) { main(); }
+if (import.meta.main) {
+  main();
+}

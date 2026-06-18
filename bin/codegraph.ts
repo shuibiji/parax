@@ -38,7 +38,9 @@ function defaultNewestSrcMtime(root: string): bigint | null {
   for (const rel of files) {
     try {
       const m = BigInt(Math.floor(statSync(join(root, rel)).mtimeMs));
-      if (m > newest) { newest = m; }
+      if (m > newest) {
+        newest = m;
+      }
     } catch {
       // 列出后文件消失/不可读 → 跳过,不影响整体判断
     }
@@ -103,7 +105,10 @@ function main(): void {
   const root = process.argv[2] ?? process.cwd();
   try {
     const db = probeCodegraphDb(root);
-    if (!db.available) { process.stdout.write(JSON.stringify(db)); process.exit(db.exitCode); }
+    if (!db.available) {
+      process.stdout.write(JSON.stringify(db));
+      process.exit(db.exitCode);
+    }
 
     const stale = probeCodegraphStaleness(root);
     const langs = probeCodegraphLanguages(root);
@@ -126,4 +131,6 @@ function main(): void {
   }
 }
 
-if (import.meta.main) { main(); }
+if (import.meta.main) {
+  main();
+}

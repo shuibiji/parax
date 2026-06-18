@@ -259,4 +259,6 @@ function main(): void {
   process.stdout.write(JSON.stringify(r));
 }
 
-if (import.meta.main) { main(); }
+if (import.meta.main) {
+  main();
+}

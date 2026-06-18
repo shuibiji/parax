@@ -35,4 +35,6 @@ function main(): void {
   process.stdout.write(slugify(process.argv[2] ?? ""));
 }
 
-if (import.meta.main) {main();}
+if (import.meta.main) {
+  main();
+}
