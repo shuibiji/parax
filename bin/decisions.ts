@@ -46,6 +46,8 @@ function readDecisions(planDirPath: string): Decision[] {
     const d = raw as Record<string, unknown>;
     if (typeof d.type === "string" && typeof d.status === "string" && typeof d.ts === "string") {
       result.push({ type: d.type, status: d.status, ts: d.ts });
+    } else {
+      console.warn(`[decisions] ${path}: skipped record with wrong shape (missing type/status/ts fields)`);
     }
   }
   return result;
@@ -172,8 +174,8 @@ function dispatch(cmd: string): number {
     }
     case "name": {
       const type = process.argv[3] ?? "";
-      if (!/^[a-z][a-z0-9-]*$/.test(type)) {
-        process.stderr.write(`decisions name: illegal type "${type}" (lowercase kebab, e.g. plan-review)\n`);
+      if (!VALID_TYPES.has(type)) {
+        process.stderr.write(`decisions name: illegal type "${type}" (allowed: ${[...VALID_TYPES].join("|")})\n`);
         return 1;
       }
       process.stdout.write(`${type}-${getTimestamp()}.md`);
