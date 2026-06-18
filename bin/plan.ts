@@ -11,9 +11,9 @@ import {
   buildRequirementId,
   requirementDir,
   isRequirementId,
-  nowStamp,
   type RequirementType,
 } from "../lib/requirement.ts";
+import { nowStamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
 import { readFileOrExit, expandTilde } from "../lib/store.ts";
 

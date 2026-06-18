@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { parseAutoplanVerdict } from "../lib/machine-lines.ts";
 import { latestReviews, newReviewFile } from "../lib/review-files.ts";
-import { nowStamp } from "../lib/requirement.ts";
+import { nowStamp } from "../lib/timestamp.ts";
 
 // ── 类型 ────────────────────────────────────────────────────────────────
 interface ReviewInfo {
