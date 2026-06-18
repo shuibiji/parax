@@ -19,7 +19,6 @@ import {
   LEARNING_SOURCES,
   learningsPath,
 } from "../lib/learnings.ts";
-export { type Learning, type LearningType, type LearningSource, LEARNING_TYPES, LEARNING_SOURCES };
 
 // 写侧
 /** 写入校验:type/key/confidence/insight/source 合规,且 insight 不含指令样注入片段。 */
@@ -46,7 +45,7 @@ function validate(rec: Omit<Learning, "ts">): void {
 }
 
 /** 校验后盖当日 ISO 日期,追加进 jsonl(只增)。 */
-export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
+function logLearning(file: string, rec: Omit<Learning, "ts">): void {
   validate(rec);
   const ts = new Date().toISOString().slice(0, 10);
   appendJsonl(file, { ...rec, ts });
@@ -65,7 +64,7 @@ function isWellFormedLearning(r: unknown): r is Learning {
 }
 
 /** 读经验库:坏 JSON 行已由 readJsonl 跳过,这里再跳缺字段的坏记录;同 key+type 留 ts 最新一条。 */
-export function loadLearnings(file: string): Learning[] {
+function loadLearnings(file: string): Learning[] {
   const byKey = new Map<string, Learning>();
   for (const raw of readJsonl(file)) {
     if (!isWellFormedLearning(raw)) {
@@ -85,7 +84,7 @@ export function loadLearnings(file: string): Learning[] {
  * 置信度随时间衰减:observed/inferred 每 30 天 -1(下限 0);user-stated/cross-model 不衰减。
  * @param now 当前时间(可注入,便于测试)
  */
-export function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
+function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
   const decays = rec.source === "observed" || rec.source === "inferred";
   if (!decays) {
     return rec.confidence;
@@ -102,7 +101,7 @@ export function effectiveConfidence(rec: Learning, now: Date = new Date()): numb
  * 检索:token-OR 匹配 key + insight + files[];按有效置信度→recency 排序;截断到 limit。
  * @param opts query 关键词(空格切 token)、type 过滤、limit 上限、now 当前时间(可注入)
  */
-export function searchLearnings(
+function searchLearnings(
   file: string,
   opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
 ): Learning[] {
@@ -135,7 +134,7 @@ export function searchLearnings(
 }
 
 /** 条数 + 按 type 分布 + 平均置信度(去重后)。 */
-export function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
+function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
   const list = loadLearnings(file);
   const byType: Record<string, number> = {};
   let sum = 0;
@@ -147,7 +146,7 @@ export function statsLearnings(file: string): { total: number; byType: Record<st
 }
 
 /** 渲染 markdown 汇总(人读)。 */
-export function exportMarkdown(file: string): string {
+function exportMarkdown(file: string): string {
   const list = loadLearnings(file).sort((a, b) => b.confidence - a.confidence);
   const lines = ["# Learnings", ""];
   for (const r of list) {
@@ -162,7 +161,7 @@ export function exportMarkdown(file: string): string {
  * 条件2(保守):files[] 非空 且 每个路径都能对 root 解析 且 全部不存在 → 删。
  * @param opts minConfidence 阈值(默认 1)、now 当前时间(可注入)、root 仓库根(解析相对路径)
  */
-export function pruneLearnings(
+function pruneLearnings(
   file: string,
   opts: { minConfidence?: number; now?: Date; root?: string } = {},
 ): { kept: number; removed: number } {
