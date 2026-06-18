@@ -2,21 +2,18 @@
  * @fileoverview 评审文件名规约纯逻辑测试:解析 + 每 type 取最新。
  */
 import { describe, expect, test } from "bun:test";
-import { parseReviewFile, getLatestReviews } from "../lib/review.ts";
+import { getLatestReviews } from "../lib/review.ts";
 
-describe("parseReviewFile", () => {
-  test("合法名 → {type, dt, file}", () => {
-    expect(parseReviewFile("plan-review-20260101-120000.md")).toEqual({
-      type: "plan-review", dt: "20260101-120000", file: "plan-review-20260101-120000.md",
-    });
+describe("getLatestReviews 文件名解析(合法名拆 type/dt,非法名忽略)", () => {
+  test("合法名 → 拆出 type/dt/file", () => {
+    const [r] = getLatestReviews(["plan-review-20260101-120000.md"]);
+    expect(r).toEqual({ type: "plan-review", dt: "20260101-120000", file: "plan-review-20260101-120000.md" });
   });
   test("autoplan(汇总)同规约", () => {
-    expect(parseReviewFile("autoplan-20260102-093000.md")?.type).toBe("autoplan");
+    expect(getLatestReviews(["autoplan-20260102-093000.md"])[0]!.type).toBe("autoplan");
   });
-  test("无时间戳的裸名 / 非评审文件 → null", () => {
-    expect(parseReviewFile("plan-review.md")).toBeNull();
-    expect(parseReviewFile("plan.md")).toBeNull();
-    expect(parseReviewFile("scenarios.md")).toBeNull();
+  test("无时间戳的裸名 / 非评审文件 → 忽略", () => {
+    expect(getLatestReviews(["plan-review.md", "plan.md", "scenarios.md"])).toEqual([]);
   });
 });
 

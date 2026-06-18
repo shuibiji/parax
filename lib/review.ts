@@ -6,14 +6,14 @@
 import { stripFences } from "./markdown.ts";
 
 /** 一份评审文件:种类 + 时间戳 + 原文件名。 */
-export interface ReviewFile {
+interface ReviewFile {
   type: string;
   dt: string;
   file: string;
 }
 
 /** 解析评审文件名 `<type>-<YYYYMMDD-HHMMSS>.md` → {type, dt, file};不符规约 → null。 */
-export function parseReviewFile(name: string): ReviewFile | null {
+function parseReviewFile(name: string): ReviewFile | null {
   const m = name.match(/^(.+)-(\d{8}-\d{6})\.md$/);
   if (!m) {
     return null;
