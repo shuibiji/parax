@@ -6,7 +6,7 @@
  *   stats <slug>           → 条数 + 按 type 分布 + 平均置信度 JSON
  *   export <slug>          → markdown 汇总(人读)
  *   prune <slug>           → 清理低置信/失效条目,JSON {kept,removed}
- * 未知子命令 → exit 1。经验库逻辑内联(单消费者);路径走 lib/paths,jsonl/文本走 lib/store。
+ * 未知子命令 → exit 1。经验库逻辑内联(单消费者);路径走 lib/paths,jsonl/文本走 lib/fs。
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";

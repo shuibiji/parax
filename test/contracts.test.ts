@@ -155,7 +155,7 @@ describe("sections", () => {
 });
 
 // ── 机器行解析纪律:剥围栏 + 恰好一条(0 条/冲突多条 → null,fail-closed) ──
-describe("machine-lines fence & uniqueness", () => {
+describe("parseReviewVerdict 围栏与唯一性", () => {
   test("正常单条判决 → 解析", () => {
     expect(parseReviewVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");
   });
