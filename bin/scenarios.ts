@@ -66,7 +66,7 @@ function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[]
 export function validateScenarioFile(text: string): string[] {
   const errors: string[] = [];
   if (!/^# Scenarios — /.test(text.split("\n")[0] ?? "")) {
-    errors.push(`missing or malformed title line — expected "# Scenarios — <req-id>"`);
+    errors.push(`missing or malformed title line — expected "# Scenarios — <plan-id>"`);
   }
   for (const sec of REQUIRED_SECTIONS) {
     const body = sectionBody(text, sec);

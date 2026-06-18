@@ -44,10 +44,10 @@ function main(): void {
   check("requirement id minted + folder created", an.code === 0 && an.out === "e2e-feature-e2e-test-20260612-100000", an.err);
   const REQ = an.out;
 
-  const design = `# Design: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
+  const planContent = `# Plan: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
 
   // 写盘:直接写 plan.md → validate → 通过即冻结
-  writeFileSync(join(reqDir(REQ), "plan.md"), design);
+  writeFileSync(join(reqDir(REQ), "plan.md"), planContent);
   const dv = run([bin("plan.ts"), "validate", join(reqDir(REQ), "plan.md")]);
   check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
 

@@ -72,10 +72,10 @@ export function buildPlanId(parts: PlanIdParts): string {
 
 /** 某计划夹目录。计划号非法 → RangeError(调用方按参数错处理)。
  *  严格闭集校验而非消毒:计划号来自 CLI 参数/夹名,格式不对就该拒,静默改写会让定位指错夹。 */
-export function planDir(slug: string, requirement: string): string {
-  if (!isPlanId(requirement)) {
-    throw new RangeError(`illegal plan id "${requirement}" (expect USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`);
+export function planDir(slug: string, planId: string): string {
+  if (!isPlanId(planId)) {
+    throw new RangeError(`illegal plan id "${planId}" (expect USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`);
   }
-  return `${projectDir(slug)}/${requirement}`;
+  return `${projectDir(slug)}/${planId}`;
 }
 

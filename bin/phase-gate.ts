@@ -1,7 +1,7 @@
 /**
- * @fileoverview 流水线某阶段的前置门禁:读需求夹产物 → 判 PASS/FAIL → 退出码。
- * 用法:bun phase-gate.ts <phase> <slug> <req> [--json]
- *      phase ∈ scenarios | implement (需求级;其余门禁在 skill Step 0 自己判,不调此脚本)。
+ * @fileoverview 流水线某阶段的前置门禁:读计划夹产物 → 判 PASS/FAIL → 退出码。
+ * 用法:bun phase-gate.ts <phase> <slug> <plan-id> [--json]
+ *      phase ∈ scenarios | implement (计划级;其余门禁在 skill Step 0 自己判,不调此脚本)。
  * 评审闸:scenarios 与 implement 共用同一道 —— 方案被审过才放行,查的是同一件事,
  *   故两个 phase 名走同一段逻辑(implement 不另造一道闸,只多认一个名)。
  *   放行条件:autoplan(汇总,优先)或 plan-review(根本审)的
@@ -21,8 +21,8 @@ export function verdictToExit(verdict: GateVerdict): number {
 }
 
 /** 某 type 最新一份评审的判决 + 文件名。该 type 无文件 → undefined;有但缺判决 → {file, verdict:null}。 */
-function latestVerdict(reqDir: string, type: string): { file: string; verdict: ReviewVerdict | null } | undefined {
-  const dir = expandTilde(reqDir);
+function latestVerdict(planDirPath: string, type: string): { file: string; verdict: ReviewVerdict | null } | undefined {
+  const dir = expandTilde(planDirPath);
   if (!existsSync(dir)) {
     return undefined;
   }
@@ -30,21 +30,21 @@ function latestVerdict(reqDir: string, type: string): { file: string; verdict: R
   if (!latest) {
     return undefined;
   }
-  return { file: latest.file, verdict: parseReviewVerdict(readText(`${reqDir}/${latest.file}`)) };
+  return { file: latest.file, verdict: parseReviewVerdict(readText(`${planDirPath}/${latest.file}`)) };
 }
 
 function main(): void {
   const phase = process.argv[2] ?? "";
   const slug = process.argv[3] ?? "";
-  const req = process.argv[4] ?? "";
+  const planId = process.argv[4] ?? "";
   const json = process.argv.includes("--json");
 
-  let reqDir: string;
+  let planDirPath: string;
   try {
-    reqDir = planDir(slug, req);
+    planDirPath = planDir(slug, planId);
   } catch (e) {
     if (json) {
-      process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "invalid-requirement" } }));
+      process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "invalid-plan-id" } }));
     } else {
       process.stderr.write(`phase-gate: ${(e as Error).message}\n`);
     }
@@ -53,8 +53,8 @@ function main(): void {
 
   if (phase === "scenarios" || phase === "implement") {
     // 选权威源:autoplan 在就用它(已汇总 plan-review),否则退 plan-review。两者皆无 → 未审。
-    const ap = latestVerdict(reqDir, "autoplan");
-    const pr = latestVerdict(reqDir, "plan-review");
+    const ap = latestVerdict(planDirPath, "autoplan");
+    const pr = latestVerdict(planDirPath, "plan-review");
     const chosen = ap ?? pr;
     const src = chosen?.file ?? null;
     const v = chosen?.verdict ?? null;

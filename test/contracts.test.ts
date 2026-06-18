@@ -8,7 +8,7 @@ import { analyzeDiff } from "../bin/diff-scope.ts";
 import { isPlanId } from "../lib/plan-id.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
-import { SECTION_SET } from "../bin/plan.ts";
+import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
 // ── buildPlanId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
@@ -142,14 +142,14 @@ describe("gate verdict", () => {
 // ── 冻结段名集:plan 专属,无下游回填段 ──────────────────────────────
 describe("sections", () => {
   test("回填段(Implementation Notes / Code Review / Retrospective)不在集内", () => {
-    expect(SECTION_SET.has("## Implementation Notes")).toBe(false);
-    expect(SECTION_SET.has("## Code Review")).toBe(false);
-    expect(SECTION_SET.has("## Retrospective")).toBe(false);
+    expect(PLAN_SECTIONS.has("## Implementation Notes")).toBe(false);
+    expect(PLAN_SECTIONS.has("## Code Review")).toBe(false);
+    expect(PLAN_SECTIONS.has("## Retrospective")).toBe(false);
   });
   test("Problem Statement 在集内(目标融入此段,验收归 scenarios 无独立段)", () => {
-    expect(SECTION_SET.has("## Problem Statement")).toBe(true);
-    expect(SECTION_SET.has("## Success Criteria")).toBe(false);
-    expect(SECTION_SET.has("## Goals & Non-goals")).toBe(false);
+    expect(PLAN_SECTIONS.has("## Problem Statement")).toBe(true);
+    expect(PLAN_SECTIONS.has("## Success Criteria")).toBe(false);
+    expect(PLAN_SECTIONS.has("## Goals & Non-goals")).toBe(false);
   });
 });
 

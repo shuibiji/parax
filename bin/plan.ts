@@ -22,8 +22,8 @@ import { stripFences, sectionBody } from "../lib/markdown.ts";
 
 // ── plan.md 结构校验纯逻辑(原 lib/plan-doc.ts,单消费者,内联至此) ──
 
-/** 冻结 design doc 的全部合法段名(由 plan 一次产出,无下游回填段)。 */
-export const SECTION_SET: ReadonlySet<string> = new Set([
+/** plan.md 的全部合法段名(由 plan 一次产出,无下游回填段)。 */
+export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Problem Statement",
   "## Status Quo",
   "## Existing Architecture",
@@ -39,7 +39,7 @@ export const SECTION_SET: ReadonlySet<string> = new Set([
 ]);
 
 // 落盘必在的段:十二段全必在(无内容写"无",不许整段缺席)。
-const PLAN_REQUIRED_SECTIONS: readonly string[] = [...SECTION_SET];
+const PLAN_REQUIRED_SECTIONS: readonly string[] = [...PLAN_SECTIONS];
 
 /** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
 export function hasSection(text: string, header: string): boolean {
@@ -51,17 +51,17 @@ export function hasSection(text: string, header: string): boolean {
  * 校验可选的 supersedes 头。形状必须严格三行:`---` / `supersedes: <计划号>` / `---`,别的键一律拒。
  * @returns 错误列表 + 剥头之后的正文(供段名检查)+ 解析出的 supersedes 值
  */
-export function checkOptionalHeader(doc: string): { errors: string[]; body: string; supersedes: string | null } {
+export function checkSupersedesHeader(doc: string): { errors: string[]; body: string; supersedes: string | null } {
   if (!doc.startsWith("---\n")) {
     return { errors: [], body: doc, supersedes: null };
   }
   const m = doc.match(/^---\n([^\n]*)\n---\n?/);
   if (!m) {
-    return { errors: ["unclosed frontmatter (only a single `supersedes: <requirement-id>` line is allowed)"], body: doc, supersedes: null };
+    return { errors: ["unclosed frontmatter (only a single `supersedes: <plan-id>` line is allowed)"], body: doc, supersedes: null };
   }
   const kv = m[1]!.match(/^supersedes:\s*(\S+)\s*$/);
   if (!kv) {
-    return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <requirement-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
+    return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <plan-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
   }
   if (!isPlanId(kv[1]!)) {
     return { errors: [`supersedes value "${kv[1]}" is not a plan id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
@@ -70,19 +70,19 @@ export function checkOptionalHeader(doc: string): { errors: string[]; body: stri
 }
 
 /**
- * 校验设计文档结构:① supersedes 头合法;② 每个 `## ` 段在 SECTION_SET 内;③ 必备十二段在场且正文非空。
+ * 校验 plan.md 结构:① supersedes 头合法;② 每个 `## ` 段在 PLAN_SECTIONS 内;③ 必备十二段在场且正文非空。
  * @returns 错误列表(空 = 全合法)
  */
-export function validateDesignDoc(doc: string): string[] {
-  const { errors, body: rawBody } = checkOptionalHeader(doc);
+export function validatePlanDoc(doc: string): string[] {
+  const { errors, body: rawBody } = checkSupersedesHeader(doc);
   const body = stripFences(rawBody); // 结构判据一律在剥围栏后的文本上做
 
   if (/^supersedes:/m.test(body)) {
-    errors.push("bare `supersedes:` line in body — use the 3-line frontmatter block: --- / supersedes: <requirement-id> / ---");
+    errors.push("bare `supersedes:` line in body — use the 3-line frontmatter block: --- / supersedes: <plan-id> / ---");
   }
   for (const line of body.split("\n")) {
     const m = line.match(/^(##\s+.+?)\s*$/);
-    if (m && !SECTION_SET.has(m[1]!)) {
+    if (m && !PLAN_SECTIONS.has(m[1]!)) {
       errors.push(`illegal section name: "${m[1]}"`);
     }
   }
@@ -195,10 +195,10 @@ version has no value, the value is not thought through; it does not mean it must
 
 // init:建计划夹 + 发号
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
-function makePlanDir(slug: string, requirement: string): boolean {
+function makePlanDir(slug: string, planId: string): boolean {
   mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
   try {
-    mkdirSync(expandTilde(planDir(slug, requirement))); // 非 -p:已存在 → EEXIST
+    mkdirSync(expandTilde(planDir(slug, planId))); // 非 -p:已存在 → EEXIST
     return true;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EEXIST") {
@@ -222,26 +222,26 @@ function createPlan(
   if (slug.trim().length === 0) {
     return { error: "slug must be non-empty" };
   }
-  let requirement: string;
+  let planId: string;
   try {
-    requirement = buildPlanId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
+    planId = buildPlanId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
   } catch (e) {
     return { error: (e as Error).message };
   }
-  if (makePlanDir(slug, requirement)) {
-    return { id: requirement };
+  if (makePlanDir(slug, planId)) {
+    return { id: planId };
   }
   // 撞名:显式时间 = 调用方指定的身份,不替它换号;缺省时间 = 秒级递增重试(最多 3 次)
   if (givenDt !== undefined) {
-    return { error: `requirement dir already exists: ${requirement}` };
+    return { error: `plan dir already exists: ${planId}` };
   }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildPlanId({ user, type, branch, datetime: bumpSeconds(requirement.slice(-15), i) });
+    const retry = buildPlanId({ user, type, branch, datetime: bumpSeconds(planId.slice(-15), i) });
     if (makePlanDir(slug, retry)) {
       return { id: retry };
     }
   }
-  return { error: `requirement dir collision not resolvable: ${requirement}` };
+  return { error: `plan dir collision not resolvable: ${planId}` };
 }
 
 // 分发
@@ -277,10 +277,10 @@ function dispatch(cmd: string): number {
       const path = process.argv[3] ?? "";
       const slug = process.argv[4]; // 可选:给了才做 supersedes 目标存在性检查
       const doc = readFileOrExit(path, "plan validate"); // 读不了 → exit 2(不返回)
-      const errors = validateDesignDoc(doc);
-      const { supersedes } = checkOptionalHeader(doc);
+      const errors = validatePlanDoc(doc);
+      const { supersedes } = checkSupersedesHeader(doc);
       if (slug && supersedes && !existsSync(expandTilde(planDir(slug, supersedes)))) {
-        errors.push(`supersedes target not found: ${supersedes} (no such requirement folder under ${slug})`);
+        errors.push(`supersedes target not found: ${supersedes} (no such plan folder under ${slug})`);
       }
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
