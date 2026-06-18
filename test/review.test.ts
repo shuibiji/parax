@@ -2,7 +2,7 @@
  * @fileoverview 评审文件名规约纯逻辑测试:解析 + 每 type 取最新。
  */
 import { describe, expect, test } from "bun:test";
-import { getLatestReviews } from "../lib/review.ts";
+import { getLatestReviews } from "../bin/reviews.ts";
 
 describe("getLatestReviews 文件名解析(合法名拆 type/dt,非法名忽略)", () => {
   test("合法名 → 拆出 type/dt/file", () => {
