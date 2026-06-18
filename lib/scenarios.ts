@@ -4,22 +4,22 @@
  */
 import { sectionBody } from "./markdown.ts";
 
-export interface ScenarioBlock {
+interface ScenarioBlock {
   title: string;
   body: string;
 }
 
-export interface CoverageInfo {
+interface CoverageInfo {
   premises: { confirmed: number; revised: number; rejected: number; total: number };
   constraints: number;
   scenarios: { happyPath: number; boundary: number; failure: number; invalidInput: number; total: number };
 }
 
 /** 四个必须的 ## 分组段名(无场景的段保留标题,下面写 "none")。 */
-export const REQUIRED_SECTIONS = ["## Happy Path", "## Boundary", "## Failure", "## Invalid Input"] as const;
+const REQUIRED_SECTIONS = ["## Happy Path", "## Boundary", "## Failure", "## Invalid Input"] as const;
 
 /** 把文本按 `### ` 标题拆成块。 */
-export function extractScenarios(text: string): ScenarioBlock[] {
+function extractScenarios(text: string): ScenarioBlock[] {
   const blocks: ScenarioBlock[] = [];
   let cur: { title: string; body: string[] } | null = null;
   const flush = (): void => {
@@ -40,7 +40,7 @@ export function extractScenarios(text: string): ScenarioBlock[] {
 }
 
 /** 校验单个场景块:Given/When/Then 三件齐全。 */
-export function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
+function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!/\bGiven\b/.test(block.body)) {
     errors.push(`${block.title}: missing Given`);

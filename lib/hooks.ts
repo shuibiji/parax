@@ -6,7 +6,7 @@
 import { isAbsolute, resolve, relative } from "node:path";
 
 /** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
-export type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
+type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
 /**
  * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
@@ -35,7 +35,7 @@ export function carefulDecision(command: string | null): HookDecision {
  * @param filePath 目标文件;null = 非文件操作
  * @param stateFile 状态文件自身路径(始终放行,否则无法管理冻结)
  */
-export function checkFreeze(
+function checkFreeze(
   boundary: string | null,
   filePath: string | null,
   stateFile?: string,
@@ -58,7 +58,7 @@ export function checkFreeze(
 const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
 
 /** Bash 命令破坏性判定:命中 → ASK(软,可继续);否则 PASS。 */
-export function checkCareful(command: string | null): "PASS" | "ASK" {
+function checkCareful(command: string | null): "PASS" | "ASK" {
   if (!command || command.trim().length === 0) {return "PASS";}
   const cmd = command;
 

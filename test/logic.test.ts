@@ -1,33 +1,33 @@
 /**
- * @fileoverview scenario 校验纯逻辑测试:块拆分 + Given/When/Then 三件套。
- * (场景即验收标准本身,不再回链任何编号声明。)
+ * @fileoverview scenario 校验纯逻辑测试:经 validateScenarioFile 覆盖块拆分 + GWT 三件套。
  */
 import { describe, expect, test } from "bun:test";
-import { extractScenarios, validateScenario } from "../lib/scenarios.ts";
+import { validateScenarioFile } from "../lib/scenarios.ts";
 
-describe("scenario 块拆分 + 结构校验", () => {
-  const text = `### S1 title
-Given a
-When b
-Then c
-
-### S2 title
-Given d
-Then e
+/** 包成合法 scenarios.md 外壳(标题 + 四段),把待测块放进 Happy Path。 */
+function wrap(happyPathBody: string): string {
+  return `# Scenarios — wjq-feature-x-20260101-100000
+## Happy Path
+${happyPathBody}
+## Boundary
+none
+## Failure
+none
+## Invalid Input
+none
 `;
-  test("extractScenarios → 按 ### 标题拆出 2 块", () => {
-    const b = extractScenarios(text);
-    expect(b).toHaveLength(2);
-    expect(b[0]!.title).toBe("S1 title");
-    expect(b[1]!.title).toBe("S2 title");
+}
+
+describe("scenario 校验(经 validateScenarioFile)", () => {
+  test("三件齐全的块 → 无错", () => {
+    const errors = validateScenarioFile(wrap("### S1 title\nGiven a\nWhen b\nThen c"));
+    expect(errors).toEqual([]);
   });
-  test("validateScenario:三件齐全通过;缺 When 报错", () => {
-    const b = extractScenarios(text);
-    expect(validateScenario(b[0]!).ok).toBe(true);
-    expect(validateScenario(b[1]!).ok).toBe(false); // S2 缺 When
-    expect(validateScenario(b[1]!).errors.join()).toContain("missing When");
+  test("缺 When 的块 → 报 missing When", () => {
+    const errors = validateScenarioFile(wrap("### S1 title\nGiven a\nThen c"));
+    expect(errors.join()).toContain("missing When");
   });
-  test("空文件 → 0 块(无场景不算结构错,由调用方决策)", () => {
-    expect(extractScenarios("")).toHaveLength(0);
+  test("段写 none → 合法(该段无场景)", () => {
+    expect(validateScenarioFile(wrap("none"))).toEqual([]);
   });
 });
