@@ -129,7 +129,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the requirement folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>`
+1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
    → the current requirement (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that requirement's folder + git:
@@ -153,7 +153,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 1. **Locate the requirement.** Requirements are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
 - Dispatched, or a requirement id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>`
+- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
   → prints the latest requirement id (empty = none yet).
   - Empty → STOP. "No requirement found — run /plan first."
   - Otherwise → use it. State "Working on: <req-id>".

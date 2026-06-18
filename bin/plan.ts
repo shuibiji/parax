@@ -3,13 +3,15 @@
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
  *   init <slug> <type> <branch> [user] [datetime]     → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
+ *   current <slug>                                   → stdout=当前(最新)计划号,无→空串
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import {
   buildPlanId,
   planDir,
+  getLatestPlanId,
   type PlanType,
 } from "../lib/plan-id.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
@@ -203,8 +205,26 @@ function dispatch(cmd: string): number {
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
     }
+    case "current": {
+      // 定位当前计划 = 项目夹里 datetime 最新的那个计划夹(无 → 空串)。
+      const slug = process.argv[3] ?? "";
+      if (!slug) {
+        process.stderr.write("plan current: usage: plan.ts current <slug>\n");
+        return 1;
+      }
+      let dirs: string[] = [];
+      try {
+        dirs = readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
+          .filter((e) => e.isDirectory())
+          .map((e) => e.name);
+      } catch {
+        // 项目夹不存在 → 无计划
+      }
+      process.stdout.write(getLatestPlanId(dirs) ?? "");
+      return 0;
+    }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|current)\n`);
       return 1;
     }
   }

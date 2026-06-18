@@ -8,7 +8,7 @@ export function genPreambleContextRecovery(_tier: number): string {
 On resume or after compaction, restore work state from the filesystem — state is
 the requirement folder + git, never a separate registry:
 
-1. **Which requirement** — \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>\`
+1. **Which requirement** — \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>\`
    → the current requirement (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that requirement's folder + git:
