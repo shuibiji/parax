@@ -175,7 +175,12 @@ function dispatch(cmd: string): number {
     case "log": {
       const planDirPath = process.argv[3] ?? "";
       const type = process.argv[4] ?? "";
-      const status = process.argv[5] ?? "";
+      const raw = process.argv[5] ?? "";
+      // 接受两种输入:verdict(PASS/FAIL/APPROVE...)或 status(clean/issues_found...)
+      // verdict→status 自动映射: PASS/PASS_WITH_CONCERNS/APPROVE→clean, FAIL/BLOCKED→issues_found
+      const status = VALID_STATUSES.has(raw) ? raw : (() => {
+        try { return verdictToStatus(raw); } catch { return ""; }
+      })();
       try {
         logDecision(planDirPath, type, status);
       } catch (e) {
