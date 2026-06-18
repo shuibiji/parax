@@ -17,7 +17,9 @@ const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
  * 存在但空 = 冻结过、边界损坏 —— 必须区分,折叠成"未冻结"会让截断的状态文件静默解除冻结。
  */
 function readFreezeState(): { frozen: boolean; boundary: string | null } {
-  if (!existsSync(FREEZE_STATE)) {return { frozen: false, boundary: null };}
+  if (!existsSync(FREEZE_STATE)) {
+    return { frozen: false, boundary: null };
+  }
   const b = readFileSync(FREEZE_STATE, "utf8").trim();
   return { frozen: true, boundary: b.length > 0 ? b : null };
 }

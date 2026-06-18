@@ -13,8 +13,6 @@ import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
 import { stripFences, sectionBody } from "../lib/markdown.ts";
 
-// ── 计划号构造 + 查询(单消费者,内联至此) ──
-
 export interface PlanIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   branch: string;   // 分支名(必填;小写字母数字横线)
@@ -55,8 +53,6 @@ export function getLatestPlanId(names: string[]): string | null {
   return valid.length ? valid[valid.length - 1]! : null;
 }
 
-// ── plan.md 结构校验纯逻辑(原 lib/plan-doc.ts,单消费者,内联至此) ──
-
 /** plan.md 的全部合法段名(由 plan 一次产出,无下游回填段)。 */
 export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Problem Statement",
@@ -73,7 +69,7 @@ export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Open Questions",
 ]);
 
-// 落盘必在的段:十二段全必在(无内容写"无",不许整段缺席)。
+/** 落盘必在的段:十二段全必在,无内容写"无",不许整段缺席。 */
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [...PLAN_SECTIONS];
 
 /** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
@@ -134,15 +130,12 @@ export function validatePlanDoc(doc: string): string[] {
   return errors;
 }
 
-// 类型
-/** 一个 type 的全部提问材料(拷问 + 固定维度)。 */
+/** 诊断提问材料:灵魂拷问 + 固定维度表。 */
 interface TypeQuestions {
-  soul: string;       // 两问(含 🟢/🔴 判据与 BAD/GOOD 示范)
-  dimensions: string; // 维度表(含红旗引语)
+  soul: string;
+  dimensions: string;
 }
 
-
-/** 统一诊断拷问 + 固定维度(不分 type,LLM 按上下文自行裁量深浅)。 */
 /** 统一诊断拷问 + 固定维度(不分 type,LLM 按上下文自行裁量深浅)。 */
 const UNIFIED_QUESTIONS: TypeQuestions = {
   soul: `Q1: What exactly is the change needed? (Concrete evidence, not assumption)
@@ -173,7 +166,6 @@ version has no value, the value is not thought through; it does not mean it must
   /scenarios, from the Narrowest Wedge defined in plan.md.`,
 };
 
-// init:建计划夹 + 发号
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
 function makePlanDir(slug: string, planId: string): boolean {
   mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
@@ -224,7 +216,6 @@ function createPlan(
   return { error: `plan dir collision not resolvable: ${planId}` };
 }
 
-// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {
@@ -250,8 +241,9 @@ function dispatch(cmd: string): number {
     }
     case "validate": {
       const path = process.argv[3] ?? "";
-      const slug = process.argv[4]; // 可选:给了才做 supersedes 目标存在性检查
-      const doc = readFileOrExit(path, "plan validate"); // 读不了 → exit 2(不返回)
+      // slug 可选:给了才做 supersedes 目标存在性检查
+      const slug = process.argv[4];
+      const doc = readFileOrExit(path, "plan validate");
       const errors = validatePlanDoc(doc);
       const { supersedes } = checkSupersedesHeader(doc);
       if (slug && supersedes && !existsSync(expandTilde(planDir(slug, supersedes)))) {

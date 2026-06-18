@@ -10,7 +10,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFileOrExit } from "../lib/fs.ts";
 import { sectionBody } from "../lib/markdown.ts";
 
-// ── scenarios.md 纯逻辑(原 lib/scenarios.ts,单消费者,内联至此) ──
 
 interface ScenarioBlock {
   title: string;

@@ -17,8 +17,7 @@ export function projectDir(slug: string): string {
   return `${DATA_ROOT}/projects/${safe}`;
 }
 
-// 计划号形状:USER-BRANCH-YYYYMMDD-HHMMSS(分支名必填;单一真相)。
-// USER 槽消毒后全小写(夹名统一小写)。BRANCH = [a-z0-9]([a-z0-9-]*[a-z0-9])?
+/** 计划号格式:USER-BRANCH-YYYYMMDD-HHMMSS。BRANCH 为 lowercase-kebab。 */
 const PLAN_ID_RE = /^[a-z0-9_]+-[a-z0-9]([a-z0-9-]*[a-z0-9])?-\d{8}-\d{6}$/;
 
 /** 是否合法计划号(夹名/CLI 参数/supersedes 指针的格式校验都走这一个真相)。 */

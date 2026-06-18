@@ -88,7 +88,9 @@ export function probeCodexVersion(
     const t = setTimeout(() => ctl.abort(), 10_000);
     try {
       const proc = Bun.spawnSync(["codex", "--version"], { stdout: "pipe", stderr: "pipe", signal: ctl.signal });
-      if (proc.exitCode !== 0 || ctl.signal.aborted) {return null;}
+      if (proc.exitCode !== 0 || ctl.signal.aborted) {
+        return null;
+      }
       return proc.stdout.toString().trim();
     } finally {
       clearTimeout(t);
@@ -116,13 +118,16 @@ export function probeCodexVersion(
  *  版本已知坏(exit 3)是 advisory,仍 available。check.ts 与 run.ts 共用,避免重复链。 */
 export function probeCodex(): CheckResult {
   const binary = probeCodexBinary();
-  if (!binary.available) { return binary; }
+  if (!binary.available) {
+    return binary;
+  }
   const auth = probeCodexAuth();
-  if (!auth.available) { return auth; }
+  if (!auth.available) {
+    return auth;
+  }
   return probeCodexVersion();
 }
 
-// ── 输出解析核心:bin/codex.ts 的 parse/run 子命令共用,故住 lib ──
 // 真实 schema(实测):正文 = type==="item.completed" 且 item.type==="agent_message",文本在 item.text;
 // thread.started / turn.started / turn.completed 无正文;其他 type/item.type 一律忽略。
 
@@ -149,10 +154,19 @@ export function analyzeCodexStreams(stdout: string, stderrContent: string): Code
 
   for (const line of lines) {
     let obj: Record<string, unknown>;
-    try { obj = JSON.parse(line); } catch { malformed_lines++; continue; }
-    if (obj["type"] !== "item.completed") { continue; }
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      malformed_lines++;
+      continue;
+    }
+    if (obj["type"] !== "item.completed") {
+      continue;
+    }
     const item = obj["item"] as Record<string, unknown> | undefined;
-    if (!item || item["type"] !== "agent_message") { continue; }
+    if (!item || item["type"] !== "agent_message") {
+      continue;
+    }
     const text = item["text"];
     if (typeof text === "string" && text.length > 0) {
       assistant_messages++;

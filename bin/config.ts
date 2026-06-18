@@ -11,7 +11,6 @@ import { dirname } from "node:path";
 import { expandTilde } from "../lib/fs.ts";
 import { DATA_ROOT } from "../lib/paths.ts";
 
-// ── 全局偏好纯逻辑:默认表 + 闭集校验 + get/set 解析。单消费者,内联至此。 ──
 
 /** 全局偏好文件(一份,所有项目通用)。 */
 function configPath(): string {

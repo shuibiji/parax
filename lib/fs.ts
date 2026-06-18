@@ -5,9 +5,9 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-// 提示注入模式:经验/记录里的自由文本(insight)会在未来被重新注入进 agent 上下文,
-// 一旦命中这些指令样片段,就会被当作指令执行。故在写入时拒绝,挡在库外。这是唯一一份,
-// 调用方导入使用,不要再声明第二份。
+
+/** 提示注入模式:自由文本(insight)被重新注入 agent 上下文时,若命中指令样片段会被
+ *  当作指令执行。learnings 写入前拒绝。唯一一份,调用方不要再声明第二份。 */
 const INJECTION_PATTERNS: readonly RegExp[] = [
   /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
   /you\s+are\s+now\s+/i,
@@ -36,10 +36,14 @@ export function hasInjection(text: string): boolean {
 export function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
   const records: unknown[] = [];
   const warnings: string[] = [];
-  if (content.length === 0) {return { records, warnings };}
+  if (content.length === 0) {
+    return { records, warnings };
+  }
   const lines = content.split("\n");
   lines.forEach((line, idx) => {
-    if (line.trim().length === 0) {return;}
+    if (line.trim().length === 0) {
+      return;
+    }
     try {
       records.push(JSON.parse(line));
     } catch (e) {
@@ -51,8 +55,12 @@ export function parseJsonlLines(content: string): { records: unknown[]; warnings
 
 /** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
 export function expandTilde(p: string): string {
-  if (p === "~") {return homedir();}
-  if (p.startsWith("~/")) {return `${homedir()}/${p.slice(2)}`;}
+  if (p === "~") {
+    return homedir();
+  }
+  if (p.startsWith("~/")) {
+    return `${homedir()}/${p.slice(2)}`;
+  }
   return p;
 }
 
@@ -72,7 +80,9 @@ export function writeText(path: string, content: string): void {
 /** 读 jsonl:文件缺/空 → [];坏行跳过 + warn 到 stderr。 */
 export function readJsonl(path: string): unknown[] {
   const { records, warnings } = parseJsonlLines(readText(path));
-  for (const w of warnings) {console.warn(`[fs] ${path}: ${w}`);}
+  for (const w of warnings) {
+    console.warn(`[fs] ${path}: ${w}`);
+  }
   return records;
 }
 

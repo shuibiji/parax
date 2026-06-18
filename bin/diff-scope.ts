@@ -8,7 +8,6 @@
 import { execSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 
-// ── diff 分析纯逻辑(原 lib/diff-scope.ts,单消费者,内联至此) ──
 
 /** diff 分析结果:技术栈 + 改动域 + diff行数 + 测试框架。 */
 export interface DiffScope {
@@ -71,8 +70,12 @@ function globAny(path: string, patterns: string[]): boolean {
   const lower = path.toLowerCase();
   return patterns.some((p) => {
     const l = p.toLowerCase();
-    if (l.startsWith("*/"))  { return lower.includes(l.slice(2)); }
-    if (l.endsWith("/*"))   { return lower.includes(l.slice(0, -2)); }
+    if (l.startsWith("*/")) {
+        return lower.includes(l.slice(2));
+      }
+    if (l.endsWith("/*")) {
+        return lower.includes(l.slice(0, -2));
+      }
     return lower.includes(l);
   });
 }
@@ -197,7 +200,9 @@ const IGNORE_DIRS = new Set([
 const MAX_SCAN_DEPTH = 4;
 
 function scanFiles(root: string, depth = 0): string[] {
-  if (depth > MAX_SCAN_DEPTH) { return []; }
+  if (depth > MAX_SCAN_DEPTH) {
+    return [];
+  }
   let out: string[] = [];
   let entries: import("node:fs").Dirent[];
   try { entries = readdirSync(root, { withFileTypes: true }); }

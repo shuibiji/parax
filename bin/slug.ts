@@ -10,11 +10,13 @@
  * @returns 规整后的 slug;空输入或规整后为空 → "unknown"
  */
 export function slugify(input: string): string {
-  if (!input || input.trim().length === 0) {return "unknown";}
+  if (!input || input.trim().length === 0) {
+    return "unknown";
+  }
   let s = input.trim().replace(/\.git$/, "");
-  // 从 git 远程地址抽 owner/repo 路径(任意 host,不再只认三家公有云):
-  const scp = s.match(/^[^/@]+@[^:]+:(.+)$/);                  // SCP 风格 user@host:owner/repo
-  const url = s.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i); // URL 风格 scheme://host/owner/repo
+  // 从 git 远程地址抽 owner/repo 路径:
+  const scp = s.match(/^[^/@]+@[^:]+:(.+)$/);                  // user@host:owner/repo
+  const url = s.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i); // https://host/owner/repo
   if (scp) {
     s = scp[1]!;
   } else if (url) {
