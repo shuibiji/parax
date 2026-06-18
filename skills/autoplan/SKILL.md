@@ -224,20 +224,20 @@ skill's own gate below (not here).
 ## Step 2 — Dispatch reviewers (Agent tool, parallel)
 
 Each reviewer writes its OWN verdict file under a timestamped name
-(`<type>-<dt>.md` via `reviews.ts name`). They run in parallel — they do not
+(`<type>-<dt>.md` via `decisions.ts name`). They run in parallel — they do not
 depend on each other.
 
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the seven-dimension checklist against the
   plan doc at `<plan.md path>`. **Write your verdict file** (filename from
-  `reviews.ts name plan-review`) in the plan folder with the Verdict line,
+  `decisions.ts name plan-review`) in the plan folder with the Verdict line,
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
 - Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
-  **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
+  **Write your verdict file** (filename from `decisions.ts name eng-review`) in the
   plan folder with the Verdict line, Findings table, NOT in scope, What
   already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
   template in your skill file exactly."
@@ -358,7 +358,7 @@ Before calling AskUserQuestion, verify every item:
 
 ### 3.1 Get verdicts (script — no guessing)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → JSON.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>` → JSON.
 It already has every review's Verdict and existence. Use this as the baseline.
 
 Then read the FINDINGS sections of each review file (not the whole file) to:
@@ -366,7 +366,7 @@ Then read the FINDINGS sections of each review file (not the whole file) to:
 - Collect NOT in scope / What already exists (eng-review only)
 - Identify any disagreements between voices (from their Findings)
 
-If `reviews.ts status` reports a review with verdict=null (file exists but its
+If `decisions.ts status` reports a review with verdict=null (file exists but its
 top-anchored Verdict line is missing/garbled), that reviewer's output is unusable:
 mark its Report row "malformed — reviewer error" and do NOT let the summary claim PASS
 while any review that ran is unparseable.
@@ -387,7 +387,7 @@ If both Claude and Codex voices ran, compare their findings:
 
 ### 3.4 Compose the autoplan summary
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name autoplan`
 → e.g. `autoplan-20260101-120000.md`.
 - name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
 - Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).

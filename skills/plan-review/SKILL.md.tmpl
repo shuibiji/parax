@@ -108,7 +108,7 @@ writing the verdict (e.g. "industry now uses X — plan chose dated Y without ra
 
 ## Step 7 — Write the plan-review file
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
 → e.g. `plan-review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp —
   a guessed/duplicate stamp breaks "latest timestamp wins" for every downstream reader.

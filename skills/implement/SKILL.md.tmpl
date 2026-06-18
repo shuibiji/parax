@@ -58,7 +58,7 @@ The plan must have passed review before any code is written — the SAME gate sc
 - exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
 - exit 2 → a review file exists but is missing its Verdict line (broken artifact — fix it).
 
-Defensive: if the gate passes but `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`
+Defensive: if the gate passes but `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>`
 reports no review, treat it as a corrupt artifact and STOP — never build on a gate that
 cannot name its evidence.
 
@@ -70,7 +70,7 @@ cannot name its evidence.
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`, then read the findings of the
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>`, then read the findings of the
    latest of each review type:
    - an `eng-review-*` file → **What already exists** (reuse it, don't rebuild) ·
      **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases) · **Security**.

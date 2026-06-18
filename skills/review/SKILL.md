@@ -212,7 +212,7 @@ skill's own gate below (not here).
   the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>` → if an
   eng-review exists, read its latest reuse / failure-mode / security points and confirm they
   were honoured. (eng-review is optional — absent is fine, just nothing extra to confirm.)
 
@@ -401,7 +401,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 **APPROVE** → write the review file (its existence ON DISK is what marks the requirement done):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (no file = not done).
 Write it under that name in the plan folder (Write — plan.md is never touched):

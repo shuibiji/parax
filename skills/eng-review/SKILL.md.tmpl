@@ -141,7 +141,7 @@ relevant dimension before writing the verdict.
 
 ## Step 7 — Write the eng-review file
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review`
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name eng-review`
 → e.g. `eng-review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp —
   a guessed/duplicate stamp breaks "latest timestamp wins" for every downstream reader.

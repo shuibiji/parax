@@ -199,7 +199,7 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
    - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
 2. **Review findings**(script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>`.
    It already picks each review type's LATEST file (`<type>-<dt>.md`) and prints JSON:
    ```json
    {"reviewed":true,"primarySource":"autoplan-20260101-120000.md","reviews":{"autoplan-20260101-120000.md":{"exists":true,"verdict":"PASS"},"plan-review-20260101-110000.md":{"exists":true,"verdict":"PASS"}}}
@@ -408,7 +408,7 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
      plan-review / eng-review). The re-review reads three things together — plan.md
      (frozen) + the latest prior review of that type + this new problem — and writes
      a NEW timestamped file (`<type>-<dt>.md`, never overwriting the old). Then
-     re-read via `reviews.ts status`, re-generate only the affected scenario blocks,
+     re-read via `decisions.ts status`, re-generate only the affected scenario blocks,
      and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
      ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
 

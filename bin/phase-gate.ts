@@ -1,18 +1,14 @@
 /**
- * @fileoverview 流水线某阶段的前置门禁:读计划夹产物 → 判 PASS/FAIL → 退出码。
+ * @fileoverview 流水线某阶段的前置门禁:读 decisions.jsonl → 判 PASS/FAIL → 退出码。
  * 用法:bun phase-gate.ts <phase> <slug> <plan-id> [--json]
  *      phase ∈ scenarios | implement (计划级;其余门禁在 skill Step 0 自己判,不调此脚本)。
- * 评审闸:scenarios 与 implement 共用同一道 —— 方案被审过才放行,查的是同一件事,
- *   故两个 phase 名走同一段逻辑(implement 不另造一道闸,只多认一个名)。
- *   放行条件:autoplan(汇总,优先)或 plan-review(根本审)的
- *   最新一份 PASS/PASS_WITH_CONCERNS。eng-review 是技术补充,不单独开门。
- *   评审文件按 <type>-<dt>.md 取时间戳最新的那份(重评审只新增不覆盖)。
- * 退出码契约:0 = PASS;1 = FAIL(未审/未过);2 = 产物损坏(评审文件在但缺 Verdict)/参数非法。
+ * 放行条件:decisions.jsonl 中有 autoplan(优先)或 plan-review 的最新一条 status=clean。
+ * eng-review 是技术补充,不单独开门。
+ * 退出码契约:0 = PASS;1 = FAIL(未审/未过);2 = 产物损坏(无 decisions.jsonl)/参数非法。
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { planDir } from "../lib/paths.ts";
-import { readText, expandTilde } from "../lib/fs.ts";
-import { getLatestReviews, parseReviewVerdict, type ReviewVerdict } from "../bin/reviews.ts";
+import { expandTilde, readText } from "../lib/fs.ts";
 
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
@@ -21,17 +17,38 @@ export function verdictToExit(verdict: GateVerdict): number {
   return verdict === "PASS" ? 0 : 1;
 }
 
-/** 某 type 最新一份评审的判决 + 文件名。该 type 无文件 → undefined;有但缺判决 → {file, verdict:null}。 */
-function latestVerdict(planDirPath: string, type: string): { file: string; verdict: ReviewVerdict | null } | undefined {
-  const dir = expandTilde(planDirPath);
-  if (!existsSync(dir)) {
+interface Decision {
+  type: string;
+  status: string;
+  ts: string;
+}
+
+/** 从 decisions.jsonl 读判决状态(纯函数,可注入 jsonlText 供测试)。 */
+function readDecisions(jsonlText: string): Decision[] {
+  if (!jsonlText.trim()) {
+    return [];
+  }
+  const result: Decision[] = [];
+  for (const line of jsonlText.trim().split("\n")) {
+    try {
+      const d = JSON.parse(line) as Record<string, unknown>;
+      if (typeof d.type === "string" && typeof d.status === "string" && typeof d.ts === "string") {
+        result.push({ type: d.type, status: d.status, ts: d.ts });
+      }
+    } catch {
+      // 坏行跳过
+    }
+  }
+  return result;
+}
+
+/** 取最新判决:按 type 分组,每组取 ts 最新;优先 autoplan > plan-review。 */
+function latestDecision(decisions: Decision[], type: string): Decision | undefined {
+  const filtered = decisions.filter((d) => d.type === type);
+  if (filtered.length === 0) {
     return undefined;
   }
-  const latest = getLatestReviews(readdirSync(dir)).find((r) => r.type === type);
-  if (!latest) {
-    return undefined;
-  }
-  return { file: latest.file, verdict: parseReviewVerdict(readText(`${planDirPath}/${latest.file}`)) };
+  return filtered.reduce((a, b) => (a.ts > b.ts ? a : b));
 }
 
 function main(): void {
@@ -53,29 +70,28 @@ function main(): void {
   }
 
   if (phase === "scenarios" || phase === "implement") {
-    // 选权威源:autoplan 在就用它(已汇总 plan-review),否则退 plan-review。两者皆无 → 未审。
-    const ap = latestVerdict(planDirPath, "autoplan");
-    const pr = latestVerdict(planDirPath, "plan-review");
-    const chosen = ap ?? pr;
-    const src = chosen?.file ?? null;
-    const v = chosen?.verdict ?? null;
-
-    if (src === null) {
+    const jsonlPath = `${expandTilde(planDirPath)}/decisions.jsonl`;
+    if (!existsSync(jsonlPath)) {
       const reason = "not reviewed — run /autoplan (or /plan-review) first";
       process.stdout.write(json ? JSON.stringify({ verdict: "FAIL", reason }) : reason);
       process.exit(1);
     }
-    if (v === null) {
-      // 评审文件在,但缺顶格 Verdict → 产物损坏(exit 2,区别于"未过")
-      const reason = `review file "${src}" is missing its Verdict line`;
-      process.stdout.write(json ? JSON.stringify({ verdict: "ERROR", reason }) : reason);
-      process.exit(2);
+    const decisions = readDecisions(readText(jsonlPath));
+    // 优先 autoplan,退 plan-review
+    const chosen = latestDecision(decisions, "autoplan") ?? latestDecision(decisions, "plan-review");
+    if (!chosen) {
+      const reason = "no plan-review or autoplan decision found — run /autoplan (or /plan-review) first";
+      process.stdout.write(json ? JSON.stringify({ verdict: "FAIL", reason }) : reason);
+      process.exit(1);
     }
-    const ok = v === "PASS" || v === "PASS_WITH_CONCERNS";
+    const ok = chosen.status === "clean";
     if (json) {
-      process.stdout.write(JSON.stringify({ verdict: ok ? "PASS" : "FAIL", reason: ok ? null : `${src} verdict is ${v}` }));
+      process.stdout.write(JSON.stringify({
+        verdict: ok ? "PASS" : "FAIL",
+        reason: ok ? null : `${chosen.type} decision is ${chosen.status}`,
+      }));
     } else if (!ok) {
-      process.stdout.write(`review has not passed (${src} = ${v})`);
+      process.stdout.write(`review has not passed (${chosen.type} = ${chosen.status})`);
     }
     process.exit(ok ? 0 : 1);
   }
