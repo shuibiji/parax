@@ -24,7 +24,9 @@ export function listSourceFiles(root: string): string[] {
   const ignored = new Set([".git", "node_modules", "dist", "build", "target", "coverage", ".next", ".turbo"]);
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir)) {
-      if (ignored.has(entry)) {continue;}
+      if (ignored.has(entry)) {
+    continue;
+  }
       const path = join(dir, entry);
       const st = statSync(path);
       if (st.isDirectory()) {

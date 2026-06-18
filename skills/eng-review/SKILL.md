@@ -408,7 +408,7 @@ The `Verdict:` line MUST be top-anchored.
 `NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line.
 
 ```markdown
-# Eng Review — <req-id>
+# Eng Review — <plan-id>
 
 ## Review Report
 | Review | Status | Findings |

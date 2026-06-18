@@ -114,9 +114,9 @@ describe("adapterSectionGaps(名册缺 skill 分支)", () => {
 });
 
 describe("docFileRefOffenders(文档幽灵文件引用)", () => {
-  const exists = (p: string): boolean => p === "bin/sf-codex-run.ts" || p === "lib/codex.ts";
+  const exists = (p: string): boolean => p === "bin/codex.ts" || p === "lib/codex.ts";
   test("引用真实文件 → 无违规", () => {
-    const docs = [{ skill: "codex", content: "see bin/sf-codex-run.ts and lib/codex.ts" }];
+    const docs = [{ skill: "codex", content: "see bin/codex.ts and lib/codex.ts" }];
     expect(docFileRefOffenders(docs, exists)).toEqual([]);
   });
   test("引用不存在的文件 → 报该 skill + 缺失路径", () => {

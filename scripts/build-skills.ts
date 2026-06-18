@@ -46,9 +46,12 @@ export function renderTemplate(
   const suppressed = new Set(host.suppressedMacros);
   const onePass = (input: string): string =>
     input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
-      if (suppressed.has(name)) {return "";}
+      if (suppressed.has(name)) {
+    return "";
+  }
       const resolve = RESOLVERS[name];
-      if (!resolve) {throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);}
+      if (!resolve) {
+    throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);}
       return resolve(ctx);
     });
 
@@ -85,4 +88,6 @@ function main(): void {
   console.log(`built ${built} SKILL.md (SC-6 reconcile ok)`);
 }
 
-if (import.meta.main) {main();}
+if (import.meta.main) {
+  main();
+}

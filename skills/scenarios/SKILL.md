@@ -230,7 +230,7 @@ status register — no acceptance file means scenarios did not run.
 - Shared behaviour across sections does NOT get copied — use the first occurrence.
 
 ```markdown
-# Scenarios — <req-id>
+# Scenarios — <plan-id>
 
 ## Happy Path
 ### S1: <场景标题>

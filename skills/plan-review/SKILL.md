@@ -347,7 +347,7 @@ The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
 or trailing prose each FAIL the gate that consumes this file.
 
 ```markdown
-# Plan Review — <req-id>
+# Plan Review — <plan-id>
 
 ## Review Report
 | Review | Status | Findings |

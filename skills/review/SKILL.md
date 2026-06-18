@@ -195,7 +195,7 @@ skill's own gate below (not here).
    - diff-scope errors / empty → default to code path.
 
 3. **Gate: is there an implementation to review?**
-   `git log --grep "[<req-id>]" --fixed-strings` (code path) — are there tagged commits?
+   `git log --grep "[<plan-id>]" --fixed-strings` (code path) — are there tagged commits?
    - None → STOP. "Nothing implemented yet — run /implement first."
    - Non-code → the deliverable must exist in the plan folder; absent → STOP, run /implement.
 
@@ -207,7 +207,7 @@ skill's own gate below (not here).
 
 ## Step 1 — Assemble what to review
 
-- **The change**: `git diff` of the `[<req-id>]` commits. You MUST Read the FULL files the
+- **The change**: `git diff` of the `[<plan-id>]` commits. You MUST Read the FULL files the
   diff touches — not just the hunks, and not a `head`/preview slice. A defect hides in code
   the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
@@ -225,7 +225,7 @@ move to the verdict (Step 3) with any box unticked — an unticked box means the
 incomplete, and an incomplete audit may not APPROVE.
 
 ```
-Audit — <req-id>
+Audit — <plan-id>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
@@ -284,7 +284,7 @@ ISTQB / Google). Don't recite items the diff doesn't touch.
 verdict with any box unticked.
 
 ```
-Doc audit — <req-id>
+Doc audit — <plan-id>
 - [ ] Completeness   - [ ] Consistency   - [ ] Clarity   - [ ] Acceptance
 ```
 
@@ -407,7 +407,7 @@ Before calling AskUserQuestion, verify every item:
 Write it under that name in the plan folder (Write — plan.md is never touched):
 
 ```markdown
-# Review — <req-id>
+# Review — <plan-id>
 
 ## Review Report
 | Review | Status | Findings |

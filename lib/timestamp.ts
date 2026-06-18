@@ -16,7 +16,9 @@ export function getTimestamp(d: Date = new Date()): string {
 
 /** 时间戳合法性:形(YYYYMMDD-HHMMSS)+ 历(拒 13 月、32 日这类不存在的日期)双验。 */
 export function isValidTimestamp(s: string): boolean {
-  if (!/^\d{8}-\d{6}$/.test(s)) { return false; }
+  if (!/^\d{8}-\d{6}$/.test(s)) {
+    return false;
+  }
   const y = parseInt(s.slice(0, 4), 10);
   const mo = parseInt(s.slice(4, 6), 10) - 1; // JS 月份 0 起算
   const d = parseInt(s.slice(6, 8), 10);

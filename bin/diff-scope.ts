@@ -245,8 +245,6 @@ function rootFileNames(root: string): string[] {
   } catch { return []; }
 }
 
-// main
-
 function main(): void {
   const base = process.argv[2] ?? "origin/main";
   const root = process.argv[3] ?? process.cwd();

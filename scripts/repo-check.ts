@@ -154,7 +154,9 @@ export function adapterSectionGaps(
 export function rawCodexExecOffenders(files: { path: string; content: string }[]): string[] {
   const out: string[] = [];
   for (const { path, content } of files) {
-    if (path.endsWith("run.ts")) { continue; } // 适配器自身是唯一允许点
+    if (path.endsWith("run.ts")) {
+        continue;
+      } // 适配器自身是唯一允许点
     // 命中独立的 `codex exec`(命令调用),不误伤 "codex exec --json" 这类说明里对 run.ts 的描述?
     // 仅匹配作为命令出现的 `codex exec`(行内反引号或 shell):直接搜子串即可,run.ts 已排除。
     if (/\bcodex exec\b/.test(content)) {
@@ -192,8 +194,12 @@ export function preambleWiringGaps(tmpls: { skill: string; content: string }[]):
   for (const { skill, content } of tmpls) {
     const hasTier = /^preamble-tier:\s*\d/m.test(content);
     const tokens = (content.match(/\{\{PREAMBLE\}\}/g) ?? []).length;
-    if (hasTier && tokens === 1) { continue; }
-    if (!hasTier && tokens === 0) { continue; }
+    if (hasTier && tokens === 1) {
+        continue;
+      }
+    if (!hasTier && tokens === 0) {
+        continue;
+      }
     out.push(`${skill}(tier=${hasTier ? "yes" : "no"},tokens=${tokens})`);
   }
   return out;
@@ -210,7 +216,9 @@ export function docFileRefOffenders(
   const out: { skill: string; missing: string[] }[] = [];
   for (const { skill, content } of docs) {
     // 显式标记待重写的 skill 暂免检查(标记即豁免;重写删标记后自动恢复,非硬编码白名单)
-    if (/<!--\s*STALE:/.test(content)) { continue; }
+    if (/<!--\s*STALE:/.test(content)) {
+          continue;
+        }
     const refs = [...new Set(content.match(re) ?? [])];
     const missing = refs.filter((p) => !fileExists(p));
     if (missing.length) { out.push({ skill, missing }); }
@@ -293,7 +301,9 @@ function main(): void {
   // tmpl 源文本(带 skill 名),供 preamble 接线 / 裸 codex exec 两道关用。
   const tmplEntries: { skill: string; content: string }[] = [];
   for (const d of readdirSync(skillsDir, { withFileTypes: true })) {
-    if (!d.isDirectory()) { continue; }
+    if (!d.isDirectory()) {
+        continue;
+      }
     const tmpl = join(skillsDir, d.name, "SKILL.md.tmpl");
     try { tmplEntries.push({ skill: d.name, content: readFileSync(tmpl, "utf8") }); } catch { /* none */ }
   }
@@ -378,4 +388,6 @@ function main(): void {
   process.exit(allOk ? 0 : 1);
 }
 
-if (import.meta.main) {main();}
+if (import.meta.main) {
+  main();
+}

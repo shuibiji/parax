@@ -311,7 +311,7 @@ One requirement at a time: the "current" one is simply the latest folder. No bac
   - **Done** → proceed to Step 1 for the new requirement. Being newer, it automatically becomes
     "the latest" — that is how a new requirement supersedes an old one: by recency, no marking needed.
   - **In-flight** (no `review-*.md`) → ask via AskUserQuestion: "An in-flight requirement exists:
-    <req-id>. Continue it, or start a new one (the new one becomes the latest)?"
+    <plan-id>. Continue it, or start a new one (the new one becomes the latest)?"
     - **Continue** → EXIT plan; point the user at its next step.
     - **Start new** → Step 1.
 
