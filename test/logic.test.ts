@@ -2,7 +2,7 @@
  * @fileoverview scenario 校验纯逻辑测试:经 validateScenarioFile 覆盖块拆分 + GWT 三件套。
  */
 import { describe, expect, test } from "bun:test";
-import { validateScenarioFile } from "../lib/scenarios.ts";
+import { validateScenarioFile } from "../bin/scenarios.ts";
 
 /** 包成合法 scenarios.md 外壳(标题 + 四段),把待测块放进 Happy Path。 */
 function wrap(happyPathBody: string): string {

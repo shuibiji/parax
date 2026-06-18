@@ -2,7 +2,7 @@
  * @fileoverview 需求级 scenarios.md 校验(4 段 + Given/When/Then)。
  */
 import { describe, expect, test } from "bun:test";
-import { validateScenarioFile } from "../lib/scenarios.ts";
+import { validateScenarioFile } from "../bin/scenarios.ts";
 
 const GOOD_BLOCK = "### S1: 正常路径\nGiven a\nWhen b\nThen c\n";
 const FULL_BODY = `# Scenarios — wjq-feature-login-20260613-101500
