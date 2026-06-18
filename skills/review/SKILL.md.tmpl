@@ -100,27 +100,44 @@ success criteria? Note in the verdict "no scenarios — accepted against plan".
 Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
 is it a justified improvement, or a problematic departure? Flag departures for the user.
 
-### 2.3 Defect & quality checklists (read on demand)
+### 2.3 Quality checklists
 
-Look at what the diff actually touches, then — for each checklist below — you MUST Read the
-file (the Read tool, the whole file) and MUST walk every item in it, citing `file:line` for
-any hit. Reading the list from memory does not count: open the file.
+**Copy this checklist into your response. Tick each box as you finish.**
+**You MUST NOT move to verdict with any box unticked.**
 
-- `references/correctness.md` — always
-- `references/performance.md` — always
-- `references/maintainability.md` — always
-- `references/testing.md` — always
-- `references/engineering.md` — always
-- `references/security.md` — its items each name a scenario (injection / auth / crypto / …);
-  walk only the ones the diff touches.
+Look at what the diff actually touches, then for each checklist below — you MUST Read the
+file (the Read tool, the whole file) and MUST walk every item in it, citing file:line for
+any hit. Reading from memory does not count.
 
-Each file's top says `applies-to`; each item carries its authority (CWE / OWASP / Fowler /
-ISTQB / Google). Don't recite items the diff doesn't touch.
+```
+Review checklist — <plan-id>
+- [ ] correctness.md    — read and applied every applicable item
+- [ ] performance.md    — read and applied every applicable item
+- [ ] maintainability.md — read and applied every applicable item
+- [ ] testing.md        — read and applied every applicable item
+- [ ] engineering.md    — read and applied every applicable item
+- [ ] security.md       — read and applied items for scenarios the diff touches
+```
 
-### 2.4 Evidence gate (every finding)
+Each file's top says applies-to; each item carries its authority (CWE / OWASP / Fowler /
+ISTQB / Google). Do not recite items the diff doesn't touch.
 
-- Every finding MUST quote the `file:line` and the offending code. **Can't quote it →
-  unverified → drop it** (or mark confidence < 5, suppressed).
+### 2.4 AUTO-FIX vs ASK classification
+
+For every finding, classify as:
+
+| Classification | Criteria | Action |
+|---------------|----------|--------|
+| **AUTO-FIX** | Typo, dead import, formatting, obvious rename, missing null check | Fix in place immediately. Note the fix. |
+| **ASK** | Behavioral change, design decision, architecture shift, ambiguous correctness | Report to user via AskUserQuestion. Do NOT silently fix. |
+
+AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
+ASK findings are what block APPROVE until resolved.
+
+### 2.5 Evidence gate
+
+- Every finding MUST quote file:line and the offending code. **Cannot quote → unverified
+  → drop it** (or mark confidence < 5, suppressed).
 - "This looks fine" is not a finding: either cite evidence it's safe, or flag it unverified.
 - Claiming "handled elsewhere" / "tested" → read and cite the handling code / the test.
 
@@ -148,15 +165,27 @@ Review the deliverable against plan.md (no code, no scenarios). Check, citing `s
 
 {{CODE_LOG}}
 
-## Step 3 — Verdict + write (write ONLY on APPROVE)
+## Step 3 — Verdict Gate
 
-**Gate:** every box in the Step 2 (or Step 2-doc) audit checklist MUST be ticked first. An
-unticked box = the audit is incomplete → you may not decide the verdict yet; finish it.
+**BLOCKING: You MUST pass this gate before writing the verdict file.**
+
+- [ ] ALL checklist boxes in Step 2 (or Step 2-doc) ticked → proceed
+- [ ] Any box unticked → go back, complete, re-check
+- [ ] 0 findings across all checklists → verdict = **APPROVE**
+- [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
+- [ ] ASK findings unresolved → verdict = **BLOCKED**
+- [ ] Confidence < 5 findings properly suppressed to appendix
+
+If BLOCKED: list the blocking findings, route back to /implement. Do NOT write a review file.
+If APPROVE: proceed to write.
+
+Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
+
+---
+
+## Step 4 — Verdict + write (write ONLY on APPROVE)
 
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
-
-- Mechanical issues (typo, dead import, obvious rename) → fix in place, note it.
-- Behavioural / design issues → report, do NOT silently fix.
 
 Present findings to the user via AskUserQuestion.
 

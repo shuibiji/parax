@@ -215,11 +215,10 @@ skill's own gate below (not here).
 
 ---
 
-## Eight dimensions
+## Step 2 — Eight-dimension Technical Audit
 
-**Anti-skip rule: every dimension must be addressed. If a dimension has zero
-findings, say "No findings" and move on — but you must evaluate it. Never
-condense or skip a dimension regardless of plan type.**
+**Copy this checklist into your response. Tick each box as you finish.**
+**You MUST NOT move to verdict with any box unticked.**
 
 ## AskUserQuestion Format
 
@@ -313,28 +312,43 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-For each dimension below, read the plan doc AND the relevant code. Every
-finding must quote the plan doc sentence AND, where applicable, the code
-file:line. Present findings via AskUserQuestion using the format above.
+### Dimension checklist
 
-| # | Dimension | What to check |
-|---|-----------|---------------|
-| ① | Architecture | Component boundaries, coupling, dependency graph. Is anything becoming a single point of failure? Use codegraph callers/impact for hard facts. |
-| ② | Code quality | Does new code fit existing patterns? Rebuilding something that exists? Naming / module structure / responsibility — right place? → Produce a **What already exists** list. Quote code file:line for every finding. |
-| ③ | Failure modes | **Fill this table for every new code path that can fail.** Empty table = problem. |
-| ④ | Verification | For each success criterion: what command proves it works? The command must come from the project's build config (package.json / Makefile / go.mod / …) — never invented from memory. |
-| ⑤ | Performance | N+1 queries, memory upper bounds, missing cache opportunities, hot paths. |
-| ⑥ | Security | Auth model, data access boundaries, exposed API surfaces — are the doors locked? (OWASP Top 10 / CWE Top 25 for script-type projects: command injection, path traversal, temp-file races.) |
-| ⑦ | Data flow | Trace data through every new component chain. Draw an ASCII flow diagram: each node has shadow paths (nil? invalid? timeout? conflict?). Fill the interaction edge-case table. |
-| ⑧ | Observability | For every new code path: structured log at entry/exit/branches? Metric telling you it works / it's broken? Trace ID propagated? Alert configured? Can you reconstruct what happened from logs alone 3 weeks post-ship? |
+- [ ] **① Architecture** — Component boundaries, coupling, dependency graph. Is anything becoming
+  a single point of failure? MUST use codegraph callers/callees/impact for hard facts.
+  Every finding MUST cite file:line.
+
+- [ ] **② Code Quality** — Does new code fit existing patterns? Rebuilding something that exists?
+  Naming / module structure / responsibility — right place? Quote code file:line for every finding.
+  Produce a **What already exists** list.
+
+- [ ] **③ Failure Modes** — **MANDATORY table. Fill for every new code path that can fail.**
+  Empty table → CRITICAL GAP in Findings (severity forced HIGH).
+  Any row with RESCUED=N + TEST=N + USER SEES=Silent → CRITICAL GAP.
+
+- [ ] **④ Verification** — For each success criterion: what command proves it works?
+  The command MUST come from the project's build config — never invented from memory.
+
+- [ ] **⑤ Performance** — N+1 queries, memory upper bounds, missing cache opportunities, hot paths.
+
+- [ ] **⑥ Security** — Auth model, data access boundaries, exposed API surfaces — are the doors locked?
+  (OWASP Top 10 / CWE Top 25)
+
+- [ ] **⑦ Data Flow** — **MANDATORY ASCII diagram.** Trace data through every new component chain.
+  Each node MUST have shadow paths (nil? invalid? timeout? conflict?).
+  MUST fill the interaction edge-case table.
+
+- [ ] **⑧ Observability** — Structured log at entry/exit/branches? Metric? Trace ID? Alert?
+  Can you reconstruct what happened from logs alone 3 weeks post-ship?
+
+### Evidence rule
+- Every finding MUST cite plan.md sentence AND code file:line.
+- "Looks fine" is NOT a finding — it's a skipped evaluation.
+- Confidence < 5 → suppress to appendix only.
 
 ### Finding format
-
-Every finding: **dimension** / **plan doc quote** / **code file:line**
-(if applicable) / **severity** / **confidence** (1-10).
-
-- Confidence < 5 → suppress.
-- Every dimension must produce at least "No findings".
+\`[SEVERITY] (confidence: N/10) <dimension> — <description>\`
+Plan: "<exact sentence>" | Code: \`file:line\`
 
 ### Failure modes table (③ — mandatory, fill for every new code path)
 
@@ -434,7 +448,30 @@ The log entry is what phase-gate reads — the .md file is for human reading onl
 If the log command fails (e.g. directory missing), note it and continue — the log is
 supplementary; the review file on disk is the authoritative record.
 
-## Step 7 — Write the eng-review file
+## Step 3 — Verdict Gate
+
+**BLOCKING: You MUST pass this gate before writing the verdict file.**
+
+- [ ] ALL 8 dimension boxes ticked → proceed
+- [ ] Failure Modes table present AND complete → proceed
+- [ ] Data Flow ASCII diagram present → proceed
+- [ ] Any box unticked → go back, complete the missing dimension, re-check
+- [ ] 0 findings across all dimensions → verdict = **PASS**
+- [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
+- [ ] Failure Modes table empty OR Data Flow diagram missing → verdict = **FAIL** (forced)
+- [ ] Confidence < 5 findings properly suppressed to appendix
+
+If the gate fails: go back to the unchecked dimension, evaluate it, return here.
+Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s) unevaluated".
+
+### Mandatory outputs (regardless of findings)
+
+- **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
+- **What already exists**: existing code/flows that already partially solve sub-problems.
+
+---
+  
+## Step 4 — Write the eng-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name eng-review`
 → e.g. `eng-review-20260101-120000.md`.
@@ -486,47 +523,7 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 
 ---
 
-## Confidence Calibration
 
-Every finding MUST include a confidence score (1-10):
-
-| Score | Display rule |
-|-------|-------------|
-| 9-10  | Show normally — verified by reading specific code |
-| 7-8   | Show normally — high confidence pattern match |
-| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |
-| 3-4   | Suppress from main report. Include in appendix only. |
-| 1-2   | Only report if severity would be P0. |
-
-### Pre-emit verification gate
-
-Before any finding is promoted to the report:
-1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
-2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
-   (suppressed from main report, goes to appendix only).
-3. Do not work around this by inventing speculative confidence 7+.
-
-### Finding format
-
-`[SEVERITY] (confidence: N/10) file:line — description`
-
-Example:
-`[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
-`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
-
-### Persist decision
-
-After writing the verdict file, log the result for machine reading by phase-gate:
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> <type> <status>`
-
-Where:
-- type = plan-review | eng-review | autoplan | review
-- status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
-
-The log entry is what phase-gate reads — the .md file is for human reading only.
-If the log command fails (e.g. directory missing), note it and continue — the log is
-supplementary; the review file on disk is the authoritative record.
 
 ## Completion
 

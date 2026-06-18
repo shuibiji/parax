@@ -183,11 +183,10 @@ skill's own gate below (not here).
 
 ---
 
-## Seven dimensions
+## Step 2 — Seven-dimension Audit
 
-**Anti-skip rule: every dimension must be addressed. If a dimension has zero
-findings, say "No findings" and move on — but you must evaluate it. Never
-condense or skip a dimension regardless of plan type.**
+**Copy this checklist into your response. Tick each box as you finish.**
+**You MUST NOT move to verdict with any box unticked.**
 
 ## AskUserQuestion Format
 
@@ -281,27 +280,37 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-For each dimension below, read the plan doc's relevant sections. If you find
-an issue, present it via AskUserQuestion using the format above. Every finding
-must quote the specific sentence from the plan doc that triggered it.
+### Dimension checklist
 
-| # | Dimension | What to check |
-|---|-----------|---------------|
-| ① | Direction | Is this a real problem or a guessed one? Is there a simpler path to the same outcome? |
-| ② | Premises | For every claim like "users need X" or "the system must Y" — is there evidence, or is it an assumption? |
-| ③ | Scope | What are we doing AND what are we NOT doing? Are the boundaries written down explicitly? |
-| ④ | Alternatives | Are the ≥2 approaches genuine alternatives, or is one a strawman listed just to meet the count? |
-| ⑤ | Consistency | Do the problem statement and the chosen approach describe the same thing? Any contradictions? |
-| ⑥ | Wording | Can every promise be verified? "Make it faster" is not verifiable. "From 2 hours to 5 minutes" is. (IEEE 29148) |
-| ⑦ | Dream state | Ignoring today's constraints: what does the best outcome look like? How far are we from it? What would it take to get there? |
+- [ ] **① Direction** — Is this a real problem or a guessed one? Is there a simpler path to the same outcome?
+  MUST cite the specific sentence(s) from plan.md that establish the problem.
+  
+- [ ] **② Premises** — For every claim like "users need X" or "the system must Y" — is there evidence,
+  or is it an assumption? Score each premise: confirmed / revised / rejected.
+
+- [ ] **③ Scope** — What are we doing AND what are we NOT doing? Are the boundaries written down
+  explicitly? MUST quote the exact text that defines scope.
+
+- [ ] **④ Alternatives** — Are the ≥2 approaches genuine alternatives, or is one a strawman?
+  MUST name each alternative considered and why it was rejected or deferred.
+
+- [ ] **⑤ Consistency** — Do the problem statement and the chosen approach describe the same thing?
+  Any contradictions between sections? Quote both sides of any contradiction.
+
+- [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not verifiable.
+  "From 2 hours to 5 minutes" is. (IEEE 29148) Quote any unverifiable promise.
+
+- [ ] **⑦ Dream State** — Ignoring today's constraints: what does the best outcome look like?
+  How far are we from it? What would it take to get there?
+
+### Evidence rule
+- Every finding MUST quote the specific sentence from plan.md that triggered it.
+- "Looks fine" / "Seems reasonable" is NOT a finding — it's a skipped evaluation.
+- Confidence < 5 → suppress to appendix only.
 
 ### Finding format
-
-Every finding carries: **dimension name** / **exact quote from plan.md** /
-**severity** (HIGH|MED|LOW) / **confidence** (1-10).
-
-- Confidence < 5 → suppress. Do not report.
-- Every dimension must produce at least "No findings" — silence = skipped.
+\`[SEVERITY] (confidence: N/10) <dimension> — <description>\`
+Quote: "<exact plan.md sentence>"
 
 ### Mandatory outputs (regardless of findings)
 
@@ -372,7 +381,28 @@ The log entry is what phase-gate reads — the .md file is for human reading onl
 If the log command fails (e.g. directory missing), note it and continue — the log is
 supplementary; the review file on disk is the authoritative record.
 
-## Step 7 — Write the plan-review file
+## Step 3 — Verdict Gate
+
+**BLOCKING: You MUST pass this gate before writing the verdict file.**
+
+- [ ] ALL 7 dimension boxes ticked above → proceed
+- [ ] Any box unticked → go back, complete the missing dimension, re-check
+- [ ] 0 findings across all dimensions → verdict = **PASS**
+- [ ] Findings exist, all with confidence >= 5 → verdict = **PASS_WITH_CONCERNS**
+- [ ] Any finding with confidence >= 7 AND severity = HIGH → verdict = **FAIL**
+- [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
+
+If the gate fails: go back to the unchecked dimension, evaluate it, return here.
+Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s) unevaluated".
+
+### Mandatory outputs (regardless of findings)
+
+- **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
+- **What already exists**: existing work / documents / code that already partially solve sub-problems.
+
+---
+  
+## Step 4 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
 → e.g. `plan-review-20260101-120000.md`.
@@ -425,47 +455,7 @@ line — no trailing content.
 
 ---
 
-## Confidence Calibration
 
-Every finding MUST include a confidence score (1-10):
-
-| Score | Display rule |
-|-------|-------------|
-| 9-10  | Show normally — verified by reading specific code |
-| 7-8   | Show normally — high confidence pattern match |
-| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |
-| 3-4   | Suppress from main report. Include in appendix only. |
-| 1-2   | Only report if severity would be P0. |
-
-### Pre-emit verification gate
-
-Before any finding is promoted to the report:
-1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
-2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
-   (suppressed from main report, goes to appendix only).
-3. Do not work around this by inventing speculative confidence 7+.
-
-### Finding format
-
-`[SEVERITY] (confidence: N/10) file:line — description`
-
-Example:
-`[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
-`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
-
-### Persist decision
-
-After writing the verdict file, log the result for machine reading by phase-gate:
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> <type> <status>`
-
-Where:
-- type = plan-review | eng-review | autoplan | review
-- status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
-
-The log entry is what phase-gate reads — the .md file is for human reading only.
-If the log command fails (e.g. directory missing), note it and continue — the log is
-supplementary; the review file on disk is the authoritative record.
 
 ## Completion
 

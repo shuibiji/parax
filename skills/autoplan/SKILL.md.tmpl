@@ -143,7 +143,21 @@ If both Claude and Codex voices ran, compare their findings:
 - Different conclusion → DISAGREE. Present to user via AskUserQuestion.
 - One voice only → mark as single-voice finding.
 
-### 3.4 Compose the autoplan summary
+### 3.4 Pre-gate checklist
+
+**Copy this checklist. Max 2 retries. MUST NOT proceed with any unticked.**
+
+- [ ] plan-review verdict readable via `decisions.ts status` → plan-review has status=clean or issues_found
+- [ ] eng-review verdict readable via `decisions.ts status` (or document-only, note "skipped")
+- [ ] Premise Gate counts recorded (>=1 confirmed → pass; 0 → forced FAIL)
+- [ ] Review Report table has one row per review (plan-review required, eng-review if code)
+- [ ] Cross-Model section present (or "none" with reason if single voice / not run)
+- [ ] autoplan summary file ready to write with top-anchored Verdict
+- [ ] `NO UNRESOLVED DECISIONS` will be the final line
+
+Any item unchecked → fix, re-check. Max 2 retries. After 2 retries → FAIL with note "pre-gate incomplete".
+
+### 3.5 Compose the autoplan summary
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name autoplan`
 → e.g. `autoplan-20260101-120000.md`.
