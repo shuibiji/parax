@@ -21,7 +21,6 @@ import {
   type CodexOutputAnalysis,
 } from "../lib/codex.ts";
 
-// 类型
 export type CodexRunStatus = "ok" | "auth_failed" | "unavailable" | "no_content";
 
 export interface CodexRunResult {
@@ -222,7 +221,6 @@ function runProbe(): number {
   }
 }
 
-// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {

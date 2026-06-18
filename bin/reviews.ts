@@ -11,7 +11,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { getLatestReviews, parseReviewVerdict } from "../lib/review.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 
-// 类型
 interface ReviewInfo {
   exists: boolean;
   verdict: string | null;
@@ -66,7 +65,6 @@ function scanReviews(planDirPath: string): ReviewState | null {
   return { reviewed: primarySource !== null, primarySource, reviews };
 }
 
-// 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
   switch (cmd) {
