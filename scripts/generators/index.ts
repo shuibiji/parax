@@ -14,6 +14,8 @@ import { genDocSections } from "./gen-plan-sections.ts";
 import { genNextSteps } from "./gen-next-steps.ts";
 import { genLocatePlan } from "./gen-locate-plan.ts";
 import { genWebVerify } from "./gen-web-verify.ts";
+import { genConfidenceCalibration } from "./gen-confidence.ts";
+import { genDecisionsLog } from "./gen-decisions-log.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -53,4 +55,6 @@ export const RESOLVERS: Record<string, Resolver> = {
   QUESTION_FORMAT: () => genQuestionFormat(),
   DYNAMIC_DIMENSIONS: () => genDynamicDimensions(),
   PLAN_SECTIONS: () => genDocSections(),
+  CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
+  CODE_LOG: () => genDecisionsLog(),
 };

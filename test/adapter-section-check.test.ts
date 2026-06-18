@@ -37,7 +37,7 @@ function fullAdapter(): string {
 describe("adapterSectionGaps", () => {
   test("两个名册 adapter 都齐全 → 无缺口", () => {
     const skills = [
-      { skill: "codex", content: fullAdapter() },
+      { skill: "codegraph", content: fullAdapter() },
       { skill: "codegraph", content: fullAdapter() },
     ];
     expect(adapterSectionGaps(skills)).toEqual([]);
@@ -46,21 +46,21 @@ describe("adapterSectionGaps", () => {
   test("名册内 skill 缺某段 → 报告该段", () => {
     const broken = fullAdapter().replace("## Module Index\nbody\n", "");
     const skills = [
-      { skill: "codex", content: broken },
+      { skill: "codegraph", content: broken },
       { skill: "codegraph", content: fullAdapter() },
     ];
     const gaps = adapterSectionGaps(skills);
-    expect(gaps.some((g) => g.skill === "codex" && g.missing.includes("Module Index"))).toBe(true);
+    expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes("Module Index"))).toBe(true);
   });
 
   test("名册内 skill 缺 adapter 标记 → 报告缺标记", () => {
     const noMarker = fullAdapter().replace("metadata:\n  sf-type: adapter\n", "");
     const skills = [
-      { skill: "codex", content: noMarker },
+      { skill: "codegraph", content: noMarker },
       { skill: "codegraph", content: fullAdapter() },
     ];
     const gaps = adapterSectionGaps(skills);
-    expect(gaps.some((g) => g.skill === "codex" && g.missing.includes("sf-type:adapter"))).toBe(true);
+    expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes("sf-type:adapter"))).toBe(true);
   });
 
   test("段标题只出现在代码块里 → 仍判缺失(防 false-green)", () => {
@@ -69,17 +69,17 @@ describe("adapterSectionGaps", () => {
       "```\n## Module Index\n```\n",
     );
     const skills = [
-      { skill: "codex", content: fenced },
+      { skill: "codegraph", content: fenced },
       { skill: "codegraph", content: fullAdapter() },
     ];
     const gaps = adapterSectionGaps(skills);
-    expect(gaps.some((g) => g.skill === "codex" && g.missing.includes("Module Index"))).toBe(true);
+    expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes("Module Index"))).toBe(true);
   });
 
   test("标题带尾空格 → 仍算存在(防 false-red)", () => {
     const trailing = fullAdapter().replace("## Module Index\n", "## Module Index   \n");
     const skills = [
-      { skill: "codex", content: trailing },
+      { skill: "codegraph", content: trailing },
       { skill: "codegraph", content: fullAdapter() },
     ];
     expect(adapterSectionGaps(skills)).toEqual([]);
@@ -91,24 +91,24 @@ describe("adapterSectionGaps", () => {
     const last = REQUIRED_ADAPTER_SECTIONS[8] ?? "Script Fallback";
     const content = `${fm}\n${eight}\n## Step 0\nx\n## ${last}\nafter\n`;
     const skills = [
-      { skill: "codex", content },
+      { skill: "codegraph", content },
       { skill: "codegraph", content: fullAdapter() },
     ];
     const gaps = adapterSectionGaps(skills);
-    expect(gaps.some((g) => g.skill === "codex" && g.missing.includes(last))).toBe(true);
+    expect(gaps.some((g) => g.skill === "codegraph" && g.missing.includes(last))).toBe(true);
   });
 
   test("非名册 skill 即使缺段也忽略", () => {
     const skills = [
-      { skill: "codex", content: fullAdapter() },
+      { skill: "codegraph", content: fullAdapter() },
       { skill: "codegraph", content: fullAdapter() },
       { skill: "plan", content: "## nothing\n" },
     ];
     expect(adapterSectionGaps(skills)).toEqual([]);
   });
 
-  test("ROSTER 含 codex 与 codegraph", () => {
-    expect(ADAPTER_ROSTER).toContain("codex");
+  test("ROSTER 含 codegraph", () => {
+    expect(ADAPTER_ROSTER).toContain("codegraph");
     expect(ADAPTER_ROSTER).toContain("codegraph");
   });
 });
@@ -116,16 +116,16 @@ describe("adapterSectionGaps", () => {
 describe("topLevelVersionOffenders", () => {
   test("frontmatter 顶层有 version → offender", () => {
     const c = "---\nname: x\nversion: 1.0.0\nmetadata:\n  sf-type: adapter\n---\nbody\n";
-    expect(topLevelVersionOffenders([{ skill: "codex", content: c }])).toEqual(["codex"]);
+    expect(topLevelVersionOffenders([{ skill: "codegraph", content: c }])).toEqual(["codegraph"]);
   });
 
   test("version 在 metadata 下 → 不算 offender", () => {
     const c = "---\nname: x\nmetadata:\n  version: \"1.0.0\"\n---\nbody\n";
-    expect(topLevelVersionOffenders([{ skill: "codex", content: c }])).toEqual([]);
+    expect(topLevelVersionOffenders([{ skill: "codegraph", content: c }])).toEqual([]);
   });
 
   test("version: 只出现在正文示例 → 不算 offender(只解析 frontmatter)", () => {
     const c = "---\nname: x\nmetadata:\n  sf-type: adapter\n---\nexample:\nversion: 9.9.9\n";
-    expect(topLevelVersionOffenders([{ skill: "codex", content: c }])).toEqual([]);
+    expect(topLevelVersionOffenders([{ skill: "codegraph", content: c }])).toEqual([]);
   });
 });

@@ -15,7 +15,7 @@ export const SKILL_ROSTER = [
   // pipeline(主链:plan→autoplan→scenarios→implement→review)
   "plan", "autoplan", "plan-review", "eng-review", "scenarios", "implement", "review",
   // auxiliary
-  "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codex", "codegraph",
+  "learn", "careful", "freeze", "unfreeze", "bdd", "tdd", "codegraph",
 ] as const;
 
 /**

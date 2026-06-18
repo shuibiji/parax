@@ -89,7 +89,7 @@ export function orphanExports(): string[] {
 }
 // adapter 名册:硬编码,不靠 skill 自我声明 sf-type 标记。
 // 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
-export const ADAPTER_ROSTER: readonly string[] = ["codex", "codegraph"];
+export const ADAPTER_ROSTER: readonly string[] = ["codegraph"];
 
 // adapter 必备的 9 段(单一事实源,codex/codegraph 共用)。
 export const REQUIRED_ADAPTER_SECTIONS: readonly string[] = [

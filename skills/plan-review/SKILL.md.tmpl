@@ -106,6 +106,10 @@ writing the verdict (e.g. "industry now uses X — plan chose dated Y without ra
 
 ---
 
+{{CONFIDENCE_CALIBRATION}}
+
+{{CODE_LOG}}
+
 ## Step 7 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
@@ -159,6 +163,10 @@ line — no trailing content.
 
 ---
 
+{{CONFIDENCE_CALIBRATION}}
+
+{{CODE_LOG}}
+
 ## Completion
 
 - Findings presented to user via AUQ → verdict assigned → the plan-review file written.
@@ -167,3 +175,8 @@ line — no trailing content.
 {{NEXT_STEPS}}
 
 {{CAPTURE_LEARNINGS}}
+
+### Outside Voice (codex)
+
+Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+(prompt = summary of findings above). Codex unavailable → skip, note "single voice".

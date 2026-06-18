@@ -330,6 +330,48 @@ writing the verdict (e.g. "industry now uses X — plan chose dated Y without ra
 
 ---
 
+## Confidence Calibration
+
+Every finding MUST include a confidence score (1-10):
+
+| Score | Display rule |
+|-------|-------------|
+| 9-10  | Show normally — verified by reading specific code |
+| 7-8   | Show normally — high confidence pattern match |
+| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |
+| 3-4   | Suppress from main report. Include in appendix only. |
+| 1-2   | Only report if severity would be P0. |
+
+### Pre-emit verification gate
+
+Before any finding is promoted to the report:
+1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
+2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
+   (suppressed from main report, goes to appendix only).
+3. Do not work around this by inventing speculative confidence 7+.
+
+### Finding format
+
+`[SEVERITY] (confidence: N/10) file:line — description`
+
+Example:
+`[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
+`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
+
+### Persist decision
+
+After writing the verdict file, log the result for machine reading by phase-gate:
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> <type> <status>`
+
+Where:
+- type = plan-review | eng-review | autoplan | review
+- status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
+
+The log entry is what phase-gate reads — the .md file is for human reading only.
+If the log command fails (e.g. directory missing), note it and continue — the log is
+supplementary; the review file on disk is the authoritative record.
+
 ## Step 7 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
@@ -383,6 +425,48 @@ line — no trailing content.
 
 ---
 
+## Confidence Calibration
+
+Every finding MUST include a confidence score (1-10):
+
+| Score | Display rule |
+|-------|-------------|
+| 9-10  | Show normally — verified by reading specific code |
+| 7-8   | Show normally — high confidence pattern match |
+| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |
+| 3-4   | Suppress from main report. Include in appendix only. |
+| 1-2   | Only report if severity would be P0. |
+
+### Pre-emit verification gate
+
+Before any finding is promoted to the report:
+1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
+2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
+   (suppressed from main report, goes to appendix only).
+3. Do not work around this by inventing speculative confidence 7+.
+
+### Finding format
+
+`[SEVERITY] (confidence: N/10) file:line — description`
+
+Example:
+`[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
+`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
+
+### Persist decision
+
+After writing the verdict file, log the result for machine reading by phase-gate:
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> <type> <status>`
+
+Where:
+- type = plan-review | eng-review | autoplan | review
+- status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
+
+The log entry is what phase-gate reads — the .md file is for human reading only.
+If the log command fails (e.g. directory missing), note it and continue — the log is
+supplementary; the review file on disk is the authoritative record.
+
 ## Completion
 
 - Findings presented to user via AUQ → verdict assigned → the plan-review file written.
@@ -411,3 +495,8 @@ Standalone, by latest Verdict:
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+
+### Outside Voice (codex)
+
+Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+(prompt = summary of findings above). Codex unavailable → skip, note "single voice".

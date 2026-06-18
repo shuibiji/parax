@@ -475,3 +475,8 @@ By the summary Verdict:
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+
+### Outside Voice (codex)
+
+Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+(prompt = summary of findings above). Codex unavailable → skip, note "single voice".

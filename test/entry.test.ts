@@ -7,10 +7,11 @@ import { verdictToExit } from "../bin/phase-gate.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 describe("routing", () => {
-  test("roster has 15 skills incl scenarios + codegraph; split/reflect/health gone", () => {
-    expect(SKILL_ROSTER).toHaveLength(15);
+  test("roster has 14 skills incl scenarios + codegraph; codex/split/reflect/health gone", () => {
+    expect(SKILL_ROSTER).toHaveLength(14);
     expect(SKILL_ROSTER).toContain("scenarios");
     expect(SKILL_ROSTER).toContain("codegraph");
+    expect(SKILL_ROSTER).not.toContain("codex");
     expect(SKILL_ROSTER).not.toContain("split");
     expect(SKILL_ROSTER).not.toContain("reflect");
     expect(SKILL_ROSTER).not.toContain("health");

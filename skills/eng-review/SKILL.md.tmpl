@@ -139,6 +139,10 @@ relevant dimension before writing the verdict.
 
 ---
 
+{{CONFIDENCE_CALIBRATION}}
+
+{{CODE_LOG}}
+
 ## Step 7 — Write the eng-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name eng-review`
@@ -191,6 +195,10 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 
 ---
 
+{{CONFIDENCE_CALIBRATION}}
+
+{{CODE_LOG}}
+
 ## Completion
 
 - Findings presented to user via AUQ → verdict assigned → the eng-review file written.
@@ -199,3 +207,8 @@ top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
 {{NEXT_STEPS}}
 
 {{CAPTURE_LEARNINGS}}
+
+### Outside Voice (codex)
+
+Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+(prompt = summary of findings above). Codex unavailable → skip, note "single voice".
