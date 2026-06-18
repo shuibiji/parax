@@ -2,8 +2,8 @@
  * @fileoverview plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
  */
 import { describe, expect, test } from "bun:test";
-import { validateDesignDoc, checkOptionalHeader } from "../bin/plan.ts";
-import { SECTION_SET } from "../bin/plan.ts";
+import { validateDesignDoc, checkOptionalHeader } from "../lib/plan-doc.ts";
+import { SECTION_SET } from "../lib/plan-doc.ts";
 
 /** 合法正文(12 段全必在;无内容的段写"none")。 */
 const BODY = `# Design: x

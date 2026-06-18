@@ -9,7 +9,7 @@ import {  } from "../lib/paths.ts";
 import { isRequirementId } from "../lib/requirement.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
-import { SECTION_SET } from "../bin/plan.ts";
+import { SECTION_SET } from "../lib/plan-doc.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
 // ── buildRequirementId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
