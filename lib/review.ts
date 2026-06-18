@@ -37,14 +37,18 @@ export function getLatestReviews(names: string[]): ReviewFile[] {
   return [...byType.values()];
 }
 
-/** 评审判决:顶格 `Verdict: PASS|PASS_WITH_CONCERNS|FAIL`,各类评审同格式。 */
-export type ReviewVerdict = "PASS" | "PASS_WITH_CONCERNS" | "FAIL";
+/**
+ * 评审判决:顶格 `Verdict: <value>`。
+ * 计划评审(plan-review/eng-review/autoplan):PASS | PASS_WITH_CONCERNS | FAIL。
+ * 终审(review):APPROVE | BLOCKED(APPROVE 才落盘,BLOCKED 不写文件)。
+ */
+export type ReviewVerdict = "PASS" | "PASS_WITH_CONCERNS" | "FAIL" | "APPROVE" | "BLOCKED";
 
 /**
  * 从评审文件正文解析判决行。
  * @returns 判决值;无判决行/冲突多条 → null(调用方按"评审未收尾"处理,不默认放行)
  */
 export function parseReviewVerdict(text: string): ReviewVerdict | null {
-  const hits = [...stripFences(text).matchAll(/^Verdict: (PASS_WITH_CONCERNS|PASS|FAIL)$/gm)];
+  const hits = [...stripFences(text).matchAll(/^Verdict: (PASS_WITH_CONCERNS|PASS|FAIL|APPROVE|BLOCKED)$/gm)];
   return hits.length === 1 ? (hits[0]![1]! as ReviewVerdict) : null;
 }

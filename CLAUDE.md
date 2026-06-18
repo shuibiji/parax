@@ -27,7 +27,7 @@ so do not claim the same rigor for it.
   (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
 - All control statements use braces (`curly: all`, enforced by ESLint).
 - Functions ordered top-down: types → module consts → high-level fn → its helpers →
-  `main()` last. `bin/sf-phase-gate.ts` is the reference file.
+  `main()` last. `bin/phase-gate.ts` is the reference file.
 
 
 ---

@@ -165,4 +165,8 @@ describe("parseReviewVerdict 围栏与唯一性", () => {
   test("冲突多条 → null(不取首条,fail-closed)", () => {
     expect(parseReviewVerdict("Verdict: PASS\nx\nVerdict: FAIL\n")).toBeNull();
   });
+  test("终审 APPROVE / BLOCKED 也在判决闭集中", () => {
+    expect(parseReviewVerdict("# Review\n\nVerdict: APPROVE\n")).toBe("APPROVE");
+    expect(parseReviewVerdict("Verdict: BLOCKED\n")).toBe("BLOCKED");
+  });
 });
