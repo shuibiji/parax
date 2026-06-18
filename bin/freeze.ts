@@ -52,4 +52,10 @@ async function main(): Promise<void> {
   process.stdout.write(JSON.stringify(freezeDecision(boundary, filePath, FREEZE_STATE)));
 }
 
-main();
+main().catch((e) => {
+  process.stderr.write(`[freeze] ${(e as Error).message}\n`);
+  process.stdout.write(JSON.stringify({
+    permissionDecision: "deny",
+    message: "[freeze] unexpected error — denying write (fail-closed).",
+  }));
+});

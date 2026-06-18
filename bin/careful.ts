@@ -18,4 +18,7 @@ async function main(): Promise<void> {
   process.stdout.write(JSON.stringify(carefulDecision(input.tool_input?.command ?? null)));
 }
 
-main();
+main().catch((e) => {
+  process.stderr.write(`[careful] ${(e as Error).message}\n`);
+  process.stdout.write(JSON.stringify({})); // 异常 → 放行(careful 是软闸)
+});
