@@ -9,7 +9,7 @@ import {  } from "../lib/paths.ts";
 import { isPlanId } from "../lib/plan-id.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
-import { SECTION_SET } from "../lib/plan-doc.ts";
+import { SECTION_SET } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
 // ── buildPlanId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
