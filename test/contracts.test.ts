@@ -5,7 +5,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildPlanId, PLAN_TYPES, getLatestPlanId } from "../lib/plan-id.ts";
 import { analyzeDiff } from "../bin/diff-scope.ts";
-import {  } from "../lib/paths.ts";
 import { isPlanId } from "../lib/plan-id.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
