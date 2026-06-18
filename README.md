@@ -9,8 +9,8 @@
 核心流水线(围绕一份设计文档串联,每个阶段只有上一阶段写了它门禁要读的段落才解锁):
 
 ```
-plan → autoplan → case-review → implement → review → reflect
-规划     评审       用例         实现        代码评审   复盘
+plan → autoplan → scenarios → implement → review
+规划     评审       用例        实现        代码评审
 ```
 
 外加辅助 skill:`codex`(第二意见 / 双声音对抗)、`careful`/`freeze`/`unfreeze`(安全守卫)、`bdd`/`tdd`(规则集)。

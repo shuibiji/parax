@@ -8,7 +8,7 @@ strictest-father: a PRD-driven, gated, traceable Claude Code skills plugin.
 A clean rebuild of `../tailor`'s business logic following best practices.
 
 **Scope (honest):** SF is **primarily for code work** — the full pipeline
-(plan→autoplan→scenarios→implement→review→reflect) assumes a git repo, TDD,
+(plan→autoplan→scenarios→implement→review) assumes a git repo, TDD,
 and test-based traceability. **Non-code work (papers/docs/copy) now flows through
 the whole pipeline too**, branched on the header `track` (code|non-code, derived
 from `sf-code-detect`): non-code skips the test cycle and scenarios, and traces
