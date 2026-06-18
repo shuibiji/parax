@@ -16,6 +16,7 @@ import {
 import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
+import { stripFences, sectionBody } from "../lib/markdown.ts";
 
 // 类型
 /** 一个 type 的全部提问材料(拷问 + 固定维度)。 */
@@ -190,23 +191,6 @@ export function validateDesignDoc(doc: string): string[] {
     }
   }
   return errors;
-}
-
-/** 剥掉 ``` 围栏代码块:围栏里引用的 `## 标题` 是示例不是段名,不进结构判据。 */
-function stripFences(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, "");
-}
-
-/** 取某 `## ` 段的正文(到下一个 `## ` 或文末)。段不存在 → null。 */
-function sectionBody(text: string, header: string): string | null {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.trim() === header);
-  if (start < 0) {
-    return null;
-  }
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => l.startsWith("## "));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
 // init:建需求夹 + 发号
