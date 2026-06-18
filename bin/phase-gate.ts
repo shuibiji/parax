@@ -64,7 +64,7 @@ function main(): void {
     planDirPath = planDir(slug, planId);
   } catch (e) {
     if (json) {
-      process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "invalid-plan-id" } }));
+      process.stdout.write(JSON.stringify({ verdict: "ERROR", reason: (e as Error).message }));
     } else {
       process.stderr.write(`phase-gate: ${(e as Error).message}\n`);
     }

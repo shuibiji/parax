@@ -55,6 +55,10 @@ function readDecisions(planDirPath: string): Decision[] {
   }
   const result: Decision[] = [];
   for (const raw of readJsonl(path)) {
+    if (raw === null || typeof raw !== "object") {
+      console.warn(`[decisions] ${path}: skipped non-object record (got ${raw === null ? "null" : typeof raw})`);
+      continue;
+    }
     const d = raw as Record<string, unknown>;
     if (typeof d.type === "string" && typeof d.status === "string" && typeof d.ts === "string") {
       result.push({ type: d.type, status: d.status, ts: d.ts });
