@@ -1,6 +1,6 @@
 /**
  * @fileoverview codex CLI 这个外部对象的家:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
- * 消费方:bin/sf-codex-probe(探活 CLI)、bin/sf-codex-parse(解析 CLI)、bin/sf-codex-run(适配器,两者都用)。
+ * 消费方:bin/codex.ts(probe/parse/run/detect 四合一 CLI)。
  */
 
 /** 探测结论:可用 / 未安装 / 认证失败 / 版本已知坏。 */
@@ -122,7 +122,7 @@ export function probeCodex(): CheckResult {
   return probeCodexVersion();
 }
 
-// ── 输出解析核心:sf-codex-parse 与 sf-codex-run 两个入口共用,故住 lib ──
+// ── 输出解析核心:bin/codex.ts 的 parse/run 子命令共用,故住 lib ──
 // 真实 schema(实测):正文 = type==="item.completed" 且 item.type==="agent_message",文本在 item.text;
 // thread.started / turn.started / turn.completed 无正文;其他 type/item.type 一律忽略。
 

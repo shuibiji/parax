@@ -72,7 +72,7 @@ export function writeText(path: string, content: string): void {
 /** 读 jsonl:文件缺/空 → [];坏行跳过 + warn 到 stderr。 */
 export function readJsonl(path: string): unknown[] {
   const { records, warnings } = parseJsonlLines(readText(path));
-  for (const w of warnings) {console.warn(`[store] ${path}: ${w}`);}
+  for (const w of warnings) {console.warn(`[fs] ${path}: ${w}`);}
   return records;
 }
 

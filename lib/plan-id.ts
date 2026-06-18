@@ -5,7 +5,7 @@
 import { projectDir } from "./paths.ts";
 import { isValidTimestamp } from "./timestamp.ts";
 
-/** 需求类型闭集(plan 定性 → 落盘进夹名)。
+/** 计划类型闭集(plan 定性 → 落盘进夹名)。
  *  不设 change:变更已有功能归 refactor,差别大到不像原功能归 feature,修 Bug 归 fix。 */
 export const PLAN_TYPES = ["feature", "refactor", "fix"] as const;
 export type PlanType = (typeof PLAN_TYPES)[number];
@@ -20,9 +20,9 @@ export function isPlanId(s: string): boolean {
 }
 
 /**
- * 从一组夹名里取"当前需求" = datetime 最新的那个合法计划号;无合法项 → null。
+ * 从一组夹名里取"当前计划" = datetime 最新的那个合法计划号;无合法项 → null。
  * 末 15 位是 YYYYMMDD-HHMMSS(定宽),字典序即时间序,故按夹名尾段排序即可。
- * 无状态:不关心需求走到哪一步——阶段由各 skill 看产物/git 自判,这里只回答"哪个最新"。
+ * 无状态:不关心计划走到哪一步——阶段由各 skill 看产物/git 自判,这里只回答"哪个最新"。
  */
 export function getLatestPlanId(names: string[]): string | null {
   const valid = names
