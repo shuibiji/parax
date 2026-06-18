@@ -12,7 +12,7 @@
 import { existsSync, readdirSync } from "node:fs";
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
-import { planDir } from "../lib/plan.ts";
+import { planDir } from "../lib/paths.ts";
 import { readText, expandTilde } from "../lib/fs.ts";
 import { getLatestReviews, parseReviewVerdict, type ReviewVerdict } from "../lib/review.ts";
 

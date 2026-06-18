@@ -8,16 +8,52 @@
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import {
-  buildPlanId,
-  planDir,
-  getLatestPlanId,
-  isPlanId,
-} from "../lib/plan.ts";
-import { getTimestamp } from "../lib/timestamp.ts";
-import { projectDir } from "../lib/paths.ts";
+import { planDir, isPlanId, projectDir } from "../lib/paths.ts";
+import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
 import { stripFences, sectionBody } from "../lib/markdown.ts";
+
+// ── 计划号构造 + 查询(单消费者,内联至此) ──
+
+export interface PlanIdParts {
+  user: string;     // 系统用户名(消毒后入 USER 槽)
+  branch: string;   // 分支名(必填;小写字母数字横线)
+  datetime: string; // YYYYMMDD-HHMMSS(plan 落盘那一刻,秒级防撞)
+}
+
+/** USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除 [A-Za-z0-9_] 之外的字符。 */
+function sanitizeUser(value: string): string {
+  const cleaned = value
+    .replace(/[-/\s]+/g, "_")
+    .replace(/[^A-Za-z0-9_]/g, "");
+  return cleaned.length ? cleaned : "anon";
+}
+
+/**
+ * 构造计划号:{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}。
+ * @throws RangeError branch 缺或格式非法 / datetime 不符合全局时间规约
+ */
+export function buildPlanId(parts: PlanIdParts): string {
+  if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
+    throw new RangeError(`buildPlanId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
+  }
+  if (!isValidTimestamp(parts.datetime)) {
+    throw new RangeError(`buildPlanId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
+  }
+  const user = sanitizeUser(parts.user).toLowerCase();
+  return `${user}-${parts.branch}-${parts.datetime}`;
+}
+
+/**
+ * 从一组夹名里取"当前计划" = datetime 最新的那个合法计划号;无合法项 → null。
+ * 无状态:不关心计划走到哪一步——阶段由各 skill 看产物/git 自判。
+ */
+export function getLatestPlanId(names: string[]): string | null {
+  const valid = names
+    .filter(isPlanId)
+    .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
+  return valid.length ? valid[valid.length - 1]! : null;
+}
 
 // ── plan.md 结构校验纯逻辑(原 lib/plan-doc.ts,单消费者,内联至此) ──
 
