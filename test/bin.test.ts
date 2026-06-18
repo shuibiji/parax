@@ -120,16 +120,6 @@ describe("bin/sf-scenarios-validate", () => {
   });
 });
 
-describe("bin/routing-block", () => {
-  test("prints namespaced routing block", async () => {
-    const { code, out } = await run("routing-block.ts", []);
-    expect(code).toBe(0);
-    expect(out).toContain("## Skill routing");
-    expect(out).toContain("/strictest-father:plan");
-    expect(out).toContain("/strictest-father:scenarios");
-  });
-});
-
 // ── 存储/查询命令 ────────────────────────────────────────────────────
 describe("learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;

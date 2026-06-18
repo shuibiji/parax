@@ -2,7 +2,8 @@
  * @fileoverview routing 的场景测试。
  */
 import { describe, expect, test } from "bun:test";
-import { ROUTING_PHASES, routingBlock } from "../lib/skill-routing.ts";
+import { ROUTING_PHASES } from "../lib/skill-routing.ts";
+import { genPreambleRoutingSetup } from "../scripts/generators/gen-preamble-routing-setup.ts";
 
 // ── routing ───────────────────────────────────────────────────────
 describe("routing", () => {
@@ -10,10 +11,10 @@ describe("routing", () => {
     expect(ROUTING_PHASES).toContain("scenarios");
     expect(ROUTING_PHASES).not.toContain("case");
   });
-  test("routing block lists namespaced scenarios, not bare case", () => {
-    const block = routingBlock();
+  test("routing setup 生成的块用命名空间 skill,无裸 /case", () => {
+    const block = genPreambleRoutingSetup(2);
     expect(block).toContain("/strictest-father:scenarios");
-    expect(block).not.toMatch(/invoke \/case$/m); // 没有裸 /case 行
-    expect(block).not.toMatch(/invoke \/scenarios$/m); // 也不是无前缀的 /scenarios
+    expect(block).not.toMatch(/invoke \/case$/m);
+    expect(block).not.toMatch(/invoke \/scenarios$/m);
   });
 });

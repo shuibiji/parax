@@ -30,16 +30,3 @@ export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: 
   const extra = [...disk].filter((s) => !roster.has(s)); // 磁盘有、roster 缺
   return { ok: missing.length === 0 && extra.length === 0, missing, extra };
 }
-
-/** 渲染全局 `## Skill routing` 块。插件命名空间:invoke /strictest-father:<skill>(非裸名)。 */
-export function routingBlock(): string {
-  const lines = [
-    "## Skill routing",
-    "",
-    "When the user's intent matches a phase below, invoke the matching strictest-father skill.",
-    "",
-    "Routing rules:",
-    ...ROUTING_PHASES.map((skill) => `- ${skill} → invoke /strictest-father:${skill}`),
-  ];
-  return lines.join("\n");
-}
