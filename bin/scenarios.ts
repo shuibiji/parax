@@ -8,8 +8,20 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { readFileOrExit } from "../lib/fs.ts";
-import { sectionBody } from "../lib/markdown.ts";
 
+
+
+/** 取某 `## ` 段的正文(到下一个 `## ` 或文末);段不存在 → null。 */
+function sectionBody(text: string, header: string): string | null {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start < 0) {
+    return null;
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^##\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
+}
 
 interface ScenarioBlock {
   title: string;

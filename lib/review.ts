@@ -3,7 +3,7 @@
  * 文件名规约 `<type>-<YYYYMMDD-HHMMSS>.md`,重评审只新增不覆盖,取时间戳最大者为最新。
  * 判决行解析防"正文示例误开门禁":先剥代码围栏,再要求恰好一条 Verdict(0 或多条 → null)。
  */
-import { stripFences } from "./markdown.ts";
+
 
 /** 一份评审文件:种类 + 时间戳 + 原文件名。 */
 interface ReviewFile {
@@ -48,6 +48,11 @@ export type ReviewVerdict = "PASS" | "PASS_WITH_CONCERNS" | "FAIL" | "APPROVE" |
  * 从评审文件正文解析判决行。
  * @returns 判决值;无判决行/冲突多条 → null(调用方按"评审未收尾"处理,不默认放行)
  */
+/** 剥掉 ``` 围栏代码块:围栏里的内容是引文,不进判据。 */
+function stripFences(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "");
+}
+
 export function parseReviewVerdict(text: string): ReviewVerdict | null {
   const hits = [...stripFences(text).matchAll(/^Verdict: (PASS_WITH_CONCERNS|PASS|FAIL|APPROVE|BLOCKED)$/gm)];
   return hits.length === 1 ? (hits[0]![1]! as ReviewVerdict) : null;

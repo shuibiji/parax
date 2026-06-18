@@ -11,7 +11,24 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { planDir, isPlanId, projectDir } from "../lib/paths.ts";
 import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
-import { stripFences, sectionBody } from "../lib/markdown.ts";
+
+
+/** 剥掉 ``` 围栏代码块:围栏里的内容是引文,不进结构/判据。 */
+function stripFences(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "");
+}
+
+/** 取某 `## ` 段的正文(到下一个 `## ` 或文末);段不存在 → null。 */
+function sectionBody(text: string, header: string): string | null {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start < 0) {
+    return null;
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^##\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
+}
 
 export interface PlanIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
