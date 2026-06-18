@@ -2,7 +2,7 @@
  * @fileoverview 全局偏好纯逻辑测试:默认回落 + 闭集校验(非法拒绝)+ list 来源标注。
  */
 import { describe, expect, test } from "bun:test";
-import { isKnownKey, validateSet, resolveGet, resolveList, CONFIG_KEYS } from "../lib/config.ts";
+import { isKnownKey, validateSet, resolveGet, resolveList, CONFIG_KEYS } from "../bin/config.ts";
 
 describe("已知 key + 默认值", () => {
   test("auto_commit 默认 off", () => {
