@@ -19,7 +19,7 @@ preamble-tier: 2
 metadata:
   sf-type: pipeline
   sf-module: plan-review
-  version: "3.0.0"
+  version: "4.0.0"
 ---
 
 <!-- PREAMBLE (tier 2) -->
@@ -138,10 +138,9 @@ the plan folder + git, never a separate registry:
    - a `review-<dt>.md` file → reviewed and closed (done).
 <!-- /PREAMBLE -->
 
-Review the plan doc's approach and write plan-review.md — a verdict file
-following gstack's report format. Every finding must cite a specific sentence
-from the plan doc. The file is the authority; autoplan reads it to build the
-summary table.
+Review the plan doc's approach and write plan-review.md — a verdict file.
+Every finding MUST cite a specific sentence from the plan doc. The file is
+the authority; autoplan reads it to build the summary table.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -174,12 +173,48 @@ skill's own gate below (not here).
 4. **Read the plan doc** in full. This is the only artifact under review.
 
 5. **Probe the codebase** (only if `type` is software/mixed; document → skip).
-   Call `/codegraph` to check whether the proposed work already exists or is
+   Use codegraph to check whether the proposed work already exists or is
    half-built — a key input to the Scope dimension. Unavailable → degrade to grep.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
+
+---
+
+## Step 1 — Premise Gate
+
+**Before auditing any dimension, isolate every claim in the plan doc that is
+presented as fact without evidence.** A premise is any statement that, if
+false, collapses the plan's reasoning. Go sentence by sentence through the
+Problem and Approach sections.
+
+For EACH premise, classify into exactly one bucket:
+
+- **confirmed** — the plan cites evidence (code path, doc reference, data,
+  prior artifact) that supports the claim. Quote BOTH the premise AND the
+  evidence.
+- **revised** — the claim needed adjustment after review. Record the original
+  text, the revision, and the reason.
+- **rejected** — the claim is contradicted by codebase evidence, external
+  sources, or internal inconsistency. Cite the counter-evidence.
+
+A premise that you merely agree with is NOT confirmed — only cite it as
+confirmed when the plan itself provides the evidence. A premise you
+merely suspect is wrong is NOT rejected — only when you have counter-evidence.
+
+**Premise Gate output (mandatory):**
+```
+Premise Gate: confirmed N · revised N · rejected N
+```
+
+If rejected > 0: this blocks the review. Use AskUserQuestion for each rejected
+premise. "Plan claims X, but counter-evidence shows Y. Revise the premise or
+keep it?" Options: Revise / Keep (user bears the risk).
+
+If confirmed == 0 AND revised == 0 AND rejected == 0: the plan contains no
+testable claims — flag as a finding (Direction dimension, HIGH severity).
+A plan with zero premises is a wishlist, not an engineering plan.
 
 ---
 
@@ -282,44 +317,103 @@ Before calling AskUserQuestion, verify every item:
 
 ### Dimension checklist
 
-- [ ] **① Direction** — Is this a real problem or a guessed one? Is there a simpler path to the same outcome?
+- [ ] **① Direction** — Is this a real problem or a guessed one? Does the plan
+  cite user evidence (bug reports, support tickets, user interviews, analytics)?
+  Is there a fundamentally simpler path to the same outcome — something the plan
+  didn't consider because it was too deep in its own framing?
   MUST cite the specific sentence(s) from plan.md that establish the problem.
-  
-- [ ] **② Premises** — For every claim like "users need X" or "the system must Y" — is there evidence,
-  or is it an assumption? Score each premise: confirmed / revised / rejected.
+  If the problem is inferred rather than observed, flag that explicitly.
 
-- [ ] **③ Scope** — What are we doing AND what are we NOT doing? Are the boundaries written down
-  explicitly? MUST quote the exact text that defines scope.
+- [ ] **② Premises** — Every claim that reads "users need X" or "the system
+  must Y" without evidence is an unexamined assumption. Go claim by claim
+  through the Problem and Approach sections. For each: is there evidence in the
+  plan, or did the author assert it? Score every premise: confirmed / revised /
+  rejected (see Step 1 for classification rules). Unstated assumptions that
+  the plan takes for granted ("we already have a database," "the API is fast")
+  count too — name them.
 
-- [ ] **④ Alternatives** — Are the ≥2 approaches genuine alternatives, or is one a strawman?
+- [ ] **③ Scope** — What are we building AND what are we explicitly NOT building?
+  The boundaries must be written down. MUST quote the exact text that defines
+  scope. If boundaries are absent: flag as a finding. Track scope negotiation
+  explicitly:
+  - **proposed** — expansions surfaced during review (N items)
+  - **accepted** — added to plan (N items; each with one-line rationale)
+  - **deferred** — moved to TODOs or future work (N items; each with one-line
+    rationale)
+  - **held** — original scope unchanged (record as "held" when no changes
+    were accepted or deferred)
+  Scope creep detection: any file or work item described in the plan that is
+  unrelated to the stated problem → flag under this dimension.
+
+- [ ] **④ Alternatives** — Are the ≥2 approaches genuine alternatives, or is
+  one a strawman? Did the plan consider: (a) doing nothing, (b) using an
+  existing library/tool, (c) a fundamentally different architecture?
   MUST name each alternative considered and why it was rejected or deferred.
+  If every alternative looks like a weaker version of the chosen approach,
+  the plan hasn't done real tradeoff analysis. Flag any missing alternative
+  category. For each alternative: record whether it was accepted, rejected
+  (with reason), or deferred (with criteria for revisiting).
 
-- [ ] **⑤ Consistency** — Do the problem statement and the chosen approach describe the same thing?
-  Any contradictions between sections? Quote both sides of any contradiction.
+- [ ] **⑤ Consistency** — Do the problem statement and the chosen approach
+  describe the same thing? Are there contradictions between sections?
+  Quote both sides of any contradiction. Check: Problem says X is the root
+  cause, but Approach solves Y. Check: Success Criteria describe behavior
+  not produced by the Approach. Check: Implementation Tasks mention files
+  or steps not described in Approach. Check: File list contradicts task
+  list (file says "modify X" but no task touches X).
 
-- [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not verifiable.
-  "From 2 hours to 5 minutes" is. (IEEE 29148) Quote any unverifiable promise.
+- [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not
+  verifiable. "From 2 hours to 5 minutes" is (IEEE 29148 standard).
+  Quote any unverifiable promise. Check every Success Criterion: does it
+  name a specific, measurable outcome? Check every "should" / "must" /
+  "will" statement in the Approach: can someone who didn't write the plan
+  determine whether it was achieved? Verifiability is binary — a statement
+  either names a measurable outcome or it doesn't.
 
-- [ ] **⑦ Dream State** — Ignoring today's constraints: what does the best outcome look like?
-  How far are we from it? What would it take to get there?
+- [ ] **⑦ Dream State** — Steelman the plan: ignore today's constraints and build the strongest version of the idea.
+  Ignore today's constraints (team size, deadline, existing codebase):
+  what does the BEST outcome look like? Steelman the strongest version of
+  what this plan is trying to accomplish in 2-3 sentences — treat it
+  charitably, make it bigger and bolder than the plan itself does.
+  Then measure the gap:
+  - What is the distance between the plan's current scope and the dream state?
+  - What is the ONE thing the plan could borrow from the dream state at
+    marginal cost?
+  - What existing open-source project or tool gets 50% of the way to the
+    dream state, and what is the 50% they would need to build?
+  - If you had one weekend to build the dream state, what would you build
+    first? Be specific — tech stack, features, what you would skip.
 
 ### Evidence rule
+
 - Every finding MUST quote the specific sentence from plan.md that triggered it.
-- "Looks fine" / "Seems reasonable" is NOT a finding — it's a skipped evaluation.
-- Confidence < 5 → suppress to appendix only.
+- "Looks fine" / "Seems reasonable" is NOT a finding — it is a skipped
+  evaluation. If you cannot articulate what is wrong AND cite the plan text,
+  do not log a finding.
+- For Direction findings: the plan sentence PLUS the counter-evidence (code
+  path, doc URL, data point) that contradicts or strengthens it.
+- Confidence < 5 → suppress to appendix only. These are hunches, not findings.
+- Confidence ≥ 7 → gate on severity: HIGH severity + confidence ≥ 7 = FAIL.
+- If you find yourself wanting to write a finding without a plan quote, stop —
+  you are reviewing your own inference, not the plan.
 
 ### Finding format
-\`[SEVERITY] (confidence: N/10) <dimension> — <description>\`
+
+`[SEVERITY] (confidence: N/10) <dimension> — <description>`
 Quote: "<exact plan.md sentence>"
 
 ### Mandatory outputs (regardless of findings)
 
-- **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
-- **What already exists**: existing work / documents / code that already partially solve sub-problems.
+- **Premise Gate**: confirmed N · revised N · rejected N (from Step 1)
+- **Scope negotiation**: proposed N / accepted N / deferred N (from ③ Scope)
+- **NOT in scope**: work considered and explicitly deferred, with one-line
+  rationale per item.
+- **What already exists**: existing work / documents / code that already
+  partially solve sub-problems. Cite file paths or artifact names.
 
 ---
 
-## Step 6.5 — Web-verify (external evidence)
+## Step 2.5 — Web-verify (external evidence)
 
 **Web-verify the approach's maturity and precedent** (software/mixed only; skipped for document projects).
 
@@ -334,8 +428,21 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
    degrade, mark 🟡 "web-verify unavailable", do NOT block.
 
-Fold any precedent / counter-evidence into the Direction & Alternatives findings before
-writing the verdict (e.g. "industry now uses X — plan chose dated Y without rationale").
+For claims that the plan presents as industry fact ("the standard approach is X,"
+"everyone uses Y," "Z is the best practice"), verify against external sources:
+
+1. Search for the claim. Use web search to find authoritative sources (official
+   docs, RFCs, postmortems, widely-cited engineering blogs).
+2. If the claim is confirmed: cite the source and mark it as Layer 1
+   (established convention) or Layer 2 (emerging practice).
+3. If the claim is contradicted: flag as a Direction or Premises finding.
+   "Plan claims X is standard, but industry evidence shows Y is now dominant."
+4. If no authoritative source exists: mark as Layer 3 (first-principles
+   inference). The claim is not wrong, but it carries no external weight.
+
+Fold any precedent or counter-evidence into the Direction, Premises, and
+Alternatives findings before writing the verdict (e.g. "industry now uses X —
+plan chose dated Y without rationale").
 
 ---
 
@@ -390,36 +497,56 @@ which is fail-safe (gate stays closed).
 
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
+- [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
+- [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
+- [ ] Dream State steelman written → proceed
 - [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Findings exist, all with confidence >= 5 → verdict = **PASS_WITH_CONCERNS**
-- [ ] Any finding with confidence >= 7 AND severity = HIGH → verdict = **FAIL**
+- [ ] Findings exist, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
+- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL**
 - [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
-Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s) unevaluated".
+Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s)
+unevaluated".
+
+### Anti-shortcut clause
+
+**The plan-review file is the OUTPUT of the interactive review, not a substitute
+for it.** Writing every finding into one plan write without firing AskUserQuestion
+is the precise failure mode this gate prevents — the model explored, found issues,
+and dumped them into a deliverable rather than walking the user through them.
+If you have ANY non-trivial finding in any dimension, the path from finding to
+verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
+only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
+to write a plan-review file with findings before asking, stop and call
+AskUserQuestion now — recognize the pattern.
 
 ### Mandatory outputs (regardless of findings)
 
-- **NOT in scope**: work considered and explicitly deferred, with one-line rationale per item.
-- **What already exists**: existing work / documents / code that already partially solve sub-problems.
+- **NOT in scope**: work considered and explicitly deferred, with one-line
+  rationale per item.
+- **What already exists**: existing work / documents / code that already
+  partially solve sub-problems.
 
 ---
-  
+
 ## Step 4 — Write the plan-review file
 
 Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
 → e.g. `plan-review-20260101-120000.md`.
-- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp —
-  a guessed/duplicate stamp breaks "latest timestamp wins" for every downstream reader.
-- Write fails (perm/disk) → report it and STOP. Do NOT run the status register (Step 7.1):
-  with no artifact on disk you must not claim plan-review ran.
+- name fails → STOP "couldn't mint a review filename." Never hand-pick a
+  timestamp — a guessed/duplicate stamp breaks "latest timestamp wins" for
+  every downstream reader.
+- Write fails (perm/disk) → report it and STOP. Do NOT run the status register
+  (Step 7.1): with no artifact on disk you must not claim plan-review ran.
 
-Write your verdict file under THAT name in the plan folder (Write — a fresh file;
-plan.md is never touched).
-Re-reviews ADD a new timestamped file, never overwrite — the gate reads the latest.
+Write your verdict file under THAT name in the plan folder (Write — a fresh
+file; plan.md is never touched).
+Re-reviews ADD a new timestamped file, never overwrite — the gate reads the
+latest.
 The `Verdict:` line MUST be top-anchored (column 0, exactly one in the file).
-`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded variant
-or trailing prose each FAIL the gate that consumes this file.
+`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded
+variant or trailing prose each FAIL the gate that consumes this file.
 
 ```markdown
 # Plan Review — <plan-id>
@@ -427,7 +554,7 @@ or trailing prose each FAIL the gate that consumes this file.
 ## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
-| Plan Review | PASS | N |
+| Plan Review | PASS | 0 |
 | Plan Review | PASS_WITH_CONCERNS | N |
 | Plan Review | FAIL | N |
 
@@ -436,9 +563,20 @@ Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 ### Premise Gate
 - confirmed N · revised N · rejected N
 
+### Scope Negotiation
+- proposed N · accepted N · deferred N
+
+### Dream State
+<Steelman — 2-3 sentences of the strongest version of this plan>
+
+Distance from current scope: <gap assessment>
+One thing to borrow at marginal cost: <specific recommendation>
+50% open-source head start: <tool name> — <what it covers / what remains>
+Weekend prototype: <what to build first — tech stack, features, what to skip>
+
 ### Findings
-| 维度 | plan.md 原句 | 严重度 | 处置 |
-|------|----------------|--------|------|
+| 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
+|------|----------------|--------|--------|------|
 
 ### NOT in scope
 - ...
@@ -449,21 +587,79 @@ Verdict: PASS | PASS_WITH_CONCERNS | FAIL
 NO UNRESOLVED DECISIONS
 ```
 
-The review Report table has exactly ONE row (this review). The Verdict line is
-top-anchored. The Premise Gate counts are from the plan doc's Premises section
-after this review's interrogation. Findings table lists every finding above
-confidence-threshold, each with the dimension name, the exact plan doc quote,
-severity, and the resolution. `NO UNRESOLVED DECISIONS` is the file's very last
-line — no trailing content.
+The Review Report table has exactly ONE row (this review). The Verdict line is
+top-anchored. The Premise Gate counts are from Step 1. The Scope Negotiation
+tracks what was proposed, accepted, and deferred through the review. The Dream
+State section captures the steelman analysis from dimension ⑦. The Findings
+table lists every finding above the confidence threshold, each with the
+dimension name, the exact plan doc quote, severity, confidence, and resolution.
+`NO UNRESOLVED DECISIONS` is the file's very last line — no trailing content.
 
 ---
 
+## Step 5 — Cross-model Synthesis (Outside Voice)
 
+After the review above is complete, run an independent second opinion from a
+different AI system. Two models agreeing on a plan is stronger signal than one
+model's thorough review.
+
+**Preflight:** Check if an alternative model is available:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts ready`
+- ready → run the outside voice.
+- not_installed / not_authed → skip with note "single voice."
+- disabled → skip silently.
+
+**Construct the plan review prompt.** Read the plan file being reviewed.
+Construct this prompt:
+
+"You are a brutally honest technical reviewer examining a development plan that
+has already been through a seven-dimension audit. Your job is NOT to repeat that
+review. Instead, find what it missed. Look for: logical gaps and unstated
+assumptions that survived the review scrutiny, overcomplexity (is there a
+fundamentally simpler approach the review was too deep in the weeds to see?),
+feasibility risks the review took for granted, missing dependencies or
+sequencing issues, and strategic miscalibration (is this the right thing to
+build at all?). Be direct. Be terse. No compliments. Just the problems.
+
+THE PLAN:
+<plan content>"
+
+**If available — dispatch:**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review --prompt "<prompt>"`
+Timeout: 5 minutes. Present output verbatim under an Outside Voice header.
+
+**If unavailable:** Dispatch a subagent via the Agent tool with the same prompt.
+The subagent has fresh context — genuine independence. Present findings under
+"Outside Voice (subagent):" header. If the subagent fails: "Outside voice
+unavailable. Continuing."
+
+**Cross-model synthesis.** After presenting the outside voice findings, note
+any points where the outside voice disagrees with your review:
+
+```
+CROSS-MODEL TENSION:
+  [Topic]: Review said X. Outside voice says Y. [Present both perspectives
+  neutrally. State what context you might be missing that would change the
+  answer.]
+```
+
+**User Sovereignty.** Do NOT auto-incorporate outside voice recommendations.
+Present each tension point to the user via AskUserQuestion. Cross-model
+agreement is a strong signal — present it as such — but it is NOT permission
+to act. You may state which argument you find more compelling, but you MUST
+NOT apply the change without explicit user approval.
+
+If no tension points exist, note: "No cross-model tension — both reviewers
+agree."
+
+---
 
 ## Completion
 
-- Findings presented to user via AUQ → verdict assigned → the plan-review file written.
-- Dispatched by /autoplan: just return; autoplan reads the latest plan-review file.
+- Findings presented to user via AskUserQuestion → verdict assigned → the
+  plan-review file written.
+- Dispatched by /autoplan: just return; autoplan reads the latest plan-review
+  file.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
@@ -488,8 +684,3 @@ Standalone, by latest Verdict:
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
-
-### Outside Voice (codex)
-
-Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-(prompt = summary of findings above). Codex unavailable → skip, note "single voice".
