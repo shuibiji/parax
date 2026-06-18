@@ -11,7 +11,6 @@ import { parseReviewVerdict } from "../lib/review.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
-// ── buildPlanId(计划号 {USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}) ──
 describe("buildPlanId", () => {
   const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };
 
@@ -41,7 +40,6 @@ describe("buildPlanId", () => {
   });
 });
 
-// ── getLatestPlanId(取 datetime 最新的计划夹,无状态定位)──────
 describe("getLatestPlanId", () => {
   test("空 → null", () => {
     expect(getLatestPlanId([])).toBeNull();
@@ -60,7 +58,6 @@ describe("getLatestPlanId", () => {
   });
 });
 
-// ── analyzeDiff(从 diff 文件清单析出 stack + scope) ─────────────────
 describe("analyzeDiff", () => {
   test("空 diff → 空 stack 空 scope", () => {
     const r = analyzeDiff([], [], [], 0);
@@ -120,7 +117,6 @@ describe("analyzeDiff", () => {
   });
 });
 
-// ── parseJsonlLines (malformed line skipped) ──────────────────────
 describe("parseJsonlLines", () => {
   test("empty content → empty", () => {
     expect(parseJsonlLines("")).toEqual({ records: [], warnings: [] });
@@ -133,14 +129,12 @@ describe("parseJsonlLines", () => {
   });
 });
 
-// ── gate verdict enum ──────────────────────────────────────────────
 describe("gate verdict", () => {
   test("verdict set is exactly {PASS, FAIL}", () => {
     expect([...GATE_VERDICTS].sort()).toEqual(["FAIL", "PASS"]);
   });
 });
 
-// ── 冻结段名集:plan 专属,无下游回填段 ──────────────────────────────
 describe("sections", () => {
   test("回填段(Implementation Notes / Code Review / Retrospective)不在集内", () => {
     expect(PLAN_SECTIONS.has("## Implementation Notes")).toBe(false);
@@ -154,7 +148,6 @@ describe("sections", () => {
   });
 });
 
-// ── 机器行解析纪律:剥围栏 + 恰好一条(0 条/冲突多条 → null,fail-closed) ──
 describe("parseReviewVerdict 围栏与唯一性", () => {
   test("正常单条判决 → 解析", () => {
     expect(parseReviewVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");

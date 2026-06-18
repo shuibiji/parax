@@ -9,7 +9,6 @@ function verdict(d: Record<string, unknown>): string {
   return "permissionDecision" in d ? (d["permissionDecision"] as string) : "pass";
 }
 
-// ── safety: freeze ───────────────────────────────────────────────────
 describe("freeze", () => {
   const B = "/home/u/project/src";
   test("not frozen → pass", () => expect(verdict(freezeDecision(null, "/anything"))).toBe("pass"));
@@ -27,7 +26,6 @@ describe("freeze", () => {
   });
 });
 
-// ── safety: careful ──────────────────────────────────────────────────
 describe("careful", () => {
   test("rm -rf build-artifact whitelist → pass", () => expect(verdict(carefulDecision("rm -rf node_modules"))).toBe("pass"));
   test("rm -rf real path → ask", () => expect(verdict(carefulDecision("rm -rf src"))).toBe("ask"));

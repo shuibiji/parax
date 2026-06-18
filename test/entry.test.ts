@@ -6,7 +6,6 @@ import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
 import { verdictToExit } from "../bin/phase-gate.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
-// ── routing ──────────────────────────────────────────────────────────
 describe("routing", () => {
   test("roster has 15 skills incl scenarios + codegraph; split/reflect/health gone", () => {
     expect(SKILL_ROSTER).toHaveLength(15);
@@ -25,7 +24,6 @@ describe("routing", () => {
   });
 });
 
-// ── cli ─────────────────────────────────────────────────────────────
 describe("cli verdictToExit", () => {
   test("PASS→0, FAIL→1", () => {
     expect(verdictToExit("PASS")).toBe(0);
@@ -33,7 +31,6 @@ describe("cli verdictToExit", () => {
   });
 });
 
-// ── write-guard ────────────────────────────────────────────────────────
 describe("write-guard", () => {
   test("freeze: outside boundary → deny; inside → {}", () => {
     const deny = freezeDecision("/p/src", "/p/other.ts");

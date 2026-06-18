@@ -398,7 +398,7 @@ the gate reads the latest.
 The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.
 
 ```markdown
-# Autoplan — <req-id>
+# Autoplan — <plan-id>
 
 ## Review Report
 | Review | Status | Findings | Detail |

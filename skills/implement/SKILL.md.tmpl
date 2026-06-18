@@ -93,7 +93,7 @@ cannot name its evidence.
 The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: SF's scenarios are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `git log --grep "[<req-id>]" --fixed-strings` → the tagged commits already on this branch.
+1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
 2. Read those commits' diffs + the existing tests, and judge against scenarios.md which
    scenarios are already covered.
 3. Present the finding to the user — never silently skip:
@@ -110,9 +110,9 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
-  - Each scenario built + its verify green → one commit tagged `[<req-id>]`.
+  - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
 - **Code path, no scenarios.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
-  triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<req-id>]`.
+  triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
 - **Non-code path** (document) — do NOT invoke /tdd; write the deliverable and note, per
   section, which design requirement it satisfies (LLM-judged, not script-verified).
 - Both code paths: honour the eng-review reuse / failure-modes / data-flow / security findings,
@@ -132,7 +132,7 @@ When picking a library / API / version to write against, verify it before relyin
 
 ## Step 4 — Exit
 
-When every scenario / logical unit is built, all `[<req-id>]` commits are in, and verify is
+When every scenario / logical unit is built, all `[<plan-id>]` commits are in, and verify is
 fully green, the implementation is complete. The tagged commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
 via the git-log progress detection (Step 3.2). Ready for /review.

@@ -38,7 +38,6 @@ function resolvePreamble(ctx: BuildContext): string {
 export const RESOLVERS: Record<string, Resolver> = {
   PREAMBLE: resolvePreamble,
 
-  // ── 跨 skill 共享 ──────────────────────────────────────────────────────
   ASK_USER_FORMAT: () => genAskUserFormat(),
   PRIOR_LEARNINGS: () =>
     "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",

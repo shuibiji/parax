@@ -74,7 +74,6 @@ describe("plan init (需求号生成 + 建夹)", () => {
   });
 });
 
-// ── 确定性评审命令 ───────────────────────────────────────────────────
 describe("plan questions (按需加载)", () => {
   test("打印统一诊断模板(D1-D4 四维)", async () => {
     const { code, out } = await run("plan.ts", ["questions"]);
@@ -115,7 +114,6 @@ describe("bin/sf-scenarios-validate", () => {
   });
 });
 
-// ── 存储/查询命令 ────────────────────────────────────────────────────
 describe("learnings (log+search)", () => {
   const slug = `test-sf-ln-${process.pid}`;
   afterAll(() => rmSync(projDir(slug), { recursive: true, force: true }));

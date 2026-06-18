@@ -120,7 +120,6 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
   });
 });
 
-// ── CLI 黑盒:supersedes 目标存在性检查(带 slug 才触发,住 main 层) ──
 import { mkdtempSync, mkdirSync, writeFileSync as wf, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
