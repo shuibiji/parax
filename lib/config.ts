@@ -5,6 +5,13 @@
  * 文件只记"用户改过的" key;没记的 key 读时回落到 DEFAULTS。
  */
 
+import { DATA_ROOT } from "./paths.ts";
+
+/** 全局偏好文件(一份,所有项目通用)。 */
+export function configPath(): string {
+  return `${DATA_ROOT}/config.json`;
+}
+
 /** 一个偏好 key 的元数据:默认值 + 合法值闭集。 */
 interface KeySpec {
   default: string;

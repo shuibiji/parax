@@ -10,7 +10,6 @@
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { learningsPath } from "../lib/paths.ts";
 import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/store.ts";
 import {
   type Learning,
@@ -18,6 +17,7 @@ import {
   type LearningSource,
   LEARNING_TYPES,
   LEARNING_SOURCES,
+  learningsPath,
 } from "../lib/learnings.ts";
 export { type Learning, type LearningType, type LearningSource, LEARNING_TYPES, LEARNING_SOURCES };
 

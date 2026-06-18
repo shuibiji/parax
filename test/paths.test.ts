@@ -2,7 +2,8 @@
  * @fileoverview 项目级路径:slug 消毒(防目录逃逸)+ 散文件路径。
  */
 import { describe, expect, test } from "bun:test";
-import { projectDir, learningsPath, DATA_ROOT } from "../lib/paths.ts";
+import { projectDir, DATA_ROOT } from "../lib/paths.ts";
+import { learningsPath } from "../lib/learnings.ts";
 
 describe("projectDir(slug 消毒)", () => {
   test("正常 slug 原样落位", () => {

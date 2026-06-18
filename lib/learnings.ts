@@ -1,6 +1,12 @@
 /**
- * @fileoverview 经验(Learning)的共享类型/常量。bin/sf-learnings-log.ts 与 search.ts 共用。
+ * @fileoverview 经验(Learning)的共享类型/常量 + 落盘路径。bin/learnings.ts 消费。
  */
+import { projectDir } from "./paths.ts";
+
+/** 每项目 learnings.jsonl(经验存档,一项目一份)。 */
+export function learningsPath(slug: string): string {
+  return `${projectDir(slug)}/learnings.jsonl`;
+}
 
 // 经验种类(search 按它过滤、stats 按它分组):
 export const LEARNING_TYPES = [
