@@ -27,6 +27,18 @@ interface DecisionState {
 
 const VALID_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found", "skipped"]);
+
+/** verdict 值映射到 decisions.jsonl 的 status 字段。
+ *  plan-review/eng-review/autoplan 的 PASS→clean, FAIL→issues_found。
+ *  review 的 APPROVE→clean, BLOCKED→issues_found。
+ *  PASS_WITH_CONCERNS→clean(通过但带关注项,仍放行)。 */
+export function verdictToStatus(verdict: string): string {
+  switch (verdict) {
+    case "PASS": case "PASS_WITH_CONCERNS": case "APPROVE": return "clean";
+    case "FAIL": case "BLOCKED": return "issues_found";
+    default: throw new Error(`unknown verdict "${verdict}"`);
+  }
+}
 // 与 phase-gate.ts 对齐:门禁只认 autoplan 和 plan-review
 const TYPE_PRIORITY = ["autoplan", "plan-review"];
 

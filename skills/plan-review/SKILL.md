@@ -375,7 +375,8 @@ After writing the verdict file, log the result for machine reading by phase-gate
 
 Where:
 - type = plan-review | eng-review | autoplan | review
-- status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
+- status = clean (PASS/PASS_WITH_CONCERNS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
+PASS_WITH_CONCERNS maps to "clean" — the gate opens with concerns noted.
 
 The log entry is what phase-gate reads — the .md file is for human reading only.
 MUST retry once if the log command fails. If it still fails after retry, note the

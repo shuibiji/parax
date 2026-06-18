@@ -4,7 +4,7 @@
  *      phase ∈ scenarios | implement (计划级;其余门禁在 skill Step 0 自己判,不调此脚本)。
  * 放行条件:decisions.jsonl 中有 autoplan(优先)或 plan-review 的最新一条 status=clean。
  * eng-review 是技术补充,不单独开门。
- * 退出码契约:0 = PASS;1 = FAIL(未审/未过);2 = 产物损坏(无 decisions.jsonl)/参数非法。
+ * 退出码契约:0 = PASS;1 = FAIL(未审/未过/无 decisions.jsonl);2 = 产物损坏(IO 错误)/参数非法。
  */
 import { existsSync } from "node:fs";
 import { planDir } from "../lib/paths.ts";
@@ -78,7 +78,14 @@ function main(): void {
       process.stdout.write(json ? JSON.stringify({ verdict: "FAIL", reason }) : reason);
       process.exit(1);
     }
-    const decisions = readDecisions(readText(jsonlPath));
+    let decisions: Decision[];
+    try {
+      decisions = readDecisions(readText(jsonlPath));
+    } catch (e) {
+      const reason = `cannot read decisions.jsonl: ${(e as Error).message}`;
+      process.stdout.write(json ? JSON.stringify({ verdict: "ERROR", reason }) : reason);
+      process.exit(2);
+    }
     // 优先 autoplan,退 plan-review
     const chosen = latestDecision(decisions, "autoplan") ?? latestDecision(decisions, "plan-review");
     if (!chosen) {
