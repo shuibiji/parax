@@ -19,12 +19,12 @@ export interface CheckResult {
   version?: string;
 }
 
-// codex 已知坏版本:这几个版本有 stdin 死锁。
-// 与 SF 直接相关——run.ts 用 stdin('-')传 prompt,装到这些版本会卡死。遇新坏版本往里加。
+/** codex 已知坏版本:这几个版本有 stdin 死锁。
+ *  与 SF 直接相关——run.ts 用 stdin('-')传 prompt,装到这些版本会卡死。遇新坏版本往里加。 */
 export const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
-// 认证失败的 stderr 特征(出处:openai/codex issues #6036/#15754/#5456 等)。
-// 强标记:单独命中即判认证失败。
+/** 认证失败的 stderr 强标记:单独命中即判认证失败。
+ *  出处:openai/codex issues #6036/#15754/#5456 等。 */
 const AUTH_STRONG_MARKERS = [
   "401 unauthorized",
   "failed to refresh token",
@@ -32,15 +32,14 @@ const AUTH_STRONG_MARKERS = [
   "invalid_api_key",
   "not authenticated",
 ];
-// 弱标记:这些串在网络/限流(429)时也会出现,故只在同时存在 auth 上下文时才算认证失败。
+/** 弱标记:这些串在网络/限流(429)时也会出现,故只在同时存在 auth 上下文时才算认证失败。 */
 const AUTH_WEAK_MARKERS = ["refresh_token", "exceeded retry limit"];
-// 注意:上下文不含裸 "token"——弱标记 refresh_token 自身含它会自我命中;真实认证失败均带 401/unauthorized。
+/** auth 上下文词:不含裸 "token"(refresh_token 自身含它会自我命中)。真实认证失败均带 401/unauthorized。 */
 const AUTH_CONTEXT = ["401", "unauthorized", "auth"];
 
 /** 判 codex stderr 是否表示认证失败。
  *  先剥 ANSI 控制码再小写匹配;强标记直接命中,弱标记需配 auth 上下文(避免把 429 限流误判成认证)。 */
 export function detectAuthFailure(stderr: string): boolean {
-  // 剥 ANSI:CSI 序列 ESC [ ... 字母
   const clean = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").toLowerCase();
   if (AUTH_STRONG_MARKERS.some((m) => clean.includes(m))) {
     return true;
@@ -128,9 +127,8 @@ export function probeCodex(): CheckResult {
   return probeCodexVersion();
 }
 
-// 真实 schema(实测):正文 = type==="item.completed" 且 item.type==="agent_message",文本在 item.text;
-// thread.started / turn.started / turn.completed 无正文;其他 type/item.type 一律忽略。
-
+/** codex JSONL 输出 schema(实测):正文在 type==="item.completed" 且 item.type==="agent_message"
+ *  的 item.text 字段。thread.started / turn.started / turn.completed 无正文。 */
 export interface CodexOutputAnalysis {
   has_content: boolean;
   assistant_messages: number;
