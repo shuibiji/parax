@@ -27,7 +27,8 @@ interface DecisionState {
 
 const VALID_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found", "skipped"]);
-const TYPE_PRIORITY = ["autoplan", "plan-review", "eng-review", "review"];
+// 与 phase-gate.ts 对齐:门禁只认 autoplan 和 plan-review
+const TYPE_PRIORITY = ["autoplan", "plan-review"];
 
 /** decisions.jsonl 文件路径 */
 function decisionsPath(planDirPath: string): string {
@@ -82,6 +83,12 @@ function scanDecisions(planDirPath: string): DecisionState | null {
 
 /** 追加一条判决到 decisions.jsonl */
 function logDecision(planDirPath: string, type: string, status: string): void {
+  if (!planDirPath || planDirPath.trim().length === 0) {
+    throw new Error("plan-dir is required (empty path would write decisions.jsonl to wrong location)");
+  }
+  if (planDirPath.startsWith(".") && !planDirPath.startsWith("./")) {
+    throw new Error(`plan-dir "${planDirPath}" looks like a relative path — must be an absolute path`);
+  }
   if (!VALID_TYPES.has(type)) {
     throw new Error(`illegal type "${type}" (allowed: ${[...VALID_TYPES].join("|")})`);
   }

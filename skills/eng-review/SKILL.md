@@ -445,8 +445,10 @@ Where:
 - status = clean (PASS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
 
 The log entry is what phase-gate reads — the .md file is for human reading only.
-If the log command fails (e.g. directory missing), note it and continue — the log is
-supplementary; the review file on disk is the authoritative record.
+MUST retry once if the log command fails. If it still fails after retry, note the
+failure but continue — the .md file on disk preserves the review findings for
+human readers, and a missing log entry will cause phase-gate to report "not reviewed"
+which is fail-safe (gate stays closed).
 
 ## Step 3 — Verdict Gate
 

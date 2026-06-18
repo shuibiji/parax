@@ -52,10 +52,12 @@ function latestDecision(decisions: Decision[], type: string): Decision | undefin
 }
 
 function main(): void {
-  const phase = process.argv[2] ?? "";
-  const slug = process.argv[3] ?? "";
-  const planId = process.argv[4] ?? "";
+  // 先剥标志,再取位置参:防止 --json 出现在位置参之前时拆乱 argv[2-4]
+  const args = process.argv.slice(2).filter((a) => a !== "--json");
   const json = process.argv.includes("--json");
+  const phase = args[0] ?? "";
+  const slug = args[1] ?? "";
+  const planId = args[2] ?? "";
 
   let planDirPath: string;
   try {
@@ -90,8 +92,8 @@ function main(): void {
         verdict: ok ? "PASS" : "FAIL",
         reason: ok ? null : `${chosen.type} decision is ${chosen.status}`,
       }));
-    } else if (!ok) {
-      process.stdout.write(`review has not passed (${chosen.type} = ${chosen.status})`);
+    } else {
+      process.stdout.write(ok ? "PASS" : `review has not passed (${chosen.type} = ${chosen.status})`);
     }
     process.exit(ok ? 0 : 1);
   }
