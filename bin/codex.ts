@@ -15,7 +15,6 @@ import {
   probeCodexBinary,
   probeCodexAuth,
   probeCodexVersion,
-  detectAuthFailure,
   analyzeCodexStreams,
   CHECK_RESULT,
   type CheckResult,
@@ -222,9 +221,6 @@ function runProbe(): number {
     return CHECK_RESULT.NOT_INSTALLED;
   }
 }
-
-// detectAuthFailure 由 lib 提供,这里 re-export 让消费方走单一入口(codex 相关一处取齐)。
-export { detectAuthFailure };
 
 // 分发
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
