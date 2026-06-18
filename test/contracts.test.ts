@@ -3,7 +3,7 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildPlanId, PLAN_TYPES, getLatestPlanId } from "../lib/plan-id.ts";
+import { buildPlanId, getLatestPlanId } from "../lib/plan-id.ts";
 import { analyzeDiff } from "../bin/diff-scope.ts";
 import { isPlanId } from "../lib/plan-id.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
@@ -11,19 +11,20 @@ import { parseReviewVerdict } from "../lib/review.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
-// ── buildPlanId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
+// ── buildPlanId(计划号 {USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}) ──
 describe("buildPlanId", () => {
-  const base = { user: "wjq", type: "refactor" as const, branch: "async-export", datetime: "20260620-143022" };
+  const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };
 
-  test("全槽在场 → {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}", () => {
-    expect(buildPlanId(base)).toBe("wjq-refactor-async-export-20260620-143022");
+  test("全槽在场 → {USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}", () => {
+    expect(buildPlanId(base)).toBe("wjq-async-export-20260620-143022");
   });
-  test("产出必过需求号闭集校验(构造器与校验器同住一个真相)", () => {
+  test("产出必过计划号校验(构造器与校验器同住一个真相)", () => {
     expect(isPlanId(buildPlanId(base))).toBe(true);
   });
-  test("TYPE 闭集 feature|refactor|fix", () => {
-    expect([...PLAN_TYPES]).toEqual(["feature", "refactor", "fix"]);
-    expect(() => buildPlanId({ ...base, type: "report" as never })).toThrow(RangeError);
+  test("无 type 字段——计划号不分类型", () => {
+    const result = buildPlanId({ user: "wjq", branch: "my-feature", datetime: "20260620-143022" });
+    expect(result).toBe("wjq-my-feature-20260620-143022");
+    expect(isPlanId(result)).toBe(true);
   });
   test("branch 必填(缺或格式非法→拒)", () => {
     expect(() => buildPlanId({ ...base, branch: "" })).toThrow(/branch/);
@@ -34,28 +35,28 @@ describe("buildPlanId", () => {
     expect(() => buildPlanId({ ...base, datetime: "20260620" })).toThrow(/datetime/);
   });
   test("USER 槽消毒:内部 -/空白/斜杠 → _;空/全非法 → anon;全小写", () => {
-    expect(buildPlanId({ ...base, user: "w-jq" })).toBe("w_jq-refactor-async-export-20260620-143022");
-    expect(buildPlanId({ ...base, user: "a b/c" })).toBe("a_b_c-refactor-async-export-20260620-143022");
-    expect(buildPlanId({ ...base, user: "" })).toBe("anon-refactor-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "w-jq" })).toBe("w_jq-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "a b/c" })).toBe("a_b_c-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "" })).toBe("anon-async-export-20260620-143022");
   });
 });
 
-// ── getLatestPlanId(取 datetime 最新的需求夹,无状态定位)──────
+// ── getLatestPlanId(取 datetime 最新的计划夹,无状态定位)──────
 describe("getLatestPlanId", () => {
   test("空 → null", () => {
     expect(getLatestPlanId([])).toBeNull();
   });
-  test("剔除非法夹名,只认合法需求号", () => {
-    expect(getLatestPlanId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
-      .toBe("wjq-feature-a-20260101-100000");
+  test("剔除非法夹名,只认合法计划号", () => {
+    expect(getLatestPlanId(["learnings.jsonl", "random", "wjq-a-20260101-100000"]))
+      .toBe("wjq-a-20260101-100000");
   });
   test("多个 → 取末段 datetime 最新(跨不同 branch 也按时间,不按名字序)", () => {
     const got = getLatestPlanId([
-      "wjq-feature-zzz-20260101-100000",
-      "wjq-fix-aaa-20260103-090000",
-      "wjq-refactor-mmm-20260102-235959",
+      "wjq-zzz-20260101-100000",
+      "wjq-aaa-20260103-090000",
+      "wjq-mmm-20260102-235959",
     ]);
-    expect(got).toBe("wjq-fix-aaa-20260103-090000");
+    expect(got).toBe("wjq-aaa-20260103-090000");
   });
 });
 

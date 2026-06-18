@@ -6,7 +6,7 @@ export function genDocSections(): string {
   return `## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
-again. It carries NO frontmatter normally — type lives in the folder name.
+again. It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
 The ONLY exception: when this doc
 replaces an older plan, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare \`supersedes:\` line outside the fences):
@@ -42,7 +42,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → validate → freeze; fail ⇒ delete)
 
-- The plan folder + id come from \`plan.ts init <slug> <TYPE>\` (Step 6.1)
+- The plan folder + id come from \`plan.ts init <slug> <branch>\` (Step 6.1)
 - Write \`plan.md\` directly INSIDE the plan folder, then validate it
   (\`plan.ts validate plan.md <slug>\`). It is frozen once validation passes AND
   the user explicitly approves — from then on nothing rewrites it

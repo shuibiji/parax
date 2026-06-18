@@ -1,8 +1,8 @@
 /**
  * @fileoverview plan skill 的入口:搞 plan.md + 计划夹的全部操作(多命令分发)。
  * 用法: bun plan.ts <cmd> ...
- *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
- *   init <slug> <type> <branch> [user] [datetime]     → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
+ *   questions                                         → 打印统一诊断拷问 + 维度表(不分 type)
+ *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
  *   current <slug>                                   → stdout=当前(最新)计划号,无→空串
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
@@ -13,7 +13,6 @@ import {
   planDir,
   getLatestPlanId,
   isPlanId,
-  type PlanType,
 } from "../lib/plan-id.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
@@ -64,7 +63,7 @@ export function checkSupersedesHeader(doc: string): { errors: string[]; body: st
     return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <plan-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
   }
   if (!isPlanId(kv[1]!)) {
-    return { errors: [`supersedes value "${kv[1]}" is not a plan id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
+    return { errors: [`supersedes value "${kv[1]}" is not a plan id (USER-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
   }
   return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };
 }
@@ -107,91 +106,36 @@ interface TypeQuestions {
 }
 
 
-// questions:按 type 的拷问 + 维度(按需加载,省上下文)
-const QUESTIONS: Record<string, TypeQuestions> = {
-  feature: {
-    soul: `Q1: Is this requirement real or do you just think it should exist?
-  🟢 Pass: can name the source (issue/user feedback/data) — "Operations reported
-    manual export takes 2 hours daily"
-  🔴 Red flag: "Feels like we should have it" / "Other products have it" / "Might need it someday"
+/** 统一诊断拷问 + 固定维度(不分 type,LLM 按上下文自行裁量深浅)。 */
+/** 统一诊断拷问 + 固定维度(不分 type,LLM 按上下文自行裁量深浅)。 */
+const UNIFIED_QUESTIONS: TypeQuestions = {
+  soul: `Q1: What exactly is the change needed? (Concrete evidence, not assumption)
+  🟢 Pass: can point to specific source — issue / user feedback / repro steps / log line / file:line
+  🔴 Red flag: "Feels like we should" / "Other products have it" / "Someone said" / "Might need"
   Example:
-    BAD: "OK, let me plan that" → starts immediately
-    GOOD: "Who asked for this? How do they work around it now?"
+    BAD: "Let me just do what you asked" → starts immediately without probing
+    GOOD: "Where does the evidence come from? Show me the log / issue / code / repro."
 
-Q2: What happens if we don't do this?
-  🟢 Pass: can name specific cost (time/money/complaints/outages)
-  🔴 Red flag: "Nothing really, just want to improve it"
+Q2: What must NOT change, and what happens if we don't do this?
+  🟢 Pass: lists external contracts + codegraph callers; can name cost of inaction (time/money/outages)
+  🔴 Red flag: "Internal change, won't affect anything" / "Nothing bad if we skip it" / "Just that one line"
   Example:
-    BAD: "It works without it, just want to complete the feature set"
-    GOOD: "Every 'improvement' costs someone code, test, and debug cycles.
-      Whose specific action does this save?"`,
-    dimensions: `| # | Dimension | Red Flags |
+    BAD: "Just an improvement" or "Just change that one line"
+    GOOD: "These interfaces cannot change (3 external callers). Every cycle we delay costs 2h/day in manual work."`,
+  dimensions: `| # | Dimension | Red Flags |
 |---|-----------|-----------|
-| F3 | Wedge — what is the smallest version that pays off THIS WEEK? Push hard. | "it is only useful once ALL of it is done" |
-| F4 | Evidence basis — documented source? prior art? or pure inference? | "should work" / "it is popular" |
+| D1 | Wedge — smallest independently verifiable slice that pays off THIS WEEK? Push hard. | "only useful once ALL of it is done" |
+| D2 | Evidence — documented source? prior art? reproduction? codegraph trace? | "should work" / "it is popular" / "probably" |
+| D3 | Blast radius — what else touches the same code? what callers could break? | "just change that one line" / "internal only" |
+| D4 | Verification — how to confirm it worked? test coverage? manual checklist? | "equivalent transformation, cannot break" / "looks right" |
 
-Wedge follow-through (F3): counter ready when the user resists — "if the small
+Wedge follow-through (D1): counter ready when the user resists — "if the small
 version has no value, the value is not thought through; it does not mean it must be big."
 - User narrows → scope locks to the wedge. The cut-off part has NO record
   mechanism — say so plainly: it stays in your head; run /plan again when its time comes.
 - User insists on full scope → fine, scope = everything; digestion happens at
   /scenarios, from the Narrowest Wedge defined in plan.md.`,
-  },
-  fix: {
-    soul: `Q1: What exactly is broken? (Proof, not assumption)
-  🟢 Pass: concrete evidence — "log line at 2026-06-13T10:23: NullPointer at OrderService:142,
-    reproduced with orderId=99999"
-  🔴 Red flag: "I think / someone reported it might be broken" (no reproduction = guessing)
-  Example:
-    BAD: "Order export sometimes fails"
-    GOOD: "10K-row export → 504 after 30s (prod log 06-10). Reproduced locally:
-      1K rows ok, 5K rows 15s, 10K rows times out. Root cause: streaming not chunked."
-
-Q2: Root cause — what exactly in the code produced this bug?
-  🟢 Pass: codegraph trace from symptom to root line — pin file:line, explain mechanism
-  🔴 Red flag: "probably a race condition / maybe null pointer" (didn't look at code)
-  Example:
-    BAD: "Looks like a timeout somewhere in the controller"
-    GOOD: "codegraph trace: OrderExportController.export() → ExportService.build()
-      loops all rows into single StringBuilder, no flush → O(n) memory → GC thrash
-      → 30s timeout. Fix: stream in chunks of 1K."`,
-    dimensions: `| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| F3 | Confirmation — is this really a bug, or intended behaviour? Tested the spec? | "looks wrong" (didn't check what it's supposed to do) |
-| F4 | Blast radius — what else touches the same code? Could the fix break callers? | "just change that one line" (didn't read callers) |`,
-  },
-  refactor: {
-    soul: `Q1: What forces you to change this?
-  🟢 Pass: specific incident — "Last time I added a field, 17 files changed,
-    3 days, staging exploded once"
-  🔴 Red flag: "Code is terrible" / "Doesn't follow best practices" / "Bad architecture"
-  Example:
-    BAD: "OK, let me see how to refactor" → no evidence asked
-    GOOD: "Where exactly does it hurt? Last time this caused overtime or an outage?
-      If it's just 'ugly to look at', not refactoring might be the better choice."
-
-Q2: What must absolutely NOT change?
-  🟢 Pass: lists external contracts + codegraph callers, confirms each:
-    "Can this method signature change? Can this return type change?"
-  🔴 Red flag: "Internal changes, won't affect externals" (almost certainly false)
-  Example:
-    BAD: "Refactoring won't affect anything outside"
-    GOOD: "OrderService is called by 4 modules. Are all 4 maintained by you?
-      If not, those interfaces cannot change. Agreed?"`,
-    dimensions: `| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| R3 | Wedge — which independent slice hurts most and pays off this week if cut first? | "refactor the whole project at once" |
-| R4 | Verification — test suite coverage? manual regression checklist? | "equivalent transformation, cannot break" |
-
-Wedge follow-through (R3): counter ready when the user resists — "if the small
-version has no value, the value is not thought through; it does not mean it must be big."
-- User narrows → scope locks to the wedge. The cut-off part has NO record
-  mechanism — say so plainly: it stays in your head; run /plan again when its time comes.
-- User insists on full scope → fine, scope = everything; digestion happens at
-  /scenarios, from the Narrowest Wedge defined in plan.md.`,
-  },
 };
-
 
 // init:建计划夹 + 发号
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
@@ -217,14 +161,14 @@ function bumpSeconds(datetime: string, n: number): string {
 
 /** 生成计划号并建夹。成功 → {id};失败 → {error}(参数非法 / 撞名不可解)。 */
 function createPlan(
-  slug: string, type: PlanType, branch: string, user: string, givenDt: string | undefined,
+  slug: string, branch: string, user: string, givenDt: string | undefined,
 ): { id: string } | { error: string } {
   if (slug.trim().length === 0) {
     return { error: "slug must be non-empty" };
   }
   let planId: string;
   try {
-    planId = buildPlanId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
+    planId = buildPlanId({ user, branch, datetime: givenDt ?? getTimestamp() });
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -236,7 +180,7 @@ function createPlan(
     return { error: `plan dir already exists: ${planId}` };
   }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildPlanId({ user, type, branch, datetime: bumpSeconds(planId.slice(-15), i) });
+    const retry = buildPlanId({ user, branch, datetime: bumpSeconds(planId.slice(-15), i) });
     if (makePlanDir(slug, retry)) {
       return { id: retry };
     }
@@ -249,22 +193,17 @@ function createPlan(
 function dispatch(cmd: string): number {
   switch (cmd) {
     case "questions": {
-      const type = process.argv[3] ?? "";
-      const q = QUESTIONS[type];
-      if (!q) {
-        process.stderr.write(`plan questions: illegal type "${type}" (feature|refactor|fix)\n`);
-        return 1;
-      }
-      process.stdout.write(`## Step 2 questions (${type})\n\n${q.soul}\n\n## Step 3.1 fixed dimensions (${type})\n\n${q.dimensions}\n`);
+      process.stdout.write(
+        `## Diagnostic Questions\n\n${UNIFIED_QUESTIONS.soul}\n\n## Fixed Dimensions\n\n${UNIFIED_QUESTIONS.dimensions}\n`
+      );
       return 0;
     }
     case "init": {
       const r = createPlan(
         process.argv[3] ?? "",
-        (process.argv[4] ?? "") as PlanType,
-        process.argv[5] ?? "",
-        process.argv[6] ?? process.env["USER"] ?? "",
-        process.argv[7],
+        process.argv[4] ?? "",
+        process.argv[5] ?? process.env["USER"] ?? "",
+        process.argv[6],
       );
       if ("error" in r) {
         process.stderr.write(`plan init: ${r.error}\n`);

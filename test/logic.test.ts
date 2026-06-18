@@ -6,7 +6,7 @@ import { validateScenarioFile } from "../bin/scenarios.ts";
 
 /** 包成合法 scenarios.md 外壳(标题 + 四段),把待测块放进 Happy Path。 */
 function wrap(happyPathBody: string): string {
-  return `# Scenarios — wjq-feature-x-20260101-100000
+  return `# Scenarios — wjq-x-20260101-100000
 ## Happy Path
 ${happyPathBody}
 ## Boundary

@@ -88,7 +88,7 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
 
 describe("supersedes 头(唯一合法的 frontmatter)", () => {
   test("严格三行头 + 合法需求号 → 无错", () => {
-    const doc = "---\nsupersedes: wjq-feature-login-rate-20260512-101533\n---\n" + BODY;
+    const doc = "---\nsupersedes: wjq-login-rate-20260512-101533\n---\n" + BODY;
     expect(validatePlanDoc(doc)).toEqual([]);
   });
   test("头里出现别的键(旧模板 type 头复活)→ 报错", () => {
@@ -100,22 +100,22 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
     expect(errors.some((e) => e.includes("not a plan id"))).toBe(true);
   });
   test("头不闭合 → 报错", () => {
-    const { errors } = checkSupersedesHeader("---\nsupersedes: wjq-feature-login-rate-20260512-101533\n" + BODY);
+    const { errors } = checkSupersedesHeader("---\nsupersedes: wjq-login-rate-20260512-101533\n" + BODY);
     expect(errors.some((e) => e.includes("unclosed"))).toBe(true);
   });
   test("无头文档原样透传(supersedes=null)", () => {
     expect(checkSupersedesHeader(BODY)).toEqual({ errors: [], body: BODY, supersedes: null });
   });
   test("合法头解析出 supersedes 值(供存在性检查消费)", () => {
-    const { supersedes } = checkSupersedesHeader("---\nsupersedes: wjq-feature-login-rate-20260512-101533\n---\n" + BODY);
-    expect(supersedes).toBe("wjq-feature-login-rate-20260512-101533");
+    const { supersedes } = checkSupersedesHeader("---\nsupersedes: wjq-login-rate-20260512-101533\n---\n" + BODY);
+    expect(supersedes).toBe("wjq-login-rate-20260512-101533");
   });
   test("正文裸 supersedes 行(无围栏头)→ 报错(防格式手滑被当散文静默放行)", () => {
-    const errs = validatePlanDoc("supersedes: wjq-feature-login-rate-20260512-101533\n" + BODY);
+    const errs = validatePlanDoc("supersedes: wjq-login-rate-20260512-101533\n" + BODY);
     expect(errs.some((e) => e.includes("bare"))).toBe(true);
   });
   test("围栏代码块里的 supersedes 示例不误杀", () => {
-    const withFence = BODY.replace("p\n", "p\n```\nsupersedes: wjq-feature-login-rate-20260512-101533\n```\n");
+    const withFence = BODY.replace("p\n", "p\n```\nsupersedes: wjq-login-rate-20260512-101533\n```\n");
     expect(validatePlanDoc(withFence)).toEqual([]);
   });
 });
@@ -140,11 +140,11 @@ describe("CLI:supersedes 目标存在性", () => {
   test("围栏头指向不存在的需求夹 → exit 1 + 点名错号;指向真实夹 → exit 0", async () => {
     const home = mkdtempSync(join(tmpdir(), "sf-dv-home-"));
     try {
-      const real = "wjq-feature-login-rate-20260612-101010";
+      const real = "wjq-login-rate-20260612-101010";
       mkdirSync(join(home, ".strictest-father", "projects", SLUG, real), { recursive: true });
       const draft = join(home, "draft.md");
 
-      wf(draft, `---\nsupersedes: wjq-feature-bogus-20990101-000000\n---\n${BODY}`, "utf8");
+      wf(draft, `---\nsupersedes: wjq-bogus-20990101-000000\n---\n${BODY}`, "utf8");
       const bad = await run(home, draft);
       expect(bad.code).toBe(1);
       expect(bad.out).toContain("supersedes target not found");

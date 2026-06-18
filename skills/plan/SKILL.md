@@ -382,8 +382,8 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 - Functionality exists, changing structure/approach or adding variant → **refactor**
 Note: "change existing behaviour" is refactor unless it's so different it becomes a feature.
 Uncertain → ask user, show code evidence.
-Type goes two places: it picks the Step 2 questions, and it becomes the TYPE
-slot of the plan folder name at Step 6.1.
+Type picks the Step 2 questions only. It is NOT persisted in the plan folder name.
+The work type is captured in the Problem Statement and Existing Architecture prose sections of plan.md.
 
 **Track** — from what Step 1 actually found:
 - Code must be written or changed → **code**
@@ -457,11 +457,12 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 
 ### Load the questions for the detected type (on demand)
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions <feature|refactor|fix>`
-(type from Step 1.5). It prints this type's two Step 2 questions (with 🟢/🔴
-criteria and BAD/GOOD demonstrations) AND the Step 3.1 fixed-dimension table —
-content is loaded only for the one type in play, never all three. Ask the two
-questions per the rules above; keep the dimension table for Step 3.1.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions`
+It prints the unified diagnostic question set (two soul questions with 🟢/🔴
+criteria and BAD/GOOD demonstrations) AND the four fixed-dimension entries —
+a single template applicable regardless of work type. Ask the two soul questions
+per the rules above; keep the dimension table for Step 3.1. Tailor your follow-up
+to the specific type of work based on your Step 1 code evidence findings.
 Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not the script's.
 
 ### Common Exit
@@ -484,8 +485,8 @@ conversationally — no further splitting step exists.
 ### 3.1 Fixed Dimensions
 
 Cover every dimension in the table that `plan.ts questions` printed at Step 2
-(F3/F4 for feature, F3/F4 for fix, R3/R4 for refactor — including the wedge
-follow-through where present). These are NOT questions to recite in order —
+(D1/D2/D3/D4 — wedge, evidence, blast radius, verification — including the wedge
+follow-through). These are NOT questions to recite in order —
 they are gaps to fill conversationally.
 
 ### 3.2 Dynamic Dimensions
@@ -585,7 +586,7 @@ _Outside voice (optional)_: dual-voice challenge — run a Claude subagent (Agen
 ## Plan Sections
 
 The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
-again. It carries NO frontmatter normally — type lives in the folder name.
+again. It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
 The ONLY exception: when this doc
 replaces an older plan, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare `supersedes:` line outside the fences):
@@ -621,7 +622,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → validate → freeze; fail ⇒ delete)
 
-- The plan folder + id come from `plan.ts init <slug> <TYPE>` (Step 6.1)
+- The plan folder + id come from `plan.ts init <slug> <branch>` (Step 6.1)
 - Write `plan.md` directly INSIDE the plan folder, then validate it
   (`plan.ts validate plan.md <slug>`). It is frozen once validation passes AND
   the user explicitly approves — from then on nothing rewrites it
@@ -630,9 +631,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> <feature|refactor|fix> <branch>`
-(TYPE from Step 1.5; BRANCH comes from the user — pick a short kebab name for the git branch.
-The script prints `{USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> <branch>`
+(BRANCH comes from the user — pick a short kebab name for the git branch.
+The script prints `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
 ### 6.2 Write plan.md → validate → freeze
 

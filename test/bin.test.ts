@@ -59,34 +59,29 @@ describe("plan init (需求号生成 + 建夹)", () => {
     return { code, out: out.trim() };
   }
 
-  test("生成需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 并创建需求夹", async () => {
-    const { code, out } = await runAn([SLUG, "refactor", "test-br", "w-jq", "20260620-143022"]);
+  test("生成计划号 {USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 并创建计划夹", async () => {
+    const { code, out } = await runAn([SLUG, "test-br", "w-jq", "20260620-143022"]);
     expect(code).toBe(0);
-    expect(out).toBe("w_jq-refactor-test-br-20260620-143022");
+    expect(out).toBe("w_jq-test-br-20260620-143022");
     expect(existsSync(join(home, ".strictest-father", "projects", SLUG, out))).toBe(true);
   });
   test("显式时间撞名 → 报错(非 -p:绝不静默合并进旧夹)", async () => {
-    expect((await runAn([SLUG, "refactor", "test-br", "w-jq", "20260620-143022"])).code).not.toBe(0);
+    expect((await runAn([SLUG, "test-br", "w-jq", "20260620-143022"])).code).not.toBe(0);
   });
-  test("非法 TYPE → 非零退出", async () => {
-    expect((await runAn([SLUG, "report", "test-br", "wjq", "20260620-143022"])).code).not.toBe(0);
-  });
+
   test("非法时间格式 → 非零退出(全局时间规约)", async () => {
-    expect((await runAn([SLUG, "fix", "test-br", "wjq", "20260605T120000"])).code).not.toBe(0);
+    expect((await runAn([SLUG, "test-br", "wjq", "20260605T120000"])).code).not.toBe(0);
   });
 });
 
 // ── 确定性评审命令 ───────────────────────────────────────────────────
 describe("plan questions (按需加载)", () => {
-  test("合法 type → 打印该 type 的两问 + 维度表", async () => {
-    const { code, out } = await run("plan.ts", ["questions", "refactor"]);
+  test("打印统一诊断模板(D1-D4 四维)", async () => {
+    const { code, out } = await run("plan.ts", ["questions"]);
     expect(code).toBe(0);
-    expect(out).toContain("Step 2 questions (refactor)");
-    expect(out).toContain("R3");
-    expect(out).not.toContain("F3"); // 只载当前 type,不混入别家维度
-  });
-  test("非法 type → exit 1", async () => {
-    expect((await run("plan.ts", ["questions", "bogus"])).code).toBe(1);
+    expect(out).toContain("Diagnostic Questions");
+    expect(out).toContain("D1");
+    expect(out).toContain("D4");
   });
 });
 

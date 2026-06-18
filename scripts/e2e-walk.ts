@@ -40,8 +40,8 @@ function cleanup(): void {
 
 function main(): void {
   // ── plan:需求号 + 建夹 + plan.md 冻结 ──
-  const an = run([bin("plan.ts"), "init", SLUG, "feature", "e2e-test", "e2e", "20260612-100000"]);
-  check("plan id minted + folder created", an.code === 0 && an.out === "e2e-feature-e2e-test-20260612-100000", an.err);
+  const an = run([bin("plan.ts"), "init", SLUG, "e2e-test", "e2e", "20260612-100000"]);
+  check("plan id minted + folder created", an.code === 0 && an.out === "e2e-e2e-test-20260612-100000", an.err);
   const REQ = an.out;
 
   const planContent = `# Plan: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
