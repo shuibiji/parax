@@ -13,7 +13,7 @@ import {
   planDir,
   getLatestPlanId,
   isPlanId,
-} from "../lib/plan-id.ts";
+} from "../lib/plan.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 计划号(plan id)的造/验/找/路径。一个计划 = 一个工作单元,从立项做到完成。
+ * @fileoverview 计划(plan)的纯工具:计划号的造/验/找 + 计划夹路径。
  * 计划号 {USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS} 一串通杀:计划夹名 / supersedes 指针。
  * 工作类型(feature/refactor/fix)不嵌入计划号——由 LLM 从代码证据推断,记在 plan.md 正文里。
  */
@@ -70,4 +70,3 @@ export function planDir(slug: string, planId: string): string {
   }
   return `${projectDir(slug)}/${planId}`;
 }
-

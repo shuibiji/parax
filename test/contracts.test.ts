@@ -3,9 +3,9 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildPlanId, getLatestPlanId } from "../lib/plan-id.ts";
+import { buildPlanId, getLatestPlanId } from "../lib/plan.ts";
 import { analyzeDiff } from "../bin/diff-scope.ts";
-import { isPlanId } from "../lib/plan-id.ts";
+import { isPlanId } from "../lib/plan.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
