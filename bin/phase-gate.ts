@@ -12,7 +12,7 @@
 import { existsSync, readdirSync } from "node:fs";
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
-import { requirementDir } from "../lib/requirement.ts";
+import { planDir } from "../lib/plan-id.ts";
 import { readText, expandTilde } from "../lib/fs.ts";
 import { getLatestReviews, parseReviewVerdict, type ReviewVerdict } from "../lib/review.ts";
 
@@ -41,7 +41,7 @@ function main(): void {
 
   let reqDir: string;
   try {
-    reqDir = requirementDir(slug, req);
+    reqDir = planDir(slug, req);
   } catch (e) {
     if (json) {
       process.stdout.write(JSON.stringify({ verdict: "ERROR", error: { code: "invalid-requirement" } }));

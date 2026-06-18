@@ -118,7 +118,7 @@ Skip silently if already present or declined.
 On resume or after compaction, restore work state from the filesystem — state is
 the requirement folder + git, never a separate registry:
 
-1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>`
+1. **Which requirement** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>`
    → the current requirement (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that requirement's folder + git:
@@ -289,7 +289,7 @@ not by a rename dance.
 ### Check for an in-flight requirement
 
 One requirement at a time: the "current" one is simply the latest folder. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>` → the latest requirement id
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>` → the latest requirement id
 (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).

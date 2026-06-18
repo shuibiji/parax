@@ -8,10 +8,10 @@
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
-  buildRequirementId,
-  requirementDir,
-  type RequirementType,
-} from "../lib/requirement.ts";
+  buildPlanId,
+  planDir,
+  type PlanType,
+} from "../lib/plan-id.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
@@ -116,7 +116,7 @@ version has no value, the value is not thought through; it does not mean it must
 function makeRequirementDir(slug: string, requirement: string): boolean {
   mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
   try {
-    mkdirSync(expandTilde(requirementDir(slug, requirement))); // 非 -p:已存在 → EEXIST
+    mkdirSync(expandTilde(planDir(slug, requirement))); // 非 -p:已存在 → EEXIST
     return true;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EEXIST") {
@@ -135,14 +135,14 @@ function bumpSeconds(datetime: string, n: number): string {
 
 /** 生成需求号并建夹。成功 → {id};失败 → {error}(参数非法 / 撞名不可解)。 */
 function createRequirement(
-  slug: string, type: RequirementType, branch: string, user: string, givenDt: string | undefined,
+  slug: string, type: PlanType, branch: string, user: string, givenDt: string | undefined,
 ): { id: string } | { error: string } {
   if (slug.trim().length === 0) {
     return { error: "slug must be non-empty" };
   }
   let requirement: string;
   try {
-    requirement = buildRequirementId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
+    requirement = buildPlanId({ user, type, branch, datetime: givenDt ?? getTimestamp() });
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -154,7 +154,7 @@ function createRequirement(
     return { error: `requirement dir already exists: ${requirement}` };
   }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildRequirementId({ user, type, branch, datetime: bumpSeconds(requirement.slice(-15), i) });
+    const retry = buildPlanId({ user, type, branch, datetime: bumpSeconds(requirement.slice(-15), i) });
     if (makeRequirementDir(slug, retry)) {
       return { id: retry };
     }
@@ -179,7 +179,7 @@ function dispatch(cmd: string): number {
     case "init": {
       const r = createRequirement(
         process.argv[3] ?? "",
-        (process.argv[4] ?? "") as RequirementType,
+        (process.argv[4] ?? "") as PlanType,
         process.argv[5] ?? "",
         process.argv[6] ?? process.env["USER"] ?? "",
         process.argv[7],
@@ -197,7 +197,7 @@ function dispatch(cmd: string): number {
       const doc = readFileOrExit(path, "plan validate"); // 读不了 → exit 2(不返回)
       const errors = validateDesignDoc(doc);
       const { supersedes } = checkOptionalHeader(doc);
-      if (slug && supersedes && !existsSync(expandTilde(requirementDir(slug, supersedes)))) {
+      if (slug && supersedes && !existsSync(expandTilde(planDir(slug, supersedes)))) {
         errors.push(`supersedes target not found: ${supersedes} (no such requirement folder under ${slug})`);
       }
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));

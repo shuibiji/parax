@@ -2,7 +2,7 @@
  * @fileoverview plan.md(冻结设计文档)的结构校验纯逻辑。
  * 冻结文档落盘即定格:十二段全必在(无内容写"无"),段名闭集,可选 supersedes 头格式严格。
  */
-import { isRequirementId } from "./requirement.ts";
+import { isPlanId } from "./plan-id.ts";
 import { stripFences, sectionBody } from "./markdown.ts";
 
 /** 冻结 design doc 的全部合法段名(由 plan 一次产出,无下游回填段)。 */
@@ -46,7 +46,7 @@ export function checkOptionalHeader(doc: string): { errors: string[]; body: stri
   if (!kv) {
     return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <requirement-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
   }
-  if (!isRequirementId(kv[1]!)) {
+  if (!isPlanId(kv[1]!)) {
     return { errors: [`supersedes value "${kv[1]}" is not a requirement id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
   }
   return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };

@@ -7,7 +7,7 @@ export function genLocateRequirement(): string {
   return `**Locate the requirement.** Requirements are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
 - Dispatched, or a requirement id was given → use it directly.
-- Otherwise → \`bun \${CLAUDE_PLUGIN_ROOT}/bin/requirement.ts latest <slug>\`
+- Otherwise → \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan-id.ts latest <slug>\`
   → prints the latest requirement id (empty = none yet).
   - Empty → STOP. "No requirement found — run /plan first."
   - Otherwise → use it. State "Working on: <req-id>".

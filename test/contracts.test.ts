@@ -3,55 +3,55 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildRequirementId, REQUIREMENT_TYPES, getLatestRequirementId } from "../lib/requirement.ts";
+import { buildPlanId, PLAN_TYPES, getLatestPlanId } from "../lib/plan-id.ts";
 import { analyzeDiff } from "../lib/diff-scope.ts";
 import {  } from "../lib/paths.ts";
-import { isRequirementId } from "../lib/requirement.ts";
+import { isPlanId } from "../lib/plan-id.ts";
 import { parseJsonlLines } from "../lib/jsonl.ts";
 import { parseReviewVerdict } from "../lib/review.ts";
 import { SECTION_SET } from "../lib/plan-doc.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 
-// ── buildRequirementId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
-describe("buildRequirementId", () => {
+// ── buildPlanId(需求号 {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS},一串通杀) ──
+describe("buildPlanId", () => {
   const base = { user: "wjq", type: "refactor" as const, branch: "async-export", datetime: "20260620-143022" };
 
   test("全槽在场 → {USER}-{TYPE}-{BRANCH}-{YYYYMMDD}-{HHMMSS}", () => {
-    expect(buildRequirementId(base)).toBe("wjq-refactor-async-export-20260620-143022");
+    expect(buildPlanId(base)).toBe("wjq-refactor-async-export-20260620-143022");
   });
   test("产出必过需求号闭集校验(构造器与校验器同住一个真相)", () => {
-    expect(isRequirementId(buildRequirementId(base))).toBe(true);
+    expect(isPlanId(buildPlanId(base))).toBe(true);
   });
   test("TYPE 闭集 feature|refactor|fix", () => {
-    expect([...REQUIREMENT_TYPES]).toEqual(["feature", "refactor", "fix"]);
-    expect(() => buildRequirementId({ ...base, type: "report" as never })).toThrow(RangeError);
+    expect([...PLAN_TYPES]).toEqual(["feature", "refactor", "fix"]);
+    expect(() => buildPlanId({ ...base, type: "report" as never })).toThrow(RangeError);
   });
   test("branch 必填(缺或格式非法→拒)", () => {
-    expect(() => buildRequirementId({ ...base, branch: "" })).toThrow(/branch/);
-    expect(() => buildRequirementId({ ...base, branch: "Bad Branch" })).toThrow(/branch/);
+    expect(() => buildPlanId({ ...base, branch: "" })).toThrow(/branch/);
+    expect(() => buildPlanId({ ...base, branch: "Bad Branch" })).toThrow(/branch/);
   });
   test("datetime 强制 YYYYMMDD-HHMMSS(全局时间规约)", () => {
-    expect(() => buildRequirementId({ ...base, datetime: "20260605T001500" })).toThrow(/datetime/);
-    expect(() => buildRequirementId({ ...base, datetime: "20260620" })).toThrow(/datetime/);
+    expect(() => buildPlanId({ ...base, datetime: "20260605T001500" })).toThrow(/datetime/);
+    expect(() => buildPlanId({ ...base, datetime: "20260620" })).toThrow(/datetime/);
   });
   test("USER 槽消毒:内部 -/空白/斜杠 → _;空/全非法 → anon;全小写", () => {
-    expect(buildRequirementId({ ...base, user: "w-jq" })).toBe("w_jq-refactor-async-export-20260620-143022");
-    expect(buildRequirementId({ ...base, user: "a b/c" })).toBe("a_b_c-refactor-async-export-20260620-143022");
-    expect(buildRequirementId({ ...base, user: "" })).toBe("anon-refactor-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "w-jq" })).toBe("w_jq-refactor-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "a b/c" })).toBe("a_b_c-refactor-async-export-20260620-143022");
+    expect(buildPlanId({ ...base, user: "" })).toBe("anon-refactor-async-export-20260620-143022");
   });
 });
 
-// ── getLatestRequirementId(取 datetime 最新的需求夹,无状态定位)──────
-describe("getLatestRequirementId", () => {
+// ── getLatestPlanId(取 datetime 最新的需求夹,无状态定位)──────
+describe("getLatestPlanId", () => {
   test("空 → null", () => {
-    expect(getLatestRequirementId([])).toBeNull();
+    expect(getLatestPlanId([])).toBeNull();
   });
   test("剔除非法夹名,只认合法需求号", () => {
-    expect(getLatestRequirementId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
+    expect(getLatestPlanId(["learnings.jsonl", "random", "wjq-feature-a-20260101-100000"]))
       .toBe("wjq-feature-a-20260101-100000");
   });
   test("多个 → 取末段 datetime 最新(跨不同 branch 也按时间,不按名字序)", () => {
-    const got = getLatestRequirementId([
+    const got = getLatestPlanId([
       "wjq-feature-zzz-20260101-100000",
       "wjq-fix-aaa-20260103-090000",
       "wjq-refactor-mmm-20260102-235959",
