@@ -1,8 +1,8 @@
 /**
- * @fileoverview plan skill 的入口:搞 plan.md + 需求夹的全部操作(多命令分发)。
+ * @fileoverview plan skill 的入口:搞 plan.md + 计划夹的全部操作(多命令分发)。
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|refactor|fix>                  → 打印该 type 的拷问 + 维度表。非法 type → exit 1
- *   init <slug> <type> <branch> [user] [datetime]     → 建需求夹 + 发号,stdout=需求号。非法/撞名 → exit 1
+ *   init <slug> <type> <branch> [user] [datetime]     → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
@@ -111,9 +111,9 @@ version has no value, the value is not thought through; it does not mean it must
 };
 
 
-// init:建需求夹 + 发号
-/** 非递归建夹:父目录可 recursive 先备好,需求夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
-function makeRequirementDir(slug: string, requirement: string): boolean {
+// init:建计划夹 + 发号
+/** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
+function makePlanDir(slug: string, requirement: string): boolean {
   mkdirSync(expandTilde(projectDir(slug)), { recursive: true });
   try {
     mkdirSync(expandTilde(planDir(slug, requirement))); // 非 -p:已存在 → EEXIST
@@ -133,8 +133,8 @@ function bumpSeconds(datetime: string, n: number): string {
   return getTimestamp(d);
 }
 
-/** 生成需求号并建夹。成功 → {id};失败 → {error}(参数非法 / 撞名不可解)。 */
-function createRequirement(
+/** 生成计划号并建夹。成功 → {id};失败 → {error}(参数非法 / 撞名不可解)。 */
+function createPlan(
   slug: string, type: PlanType, branch: string, user: string, givenDt: string | undefined,
 ): { id: string } | { error: string } {
   if (slug.trim().length === 0) {
@@ -146,7 +146,7 @@ function createRequirement(
   } catch (e) {
     return { error: (e as Error).message };
   }
-  if (makeRequirementDir(slug, requirement)) {
+  if (makePlanDir(slug, requirement)) {
     return { id: requirement };
   }
   // 撞名:显式时间 = 调用方指定的身份,不替它换号;缺省时间 = 秒级递增重试(最多 3 次)
@@ -155,7 +155,7 @@ function createRequirement(
   }
   for (let i = 1; i <= 3; i++) {
     const retry = buildPlanId({ user, type, branch, datetime: bumpSeconds(requirement.slice(-15), i) });
-    if (makeRequirementDir(slug, retry)) {
+    if (makePlanDir(slug, retry)) {
       return { id: retry };
     }
   }
@@ -177,7 +177,7 @@ function dispatch(cmd: string): number {
       return 0;
     }
     case "init": {
-      const r = createRequirement(
+      const r = createPlan(
         process.argv[3] ?? "",
         (process.argv[4] ?? "") as PlanType,
         process.argv[5] ?? "",

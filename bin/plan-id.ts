@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 定位"当前需求":扫项目夹,取 datetime 最新的需求夹。
- * 无状态——需求走到哪一步由各 skill 看产物(plan.md/scenarios.md/review-*.md)+ git 自判,
- * 这里只回答"哪个是最新的需求"。需求堆积已废弃:永远只认最新那个。
- * 用法: bun plan-id.ts latest <slug>   → stdout=最新需求号(无 → 空串)
+ * @fileoverview 定位"当前计划":扫项目夹,取 datetime 最新的计划夹。
+ * 无状态——计划走到哪一步由各 skill 看产物(plan.md/scenarios.md/review-*.md)+ git 自判,
+ * 这里只回答"哪个是最新的计划"。计划堆积已废弃:永远只认最新那个。
+ * 用法: bun plan-id.ts latest <slug>   → stdout=最新计划号(无 → 空串)
  */
 import { readdirSync } from "node:fs";
 import { projectDir } from "../lib/paths.ts";

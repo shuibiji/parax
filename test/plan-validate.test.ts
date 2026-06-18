@@ -96,9 +96,9 @@ describe("supersedes 头(唯一合法的 frontmatter)", () => {
     const { errors } = checkOptionalHeader("---\ntype: refactor\n---\n" + BODY);
     expect(errors.some((e) => e.includes("supersedes"))).toBe(true);
   });
-  test("supersedes 值不是需求号 → 报错", () => {
+  test("supersedes 值不是计划号 → 报错", () => {
     const { errors } = checkOptionalHeader("---\nsupersedes: old-doc.md\n---\n" + BODY);
-    expect(errors.some((e) => e.includes("not a requirement id"))).toBe(true);
+    expect(errors.some((e) => e.includes("not a plan id"))).toBe(true);
   });
   test("头不闭合 → 报错", () => {
     const { errors } = checkOptionalHeader("---\nsupersedes: wjq-feature-login-rate-20260512-101533\n" + BODY);

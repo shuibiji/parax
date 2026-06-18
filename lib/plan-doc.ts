@@ -31,7 +31,7 @@ export function hasSection(text: string, header: string): boolean {
 }
 
 /**
- * 校验可选的 supersedes 头。形状必须严格三行:`---` / `supersedes: <需求号>` / `---`,别的键一律拒。
+ * 校验可选的 supersedes 头。形状必须严格三行:`---` / `supersedes: <计划号>` / `---`,别的键一律拒。
  * @returns 错误列表 + 剥头之后的正文(供段名检查)+ 解析出的 supersedes 值
  */
 export function checkOptionalHeader(doc: string): { errors: string[]; body: string; supersedes: string | null } {
@@ -47,7 +47,7 @@ export function checkOptionalHeader(doc: string): { errors: string[]; body: stri
     return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <requirement-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
   }
   if (!isPlanId(kv[1]!)) {
-    return { errors: [`supersedes value "${kv[1]}" is not a requirement id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
+    return { errors: [`supersedes value "${kv[1]}" is not a plan id (USER-TYPE-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
   }
   return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };
 }
