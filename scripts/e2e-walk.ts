@@ -51,16 +51,15 @@ function main(): void {
   const dv = run([bin("plan.ts"), "validate", join(planDirPath(PID), "plan.md")]);
   check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
 
-  // scenarios 门禁: 读最新评审,重评审只新增不覆盖
-  const ap = (dt: string): string => join(planDirPath(PID), `autoplan-${dt}.md`);
-  check("scenarios gate shut without any review", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
-  writeFileSync(ap("20260612-100100"), "# A\n\nVerdict: FAIL\n");
-  check("scenarios gate shut on latest Verdict: FAIL", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
-  // 重评审:新增更晚的一份 PASS,门禁应取最新那份放行(旧的 FAIL 不动)
-  writeFileSync(ap("20260612-100200"), "# A\n\nVerdict: PASS\n");
-  check("re-review (later PASS) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
-  writeFileSync(ap("20260612-100300"), "# A\n\nVerdict: PASS_WITH_CONCERNS\n");
-  check("scenarios gate open on latest Verdict: PASS_WITH_CONCERNS", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
+  // scenarios 门禁: 读 decisions.jsonl,重评审只新增不覆盖
+  const decDir = planDirPath(PID);
+  check("scenarios gate shut without any review（无 decisions.jsonl）", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
+  // 记一条 FAIL 判决 → 门禁不开
+  run([bin("decisions.ts"), "log", decDir, "autoplan", "issues_found"]);
+  check("scenarios gate shut on autoplan=issues_found", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
+  // 再记一条更晚的 clean 判决 → 门禁应取最新放行
+  run([bin("decisions.ts"), "log", decDir, "autoplan", "clean"]);
+  check("re-review (later clean) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
 
   // scenarios: 新格式校验(4 段)
   const scenariosBody = `# Scenarios — ${PID}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
