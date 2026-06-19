@@ -231,6 +231,41 @@ cannot name its evidence.
 
 3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 
+4. **Codebase structure** (code path only; non-code → skip). Before writing code, you MUST
+   probe the existing structure — especially on change/refactor work where caller/callee
+   relationships determine safe change boundaries.
+
+   ## Codegraph Probe Rules
+
+Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
+
+### Availability
+
+Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
+- Available → use all codegraph structured data
+- Unavailable → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
+
+### Degrade path
+
+| Priority | Tool | Degrade |
+|----------|------|---------|
+| Module structure | codegraph files | Glob top-level dirs + build files |
+| Related code | codegraph explore | Grep keywords + Read key files |
+| Caller relationships | codegraph callers | grep class/method name across project |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
+
+### Marking
+
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
+
+   - Available → use codegraph callers/callees/impact/explore for files the plan touches.
+   - Unavailable → degrade to Glob + Read + grep. Findings from degraded sources → mark 🟡.
+   - Degradation does NOT block — it just means less precision in code exploration.
+
 ---
 
 ## Step 3 — Branch, detect progress, build
@@ -268,8 +303,7 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - **Non-code path** (document) — do NOT invoke /tdd; write the deliverable and note, per
   section, which design requirement it satisfies (LLM-judged, not script-verified).
 - Both code paths: honour the eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the plan's Wedge + Constraints. Use /codegraph for existing structure on
-  change/refactor work (degrade to Read/grep when unavailable).
+  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 2.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP, tell the user, route back to /plan via supersede.
   plan.md stays frozen.

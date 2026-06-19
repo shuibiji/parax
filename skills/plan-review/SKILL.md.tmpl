@@ -49,9 +49,11 @@ the authority; autoplan reads it to build the summary table.
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 
-5. **Probe the codebase** (only if `type` is software/mixed; document → skip).
-   Use codegraph to check whether the proposed work already exists or is
-   half-built — a key input to the Scope dimension. Unavailable → degrade to grep.
+5. **Probe the codebase** (only if `type` is software/mixed; document → skip). You MUST
+   call /codegraph before auditing the plan — without it you cannot judge whether the
+   proposed work already exists, is half-built, or conflicts with existing code. These
+   are key inputs to Direction and Scope dimensions. Unavailable → degrade to Glob +
+   Read + grep; mark findings from degraded sources as 🟡. Degradation does NOT block.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
