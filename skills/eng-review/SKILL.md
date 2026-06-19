@@ -135,7 +135,7 @@ the plan folder + git, never a separate registry:
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
@@ -549,7 +549,7 @@ overwrite — consumers read the latest.
 
 ### Verdict file format
 
-The `Verdict:` line MUST be top-anchored. `NO UNRESOLVED DECISIONS` MUST be the
+The `VERDICT:` line MUST be top-anchored. `NO UNRESOLVED DECISIONS` MUST be the
 final non-whitespace line.
 
 ```markdown
@@ -561,7 +561,7 @@ final non-whitespace line.
 | Eng Review | PASS | N |
 | Eng Review | FAIL | N |
 
-Verdict: PASS | FAIL
+VERDICT: PASS | FAIL
 
 ### Findings
 | 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
@@ -653,17 +653,21 @@ The JSON record:
     - `fingerprint` = stable `path:line:category`
     - `action` = skipped | fixed | auto-fixed
     - `file` = repo-relative file path
+  - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
+    - `critical` (number), `informational` (number), `quality_score` (number)
+    - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
-md's human "Verdict:" line is prose for readers; this jsonl `status` is the machine truth.
+md's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → note it and continue:
 the .md preserves the findings for humans, and a missing log entry makes phase-gate report

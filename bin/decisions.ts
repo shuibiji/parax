@@ -2,7 +2,7 @@
  * @fileoverview 判决文件(decisions.jsonl)管理入口:报状态 + 记日志 + 取新文件名(多命令分发)。
  * 用法: bun decisions.ts <cmd> ...
  *   status <plan-dir>  → 读 decisions.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
- *   log <plan-dir> <json> → 追加一条判决。json 必含 {type,status},可带 via/unresolved/critical_gaps/issues_found/commit/findings。非法 → exit 1
+ *   log <plan-dir> <json> → 追加一条判决。json 必含 {type,status},可带 via/unresolved/critical_gaps/issues_found/commit/findings/critical/informational/quality_score/specialists。非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
  * 机器侧只认 status(clean|issues_found|skipped);md 里的人话 Verdict 行与这里无映射关系,不解析。
  * log 的 type ∈ {plan-review,eng-review,review};autoplan 只产人读 summary md,批准后写子评审记录 via="autoplan"。
@@ -20,6 +20,14 @@ interface Finding {
   file: string;         // 发现所在文件(去重时比对"该文件是否动过")
 }
 
+/** 单个 expert 的 dispatch 小结:是否派遣、发现数、严重度拆账。review-army 写,review-dashboard 读。 */
+interface SpecialistSummary {
+  dispatched: boolean;        // 本轮是否执行
+  findings?: number;          // 总发现数(含 0 代表无发现)
+  critical?: number;          // CRITICAL 发现数
+  informational?: number;     // INFORMATIONAL 发现数
+}
+
 /** 判决条目:机器可读。type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
   type: string;            // plan-review | eng-review | review
@@ -27,10 +35,14 @@ interface Decision {
   ts: string;              // ISO 8601
   via?: string;            // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
   unresolved?: number;     // 未决发现数
-  critical_gaps?: number;  // 关键缺口数
+  critical_gaps?: number;  // 关键缺口数(计划评审用)
   issues_found?: number;   // 发现总数
   commit?: string;         // 评审时的 HEAD 短哈希(陈旧检测用)
   findings?: Finding[];    // per-finding 处置记录(cross-review-dedup 读它)
+  critical?: number;       // 代码评审:未决 CRITICAL 发现数
+  informational?: number;  // 代码评审:未决 INFORMATIONAL 发现数
+  quality_score?: number;  // 代码评审:PR 质量评分
+  specialists?: Record<string, SpecialistSummary>;  // 代码评审:各 expert 统计
 }
 
 const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
@@ -52,6 +64,32 @@ export function normalizeFindings(raw: unknown): Finding[] {
     }
   }
   return out;
+}
+
+/** 纯函数:把原始 specialists object 收成合法 Record<string, SpecialistSummary>。非对象/坏条目丢弃。 */
+export function normalizeSpecialists(raw: unknown): Record<string, SpecialistSummary> | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, SpecialistSummary> = {};
+  let hasValid = false;
+  for (const [key, val] of Object.entries(src)) {
+    if (val === null || typeof val !== "object" || Array.isArray(val)) {
+      continue;
+    }
+    const s = val as Record<string, unknown>;
+    if (typeof s.dispatched !== "boolean") {
+      continue;
+    }
+    const entry: SpecialistSummary = { dispatched: s.dispatched };
+    if (typeof s.findings === "number") { entry.findings = s.findings; }
+    if (typeof s.critical === "number") { entry.critical = s.critical; }
+    if (typeof s.informational === "number") { entry.informational = s.informational; }
+    out[key] = entry;
+    hasValid = true;
+  }
+  return hasValid ? out : undefined;
 }
 
 /** 判决状态汇总 */
@@ -87,8 +125,13 @@ function toDecision(raw: unknown): Decision | null {
   if (typeof d.unresolved === "number") { entry.unresolved = d.unresolved; }
   if (typeof d.critical_gaps === "number") { entry.critical_gaps = d.critical_gaps; }
   if (typeof d.issues_found === "number") { entry.issues_found = d.issues_found; }
+  if (typeof d.critical === "number") { entry.critical = d.critical; }
+  if (typeof d.informational === "number") { entry.informational = d.informational; }
+  if (typeof d.quality_score === "number") { entry.quality_score = d.quality_score; }
   const findings = normalizeFindings(d.findings);
   if (findings.length > 0) { entry.findings = findings; }
+  const specialists = normalizeSpecialists(d.specialists);
+  if (specialists) { entry.specialists = specialists; }
   return entry;
 }
 

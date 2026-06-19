@@ -231,7 +231,7 @@ Write it under that name in the plan folder (Write — plan.md is never touched)
 |--------|--------|----------|
 | Review | APPROVE | N |
 
-Verdict: APPROVE
+VERDICT: APPROVE
 
 ### Findings
 | dimension | file:line | severity | confidence | note |
@@ -248,10 +248,13 @@ After the file is written, log the machine completion record. The md file is the
 done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"specialists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
+- `critical` / `informational` are the remaining unresolved breakdown per severity.
+- `quality_score` is the PR quality score (1-10), derived from review output.
+- `specialists` records per-specialist dispatch + count stats (review-army rounds only; omit if none ran).
 - Include `findings` only when there are per-finding actions to preserve.
 - If this log command fails after one retry, report it: the md still closes the human review,
   but the machine ledger is incomplete.

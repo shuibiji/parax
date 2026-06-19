@@ -134,7 +134,7 @@ the plan folder + git, never a separate registry:
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `Verdict: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a `review-<dt>.md` file → reviewed and closed (done).
@@ -364,14 +364,14 @@ The dispatched subagents wrote their verdict files (`plan-review-*.md`, `eng-rev
 the most recent of each) but did NOT log to decisions.jsonl — that is your job in Step 5.1.
 So read the FILES here; `decisions.ts status` is still empty for these reviews.
 
-For each verdict file, read its top `Verdict:` line and its Findings section to:
+For each verdict file, read its top `VERDICT:` line and its Findings section to:
 - Extract Premise Gate counts (plan-review only)
 - Collect NOT in scope / What already exists (eng-review only)
 - Count findings (issues_found, critical_gaps) — you need these for the jsonl records in Step 5.1
 - Extract per-finding action records when the sub-review report marks a finding skipped/fixed/auto-fixed; each needs `fingerprint`, `action`, and `file` for decisions.jsonl
 - Identify any disagreements between voices
 
-If a verdict file is missing, or its `Verdict:` line is missing/garbled, that reviewer's
+If a verdict file is missing, or its `VERDICT:` line is missing/garbled, that reviewer's
 output is unusable: mark its Report row "malformed — reviewer error" and do NOT let the
 summary claim clean while any review that ran is unparseable.
 
@@ -413,7 +413,7 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name autoplan`
 Write the summary under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
 the gate reads the latest.
-The `Verdict:` line MUST be top-anchored — it is the human-readable synthesis. autoplan
+The `VERDICT:` line MUST be top-anchored — it is the human-readable synthesis. autoplan
 writes NO machine record under its own type. The dispatched plan-review / eng-review
 subagents write verdict files ONLY while autoplan is still deciding; after the user approves,
 autoplan logs their machine records with `via:"autoplan"` in Step 5.1. That is what
@@ -428,7 +428,7 @@ phase-gate reads.
 | {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
 | {Review} | {PASS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
 
-Verdict: PASS | PASS_WITH_CONCERNS | FAIL
+VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -440,7 +440,7 @@ NO UNRESOLVED DECISIONS
 ```
 
 The Review Report table has one row per review that ran. The Detail column
-points to the verdict file that holds the full findings. `Verdict:` is
+points to the verdict file that holds the full findings. `VERDICT:` is
 top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
 
 ## Step 4 — Pre-gate checklist (confirm before asking the user)
