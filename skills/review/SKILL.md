@@ -414,9 +414,10 @@ Review checklist — <plan-id>
 Each file's top says applies-to; each item carries its authority (CWE / OWASP / Fowler /
 ISTQB / Google). Do not recite items the diff doesn't touch.
 
-### 2.4 AUTO-FIX vs ASK classification
+### 2.4 Fix-First Review
 
-For every finding, classify as:
+**Every finding gets action — not just critical ones.** For each finding, classify using
+the Fix-First heuristic:
 
 | Classification | Criteria | Action |
 |---------------|----------|--------|

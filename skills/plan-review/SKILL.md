@@ -647,7 +647,7 @@ Same prompt, same review scope. Subagent fails → "Claude subagent unavailable.
 Bash timeout 300000 (5 min). Present output verbatim under `CODEX SAYS:`.
 Codex unavailable → degrade to Claude subagent with fresh context.
 
-**Both voices must complete before consensus.** After both return, build the consensus table:
+**Both must complete before building the consensus table.**
 
 ```
 DUAL VOICES — CONSENSUS TABLE:
