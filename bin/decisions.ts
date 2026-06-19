@@ -43,6 +43,10 @@ interface Decision {
   informational?: number;  // 代码评审:未决 INFORMATIONAL 发现数
   quality_score?: number;  // 代码评审:PR 质量评分
   specialists?: Record<string, SpecialistSummary>;  // 代码评审:各 expert 统计
+  source?: string;               // autoplan-voices:双声源(codex+subagent|codex-only|subagent-only|unavailable)
+  phase?: string;                // autoplan-voices:所属 review phase
+  consensus_confirmed?: number;  // autoplan-voices:双声一致的维度数
+  consensus_disagree?: number;   // autoplan-voices:双声分歧的维度数
 }
 
 const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
@@ -99,9 +103,9 @@ interface DecisionState {
   primarySource: string | null;
 }
 
-const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review"]);
+const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices"]);
 const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
-const VALID_STATUSES = new Set(["clean", "issues_found", "skipped"]);
+const VALID_STATUSES = new Set(["clean", "issues_found", "skipped", "autoplan-voices"]);
 // 与 phase-gate.ts 对齐:门禁只认 plan-review;autoplan 只负责批准后代写子评审记录。
 const TYPE_PRIORITY = ["plan-review"];
 
@@ -132,6 +136,10 @@ function toDecision(raw: unknown): Decision | null {
   if (findings.length > 0) { entry.findings = findings; }
   const specialists = normalizeSpecialists(d.specialists);
   if (specialists) { entry.specialists = specialists; }
+  if (typeof d.source === "string") { entry.source = d.source; }
+  if (typeof d.phase === "string") { entry.phase = d.phase; }
+  if (typeof d.consensus_confirmed === "number") { entry.consensus_confirmed = d.consensus_confirmed; }
+  if (typeof d.consensus_disagree === "number") { entry.consensus_disagree = d.consensus_disagree; }
   return entry;
 }
 

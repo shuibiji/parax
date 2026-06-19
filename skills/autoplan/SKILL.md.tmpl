@@ -140,12 +140,32 @@ Count the plan doc's premises confirmed during plan-review:
 - 0 confirmed → Verdict is forced to FAIL. This is not a judgment call —
   a design with zero confirmed premises cannot proceed.
 
-### 3.3 Cross-Model (dual-voice check)
+### 3.3 Cross-Model (equal dual-voice check)
 
-If both Claude and Codex voices ran, compare their findings:
-- Same conclusion → CONFIRMED
-- Different conclusion → DISAGREE. Present to user via AskUserQuestion.
-- One voice only → mark as single-voice finding.
+Both voices have EQUAL weight — this is not a "second opinion". Run the cross-model check:
+
+Build a consensus table per phase:
+
+\`\`\`
+DUAL VOICES — CONSENSUS TABLE:
+═══════════════════════════════════════════════════════════════
+  Dimension                    Claude  Codex  Consensus
+  ──────────────────────────── ─────── ─────── ─────────
+  1. Premises valid?           ✓       ✓      CONFIRMED
+  2. Scope correct?            ✓       ✗      DISAGREE
+  ...
+═══════════════════════════════════════════════════════════════
+\`\`\`
+
+**Degradation matrix.** Only one voice ran → tag its source:
+- Both ran → \`source: "codex+subagent"\`
+- Codex only → \`source: "codex-only"\`
+- Subagent only → \`source: "subagent-only"\`
+- Neither → \`source: "unavailable"\`
+
+For each DISAGREE, present both views in the Cross-Model section via AskUserQuestion.
+DISAGREE items that both models consider a scope risk become a USER CHALLENGE — the user
+must explicitly decide.
 
 ### 3.4 Pre-gate checklist
 
@@ -246,6 +266,21 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"eng-review",
 (eng-review line only if it ran.) autoplan writes NO record under its own name — phase-gate
 reads these sub-review entries. On **C / D**, log nothing (gate stays closed — the design goes
 back to /plan).
+
+### 5.2 Persist the dual-voice audit log (A or B only, after 5.1)
+
+After logging the sub-review decisions, log one audit entry per phase that ran dual voices.
+This is forensic data for cross-model consensus analysis — no consumer gates on it.
+
+\`\`\`
+bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"eng-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+\`\`\`
+
+\`source\` = which voice(s) actually ran per the degradation matrix.
+\`consensus_confirmed\` / \`consensus_disagree\` = counts from the consensus table.
+These entries are audit-trail-only — they do NOT appear in the dashboard and are
+not checked by any consumer.
 
 ---
 

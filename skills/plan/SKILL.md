@@ -577,58 +577,47 @@ B5. User picks one (direction choice — implementation alternatives live in the
 
 5.2 (Optional) outside voice — second opinion before finalizing:
 
-## Outside Voice — Independent Plan Challenge
+## Outside Voice — Independent Second Review
 
-After the review sections are complete, run an independent second opinion from a different
-AI system. This is a standard step, not an opt-in — two models agreeing on a plan is a
-stronger signal than one model's thorough review.
+After the review sections are complete, run a second independent review from a different
+AI system. This is NOT a "second opinion" — both voices have equal weight. Two independent
+models agreeing is a stronger signal than one.
 
 **Preflight:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available;
-exit != 0 = fall back to a Claude subagent (the probe already classified why). Never block.
+exit != 0 = fall back to a Claude subagent. Never block on unavailability.
 
-**Construct the challenge prompt.** Read the plan being reviewed. Then build:
+**First voice (Claude subagent):** Agent tool, foreground — do NOT use run_in_background.
+Same prompt, same review scope. Subagent fails → "Claude subagent unavailable. Continuing."
 
-"You are a brutally honest technical reviewer examining a development plan that has already
-been through a structured review. Your job is NOT to repeat that review — find what it
-missed: logical gaps and unstated assumptions that survived scrutiny, overcomplexity (is
-there a fundamentally simpler approach?), feasibility risks taken for granted, missing
-dependencies or sequencing issues, and strategic miscalibration (is this the right thing to
-build at all?). Be direct. Be terse. No compliments — just the problems.
-
-THE PLAN:
-<plan content, truncated to 30KB with a note if longer>"
-
-**If Codex available**, pipe the prompt:
+**Second voice (Codex, if available):**
 `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-Set the Bash `timeout` to 300000 (5 min). Present the output verbatim under a
-`CODEX SAYS (plan review — outside voice):` header. All errors are non-blocking — auth
-failure / timeout / empty response → note it and fall back to the Claude subagent below.
+Bash timeout 300000 (5 min). Present output verbatim under `CODEX SAYS:`.
+Codex unavailable → degrade to Claude subagent with fresh context.
 
-**If Codex unavailable (or it errored)**, dispatch a fresh-context Claude subagent (Agent
-tool, 5-min cap) with the same prompt. Present under `OUTSIDE VOICE (Claude subagent):`.
-Subagent fails → "Outside voice unavailable. Continuing."
-
-**Cross-model tension.** Note every point where the outside voice disagrees with the review
-findings:
+**Both voices must complete before consensus.** After both return, build the consensus table:
 
 ```
-CROSS-MODEL TENSION:
-  [Topic]: Review said X. Outside voice says Y. [Both views, neutrally. State what context
-  you might be missing that would change the answer.]
+DUAL VOICES — CONSENSUS TABLE:
+═══════════════════════════════════════════════════════════════
+  Dimension                    Claude  Codex  Consensus
+  ──────────────────────────── ─────── ─────── ─────────
+  1. <dimension>               <tick>  <tick>  CONFIRMED / DISAGREE
+  ...
+═══════════════════════════════════════════════════════════════
 ```
 
-**User Sovereignty.** Do NOT auto-incorporate the outside voice's recommendations. For each
-substantive tension point, AskUserQuestion (RECOMMENDATION line + completeness scores):
-- A) Accept the outside voice (apply this change)
-- B) Keep the current approach (reject it)
-- C) Investigate further before deciding
+**Degradation matrix.** Only one voice ran → tag it:
+- Both ran → `source: "codex+subagent"`
+- Codex only → `source: "codex-only"`
+- Subagent only → `source: "subagent-only"`
+- Neither → `source: "unavailable"`
 
-Wait for the user. Cross-model agreement is a strong signal, not permission to act — you may
-say which argument is more compelling, but MUST NOT apply it without explicit approval. If
-the user picks B, the current approach stands — do not re-argue.
+**User Sovereignty.** For each DISAGREE, AskUserQuestion (RECOMMENDATION + completeness scores):
+- A) Accept the outside voice
+- B) Keep the current approach
+- C) Investigate further
 
-If no tension points exist: "No cross-model tension — both reviewers agree." The outside
-voice's findings carry into this review's verdict like any other finding.
+Cross-model agreement is a strong signal, not permission to auto-apply.
 
 ---
 

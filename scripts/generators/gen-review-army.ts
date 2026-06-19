@@ -62,17 +62,28 @@ If a specialist fails or times out, log it and continue — specialists are addi
 Present merged findings (CRITICAL first, then INFORMATIONAL, confidence descending). They flow
 into the same AUTO-FIX vs ASK classification and the Verdict Gate as every other finding.
 
-### Red Team (conditional)
+### Red Team dispatch (conditional)
 
-**Activate only if** diffLines > 200 OR any specialist produced a CRITICAL finding. Dispatch one
-more foreground subagent:
+**Activation:** Only if diffLines > 200 OR any specialist produced a CRITICAL finding.
+If activated, dispatch one more subagent via the Agent tool (foreground, NOT background).
 
-"You are a red team reviewer. The code was already reviewed by N specialists who found:
-{merged findings summary}. Find what they MISSED — cross-cutting concerns, integration-boundary
-issues, failure modes the per-checklist specialists don't cover. Run \`git diff <base>...HEAD\`.
-Output findings as JSON (same schema, \`specialist:"red-team"\`), or \`NO FINDINGS\`."
+The Red Team subagent receives:
+1. The red-team checklist from \`\${CLAUDE_PLUGIN_ROOT}/skills/review/references/red-team.md\` (if it exists; otherwise skip the checklist and run raw).
+2. The merged specialist findings from the merge step above (so it knows what was already caught).
+3. The git diff command.
 
-Merge any red-team findings before the verdict. Fails/empty → note and continue.
+Prompt: "You are a red team reviewer. The code has already been reviewed by N specialists
+who found the following issues: {merged findings summary}. Your job is to find what they
+MISSED. Read the checklist, run \`git diff <base>...HEAD\`, and look for gaps.
+Output findings as JSON objects (same schema as the specialists). Focus on cross-cutting
+concerns, integration boundary issues, and failure modes that specialist checklists
+don't cover."
+
+If the Red Team finds additional issues, merge them into the findings list before the
+verdict. Red Team findings are tagged with \`"specialist":"red-team"\`.
+
+If the Red Team returns NO FINDINGS, note: "Red Team review: no additional issues found."
+If the Red Team subagent fails or times out, skip silently and continue.
 
 ### Record hit rates
 
