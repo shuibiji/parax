@@ -5,7 +5,9 @@
  *   log <plan-dir> <json> → 追加一条判决。json 必含 {type,status},可带 via/unresolved/critical_gaps/issues_found/commit/findings。非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
  * 机器侧只认 status(clean|issues_found|skipped);md 里的人话 Verdict 行与这里无映射关系,不解析。
- * type ∈ {plan-review,eng-review,autoplan,review}。消费方:phase-gate(读判决决定门禁)、autoplan(合成)。
+ * log 的 type ∈ {plan-review,eng-review,review};autoplan 只产人读 summary md,批准后写子评审记录 via="autoplan"。
+ * name 的 type 额外允许 autoplan,用于生成 autoplan-<dt>.md。
+ * 消费方:phase-gate(读判决决定门禁)、autoplan(合成)。
  */
 import { existsSync } from "node:fs";
 import { appendJsonl, readJsonl } from "../lib/fs.ts";
@@ -20,7 +22,7 @@ interface Finding {
 
 /** 判决条目:机器可读。type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
-  type: string;            // plan-review | eng-review | autoplan | review
+  type: string;            // plan-review | eng-review | review
   status: string;          // clean | issues_found | skipped
   ts: string;              // ISO 8601
   via?: string;            // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
@@ -59,10 +61,11 @@ interface DecisionState {
   primarySource: string | null;
 }
 
-const VALID_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
+const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review"]);
+const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found", "skipped"]);
-// 与 phase-gate.ts 对齐:门禁只认 autoplan 和 plan-review
-const TYPE_PRIORITY = ["autoplan", "plan-review"];
+// 与 phase-gate.ts 对齐:门禁只认 plan-review;autoplan 只负责批准后代写子评审记录。
+const TYPE_PRIORITY = ["plan-review"];
 
 /** decisions.jsonl 文件路径 */
 function decisionsPath(planDirPath: string): string {
@@ -145,8 +148,8 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   if (planDirPath.startsWith(".") && !planDirPath.startsWith("./")) {
     throw new Error(`plan-dir "${planDirPath}" looks like a relative path — must be an absolute path`);
   }
-  if (typeof record.type !== "string" || !VALID_TYPES.has(record.type)) {
-    throw new Error(`illegal type "${String(record.type)}" (allowed: ${[...VALID_TYPES].join("|")})`);
+  if (typeof record.type !== "string" || !VALID_LOG_TYPES.has(record.type)) {
+    throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_LOG_TYPES].join("|")}; autoplan logs child reviews via=\"autoplan\")`);
   }
   if (typeof record.status !== "string" || !VALID_STATUSES.has(record.status)) {
     throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
@@ -196,8 +199,8 @@ function dispatch(cmd: string): number {
     }
     case "name": {
       const type = process.argv[3] ?? "";
-      if (!VALID_TYPES.has(type)) {
-        process.stderr.write(`decisions name: illegal type "${type}" (allowed: ${[...VALID_TYPES].join("|")})\n`);
+      if (!VALID_NAME_TYPES.has(type)) {
+        process.stderr.write(`decisions name: illegal type "${type}" (allowed: ${[...VALID_NAME_TYPES].join("|")})\n`);
         return 1;
       }
       process.stdout.write(`${type}-${getTimestamp()}.md`);

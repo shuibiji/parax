@@ -11,7 +11,8 @@ After writing the verdict file, log the machine record (this is what phase-gate 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'\`
 
 The JSON record:
-- \`type\` = plan-review | eng-review | autoplan | review
+- \`type\` = plan-review | eng-review | review
+  - \`autoplan\` is NOT a log type. /autoplan writes child review records with \`via:"autoplan"\`.
 - \`status\` = clean (no blocking findings) | issues_found (blocking findings remain) | skipped (not applicable)
 - Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
   - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
@@ -24,6 +25,7 @@ The JSON record:
 
 Examples:
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'\`
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
 
 Only \`skipped\` findings are used to suppress future repeats. \`fixed\` and \`auto-fixed\` are

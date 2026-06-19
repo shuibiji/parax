@@ -77,14 +77,13 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
 
 2. **Review findings**(script — no guessing). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>`.
-   It already picks each review type's LATEST file (`<type>-<dt>.md`) and prints JSON:
+   It reads the machine ledger and returns the latest record per review type:
    ```json
-   {"reviewed":true,"primarySource":"autoplan-20260101-120000.md","reviews":{"autoplan-20260101-120000.md":{"exists":true,"verdict":"PASS"},"plan-review-20260101-110000.md":{"exists":true,"verdict":"PASS"}}}
+   {"reviewed":true,"primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
    ```
-   - `reviewed=true` → read the `primarySource` file. Use its findings by type:
-     - an `autoplan-*` file → Concerns + Cross-Model + NOT in scope + What already exists
-     - a `plan-review-*` file → Findings + Premise Gate
-     - an `eng-review-*` file → Findings + NOT in scope + What already exists
+   - `primarySource="plan-review"` and status `clean` → read the latest `plan-review-*` file for Findings + Premise Gate.
+   - If an `eng-review` decision exists → read the latest `eng-review-*` file for technical findings + NOT in scope + What already exists.
+   - If `via:"autoplan"` is present → autoplan approved and wrote the child review record; you may also read the latest `autoplan-*` summary for Concerns + Cross-Model.
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
      If the user says proceed → use plan.md only.

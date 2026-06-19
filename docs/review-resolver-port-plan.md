@@ -203,10 +203,10 @@ cross-review-dedup · review-army。底座新增 `bin/specialist-stats.ts` + `sp
                        │
                   /autoplan  ── 读 decisions.jsonl 合成 ── 用户拍板
                        │            (codex 第二声: bun codex.ts run)
-                       │            decisions.ts log autoplan
+                       │            decisions.ts log 子评审(via=autoplan)
                        ▼
             ┌── phase-gate.ts scenarios ──┐   读 decisions.jsonl
-            │   autoplan|plan-review=clean │   → PASS 才放行
+            │   plan-review=clean          │   → PASS 才放行
             ▼
        /scenarios ── 4 组场景 + 双声对抗 + 完成闸(copy-tick+MUST)
                        │
