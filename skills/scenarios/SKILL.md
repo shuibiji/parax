@@ -393,10 +393,11 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
    Any standard edge case / failure mode the industry tests but these scenarios miss →
    add the missing scenario block.
 
-3. **Adversarial review** (dual-voice): get codex's read by invoking the **codex
-   skill** (Skill tool: skill=codex, mode=challenge) on the scenarios, and pair it
-   with your own Claude read. The codex skill probes/degrades internally — if codex
-   is unavailable it says so and you go single-voice. Do NOT call codex's bin directly.
+3. **Adversarial review** (dual-voice): probe with
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available). If available, pipe the
+   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run challenge` and pair
+   its read with your own Claude read. Codex unavailable (exit != 0) → single-voice, do not
+   block.
    Check, with both voices:
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
    - Does every scenario faithfully express a requirement from the plan doc?
@@ -414,6 +415,25 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 
 4. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).
+
+---
+
+## Step 5.5 — Completion Gate
+
+**Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
+unticked — an unticked box means scenarios.md is not yet the acceptance standard.
+
+```
+Scenarios completion — <plan-id>
+- [ ] All four behaviour groups present (Happy Path / Boundary / Failure / Invalid Input), each with scenarios or an explicit "none"
+- [ ] Every Then makes a verifiable claim (no "works" / "is correct")
+- [ ] Every Success Criterion in plan.md traces to at least one scenario
+- [ ] `scenarios.ts validate` exited 0
+- [ ] `scenarios.ts coverage` reported no gap
+- [ ] Adversarial review passed; Reviewed-by line appended
+```
+
+Any box unticked → go back and complete it. You MUST NOT proceed to exit until all are ticked.
 
 ---
 

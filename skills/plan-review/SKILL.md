@@ -476,20 +476,47 @@ Example:
 
 ### Persist decision
 
-After writing the verdict file, log the result for machine reading by phase-gate:
+After writing the verdict file, log the machine record (this is what phase-gate reads — the
+.md is for humans):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> <type> <status>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'`
 
-Where:
-- type = plan-review | eng-review | autoplan | review
-- status = clean (PASS/PASS_WITH_CONCERNS/APPROVE) | issues_found (FAIL/BLOCKED) | skipped (not applicable)
-PASS_WITH_CONCERNS maps to "clean" — the gate opens with concerns noted.
+The JSON record:
+- `type` = plan-review | eng-review | autoplan | review
+- `status` = clean (no blocking findings) | issues_found (blocking findings remain) | skipped (not applicable)
+- Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
+  - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
+  - `commit` (current HEAD short sha — `git rev-parse --short HEAD`, for staleness detection)
+  - `via` (who ran it — e.g. "autoplan" when dispatched; omit when run standalone)
+  - `findings` (array of per-finding action records for cross-review dedup):
+    - `fingerprint` = stable `path:line:category`
+    - `action` = skipped | fixed | auto-fixed
+    - `file` = repo-relative file path
 
-The log entry is what phase-gate reads — the .md file is for human reading only.
-MUST retry once if the log command fails. If it still fails after retry, note the
-failure but continue — the .md file on disk preserves the review findings for
-human readers, and a missing log entry will cause phase-gate to report "not reviewed"
-which is fail-safe (gate stays closed).
+Examples:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+
+Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
+logged for auditability but MUST be re-checkable in later reviews.
+
+Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
+md's human "Verdict:" line is prose for readers; this jsonl `status` is the machine truth.
+
+MUST retry once if the log command fails. Still failing after retry → note it and continue:
+the .md preserves the findings for humans, and a missing log entry makes phase-gate report
+"not reviewed" (fail-safe — the gate stays closed).
+
+**Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
+not a substitute for it. Finding issues and dumping them straight into the verdict file —
+without walking the user through them via AskUserQuestion — is the precise failure mode this
+clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
+goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
+that bypasses AskUserQuestion. If you catch yourself wanting to write the verdict with
+unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
+recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
+the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
+doing the work behind it.
 
 ## Step 3 — Verdict Gate
 
@@ -597,60 +624,58 @@ dimension name, the exact plan doc quote, severity, confidence, and resolution.
 
 ---
 
-## Step 5 — Cross-model Synthesis (Outside Voice)
+## Outside Voice — Independent Plan Challenge
 
-After the review above is complete, run an independent second opinion from a
-different AI system. Two models agreeing on a plan is stronger signal than one
-model's thorough review.
+After the review sections are complete, run an independent second opinion from a different
+AI system. This is a standard step, not an opt-in — two models agreeing on a plan is a
+stronger signal than one model's thorough review.
 
-**Preflight:** Check if an alternative model is available:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts ready`
-- ready → run the outside voice.
-- not_installed / not_authed → skip with note "single voice."
-- disabled → skip silently.
+**Preflight:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available;
+exit != 0 = fall back to a Claude subagent (the probe already classified why). Never block.
 
-**Construct the plan review prompt.** Read the plan file being reviewed.
-Construct this prompt:
+**Construct the challenge prompt.** Read the plan being reviewed. Then build:
 
-"You are a brutally honest technical reviewer examining a development plan that
-has already been through a seven-dimension audit. Your job is NOT to repeat that
-review. Instead, find what it missed. Look for: logical gaps and unstated
-assumptions that survived the review scrutiny, overcomplexity (is there a
-fundamentally simpler approach the review was too deep in the weeds to see?),
-feasibility risks the review took for granted, missing dependencies or
-sequencing issues, and strategic miscalibration (is this the right thing to
-build at all?). Be direct. Be terse. No compliments. Just the problems.
+"You are a brutally honest technical reviewer examining a development plan that has already
+been through a structured review. Your job is NOT to repeat that review — find what it
+missed: logical gaps and unstated assumptions that survived scrutiny, overcomplexity (is
+there a fundamentally simpler approach?), feasibility risks taken for granted, missing
+dependencies or sequencing issues, and strategic miscalibration (is this the right thing to
+build at all?). Be direct. Be terse. No compliments — just the problems.
 
 THE PLAN:
-<plan content>"
+<plan content, truncated to 30KB with a note if longer>"
 
-**If available — dispatch:**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review --prompt "<prompt>"`
-Timeout: 5 minutes. Present output verbatim under an Outside Voice header.
+**If Codex available**, pipe the prompt:
+`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+Set the Bash `timeout` to 300000 (5 min). Present the output verbatim under a
+`CODEX SAYS (plan review — outside voice):` header. All errors are non-blocking — auth
+failure / timeout / empty response → note it and fall back to the Claude subagent below.
 
-**If unavailable:** Dispatch a subagent via the Agent tool with the same prompt.
-The subagent has fresh context — genuine independence. Present findings under
-"Outside Voice (subagent):" header. If the subagent fails: "Outside voice
-unavailable. Continuing."
+**If Codex unavailable (or it errored)**, dispatch a fresh-context Claude subagent (Agent
+tool, 5-min cap) with the same prompt. Present under `OUTSIDE VOICE (Claude subagent):`.
+Subagent fails → "Outside voice unavailable. Continuing."
 
-**Cross-model synthesis.** After presenting the outside voice findings, note
-any points where the outside voice disagrees with your review:
+**Cross-model tension.** Note every point where the outside voice disagrees with the review
+findings:
 
 ```
 CROSS-MODEL TENSION:
-  [Topic]: Review said X. Outside voice says Y. [Present both perspectives
-  neutrally. State what context you might be missing that would change the
-  answer.]
+  [Topic]: Review said X. Outside voice says Y. [Both views, neutrally. State what context
+  you might be missing that would change the answer.]
 ```
 
-**User Sovereignty.** Do NOT auto-incorporate outside voice recommendations.
-Present each tension point to the user via AskUserQuestion. Cross-model
-agreement is a strong signal — present it as such — but it is NOT permission
-to act. You may state which argument you find more compelling, but you MUST
-NOT apply the change without explicit user approval.
+**User Sovereignty.** Do NOT auto-incorporate the outside voice's recommendations. For each
+substantive tension point, AskUserQuestion (RECOMMENDATION line + completeness scores):
+- A) Accept the outside voice (apply this change)
+- B) Keep the current approach (reject it)
+- C) Investigate further before deciding
 
-If no tension points exist, note: "No cross-model tension — both reviewers
-agree."
+Wait for the user. Cross-model agreement is a strong signal, not permission to act — you may
+say which argument is more compelling, but MUST NOT apply it without explicit approval. If
+the user picks B, the current approach stands — do not re-argue.
+
+If no tension points exist: "No cross-model tension — both reviewers agree." The outside
+voice's findings carry into this review's verdict like any other finding.
 
 ---
 

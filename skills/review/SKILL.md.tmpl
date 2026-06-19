@@ -66,6 +66,18 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ---
 
+{{SCOPE_DRIFT}}
+
+---
+
+{{PLAN_COMPLETION_AUDIT}}
+
+---
+
+{{CROSS_REVIEW_DEDUP}}
+
+---
+
 ## Step 2 — Audit (code path)
 
 **Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
@@ -143,6 +155,14 @@ ASK findings are what block APPROVE until resolved.
 
 ---
 
+{{ADVERSARIAL_STEP}}
+
+---
+
+{{REVIEW_ARMY}}
+
+---
+
 ## Step 2-doc — Audit (non-code path)
 
 **Copy this checklist into your response and tick each box.** You MUST NOT move to the
@@ -159,11 +179,17 @@ Review the deliverable against plan.md (no code, no scenarios). Check, citing `s
 - **Clarity** — nothing ambiguous enough that a downstream reader builds the wrong thing.
 - **Acceptance** — each plan goal is met and traceable in the deliverable.
 
+After the self-audit, run the independent cross-model pass (non-code has no test net):
+
+{{CODEX_DOC_REVIEW}}
+
 ---
 
 {{CONFIDENCE_CALIBRATION}}
 
 {{CODE_LOG}}
+
+{{ANTI_SHORTCUT}}
 
 ## Step 3 — Verdict Gate
 
@@ -224,99 +250,14 @@ status, not done.)
 
 ---
 
-## Step 4 — Exit
+## Step 5 — Exit
 
 - **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
   the plan folder means this requirement is reviewed and closed. Nothing else to record.
 - **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
+{{REVIEW_DASHBOARD}}
+
 {{NEXT_STEPS}}
 
 {{CAPTURE_LEARNINGS}}
-
-## Step 5 — Adversarial Review (always-on)
-
-Every diff gets adversarial review. LOC is not a proxy for risk — a 5-line change
-can be critical.
-
-### 5.1 Detect diff size
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → use `diffLines`.
-If < 200 lines: skip Codex structured review (Pass 3). Claude adversarial still runs.
-If >= 200 lines: run all three passes.
-
-### 5.2 Pass 1 — Claude adversarial subagent (always runs)
-
-Dispatch via the Agent tool. The subagent has fresh context — no checklist bias from
-the structured review.
-
-Subagent prompt:
-
-"You are an adversarial code reviewer with fresh context. Read the diff for this branch.
-Run `git diff` to see the changes. For source code, read full content. For test/fixture
-files, review in SUMMARY mode only (`git diff --stat`) — note that they changed but do
-not pull raw payload bytes into adversarial reasoning. State explicitly that fixtures
-were reviewed in summary mode.
-
-Think like an attacker and a chaos engineer. Find: edge cases, race conditions, security
-holes, resource leaks, failure modes, silent data corruption, logic errors that produce
-wrong results silently, error handling that swallows failures, and trust boundary
-violations. Be adversarial. Be thorough. No compliments — just the problems.
-
-For each finding, classify as:
-- **FIXABLE**: you know how to fix it → flows into Fix-First pipeline
-- **INVESTIGATE**: needs human judgment → presented as informational
-
-End your output with ONE line: `Recommendation: <action> because <reason naming the
-most exploitable finding>`. The reason MUST point to a specific finding. Generic reasons
-like 'because it is safer' do not qualify."
-
-Present findings under `ADVERSARIAL REVIEW (Claude subagent):` header.
-If the subagent fails or times out: "Claude adversarial subagent unavailable. Continuing."
-
-### 5.3 Pass 2 — External voice (codex)
-
-Check Codex availability: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe`
-→ exit 0 = available, proceed. exit ≠ 0 = skip, single-voice.
-
-If Codex available:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run challenge`
-(prompt = diff summary + findings from Pass 1 so far)
-
-Present output under `EXTERNAL VOICE (codex):` header verbatim.
-Codex unavailable → fall back to Claude subagent as second voice.
-
-Error handling (all non-blocking):
-- Auth failure → "Codex authentication failed. Single-voice review."
-- Timeout → "Codex timed out. Single-voice review."
-- Empty response → "Codex returned no response. Single-voice review."
-
-### 5.4 Pass 3 — Codex structured review (diff >= 200 lines only)
-
-If diffLines >= 200 AND Codex available:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-(prompt = the full diff context)
-
-Check for `[P1]` markers in output: found → `GATE: FAIL`, not found → `GATE: PASS`.
-
-If GATE is FAIL, AskUserQuestion:
-> Codex found N critical issues. A) Investigate and fix now (recommended) B) Continue
-
-If A: address findings, re-run review to verify. If B: proceed.
-If diffLines < 200: skip this pass silently.
-
-### 5.5 Cross-model synthesis
-
-After all passes complete, synthesize findings:
-
-If both Claude subagent AND codex ran:
-- Same conclusion → tag **CONFIRMED**, boost confidence by 1 (cap 10)
-- Different conclusion → tag **DISAGREE**, present both views via AskUserQuestion
-
-If single-voice only (codex unavailable): mark "single voice — no cross-model check".
-
-### 5.6 Persist adversarial result
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> review <status>`
-status = "clean" if no findings across ALL passes, "issues_found" if any pass found issues.
-If all passes failed: do NOT persist (adversarial review did not complete).

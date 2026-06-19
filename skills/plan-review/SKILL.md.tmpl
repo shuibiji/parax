@@ -226,6 +226,8 @@ plan chose dated Y without rationale").
 
 {{CODE_LOG}}
 
+{{ANTI_SHORTCUT}}
+
 ## Step 3 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the verdict file.**
@@ -332,60 +334,7 @@ dimension name, the exact plan doc quote, severity, confidence, and resolution.
 
 ---
 
-## Step 5 — Cross-model Synthesis (Outside Voice)
-
-After the review above is complete, run an independent second opinion from a
-different AI system. Two models agreeing on a plan is stronger signal than one
-model's thorough review.
-
-**Preflight:** Check if an alternative model is available:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts ready`
-- ready → run the outside voice.
-- not_installed / not_authed → skip with note "single voice."
-- disabled → skip silently.
-
-**Construct the plan review prompt.** Read the plan file being reviewed.
-Construct this prompt:
-
-"You are a brutally honest technical reviewer examining a development plan that
-has already been through a seven-dimension audit. Your job is NOT to repeat that
-review. Instead, find what it missed. Look for: logical gaps and unstated
-assumptions that survived the review scrutiny, overcomplexity (is there a
-fundamentally simpler approach the review was too deep in the weeds to see?),
-feasibility risks the review took for granted, missing dependencies or
-sequencing issues, and strategic miscalibration (is this the right thing to
-build at all?). Be direct. Be terse. No compliments. Just the problems.
-
-THE PLAN:
-<plan content>"
-
-**If available — dispatch:**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review --prompt "<prompt>"`
-Timeout: 5 minutes. Present output verbatim under an Outside Voice header.
-
-**If unavailable:** Dispatch a subagent via the Agent tool with the same prompt.
-The subagent has fresh context — genuine independence. Present findings under
-"Outside Voice (subagent):" header. If the subagent fails: "Outside voice
-unavailable. Continuing."
-
-**Cross-model synthesis.** After presenting the outside voice findings, note
-any points where the outside voice disagrees with your review:
-
-```
-CROSS-MODEL TENSION:
-  [Topic]: Review said X. Outside voice says Y. [Present both perspectives
-  neutrally. State what context you might be missing that would change the
-  answer.]
-```
-
-**User Sovereignty.** Do NOT auto-incorporate outside voice recommendations.
-Present each tension point to the user via AskUserQuestion. Cross-model
-agreement is a strong signal — present it as such — but it is NOT permission
-to act. You may state which argument you find more compelling, but you MUST
-NOT apply the change without explicit user approval.
-
-If no tension points exist, note: "No cross-model tension — both reviewers
-agree."
+{{OUTSIDE_VOICE}}
 
 ---
 

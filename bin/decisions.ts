@@ -2,20 +2,54 @@
  * @fileoverview 判决文件(decisions.jsonl)管理入口:报状态 + 记日志 + 取新文件名(多命令分发)。
  * 用法: bun decisions.ts <cmd> ...
  *   status <plan-dir>  → 读 decisions.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
- *   log <plan-dir> <type> <status> → 追加一行判决到 decisions.jsonl。非法 → exit 1
+ *   log <plan-dir> <json> → 追加一条判决。json 必含 {type,status},可带 via/unresolved/critical_gaps/issues_found/commit/findings。非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
- * JSONL 规约:每行一条判决,按 ts 排序取最新;type ∈ {plan-review,eng-review,autoplan,review};
- * status ∈ {clean,issues_found,skipped}。消费方:phase-gate(读判决决定门禁)、autoplan(合成)。
+ * 机器侧只认 status(clean|issues_found|skipped);md 里的人话 Verdict 行与这里无映射关系,不解析。
+ * type ∈ {plan-review,eng-review,autoplan,review}。消费方:phase-gate(读判决决定门禁)、autoplan(合成)。
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { appendJsonl, readJsonl } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 
-/** 判决条目:机器可读,替代扫 md + 正则抽 Verdict 行。 */
+/** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
+interface Finding {
+  fingerprint: string;  // 稳定指纹,如 "file:line:category"
+  action: string;       // skipped | fixed | auto-fixed
+  file: string;         // 发现所在文件(去重时比对"该文件是否动过")
+}
+
+/** 判决条目:机器可读。type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
-  type: string;   // plan-review | eng-review | autoplan | review
-  status: string; // clean | issues_found | skipped
-  ts: string;     // ISO 8601
+  type: string;            // plan-review | eng-review | autoplan | review
+  status: string;          // clean | issues_found | skipped
+  ts: string;              // ISO 8601
+  via?: string;            // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
+  unresolved?: number;     // 未决发现数
+  critical_gaps?: number;  // 关键缺口数
+  issues_found?: number;   // 发现总数
+  commit?: string;         // 评审时的 HEAD 短哈希(陈旧检测用)
+  findings?: Finding[];    // per-finding 处置记录(cross-review-dedup 读它)
+}
+
+const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
+
+/** 纯函数:把原始 findings 收成合法 Finding[]。非数组/坏元素丢弃。可注入供测试。 */
+export function normalizeFindings(raw: unknown): Finding[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: Finding[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== "object") {
+      continue;
+    }
+    const f = item as Record<string, unknown>;
+    if (typeof f.fingerprint === "string" && typeof f.file === "string"
+      && typeof f.action === "string" && VALID_ACTIONS.has(f.action)) {
+      out.push({ fingerprint: f.fingerprint, action: f.action, file: f.file });
+    }
+  }
+  return out;
 }
 
 /** 判决状态汇总 */
@@ -27,18 +61,6 @@ interface DecisionState {
 
 const VALID_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found", "skipped"]);
-
-/** verdict 值映射到 decisions.jsonl 的 status 字段。
- *  plan-review/eng-review/autoplan 的 PASS→clean, FAIL→issues_found。
- *  review 的 APPROVE→clean, BLOCKED→issues_found。
- *  PASS_WITH_CONCERNS→clean(通过但带关注项,仍放行)。 */
-export function verdictToStatus(verdict: string): string {
-  switch (verdict) {
-    case "PASS": case "PASS_WITH_CONCERNS": case "APPROVE": return "clean";
-    case "FAIL": case "BLOCKED": return "issues_found";
-    default: throw new Error(`unknown verdict "${verdict}"`);
-  }
-}
 // 与 phase-gate.ts 对齐:门禁只认 autoplan 和 plan-review
 const TYPE_PRIORITY = ["autoplan", "plan-review"];
 
@@ -47,7 +69,27 @@ function decisionsPath(planDirPath: string): string {
   return `${planDirPath}/decisions.jsonl`;
 }
 
-/** 读判决文件:每行 JSON.parse;坏行跳过 + warn。文件不存在 → 空数组。 */
+/** 把一条原始记录收成 Decision:必有 type/status/ts,富字段按类型挑。形状不对 → null。 */
+function toDecision(raw: unknown): Decision | null {
+  if (raw === null || typeof raw !== "object") {
+    return null;
+  }
+  const d = raw as Record<string, unknown>;
+  if (typeof d.type !== "string" || typeof d.status !== "string" || typeof d.ts !== "string") {
+    return null;
+  }
+  const entry: Decision = { type: d.type, status: d.status, ts: d.ts };
+  if (typeof d.via === "string") { entry.via = d.via; }
+  if (typeof d.commit === "string") { entry.commit = d.commit; }
+  if (typeof d.unresolved === "number") { entry.unresolved = d.unresolved; }
+  if (typeof d.critical_gaps === "number") { entry.critical_gaps = d.critical_gaps; }
+  if (typeof d.issues_found === "number") { entry.issues_found = d.issues_found; }
+  const findings = normalizeFindings(d.findings);
+  if (findings.length > 0) { entry.findings = findings; }
+  return entry;
+}
+
+/** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn。文件不存在 → 空数组。 */
 function readDecisions(planDirPath: string): Decision[] {
   const path = decisionsPath(planDirPath);
   if (!existsSync(path)) {
@@ -55,15 +97,11 @@ function readDecisions(planDirPath: string): Decision[] {
   }
   const result: Decision[] = [];
   for (const raw of readJsonl(path)) {
-    if (raw === null || typeof raw !== "object") {
-      console.warn(`[decisions] ${path}: skipped non-object record (got ${raw === null ? "null" : typeof raw})`);
-      continue;
-    }
-    const d = raw as Record<string, unknown>;
-    if (typeof d.type === "string" && typeof d.status === "string" && typeof d.ts === "string") {
-      result.push({ type: d.type, status: d.status, ts: d.ts });
+    const d = toDecision(raw);
+    if (d) {
+      result.push(d);
     } else {
-      console.warn(`[decisions] ${path}: skipped record with wrong shape (missing type/status/ts fields)`);
+      console.warn(`[decisions] ${path}: skipped record with wrong shape (need type/status/ts)`);
     }
   }
   return result;
@@ -99,68 +137,26 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   return { reviewed: decisions.length > 0, decisions, primarySource };
 }
 
-/** 追加一条判决到 decisions.jsonl */
-function logDecision(planDirPath: string, type: string, status: string): void {
+/** 追加一条判决。校验 plan-dir 绝对、type/status 合法;富字段经 toDecision 过滤。 */
+function logDecision(planDirPath: string, record: Record<string, unknown>): void {
   if (!planDirPath || planDirPath.trim().length === 0) {
     throw new Error("plan-dir is required (empty path would write decisions.jsonl to wrong location)");
   }
   if (planDirPath.startsWith(".") && !planDirPath.startsWith("./")) {
     throw new Error(`plan-dir "${planDirPath}" looks like a relative path — must be an absolute path`);
   }
-  if (!VALID_TYPES.has(type)) {
-    throw new Error(`illegal type "${type}" (allowed: ${[...VALID_TYPES].join("|")})`);
+  if (typeof record.type !== "string" || !VALID_TYPES.has(record.type)) {
+    throw new Error(`illegal type "${String(record.type)}" (allowed: ${[...VALID_TYPES].join("|")})`);
   }
-  if (!VALID_STATUSES.has(status)) {
-    throw new Error(`illegal status "${status}" (allowed: ${[...VALID_STATUSES].join("|")})`);
+  if (typeof record.status !== "string" || !VALID_STATUSES.has(record.status)) {
+    throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
   }
-  const entry: Decision = { type, status, ts: new Date().toISOString() };
+  // ts 由这里盖戳,忽略传入的 ts;其余富字段经 toDecision 收型
+  const entry = toDecision({ ...record, ts: new Date().toISOString() });
+  if (!entry) {
+    throw new Error("internal: validated record failed to normalize");
+  }
   appendJsonl(decisionsPath(planDirPath), entry);
-}
-
-/** 一份评审文件条目:种类 + 时间戳 + 文件名。 */
-interface ReviewFile {
-  type: string;
-  dt: string;
-  file: string;
-}
-
-/** 解析评审文件名 `<type>-<YYYYMMDD-HHMMSS>.md` → {type, dt, file};不符规约 → null。 */
-export function parseReviewFile(name: string): ReviewFile | null {
-  const m = name.match(/^(.+)-(\d{8}-\d{6})\.md$/);
-  if (!m) {
-    return null;
-  }
-  return { type: m[1]!, dt: m[2]!, file: name };
-}
-
-/** 从一堆文件名里,每个 type 取时间戳最大的那份(= 最新评审)。非评审文件忽略。 */
-export function getLatestReviews(names: string[]): ReviewFile[] {
-  const byType = new Map<string, ReviewFile>();
-  for (const name of names) {
-    const r = parseReviewFile(name);
-    if (!r) {
-      continue;
-    }
-    const prev = byType.get(r.type);
-    if (!prev || r.dt > prev.dt) {
-      byType.set(r.type, r);
-    }
-  }
-  return [...byType.values()];
-}
-
-/** 剥掉围栏代码块,用于判决行解析前预处理。 */
-export function stripFences(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, "");
-}
-
-/** 判决值类型。 */
-export type ReviewVerdict = "PASS" | "PASS_WITH_CONCERNS" | "FAIL" | "APPROVE" | "BLOCKED";
-
-/** 从评审文件正文解析顶格 Verdict 行。0 或多条 → null。 */
-export function parseReviewVerdict(text: string): ReviewVerdict | null {
-  const hits = [...stripFences(text).matchAll(/^Verdict: (PASS_WITH_CONCERNS|PASS|FAIL|APPROVE|BLOCKED)$/gm)];
-  return hits.length === 1 ? (hits[0]![1]! as ReviewVerdict) : null;
 }
 
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
@@ -178,15 +174,20 @@ function dispatch(cmd: string): number {
     }
     case "log": {
       const planDirPath = process.argv[3] ?? "";
-      const type = process.argv[4] ?? "";
-      const raw = process.argv[5] ?? "";
-      // 接受两种输入:verdict(PASS/FAIL/APPROVE...)或 status(clean/issues_found...)
-      // verdict→status 自动映射: PASS/PASS_WITH_CONCERNS/APPROVE→clean, FAIL/BLOCKED→issues_found
-      const status = VALID_STATUSES.has(raw) ? raw : (() => {
-        try { return verdictToStatus(raw); } catch { return ""; }
-      })();
+      const raw = process.argv[4] ?? "";
+      let record: unknown;
       try {
-        logDecision(planDirPath, type, status);
+        record = JSON.parse(raw);
+      } catch {
+        process.stderr.write(`decisions log: invalid JSON: ${raw}\n`);
+        return 1;
+      }
+      if (record === null || typeof record !== "object") {
+        process.stderr.write("decisions log: record must be a JSON object {type, status, ...}\n");
+        return 1;
+      }
+      try {
+        logDecision(planDirPath, record as Record<string, unknown>);
       } catch (e) {
         process.stderr.write(`decisions log: ${(e as Error).message}\n`);
         return 1;

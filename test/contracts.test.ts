@@ -7,9 +7,9 @@ import { buildPlanId, getLatestPlanId } from "../bin/plan.ts";
 import { analyzeDiff } from "../bin/diff-scope.ts";
 import { isPlanId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
-import { parseReviewVerdict } from "../bin/decisions.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
+import { normalizeFindings } from "../bin/decisions.ts";
 
 describe("buildPlanId", () => {
   const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };
@@ -129,6 +129,31 @@ describe("parseJsonlLines", () => {
   });
 });
 
+describe("decisions findings", () => {
+  test("保留合法 finding 动作,用于跨评审跳过项去重", () => {
+    expect(normalizeFindings([
+      { fingerprint: "src/a.ts:12:correctness", action: "skipped", file: "src/a.ts" },
+      { fingerprint: "src/b.ts:9:testing", action: "fixed", file: "src/b.ts" },
+      { fingerprint: "src/c.ts:3:security", action: "auto-fixed", file: "src/c.ts" },
+    ])).toEqual([
+      { fingerprint: "src/a.ts:12:correctness", action: "skipped", file: "src/a.ts" },
+      { fingerprint: "src/b.ts:9:testing", action: "fixed", file: "src/b.ts" },
+      { fingerprint: "src/c.ts:3:security", action: "auto-fixed", file: "src/c.ts" },
+    ]);
+  });
+
+  test("丢弃坏 finding,避免坏日志污染跨评审去重", () => {
+    expect(normalizeFindings([
+      { fingerprint: "src/a.ts:12:correctness", action: "skipped", file: "src/a.ts" },
+      { fingerprint: "src/b.ts:9:testing", action: "ignored", file: "src/b.ts" },
+      { fingerprint: "src/c.ts:3:security", action: "fixed" },
+      null,
+      "bad",
+    ])).toEqual([
+      { fingerprint: "src/a.ts:12:correctness", action: "skipped", file: "src/a.ts" },
+    ]);
+  });
+});
 describe("gate verdict", () => {
   test("verdict set is exactly {PASS, FAIL}", () => {
     expect([...GATE_VERDICTS].sort()).toEqual(["FAIL", "PASS"]);
@@ -145,22 +170,5 @@ describe("sections", () => {
     expect(PLAN_SECTIONS.has("## Problem Statement")).toBe(true);
     expect(PLAN_SECTIONS.has("## Success Criteria")).toBe(false);
     expect(PLAN_SECTIONS.has("## Goals & Non-goals")).toBe(false);
-  });
-});
-
-describe("parseReviewVerdict 围栏与唯一性", () => {
-  test("正常单条判决 → 解析", () => {
-    expect(parseReviewVerdict("# A\n\nVerdict: PASS\n")).toBe("PASS");
-  });
-  test("围栏里的判决行是引文,不进判据", () => {
-    expect(parseReviewVerdict("```\nVerdict: PASS\n```\nno real verdict")).toBeNull();
-    expect(parseReviewVerdict("```\nVerdict: PASS\n```\nVerdict: FAIL\n")).toBe("FAIL");
-  });
-  test("冲突多条 → null(不取首条,fail-closed)", () => {
-    expect(parseReviewVerdict("Verdict: PASS\nx\nVerdict: FAIL\n")).toBeNull();
-  });
-  test("终审 APPROVE / BLOCKED 也在判决闭集中", () => {
-    expect(parseReviewVerdict("# Review\n\nVerdict: APPROVE\n")).toBe("APPROVE");
-    expect(parseReviewVerdict("Verdict: BLOCKED\n")).toBe("BLOCKED");
   });
 });

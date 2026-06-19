@@ -54,11 +54,11 @@ function main(): void {
   // scenarios 门禁: 读 decisions.jsonl,重评审只新增不覆盖
   const decDir = planDirPath(PID);
   check("scenarios gate shut without any review（无 decisions.jsonl）", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
-  // 记一条 FAIL 判决 → 门禁不开
-  run([bin("decisions.ts"), "log", decDir, "autoplan", "issues_found"]);
+  // 记一条 issues_found 判决 → 门禁不开
+  run([bin("decisions.ts"), "log", decDir, '{"type":"autoplan","status":"issues_found"}']);
   check("scenarios gate shut on autoplan=issues_found", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
   // 再记一条更晚的 clean 判决 → 门禁应取最新放行
-  run([bin("decisions.ts"), "log", decDir, "autoplan", "clean"]);
+  run([bin("decisions.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']);
   check("re-review (later clean) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
 
   // scenarios: 新格式校验(4 段)

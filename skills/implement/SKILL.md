@@ -276,6 +276,17 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 
+**Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
+not a substitute for it. Finding issues and dumping them straight into the verdict file —
+without walking the user through them via AskUserQuestion — is the precise failure mode this
+clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
+goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
+that bypasses AskUserQuestion. If you catch yourself wanting to write the verdict with
+unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
+recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
+the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
+doing the work behind it.
+
 When picking a library / API / version to write against, verify it before relying on it:
 
 **Web-verify the library / API / version chosen while writing the code** (software/mixed only; skipped for document projects).

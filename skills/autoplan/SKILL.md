@@ -214,10 +214,10 @@ skill's own gate below (not here).
    - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
 
 2. **Dual-voice.**
-   Each reviewer gets a second read by invoking the **codex skill** (it probes and
-   degrades internally — no separate probe step here, do NOT call codex's bin).
+   Each reviewer gets a second read from Codex: probe with
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available).
    - codex available → each reviewer runs twice (Claude subagent + codex voice).
-   - codex unavailable → the codex skill reports it → single-voice. Does NOT block.
+   - codex unavailable (exit != 0) → single-voice. Does NOT block.
 
 ---
 
@@ -247,9 +247,11 @@ verdict file ONLY, then return; the verdict file is your whole output."
 
 **Codex voice:**
 
-- Invoke the **codex skill** (Skill tool: skill=codex, mode=consult) with the same
-  review prompt. It returns codex's verbatim read, or degrades if unavailable. Do
-  NOT call codex's bin directly. Mark the voice source in the Cross-Model section.
+- Get Codex's read: pipe the same review prompt to
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult` (probe first with
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe`). It returns codex's verbatim read, or the
+  probe reports unavailable → degrade to single-voice. Mark the voice source in the
+  Cross-Model section.
 
 **Exception handling:**
 
@@ -356,20 +358,22 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-### 3.1 Get verdicts (script — no guessing)
+### 3.1 Read the sub-reviews' verdict files (no guessing)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>` → JSON.
-It already has every review's Verdict and existence. Use this as the baseline.
+The dispatched subagents wrote their verdict files (`plan-review-*.md`, `eng-review-*.md` —
+the most recent of each) but did NOT log to decisions.jsonl — that is your job in Step 5.1.
+So read the FILES here; `decisions.ts status` is still empty for these reviews.
 
-Then read the FINDINGS sections of each review file (not the whole file) to:
+For each verdict file, read its top `Verdict:` line and its Findings section to:
 - Extract Premise Gate counts (plan-review only)
 - Collect NOT in scope / What already exists (eng-review only)
-- Identify any disagreements between voices (from their Findings)
+- Count findings (issues_found, critical_gaps) — you need these for the jsonl records in Step 5.1
+- Extract per-finding action records when the sub-review report marks a finding skipped/fixed/auto-fixed; each needs `fingerprint`, `action`, and `file` for decisions.jsonl
+- Identify any disagreements between voices
 
-If `decisions.ts status` reports a review with verdict=null (file exists but its
-top-anchored Verdict line is missing/garbled), that reviewer's output is unusable:
-mark its Report row "malformed — reviewer error" and do NOT let the summary claim PASS
-while any review that ran is unparseable.
+If a verdict file is missing, or its `Verdict:` line is missing/garbled, that reviewer's
+output is unusable: mark its Report row "malformed — reviewer error" and do NOT let the
+summary claim clean while any review that ran is unparseable.
 
 ### 3.2 Premise gate (hard rule)
 
@@ -389,8 +393,8 @@ If both Claude and Codex voices ran, compare their findings:
 
 **Copy this checklist. Max 2 retries. MUST NOT proceed with any unticked.**
 
-- [ ] plan-review verdict readable via `decisions.ts status` → plan-review has status=clean or issues_found
-- [ ] eng-review verdict readable via `decisions.ts status` (or document-only, note "skipped")
+- [ ] plan-review verdict file present; its Verdict line + findings readable
+- [ ] eng-review verdict file present and readable (or document-only, note "skipped")
 - [ ] Premise Gate counts recorded (>=1 confirmed → pass; 0 → forced FAIL)
 - [ ] Review Report table has one row per review (plan-review required, eng-review if code)
 - [ ] Cross-Model section present (or "none" with reason if single voice / not run)
@@ -409,7 +413,9 @@ Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name autoplan`
 Write the summary under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
 the gate reads the latest.
-The `Verdict:` line MUST be top-anchored — phase-gate parses it byte-for-byte.
+The `Verdict:` line MUST be top-anchored — it is the human-readable synthesis. autoplan
+writes NO machine record of its own: the dispatched plan-review / eng-review subagents each
+log their own decision (their templates do this), and that is what phase-gate reads.
 
 ```markdown
 # Autoplan — <plan-id>
@@ -464,6 +470,22 @@ Options:
 - **B) Approve with changes** — user specifies what to change; update and re-present.
 - **C) Revise the design** — back to /plan. Use the supersede route.
 - **D) Reject** — design is fundamentally unsound. Scrap it and start over in /plan.
+
+### 5.1 Persist the sub-reviews' decisions (A or B only)
+
+The dispatched plan-review / eng-review subagents wrote their verdict files ONLY — they did
+NOT log to decisions.jsonl (that was your job as orchestrator). On **A** or **B (after the
+update)**, log each review that ran, reading its status from its verdict file's findings and
+tagging `via:"autoplan"`:
+
+```
+bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
+```
+
+(eng-review line only if it ran.) autoplan writes NO record under its own name — phase-gate
+reads these sub-review entries. On **C / D**, log nothing (gate stays closed — the design goes
+back to /plan).
 
 ---
 
