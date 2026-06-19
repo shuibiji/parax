@@ -225,24 +225,19 @@ suppression.
 
 verdict logic (review.ts lines 62-65).
 
-- [ ] ALL 8 dimension boxes ticked → proceed
-- [ ] Scope Drift checked → proceed
-- [ ] Plan Completion Audit done (if plan file exists) → proceed
-- [ ] Specialist Review Army dispatched and merged → proceed
-- [ ] Adversarial Review completed → proceed
+- [ ] ALL 4 technical review sections ticked → proceed
 - [ ] Failure Modes table present AND complete → proceed
-- [ ] Data Flow ASCII diagram present → proceed
-- [ ] Any box unticked → go back, complete the missing dimension, re-check
-- [ ] 0 findings across all dimensions → verdict = **PASS**
+- [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
+- [ ] Any required box unticked → go back, complete the missing section, re-check
+- [ ] 0 findings across all sections → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
-- [ ] Failure Modes table empty OR Data Flow diagram missing → verdict = **FAIL** (forced)
+- [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 **Verdict logic:**
-- **CLEARED**: Eng Review has >= 1 entry within 7 days with status "clean"
-  (or eng-review is globally skipped)
-- **NOT CLEARED**: Eng Review missing, stale (>7 days), or has open issues
-- CEO, Design, and adversarial reviews are shown for context but never block shipping
+- **PASS**: the plan is technically sound enough to proceed.
+- **FAIL**: the plan has open technical issues that must go back to /plan or be explicitly accepted by the user.
+- This is a plan-stage review. Do not run post-implementation review machinery here.
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
 Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
@@ -304,23 +299,11 @@ Verdict: PASS | FAIL
 (ASCII flow diagram)
 (Edge-case table)
 
-### Specialist Review Summary
-SPECIALIST REVIEW: N findings (X critical, Y informational) from Z specialists
-PR Quality Score: X/10
-
-### Scope Drift
-Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]
-Intent: <summary>
-Delivered: <summary>
-
-### Plan Completion (if plan file exists)
-Plan items: N DONE, M PARTIAL, K NOT DONE, L UNVERIFIABLE
-
-### Adversarial Review
-ADVERSARIAL REVIEW SYNTHESIS (always-on, N lines):
-  High confidence: [...]
-  Unique to Claude: [...]
-  Unique to cross-model: [...]
+### Plan Technical Assessment
+- Architecture: <PASS/FAIL summary>
+- Code quality: <PASS/FAIL summary>
+- Test strategy: <PASS/FAIL summary>
+- Performance: <PASS/FAIL summary>
 
 ### NOT in scope
 - ...

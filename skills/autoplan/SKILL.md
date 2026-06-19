@@ -414,8 +414,10 @@ Write the summary under THAT name in the plan folder (Write — a fresh file;
 plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
 the gate reads the latest.
 The `Verdict:` line MUST be top-anchored — it is the human-readable synthesis. autoplan
-writes NO machine record of its own: the dispatched plan-review / eng-review subagents each
-log their own decision (their templates do this), and that is what phase-gate reads.
+writes NO machine record under its own type. The dispatched plan-review / eng-review
+subagents write verdict files ONLY while autoplan is still deciding; after the user approves,
+autoplan logs their machine records with `via:"autoplan"` in Step 5.1. That is what
+phase-gate reads.
 
 ```markdown
 # Autoplan — <plan-id>

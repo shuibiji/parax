@@ -244,6 +244,18 @@ Verdict: APPROVE
 NO UNRESOLVED DECISIONS
 ```
 
+After the file is written, log the machine completion record. The md file is the human
+done-marker; this jsonl row is the machine/audit counterpart:
+
+```
+bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+```
+
+- `issues_found` is the total number of findings considered this round, including auto-fixed ones.
+- Include `findings` only when there are per-finding actions to preserve.
+- If this log command fails after one retry, report it: the md still closes the human review,
+  but the machine ledger is incomplete.
+
 **BLOCKED** → do NOT write a review file. Present the blocking findings and route back to
 /implement to fix, then re-run /review. (No file written = requirement stays at its prior
 status, not done.)
@@ -252,8 +264,9 @@ status, not done.)
 
 ## Step 5 — Exit
 
-- **APPROVE** → the `review-*.md` file you just wrote IS the done-marker: its presence in
-  the plan folder means this requirement is reviewed and closed. Nothing else to record.
+- **APPROVE** → the `review-*.md` file you just wrote IS the human done-marker: its
+  presence in the plan folder means this requirement is reviewed and closed. The
+  matching `decisions.jsonl` row you logged is the machine/audit record.
 - **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 {{REVIEW_DASHBOARD}}
