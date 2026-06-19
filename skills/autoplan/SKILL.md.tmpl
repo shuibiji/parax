@@ -72,20 +72,20 @@ Re-reviews add new timestamped files, never overwrite — consumers read the lat
 ## Step 2 — Dispatch reviewers (Agent tool, parallel)
 
 Each reviewer writes its OWN verdict file under a timestamped name
-(`<type>-<dt>.md` via `decisions.ts name`). They run in parallel — they do not
+(`<type>-<dt>.md` via `reviews.ts name`). They run in parallel — they do not
 depend on each other.
 
 **Claude voice:**
 
 - Agent: "You are /plan-review. Run the seven-dimension checklist against the
   plan doc at `<plan.md path>`. **Write your verdict file** (filename from
-  `decisions.ts name plan-review`) in the plan folder with the Verdict line,
+  `reviews.ts name plan-review`) in the plan folder with the Verdict line,
   Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
   Follow the template in your skill file exactly."
 
 - Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
   checklist against the plan doc and codebase at `<plan.md path>`.
-  **Write your verdict file** (filename from `decisions.ts name eng-review`) in the
+  **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
   plan folder with the Verdict line, Findings table, NOT in scope, What
   already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
   template in your skill file exactly."
@@ -119,14 +119,14 @@ You now have up to two verdict files (plan-review.md, eng-review.md).
 ### 3.1 Read the sub-reviews' verdict files (no guessing)
 
 The dispatched subagents wrote their verdict files (`plan-review-*.md`, `eng-review-*.md` —
-the most recent of each) but did NOT log to decisions.jsonl — that is your job in Step 5.1.
-So read the FILES here; `decisions.ts status` is still empty for these reviews.
+the most recent of each) but did NOT log to reviews.jsonl — that is your job in Step 5.1.
+So read the FILES here; `reviews.ts status` is still empty for these reviews.
 
 For each verdict file, read its top `VERDICT:` line and its Findings section to:
 - Extract Premise Gate counts (plan-review only)
 - Collect NOT in scope / What already exists (eng-review only)
 - Count findings (issues_found, critical_gaps) — you need these for the jsonl records in Step 5.1
-- Extract per-finding action records when the sub-review report marks a finding skipped/fixed/auto-fixed; each needs `fingerprint`, `action`, and `file` for decisions.jsonl
+- Extract per-finding action records when the sub-review report marks a finding skipped/fixed/auto-fixed; each needs `fingerprint`, `action`, and `file` for reviews.jsonl
 - Identify any disagreements between voices
 
 If a verdict file is missing, or its `VERDICT:` line is missing/garbled, that reviewer's
@@ -183,7 +183,7 @@ Any item unchecked → fix, re-check. Max 2 retries. After 2 retries → FAIL wi
 
 ### 3.5 Compose the autoplan summary
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name autoplan`
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
 → e.g. `autoplan-20260101-120000.md`.
 - name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
 - Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).
@@ -254,13 +254,13 @@ Options:
 ### 5.1 Persist the sub-reviews' decisions (A or B only)
 
 The dispatched plan-review / eng-review subagents wrote their verdict files ONLY — they did
-NOT log to decisions.jsonl (that was your job as orchestrator). On **A** or **B (after the
+NOT log to reviews.jsonl (that was your job as orchestrator). On **A** or **B (after the
 update)**, log each review that ran, reading its status from its verdict file's findings and
 tagging `via:"autoplan"`:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
 ```
 
 (eng-review line only if it ran.) autoplan writes NO record under its own name — phase-gate
@@ -273,8 +273,8 @@ After logging the sub-review decisions, log one audit entry per phase that ran d
 This is forensic data for cross-model consensus analysis — no consumer gates on it.
 
 \`\`\`
-bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"eng-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"eng-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 \`\`\`
 
 \`source\` = which voice(s) actually ran per the degradation matrix.

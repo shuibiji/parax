@@ -212,7 +212,7 @@ skill's own gate below (not here).
   the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <reqDir>` → if an
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
   eng-review exists, read its latest reuse / failure-mode / security points and confirm they
   were honoured. (eng-review is optional — absent is fine, just nothing extra to confirm.)
 
@@ -321,7 +321,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`
 
 2. From every decision's optional `findings` array, collect entries where:
    - `action` is exactly `skipped`
@@ -348,7 +348,7 @@ when nothing changed, is noise.
 
    Print: `Suppressed N finding(s) the user previously skipped (code unchanged since).`
 
-6. When writing this round's `decisions.jsonl` record, include per-finding actions:
+6. When writing this round's `reviews.jsonl` record, include per-finding actions:
    - user skipped → `{ "fingerprint":"path:line:category", "action":"skipped", "file":"path" }`
    - fixed manually after review → `action:"fixed"`
    - auto-fixed by the review pass → `action:"auto-fixed"`
@@ -726,7 +726,7 @@ Example:
 After writing the verdict file, log the machine record (this is what phase-gate reads — the
 .md is for humans):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
 
 The JSON record:
 - `type` = plan-review | eng-review | review
@@ -745,10 +745,10 @@ The JSON record:
     - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
@@ -888,7 +888,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 **APPROVE** → write the review file (its existence ON DISK is what marks the requirement done):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name review` → e.g. `review-20260101-120000.md`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (no file = not done).
 Write it under that name in the plan folder (Write — plan.md is never touched):
@@ -918,7 +918,7 @@ After the file is written, log the machine completion record. The md file is the
 done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"specialists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"specialists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
@@ -939,14 +939,14 @@ status, not done.)
 
 - **APPROVE** → the `review-*.md` file you just wrote IS the human done-marker: its
   presence in the plan folder means this requirement is reviewed and closed. The
-  matching `decisions.jsonl` row you logged is the machine/audit record.
+  matching `reviews.jsonl` row you logged is the machine/audit record.
 - **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
 
 ## Review Readiness Dashboard
 
 After the verdict is written, read the decision log and display the dashboard:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.

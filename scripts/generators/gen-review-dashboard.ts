@@ -7,7 +7,7 @@ export function genReviewDashboard(): string {
 
 After the verdict is written, read the decision log and display the dashboard:
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <plan-dir>\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>\`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.

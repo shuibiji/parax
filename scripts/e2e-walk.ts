@@ -51,16 +51,16 @@ function main(): void {
   const dv = run([bin("plan.ts"), "validate", join(planDirPath(PID), "plan.md")]);
   check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
 
-  // scenarios 门禁: 读 decisions.jsonl,重评审只新增不覆盖
+  // scenarios 门禁: 读 reviews.jsonl,重评审只新增不覆盖
   const decDir = planDirPath(PID);
-  check("scenarios gate shut without any review（无 decisions.jsonl）", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
+  check("scenarios gate shut without any review（无 reviews.jsonl）", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
   // autoplan 只做人读 summary,不能作为机器判决 type 写入
-  check("autoplan is not a machine decision type", run([bin("decisions.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
+  check("autoplan is not a machine decision type", run([bin("reviews.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
   // 记一条 autoplan 代写的 plan-review issues_found 判决 → 门禁不开
-  run([bin("decisions.ts"), "log", decDir, '{"type":"plan-review","status":"issues_found","via":"autoplan"}']);
+  run([bin("reviews.ts"), "log", decDir, '{"type":"plan-review","status":"issues_found","via":"autoplan"}']);
   check("scenarios gate shut on plan-review=issues_found via autoplan", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 1);
   // 再记一条更晚的 clean 判决 → 门禁应取最新 plan-review 放行
-  run([bin("decisions.ts"), "log", decDir, '{"type":"plan-review","status":"clean","via":"autoplan"}']);
+  run([bin("reviews.ts"), "log", decDir, '{"type":"plan-review","status":"clean","via":"autoplan"}']);
   check("re-review (later clean child review) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
 
   // scenarios: 新格式校验(4 段)

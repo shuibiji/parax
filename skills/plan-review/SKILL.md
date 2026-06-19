@@ -481,7 +481,7 @@ Example:
 After writing the verdict file, log the machine record (this is what phase-gate reads — the
 .md is for humans):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
 
 The JSON record:
 - `type` = plan-review | eng-review | review
@@ -500,10 +500,10 @@ The JSON record:
     - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
@@ -567,7 +567,7 @@ AskUserQuestion now — recognize the pattern.
 
 ## Step 4 — Write the plan-review file
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name plan-review`
+Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name plan-review`
 → e.g. `plan-review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a
   timestamp — a guessed/duplicate stamp breaks "latest timestamp wins" for

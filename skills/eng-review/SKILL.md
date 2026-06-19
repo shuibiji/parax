@@ -523,7 +523,7 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 Get the filename:
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts name eng-review
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name eng-review
 ```
 → e.g. `eng-review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a
@@ -594,7 +594,7 @@ The report's final non-whitespace line MUST be exactly:
 
 After the verdict is written, read the decision log and display the dashboard:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts status <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.
@@ -628,7 +628,7 @@ review". All entries at HEAD → no staleness note.
 After writing the verdict file, log the machine record (this is what phase-gate reads — the
 .md is for humans):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
 
 The JSON record:
 - `type` = plan-review | eng-review | review
@@ -647,10 +647,10 @@ The JSON record:
     - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.

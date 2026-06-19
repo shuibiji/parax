@@ -1,17 +1,20 @@
 /**
- * @fileoverview 判决文件(decisions.jsonl)管理入口:报状态 + 记日志 + 取新文件名(多命令分发)。
- * 用法: bun decisions.ts <cmd> ...
- *   status <plan-dir>  → 读 decisions.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
- *   log <plan-dir> <json> → 追加一条判决。json 必含 {type,status},可带 via/unresolved/critical_gaps/issues_found/commit/findings/critical/informational/quality_score/specialists。非法 → exit 1
+ * @fileoverview 评审日志(reviews.jsonl)管理入口:报状态 + 记日志 + 取新文件名(多命令分发)。
+ * 用法: bun reviews.ts <cmd> ...
+ *   status <plan-dir>  → 读 <branch>-reviews.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
+ *   log <plan-dir> <json> → 追加一条评审记录。json 必含 {type,status},自动注入 plan_id + ts。
+ *      非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
- * 机器侧只认 status(clean|issues_found|skipped);md 里的人话 Verdict 行与这里无映射关系,不解析。
- * log 的 type ∈ {plan-review,eng-review,review};autoplan 只产人读 summary md,批准后写子评审记录 via="autoplan"。
- * name 的 type 额外允许 autoplan,用于生成 autoplan-<dt>.md。
- * 消费方:phase-gate(读判决决定门禁)、autoplan(合成)。
+ * 机器侧只认 status(clean|issues_found|skipped);md 里的人话 VERDICT 行与这里无映射关系,不解析。
+ * log 的 type ∈ {plan-review,eng-review,review,autoplan-voices};autoplan 只产人读 summary md,
+ * 批准后写子评审记录 via="autoplan"。name 额外允许 autoplan,用于生成 autoplan-<dt>.md。
+ * reviews.jsonl 放在项目级/<branch>-reviews.jsonl;每条记录带 plan_id 区分属于哪次 plan。
+ * 消费方:phase-gate(读判决决定门禁)、autoplan(合成)、cross-review-dedup(去重)。
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, readJsonl } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
+import { projectDir } from "../lib/paths.ts";
 
 /** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
 interface Finding {
@@ -28,23 +31,24 @@ interface SpecialistSummary {
   informational?: number;     // INFORMATIONAL 发现数
 }
 
-/** 判决条目:机器可读。type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
+/** 评审记录:机器可读。plan_id/type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
-  type: string;            // plan-review | eng-review | review
-  status: string;          // clean | issues_found | skipped
-  ts: string;              // ISO 8601
-  via?: string;            // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
-  unresolved?: number;     // 未决发现数
-  critical_gaps?: number;  // 关键缺口数(计划评审用)
-  issues_found?: number;   // 发现总数
-  commit?: string;         // 评审时的 HEAD 短哈希(陈旧检测用)
-  findings?: Finding[];    // per-finding 处置记录(cross-review-dedup 读它)
-  critical?: number;       // 代码评审:未决 CRITICAL 发现数
-  informational?: number;  // 代码评审:未决 INFORMATIONAL 发现数
-  quality_score?: number;  // 代码评审:PR 质量评分
+  plan_id: string;          // 属于哪次 plan(plan-dir 末段,即 plan-id)
+  type: string;             // plan-review | eng-review | review | autoplan-voices
+  status: string;           // clean | issues_found | skipped | autoplan-voices
+  ts: string;               // ISO 8601
+  via?: string;             // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
+  unresolved?: number;      // 未决发现数
+  critical_gaps?: number;   // 关键缺口数(计划评审用)
+  issues_found?: number;    // 发现总数
+  commit?: string;          // 评审时的 HEAD 短哈希(陈旧检测用)
+  findings?: Finding[];     // per-finding 处置记录(cross-review-dedup 读它)
+  critical?: number;        // 代码评审:未决 CRITICAL 发现数
+  informational?: number;   // 代码评审:未决 INFORMATIONAL 发现数
+  quality_score?: number;   // 代码评审:PR 质量评分
   specialists?: Record<string, SpecialistSummary>;  // 代码评审:各 expert 统计
-  source?: string;               // autoplan-voices:双声源(codex+subagent|codex-only|subagent-only|unavailable)
-  phase?: string;                // autoplan-voices:所属 review phase
+  source?: string;          // autoplan-voices:双声源
+  phase?: string;           // autoplan-voices:所属 review phase
   consensus_confirmed?: number;  // autoplan-voices:双声一致的维度数
   consensus_disagree?: number;   // autoplan-voices:双声分歧的维度数
 }
@@ -109,9 +113,32 @@ const VALID_STATUSES = new Set(["clean", "issues_found", "skipped", "autoplan-vo
 // 与 phase-gate.ts 对齐:门禁只认 plan-review;autoplan 只负责批准后代写子评审记录。
 const TYPE_PRIORITY = ["plan-review"];
 
-/** decisions.jsonl 文件路径 */
-function decisionsPath(planDirPath: string): string {
-  return `${planDirPath}/decisions.jsonl`;
+/** plan-id 格式:USER-BRANCH-YYYYMMDD-HHMMSS。从 plan-dir 末段提取。 */
+function extractPlanId(planDirPath: string): string {
+  const trimmed = planDirPath.replace(/\/+$/, "");
+  const last = trimmed.lastIndexOf("/");
+  return last === -1 ? trimmed : trimmed.slice(last + 1);
+}
+
+/** 从 plan-id 提取分支名:去掉 USER 前缀和 -YYYYMMDD-HHMMSS 后缀。 */
+function extractBranch(planId: string): string {
+  // plan-id = USER-BRANCH-YYYYMMDD-HHMMSS, 尾部 15 字符 = YYYYMMDD-HHMMSS
+  let withoutSuffix = planId.slice(0, -15);
+  // 去掉尾部的 - 分隔符
+  while (withoutSuffix.endsWith("-")) {
+    withoutSuffix = withoutSuffix.slice(0, -1);
+  }
+  // 去掉 USER 前缀(第一个 - 之前)
+  const firstDash = withoutSuffix.indexOf("-");
+  if (firstDash === -1) {
+    return withoutSuffix;
+  }
+  return withoutSuffix.slice(firstDash + 1);
+}
+
+/** reviews.jsonl 文件路径:项目级/<branch>-reviews.jsonl。 */
+function reviewsPath(slug: string, branch: string): string {
+  return `${projectDir(slug)}/${branch}-reviews.jsonl`;
 }
 
 /** 把一条原始记录收成 Decision:必有 type/status/ts,富字段按类型挑。形状不对 → null。 */
@@ -120,10 +147,11 @@ function toDecision(raw: unknown): Decision | null {
     return null;
   }
   const d = raw as Record<string, unknown>;
-  if (typeof d.type !== "string" || typeof d.status !== "string" || typeof d.ts !== "string") {
+  if (typeof d.type !== "string" || typeof d.status !== "string" || typeof d.ts !== "string"
+    || typeof d.plan_id !== "string") {
     return null;
   }
-  const entry: Decision = { type: d.type, status: d.status, ts: d.ts };
+  const entry: Decision = { plan_id: d.plan_id, type: d.type, status: d.status, ts: d.ts };
   if (typeof d.via === "string") { entry.via = d.via; }
   if (typeof d.commit === "string") { entry.commit = d.commit; }
   if (typeof d.unresolved === "number") { entry.unresolved = d.unresolved; }
@@ -144,8 +172,7 @@ function toDecision(raw: unknown): Decision | null {
 }
 
 /** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn。文件不存在 → 空数组。 */
-function readDecisions(planDirPath: string): Decision[] {
-  const path = decisionsPath(planDirPath);
+function readDecisions(path: string): Decision[] {
   if (!existsSync(path)) {
     return [];
   }
@@ -155,7 +182,7 @@ function readDecisions(planDirPath: string): Decision[] {
     if (d) {
       result.push(d);
     } else {
-      console.warn(`[decisions] ${path}: skipped record with wrong shape (need type/status/ts)`);
+      console.warn(`[reviews] ${path}: skipped record with wrong shape (need plan_id/type/status/ts)`);
     }
   }
   return result;
@@ -166,13 +193,30 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   if (!planDirPath || !existsSync(planDirPath)) {
     return null;
   }
-  const all = readDecisions(planDirPath);
-  if (all.length === 0) {
+  const planId = extractPlanId(planDirPath);
+  // 从 plan-dir 推断 slug: planDirPath = .../projects/<slug>/<planId>
+  const trimmed = planDirPath.replace(/\/+$/, "");
+  const planIdx = trimmed.lastIndexOf(`/${planId}`);
+  if (planIdx === -1) {
+    return null;
+  }
+  const projPath = trimmed.slice(0, planIdx);
+  const slugIdx = projPath.lastIndexOf("/");
+  if (slugIdx === -1) {
+    return null;
+  }
+  const slug = projPath.slice(slugIdx + 1);
+  const branch = extractBranch(planId);
+  const path = reviewsPath(slug, branch);
+  const all = readDecisions(path);
+  // 只取当前 plan_id 的记录
+  const own = all.filter((d) => d.plan_id === planId);
+  if (own.length === 0) {
     return { reviewed: false, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
-  for (const d of all) {
+  for (const d of own) {
     const prev = byType.get(d.type);
     if (!prev || d.ts > prev.ts) {
       byType.set(d.type, d);
@@ -191,26 +235,38 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   return { reviewed: decisions.length > 0, decisions, primarySource };
 }
 
-/** 追加一条判决。校验 plan-dir 绝对、type/status 合法;富字段经 toDecision 过滤。 */
+/** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
 function logDecision(planDirPath: string, record: Record<string, unknown>): void {
   if (!planDirPath || planDirPath.trim().length === 0) {
-    throw new Error("plan-dir is required (empty path would write decisions.jsonl to wrong location)");
+    throw new Error("plan-dir is required (empty path would write reviews.jsonl to wrong location)");
   }
   if (planDirPath.startsWith(".") && !planDirPath.startsWith("./")) {
     throw new Error(`plan-dir "${planDirPath}" looks like a relative path — must be an absolute path`);
   }
   if (typeof record.type !== "string" || !VALID_LOG_TYPES.has(record.type)) {
-    throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_LOG_TYPES].join("|")}; autoplan logs child reviews via=\"autoplan\")`);
+    throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_LOG_TYPES].join("|")}; autoplan logs child reviews via="autoplan")`);
   }
   if (typeof record.status !== "string" || !VALID_STATUSES.has(record.status)) {
     throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
   }
-  // ts 由这里盖戳,忽略传入的 ts;其余富字段经 toDecision 收型
-  const entry = toDecision({ ...record, ts: new Date().toISOString() });
+  const planId = extractPlanId(planDirPath);
+  const branch = extractBranch(planId);
+  // 从 planDirPath 反推 slug
+  const trimmed = planDirPath.replace(/\/+$/, "");
+  const planIdx = trimmed.lastIndexOf(`/${planId}`);
+  const projPath = trimmed.slice(0, planIdx);
+  const slugIdx = projPath.lastIndexOf("/");
+  const slug = slugIdx === -1 ? "unknown" : projPath.slice(slugIdx + 1);
+
+  const path = reviewsPath(slug, branch);
+  // 确保项目目录存在
+  mkdirSync(projPath, { recursive: true });
+  // ts 由这里盖戳;plan_id 自动注入
+  const entry = toDecision({ ...record, plan_id: planId, ts: new Date().toISOString() });
   if (!entry) {
     throw new Error("internal: validated record failed to normalize");
   }
-  appendJsonl(decisionsPath(planDirPath), entry);
+  appendJsonl(path, entry);
 }
 
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
@@ -220,7 +276,7 @@ function dispatch(cmd: string): number {
       const planDirPath = process.argv[3] ?? "";
       const state = scanDecisions(planDirPath);
       if (state === null) {
-        process.stderr.write(`decisions status: not a directory: "${planDirPath}"\n`);
+        process.stderr.write(`reviews status: not a directory: "${planDirPath}"\n`);
         return 1;
       }
       process.stdout.write(JSON.stringify(state));
@@ -233,17 +289,17 @@ function dispatch(cmd: string): number {
       try {
         record = JSON.parse(raw);
       } catch {
-        process.stderr.write(`decisions log: invalid JSON: ${raw}\n`);
+        process.stderr.write(`reviews log: invalid JSON: ${raw}\n`);
         return 1;
       }
       if (record === null || typeof record !== "object") {
-        process.stderr.write("decisions log: record must be a JSON object {type, status, ...}\n");
+        process.stderr.write("reviews log: record must be a JSON object {type, status, ...}\n");
         return 1;
       }
       try {
         logDecision(planDirPath, record as Record<string, unknown>);
       } catch (e) {
-        process.stderr.write(`decisions log: ${(e as Error).message}\n`);
+        process.stderr.write(`reviews log: ${(e as Error).message}\n`);
         return 1;
       }
       return 0;
@@ -251,14 +307,14 @@ function dispatch(cmd: string): number {
     case "name": {
       const type = process.argv[3] ?? "";
       if (!VALID_NAME_TYPES.has(type)) {
-        process.stderr.write(`decisions name: illegal type "${type}" (allowed: ${[...VALID_NAME_TYPES].join("|")})\n`);
+        process.stderr.write(`reviews name: illegal type "${type}" (allowed: ${[...VALID_NAME_TYPES].join("|")})\n`);
         return 1;
       }
       process.stdout.write(`${type}-${getTimestamp()}.md`);
       return 0;
     }
     default: {
-      process.stderr.write(`decisions: unknown subcommand "${cmd}" (status|log|name)\n`);
+      process.stderr.write(`reviews: unknown subcommand "${cmd}" (status|log|name)\n`);
       return 1;
     }
   }

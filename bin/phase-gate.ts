@@ -1,15 +1,23 @@
 /**
- * @fileoverview 流水线某阶段的前置门禁:读 decisions.jsonl → 判 PASS/FAIL → 退出码。
+ * @fileoverview 流水线某阶段的前置门禁:读 reviews.jsonl → 判 PASS/FAIL → 退出码。
  * 用法:bun phase-gate.ts <phase> <slug> <plan-id> [--json]
  *      phase ∈ scenarios | implement (计划级;其余门禁在 skill Step 0 自己判,不调此脚本)。
- * 放行条件:decisions.jsonl 中有 plan-review 最新一条 status=clean。
+ * 放行条件:reviews.jsonl 中有 plan-review 最新一条 status=clean。
  * autoplan 不作为机器判决 type;它批准后写 plan-review/eng-review 子记录 via="autoplan"。
  * eng-review 是技术补充,不单独开门。
- * 退出码契约:0 = PASS;1 = FAIL(未审/未过/无 decisions.jsonl);2 = 产物损坏(IO 错误)/参数非法。
+ * 退出码契约:0 = PASS;1 = FAIL(未审/未过/无 reviews.jsonl);2 = 产物损坏(IO 错误)/参数非法。
  */
 import { existsSync } from "node:fs";
-import { planDir } from "../lib/paths.ts";
+import { planDir, projectDir } from "../lib/paths.ts";
 import { expandTilde, readText } from "../lib/fs.ts";
+
+/** plan-id = USER-BRANCH-YYYYMMDD-HHMMSS;返回 BRANCH 段。 */
+function extractBranch(planId: string): string {
+  let withoutSuffix = planId.slice(0, -15); // 去掉 YYYYMMDD-HHMMSS
+  while (withoutSuffix.endsWith("-")) { withoutSuffix = withoutSuffix.slice(0, -1); }
+  const firstDash = withoutSuffix.indexOf("-");
+  return firstDash === -1 ? withoutSuffix : withoutSuffix.slice(firstDash + 1);
+}
 
 export const GATE_VERDICTS = ["PASS", "FAIL"] as const;
 export type GateVerdict = (typeof GATE_VERDICTS)[number];
@@ -24,7 +32,7 @@ interface Decision {
   ts: string;
 }
 
-/** 从 decisions.jsonl 读判决状态(纯函数,可注入 jsonlText 供测试)。 */
+/** 从 reviews.jsonl 读判决状态(纯函数,可注入 jsonlText 供测试)。 */
 function readDecisions(jsonlText: string): Decision[] {
   if (!jsonlText.trim()) {
     return [];
@@ -73,7 +81,8 @@ function main(): void {
   }
 
   if (phase === "scenarios" || phase === "implement") {
-    const jsonlPath = `${expandTilde(planDirPath)}/decisions.jsonl`;
+    const branch = extractBranch(planId);
+    const jsonlPath = `${expandTilde(projectDir(slug))}/${branch}-reviews.jsonl`;
     if (!existsSync(jsonlPath)) {
       const reason = "not reviewed — run /autoplan (or /plan-review) first";
       process.stdout.write(json ? JSON.stringify({ verdict: "FAIL", reason }) : reason);
@@ -83,7 +92,7 @@ function main(): void {
     try {
       decisions = readDecisions(readText(jsonlPath));
     } catch (e) {
-      const reason = `cannot read decisions.jsonl: ${(e as Error).message}`;
+      const reason = `cannot read reviews.jsonl: ${(e as Error).message}`;
       process.stdout.write(json ? JSON.stringify({ verdict: "ERROR", reason }) : reason);
       process.exit(2);
     }

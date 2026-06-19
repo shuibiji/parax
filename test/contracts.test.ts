@@ -9,7 +9,7 @@ import { isPlanId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
-import { normalizeFindings, normalizeSpecialists } from "../bin/decisions.ts";
+import { normalizeFindings, normalizeSpecialists } from "../bin/reviews.ts";
 
 describe("buildPlanId", () => {
   const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };

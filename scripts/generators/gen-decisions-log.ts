@@ -1,5 +1,5 @@
 /**
- * @fileoverview decisions.jsonl 写入指令 resolver——注入到所有评审 skill 模板。
+ * @fileoverview reviews.jsonl 写入指令 resolver——注入到所有评审 skill 模板。
  * 评审写完 verdict 文件后,LLM 调此命令落一条机器记录(md 的机器镜像,phase-gate 读它)。
  */
 export function genDecisionsLog(): string {
@@ -8,7 +8,7 @@ export function genDecisionsLog(): string {
 After writing the verdict file, log the machine record (this is what phase-gate reads — the
 .md is for humans):
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '<json>'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'\`
 
 The JSON record:
 - \`type\` = plan-review | eng-review | review
@@ -27,10 +27,10 @@ The JSON record:
     - \`specialists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 Examples:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/decisions.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'\`
 
 Only \`skipped\` findings are used to suppress future repeats. \`fixed\` and \`auto-fixed\` are
 logged for auditability but MUST be re-checkable in later reviews.
