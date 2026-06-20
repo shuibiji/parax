@@ -188,9 +188,12 @@ skill's own gate below (not here).
    ```json
    {"reviewed":true,"primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
    ```
-   - `primarySource="plan-review"` and status `clean` → read the latest `plan-review-*` file for Findings + Premise Gate.
-   - If an `eng-review` decision exists → read the latest `eng-review-*` file for technical findings + NOT in scope + What already exists.
-   - If `via:"autoplan"` is present → autoplan approved and wrote the child review record; you may also read the latest `autoplan-*` summary for Concerns + Cross-Model.
+   - **Where a record's prose findings live depends on `via`:** `via:"autoplan"` →
+     the latest `autoplan-*` summary (autoplan ran the review inline and folded its
+     findings + audit trail there — there is NO separate verdict file). No `via`
+     (a standalone review) → that type's own latest file (`plan-review-*` / `eng-review-*`).
+   - `primarySource="plan-review"` and status `clean` → read Findings + Premise Gate from that source.
+   - An `eng-review` decision present → read technical findings + NOT in scope + What already exists from that source.
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
      If the user says proceed → use plan.md only.

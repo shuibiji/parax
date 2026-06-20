@@ -56,16 +56,18 @@ notes file.
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`, then read the findings of the
-   latest of each review type:
-   - an `eng-review-*` file → **What already exists** (reuse it, don't rebuild) ·
-     **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases) · **Security**.
-     - `reviews.ts status` has no eng-review record → eng-review was never run (optional — skip).
-     - `reviews.ts status` has an eng-review record but the file is missing/unreadable →
-       **STOP** "eng-review ran but its file is corrupt — fix the artifact before implementing."
-   - an `autoplan-*` / `plan-review-*` file → scope + premises.
-     - `reviews.ts status` has a plan-review record → its file must be readable, or STOP same rule.
-   - A review type that never ran (no record in `reviews.ts status`) → skip silently, no block.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`. For the latest record of each
+   review type, read its prose findings from where it was produced:
+   - **`via:"autoplan"`** → the latest `autoplan-*` summary (autoplan ran the review inline
+     and folded its findings + audit trail there — there is NO separate `<type>-*` file, so
+     its absence is NOT corruption).
+   - **no `via`** (a standalone review) → that type's own latest file (`eng-review-*` /
+     `plan-review-*`). Record present but its file missing/unreadable → **STOP** "review ran
+     standalone but its file is corrupt — fix the artifact before implementing."
+   - From the eng-review findings (wherever they live): **What already exists** (reuse, don't
+     rebuild) · **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases)
+     · **Security**. From plan-review: scope + premises.
+   - A review type with NO record in `reviews.ts status` → never ran (optional) → skip silently, no block.
 
 3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 

@@ -212,8 +212,10 @@ skill's own gate below (not here).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
-  eng-review exists, read its latest reuse / failure-mode / security points and confirm they
-  were honoured. (eng-review is optional — absent is fine, just nothing extra to confirm.)
+  eng-review record exists, read its reuse / failure-mode / security points and confirm they
+  were honoured. Its prose lives where it was produced: `via:"autoplan"` → the latest
+  `autoplan-*` summary; no `via` → the latest `eng-review-*` file. (eng-review is optional —
+  absent is fine, just nothing extra to confirm.)
 
 ---
 
