@@ -1,48 +1,45 @@
 /**
- * @fileoverview 双声检查 resolver——注入到 plan/plan-review/eng-review。
- * 两个独立 AI 系统各自独立评审,同 prompt、同权重,发现对比建 consensus。
- * 默认开,codex 不可用就退化到 Claude 子代理,绝不阻断。
+ * @fileoverview 外部声音 resolver——注入到 plan/plan-review/eng-review。
+ * 主审之外找一个独立 AI 再挑一遍刺:codex 优先,不可用退化到 Claude 子代理。单声、轻量。
+ * (双声并行 + consensus 对比是 autoplan 的重型形态,不在单独跑这条路。)
  */
-export function genOutsideVoice(): string {
-  return `## Outside Voice — Independent Second Review
+/** @param skillName 注入目标 skill;只有评审(plan-review/eng-review)写台账,plan 不写。 */
+export function genOutsideVoice(skillName: string): string {
+  const isReview = skillName === "plan-review" || skillName === "eng-review";
+  const persist = isReview
+    ? `
 
-After the review sections are complete, run a second independent review from a different
-AI system. This is NOT a "second opinion" — both voices have equal weight. Two independent
-models agreeing is a stronger signal than one.
+**Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}'\`
+\`status\` = clean if the outside voice raised no unresolved finding, else issues_found.
+(Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
+this section is skipped there.)`
+    : "";
+  return `## Outside Voice — Independent Challenge
 
-**Preflight:** \`bun \${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe\` → exit 0 = Codex available;
-exit != 0 = fall back to a Claude subagent. Never block on unavailability.
+After the review sections are complete, run ONE independent challenge from a different
+context. This is the second pair of eyes on the whole plan — not a re-run of the sections.
+Never block on unavailability.
 
-**First voice (Claude subagent):** Agent tool, foreground — do NOT use run_in_background.
-Same prompt, same review scope. Subagent fails → "Claude subagent unavailable. Continuing."
+**Which voice runs (pick ONE):**
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe\` → exit 0 = Codex available.
+- Codex available → run Codex: \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review\`
+  (Bash timeout 300000). Present verbatim under \`CODEX SAYS:\`. \`source = "codex"\`.
+- Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
+  subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
+  Present under \`OUTSIDE VOICE (Claude subagent):\`. \`source = "claude"\`.
+- Both unavailable → "Outside voice unavailable. Continuing." \`source = "unavailable"\`.
 
-**Second voice (Codex, if available):**
-\`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review\`
-Bash timeout 300000 (5 min). Present output verbatim under \`CODEX SAYS:\`.
-Codex unavailable → degrade to Claude subagent with fresh context.
+The challenge prompt: find what the review missed — unstated assumptions that survived,
+overcomplexity, feasibility risks taken for granted, missing dependencies, whether this is
+even the right thing to build. Be direct, terse, no compliments.
 
-**Both must complete before building the consensus table.**
-
-\`\`\`
-DUAL VOICES — CONSENSUS TABLE:
-═══════════════════════════════════════════════════════════════
-  Dimension                    Claude  Codex  Consensus
-  ──────────────────────────── ─────── ─────── ─────────
-  1. <dimension>               <tick>  <tick>  CONFIRMED / DISAGREE
-  ...
-═══════════════════════════════════════════════════════════════
-\`\`\`
-
-**Degradation matrix.** Only one voice ran → tag it:
-- Both ran → \`source: "codex+subagent"\`
-- Codex only → \`source: "codex-only"\`
-- Subagent only → \`source: "subagent-only"\`
-- Neither → \`source: "unavailable"\`
-
-**User Sovereignty.** For each DISAGREE, AskUserQuestion (RECOMMENDATION + completeness scores):
-- A) Accept the outside voice
+**User Sovereignty.** Outside-voice findings are INFORMATIONAL until the user approves each.
+For each point of tension with the review, AskUserQuestion (state your recommendation + why):
+- A) Accept the outside voice (apply the change)
 - B) Keep the current approach
 - C) Investigate further
 
-Cross-model agreement is a strong signal, not permission to auto-apply.`;
+Cross-context agreement is a strong signal, not permission to auto-apply. The user decides.
+No tension → "No tension — the outside voice agrees."${persist}`;
 }

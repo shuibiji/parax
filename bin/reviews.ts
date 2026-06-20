@@ -6,7 +6,7 @@
  *      非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
  * 机器侧只认 status(clean|issues_found);md 里的人话 VERDICT 行与这里无映射关系,不解析。
- * log 的 type ∈ {plan-review,eng-review,review,autoplan-voices};autoplan 只产人读 summary md,
+ * log 的 type ∈ {plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 只产人读 summary md,
  * 批准后写子评审记录 via="autoplan"。name 额外允许 autoplan,用于生成 autoplan-<dt>.md。
  * reviews.jsonl 放在项目级/<branch>-reviews.jsonl;每条记录带 plan_id 区分属于哪次 plan。
  * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)。
@@ -34,7 +34,7 @@ interface ChecklistSummary {
 /** 评审记录:机器可读。plan_id/type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
   plan_id: string;          // 属于哪次 plan(plan-dir 末段,即 plan-id)
-  type: string;             // plan-review | eng-review | review | autoplan-voices
+  type: string;             // plan-review | eng-review | review | autoplan-voices | outside-voice
   status: string;           // clean | issues_found
   ts: string;               // ISO 8601
   via?: string;             // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
@@ -107,7 +107,7 @@ interface DecisionState {
   primarySource: string | null;
 }
 
-const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices"]);
+const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
 const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
 // primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
