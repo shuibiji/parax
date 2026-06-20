@@ -202,23 +202,7 @@ skill's own gate below (not here).
 
 ---
 
-## Step 1 — Review gate
-
-The plan must have passed review before any code is written — the SAME gate scenarios uses.
-The gate reads the project `<branch>-reviews.jsonl` ledger and requires the latest
-`plan-review` record for this plan to have `status:"clean"`.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts implement <slug> <req>`
-- exit 0 → PASS. Proceed.
-- exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
-- exit 2 → invalid input or damaged machine ledger; report the reason and stop.
-
-Defensive: if the gate passes but `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`
-reports no review, treat it as a corrupt artifact and STOP — never build on a gate that
-cannot name its evidence.
-
----
-
-## Step 2 — Consume the inputs
+## Step 1 — Consume the inputs
 
 1. **plan.md** (always, read-only): `## Narrowest Wedge` (which slice to build) ·
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
@@ -274,15 +258,15 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ---
 
-## Step 3 — Branch, detect progress, build
+## Step 2 — Branch, detect progress, build
 
-### 3.1 Branch
+### 2.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - `git checkout <branch>` (the branch name is the BRANCH segment of the plan id;
   it doesn't exist yet → `git checkout -b <branch>`).
 
-### 3.2 Detect progress (every entry — first run and resume)
+### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: SF's scenarios are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
@@ -295,7 +279,7 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
      confirm, then build only the unfinished ones.
    - None covered → fresh implementation (the normal first run).
 
-### 3.3 Build
+### 2.3 Build
 - **Code path, scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, by its level (set by /bdd when scenarios wrote it):
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
@@ -309,7 +293,7 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - **Non-code path** (document) — do NOT invoke /tdd; write the deliverable and note, per
   section, which design requirement it satisfies (LLM-judged, not script-verified).
 - Both code paths: honour the eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 2.4 — use those findings here.)
+  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP, tell the user, route back to /plan via supersede.
   plan.md stays frozen.
@@ -344,12 +328,12 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 
 ---
 
-## Step 4 — Exit
+## Step 3 — Exit
 
 When every scenario / logical unit is built, all `[<plan-id>]` commits are in, and verify is
 fully green, the implementation is complete. The tagged commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
-via the git-log progress detection (Step 3.2). Ready for /review.
+via the git-log progress detection (Step 2.2). Ready for /review.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 

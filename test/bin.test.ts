@@ -7,7 +7,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzeDiff } from "../bin/diff-scope.ts";
-import { verdictToExit } from "../bin/phase-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于落盘断言 + 清理。 */
 const projDir = (slug: string): string => join(homedir(), ".strictest-father", "projects", slug);
@@ -26,13 +25,6 @@ async function run(file: string, args: string[]): Promise<{ code: number; out: s
   const code = await proc.exited;
   return { code, out: out.trim() };
 }
-
-describe("bin/phase-gate verdictToExit", () => {
-  test("PASS→0, FAIL→1", () => {
-    expect(verdictToExit("PASS")).toBe(0);
-    expect(verdictToExit("FAIL")).toBe(1);
-  });
-});
 
 describe("bin/slug", () => {
   test("git URL → owner-repo", async () => {

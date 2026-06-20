@@ -3,7 +3,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
-import { verdictToExit } from "../bin/phase-gate.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 describe("routing", () => {
@@ -22,13 +21,6 @@ describe("routing", () => {
     expect(r.ok).toBe(false);
     expect(r.missing).toContain("scenarios");
     expect(r.extra).toContain("ghost");
-  });
-});
-
-describe("cli verdictToExit", () => {
-  test("PASS→0, FAIL→1", () => {
-    expect(verdictToExit("PASS")).toBe(0);
-    expect(verdictToExit("FAIL")).toBe(1);
   });
 });
 

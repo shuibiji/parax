@@ -8,7 +8,6 @@ import { analyzeDiff } from "../bin/diff-scope.ts";
 import { isPlanId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
-import { GATE_VERDICTS } from "../bin/phase-gate.ts";
 import { normalizeFindings, normalizeChecklists } from "../bin/reviews.ts";
 
 describe("buildPlanId", () => {
@@ -154,12 +153,6 @@ describe("decisions findings", () => {
     ]);
   });
 });
-describe("gate verdict", () => {
-  test("verdict set is exactly {PASS, FAIL}", () => {
-    expect([...GATE_VERDICTS].sort()).toEqual(["FAIL", "PASS"]);
-  });
-});
-
 describe("decisions checklists", () => {
   test("保留合法审查清单条目,落进 review 记录备查", () => {
     expect(normalizeChecklists({

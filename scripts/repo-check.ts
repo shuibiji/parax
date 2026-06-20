@@ -22,9 +22,9 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["plan.ts init", "plan.ts validate", "plan.ts questions", "plan.ts current"],
   "plan-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
   "eng-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
-  autoplan: ["plan.ts current", "diff-scope.ts", "phase-gate", "reviews.ts status", "reviews.ts name"],
-  "scenarios": ["plan.ts current", "phase-gate", "diff-scope.ts", "plan.ts validate", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
-  implement: ["plan.ts current", "phase-gate", "diff-scope.ts", "plan.ts validate", "reviews.ts status"],
+  autoplan: ["plan.ts current", "diff-scope.ts", "reviews.ts status", "reviews.ts name"],
+  "scenarios": ["plan.ts current", "diff-scope.ts", "plan.ts validate", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
+  implement: ["plan.ts current", "diff-scope.ts", "plan.ts validate", "reviews.ts status"],
   review: ["plan.ts current", "diff-scope.ts", "reviews.ts status", "reviews.ts name"],
   learn: ["bin/learnings.ts"],
 };

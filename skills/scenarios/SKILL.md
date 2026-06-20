@@ -176,22 +176,7 @@ skill's own gate below (not here).
 4. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
 
-## Step 1 — Gate
-
-The plan must have a passing machine review gate. The gate reads the project
-`<branch>-reviews.jsonl` ledger and requires the latest `plan-review` record for
-this plan to have `status:"clean"`. Human files (`autoplan-*`, `plan-review-*`)
-are evidence to read, but their existence alone does not open the gate.
-eng-review is a technical supplement — it does NOT open the gate on its own.
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
-- exit 0 → PASS. Proceed.
-- exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
-- exit 2 → invalid input or damaged machine ledger; report the reason and stop.
-
----
-
-## Step 2 — Read inputs
+## Step 1 — Read inputs
 
 1. **plan.md**(always). Read every section — this is the primary source:
    - `## Problem Statement` → Happy Path scenarios
@@ -215,7 +200,7 @@ eng-review is a technical supplement — it does NOT open the gate on its own.
 
 ---
 
-## Step 3 — Write scenarios.md
+## Step 2 — Write scenarios.md
 
 Write `scenarios.md` in the plan folder. The file has exactly FOUR
 `##` sections, always present (write "none" if a section has no scenarios).
@@ -260,7 +245,7 @@ Then ...
 
 ---
 
-## Step 4 — Coverage check
+## Step 3 — Coverage check
 
 1. **Get counts (script).**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts coverage <plan.md> <scenarios.md>` → JSON:
@@ -277,7 +262,7 @@ Then ...
 
 ---
 
-## Step 5 — Validate + adversarial
+## Step 4 — Validate + adversarial
 
 ## AskUserQuestion Format
 
@@ -419,7 +404,7 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 
 ---
 
-## Step 5.5 — Completion Gate
+## Step 4.5 — Completion Gate
 
 **Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
 unticked — an unticked box means scenarios.md is not yet the acceptance standard.
@@ -438,7 +423,7 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 
 ---
 
-## Step 6 — Exit
+## Step 5 — Exit
 
 scenarios.md is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
