@@ -352,6 +352,10 @@ Before calling AskUserQuestion, verify every item:
   the plan hasn't done real tradeoff analysis. Flag any missing alternative
   category. For each alternative: record whether it was accepted, rejected
   (with reason), or deferred (with criteria for revisiting).
+  Two of the alternatives should anchor the extremes — one "minimal viable"
+  (fewest files, smallest diff) and one "ideal architecture" (best long-term
+  trajectory) — and they carry EQUAL weight. Flag it if the plan defaulted to
+  the smaller one just because it's smaller, with no case made on the goal.
 
 - [ ] **⑤ Consistency** — Do the problem statement and the chosen approach
   describe the same thing? Are there contradictions between sections?
