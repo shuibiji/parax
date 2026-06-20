@@ -1,11 +1,12 @@
 /**
- * @fileoverview 评审就绪仪表盘 resolver——注入到 review/eng-review。
- * 评审写完后读判决台账,一屏展示三类评审的最新状态 + 陈旧检测。
+ * @fileoverview 评审状态速览 resolver——注入到 review/eng-review。
+ * 评审写完后读判决台账,在对话里打印三类评审的最新状态 + 需求闭环判定(DONE/IN PROGRESS/
+ * OPEN ISSUES,以 review 那条 clean 记录为闭环判据,对齐 /plan 读 review-*.md 的逻辑)+ 陈旧检测。
  */
 export function genReviewDashboard(): string {
-  return `## Review Readiness Dashboard
+  return `## Review Status
 
-After the verdict is written, read the decision log and display the dashboard:
+After the verdict is written, read the decision ledger and print the status table:
 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>\`
 
@@ -14,23 +15,27 @@ than 7 days.
 
 \`\`\`
 +====================================================================+
-|                    REVIEW READINESS DASHBOARD                      |
+|                         REVIEW STATUS                              |
 +====================================================================+
-| Review        | Runs | Last Run            | Status    | Required  |
+| Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
-| plan-review   |  1   | 2026-03-16 15:00    | clean     | always    |
-| eng-review    |  1   | 2026-03-16 15:02    | clean     | when code |
+| plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
+| eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 +====================================================================+
-| VERDICT: CLEARED — required reviews passed                         |
+| VERDICT: DONE — review clean, requirement closed                  |
 +====================================================================+
 \`\`\`
 
-**Verdict logic:**
-- **CLEARED** — every review required at this stage has a "clean" entry within 7 days.
-- **NOT CLEARED** — a required review is missing, stale (>7 days), or has open issues.
-- A plan-stage run requires plan-review (and eng-review when the code signal is true); a
-  post-implementation run also requires review.
+**Verdict logic** (SF ends at /review's done-marker — there is no /ship):
+- **DONE** — the latest \`review\` entry is "clean" (within 7 days). This mirrors the
+  \`review-*.md\` done-marker /plan reads to detect closure; a clean review entry and the
+  .md are written together on APPROVE.
+- **IN PROGRESS** — no clean \`review\` entry yet. Show what the plan still needs: plan-review
+  is the always-on plan gate, eng-review joins it when the code signal is true, and \`review\`
+  is the post-implementation pass that closes the requirement.
+- **OPEN ISSUES** — the latest \`review\` entry is "issues_found" (BLOCKED): the code was
+  reviewed but unresolved findings remain, so the requirement is not closed.
 
 **Staleness:** for an entry whose stored \`commit\` differs from current HEAD, run
 \`git rev-list --count <stored-commit>..HEAD\` and note "may be stale — N commits since
