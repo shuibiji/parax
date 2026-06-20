@@ -112,6 +112,13 @@ moving on" — but you MUST evaluate it; never skip a section because "it's just
 - [ ] For each success criterion in plan.md: name the command that will prove it, and confirm
   it comes from the project's build config — never invented from memory. Identify coverage
   gaps the plan does not yet account for.
+- [ ] **Regression rule (mandatory).** If the plan modifies existing behaviour (not just new
+  code) and the change could break a path existing callers rely on, the plan MUST include a
+  regression test for it — as a critical requirement, not an optional one. A regression is:
+  the plan changes existing behaviour, the current suite doesn't cover the changed path, and
+  the change introduces a new failure mode for existing callers. When unsure whether something
+  is a regression, require the test anyway. (This flags a missing test in the PLAN; /review
+  later confirms the test actually exists in the diff.)
 
 ### ④ Performance review
 - [ ] N+1 / database access patterns; memory upper bounds; caching opportunities; slow or
