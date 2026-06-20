@@ -118,8 +118,7 @@ echo "$FREEZE_DIR" > ~/.strictest-father/freeze-dir.txt
 echo "Freeze boundary set: $FREEZE_DIR"
 ```
 
-Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unfreeze`
-or end the session."
+Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unfreeze`."
 
 ## How it works
 
@@ -129,7 +128,7 @@ The hook (declared in this skill's frontmatter `hooks` field) fires on every Wri
 
 The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then
 checks whether the target file_path starts with that directory. If not → DENY. The
-boundary persists until the file is deleted (/unfreeze) or the session ends.
+boundary persists until `/unfreeze` deletes the state file.
 
 Enforcement rules (checkFreeze, lib/hooks.ts):
 - no state file → PASS (no freeze active)
@@ -143,4 +142,4 @@ Enforcement rules (checkFreeze, lib/hooks.ts):
 - Freeze applies to Write and Edit tools only — Read, Bash, Glob, Grep are unaffected
 - The trailing `/` prevents `/src` from matching `/src-old`
 - Bash writes (echo >, cp, sed -i) are NOT caught — this is an edit guard, not a security boundary
-- To deactivate, run `/unfreeze` or end the conversation
+- To deactivate, run `/unfreeze`

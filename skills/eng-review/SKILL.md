@@ -177,7 +177,7 @@ eng-review.md — its own verdict file that autoplan reads to build the summary.
 architecture of the proposed approach, existing-code reuse, test strategy, and the
 failure-mode / performance / security risks the plan must account for. It runs
 before code exists, so there is no diff to review here: scope-drift detection, the
-adversarial diff pass, and the specialist review army belong to /review (the code
+adversarial diff pass, and the parallel checklist review belong to /review (the code
 phase), not to this plan-stage review. eng-review runs only when the code signal is
 true (autoplan code-detect); a pure-doc requirement skips it.
 
@@ -209,8 +209,8 @@ skill's own gate below (not here).
 
 3. **Check the diff scope.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts <base>` → `{stacks, scopes, ...}`.
-   eng-review is for projects with code; no `backend`/`frontend` in scopes AND no stacks
-   → there is no engineering to review, stop.
+   eng-review is for code changes; no `backend`/`frontend` in scopes → there is no
+   engineering change to review, stop. `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to proceed (over-reviewing is harmless).
 
 4. **Probe /codegraph** (software/mixed only).
@@ -433,7 +433,7 @@ Every finding MUST cite a specific source location:
 
 - "Looks fine" is NOT a finding — it is a skipped evaluation.
 - Confidence < 5 → suppress to appendix only.
-- Confidence 1-2 → suppress entirely (from specialist merge rules).
+- Confidence 1-2 → suppress entirely (from checklist merge rules).
 
 ---
 
@@ -441,7 +441,7 @@ Every finding MUST cite a specific source location:
 
 and existing template display format.
 
-### JSON finding schema (specialist subagent output)
+### JSON finding schema (checklist subagent output)
 
 ```json
 {
@@ -453,21 +453,21 @@ and existing template display format.
   "summary": "Unscoped eager-load in UserService.list",
   "fix": "Add .includes(:posts) before the map",
   "fingerprint": "src/services/user.rb:42:N+1 query",
-  "specialist": "performance",
+  "checklist": "performance",
   "evidence": "The map call at line 47 triggers N queries",
   "test_stub": "it 'does not emit N queries' do ... end"
 }
 ```
 
-Required: severity, confidence, path, category, summary, specialist.
+Required: severity, confidence, path, category, summary, checklist.
 Optional: line, fix, fingerprint, evidence, test_stub.
 
 ### Display format
 
 ```
-[SEVERITY] (confidence: N/10, specialist: name) path:line — summary
+[SEVERITY] (confidence: N/10, checklist: name) path:line — summary
   Fix: recommended fix
-  [If MULTI-SPECIALIST CONFIRMED: show confirmation note]
+  [If MULTI-CHECKLIST CONFIRMED: show confirmation note]
 ```
 
 For findings from the 8-dimension audit (Step 2):
@@ -479,7 +479,7 @@ Plan: "<exact sentence>" | Code: `file:line`
 ### Fingerprint format
 
 `{path}:{line}:{category}` when line is present, or `{path}:{category}` when
-line is absent. Used for deduplication across specialists and cross-review
+line is absent. Used for deduplication across checklists and cross-review
 suppression.
 
 ---
@@ -487,8 +487,6 @@ suppression.
 ## Step 5 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the verdict file.**
-
-verdict logic (review.ts lines 62-65).
 
 - [ ] ALL 4 technical review sections ticked → proceed
 - [ ] Failure Modes table present AND complete → proceed
@@ -518,8 +516,6 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ---
 
 ## Step 6 — Write the eng-review file
-
-(review.ts lines 74-169).
 
 Get the filename:
 ```bash
@@ -644,13 +640,13 @@ The JSON record:
     - `file` = repo-relative file path
   - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
     - `critical` (number), `informational` (number), `quality_score` (number)
-    - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
+    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
@@ -674,8 +670,10 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 This applies only when the user ran this review STANDALONE. When /autoplan dispatched
@@ -684,10 +682,10 @@ you, it owns the hand-off — just write your verdict file and return.
 Standalone, by latest Verdict:
 - **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
-- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
+- **PASS / PASS_WITH_CONCERNS, code path** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·
   3) /scenarios — write the spec · 4) Re-review if still unsure.
-- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable
+- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

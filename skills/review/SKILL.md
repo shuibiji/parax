@@ -11,6 +11,7 @@ allowed-tools:
   - Write
   - Edit
   - AskUserQuestion
+  - Agent
 triggers:
   - review the code
   - code review
@@ -169,7 +170,8 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 
 Review one requirement's implementation against the standard it was built to:
 its frozen plan.md (the boundaries) and its scenarios.md (the acceptance bar).
-The verdict closes the requirement: APPROVE = done; BLOCKED = back to /implement.
+The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
+Code-level fixes can be completed inside review with /tdd discipline; design holes route to /plan.
 Every finding cites `file:line` — "looks fine" is not a finding.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
@@ -190,8 +192,8 @@ Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes, or stacks non-empty → code path.
-   - Otherwise → non-code path (review the deliverable, Step 2-doc).
+   - `backend` or `frontend` in scopes → code path.
+   - Otherwise → non-code path (review the deliverable, Step 2-doc). `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to code path.
 
 3. **Gate: is there an implementation to review?**
@@ -369,9 +371,7 @@ Audit — <plan-id>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Read & walked every applicable references/ checklist:
-        [ ] correctness  [ ] performance  [ ] maintainability
-        [ ] testing      [ ] engineering  [ ] security (only diff-relevant scenarios)
+- [ ] 2.3 Ran select-checklists, then read & walked every LOADed checklist (cite file:line)
 - [ ] 2.4 Evidence gate: every finding cites file:line
 ```
 
@@ -394,43 +394,100 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 ### 2.3 Quality checklists
 
-**Copy this checklist into your response. Tick each box as you finish.**
-**You MUST NOT move to verdict with any box unticked.**
+Run the review checklists this change warrants — selected by a script, not guessed.
 
-Look at what the diff actually touches, then for each checklist below — you MUST Read the
-file (the Read tool, the whole file) and MUST walk every item in it, citing file:line for
-any hit. Reading from memory does not count.
+### Select (deterministic)
 
-```
-Review checklist — <plan-id>
-- [ ] correctness.md    — read and applied every applicable item
-- [ ] performance.md    — read and applied every applicable item
-- [ ] maintainability.md — read and applied every applicable item
-- [ ] testing.md        — read and applied every applicable item
-- [ ] engineering.md    — read and applied every applicable item
-- [ ] security.md       — read and applied items for scenarios the diff touches
-```
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> <base>` → a LOAD/SKIP table.
+It reads what the diff touches (diff-scope) + each checklist's hit rate (derived from this
+project's reviews.jsonl) and decides which checklists apply. Print the table for the user.
+- The `LOAD:` line = the checklists to run this round; `SKIP:` = the rest, with reasons.
+- The user may override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists`.
+- Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
+  → nothing gated; a referenced checklist file missing → warned and skipped.
+- Optional inspection: `bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-stats.ts stats <slug>` shows
+  the derived hit-rate view that selection consumes; do not write a separate stats file.
 
-Each file's top says applies-to; each item carries its authority (CWE / OWASP / Fowler /
-ISTQB / Google). Do not recite items the diff doesn't touch.
+### Run the LOADed checklists
+
+Each lives at `${CLAUDE_PLUGIN_ROOT}/skills/review/references/<name>.md`. The diff size
+(`diffLines` from diff-scope) decides HOW you run the SAME LOAD set:
+
+- **diffLines < 50** → sequential: for each LOADed checklist, Read the whole file and walk
+  every applicable item against the diff, citing file:line. No subagents.
+- **diffLines >= 50** → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
+  tool calls, `subagent_type: "general-purpose"`, NOT background). Each subagent prompt:
+
+  "Apply the review checklist below to the diff. Run `git diff <base>...HEAD`, then check the
+  diff against every item. For each finding output one JSON object per line:
+  `{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\"}`
+  Required: severity, confidence, path, category, summary, checklist. If none, output exactly
+  `NO FINDINGS`. No preamble, no commentary.
+  CHECKLIST: {the checklist file's content}"
+
+  A subagent fails/times out → log it and continue; runs are additive, partial beats none.
+
+### Merge findings
+
+1. Parse each checklist's lines as JSON; skip `NO FINDINGS` and non-JSON lines.
+2. Fingerprint each: the `fingerprint` field, else `path:line:category`.
+3. Same fingerprint from 2+ checklists → keep the highest confidence, tag
+   **MULTI-CHECKLIST CONFIRMED ({names})**, boost confidence +1 (cap 10).
+4. Apply the Confidence Calibration gates (7+ show, 5-6 caveat, 3-4 appendix, 1-2 suppress).
+
+All merged findings flow into the Fix-First loop with every other finding.
+
+### Adversarial gap pass (conditional)
+
+Only if diffLines > 200 OR any checklist produced a CRITICAL finding. Run one more subagent
+(foreground): give it the adversarial checklist at
+`${CLAUDE_PLUGIN_ROOT}/skills/review/references/adversarial.md` (if it exists; else run raw),
+the merged findings so far, and the diff. Prompt it to find what the checklists MISSED
+(cross-cutting concerns, integration boundaries, failure modes), output JSON with
+`"checklist":"adversarial"`. Merge its findings. NO FINDINGS → note it. Fails → skip silently.
+
+### Record hit rates (for next time — no separate file)
+
+After the merge, compile a `checklists` object for this round's `reviews.ts log` entry (Step 4):
+- each LOADed checklist → `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
+- each SKIPped checklist → `{ "dispatched": false }`
+The next review's Select step derives hit rates from these records — there is no stats file to write.
 
 ### 2.4 Fix-First Review
 
-**Every finding gets action — not just critical ones.** For each finding, classify using
-the Fix-First heuristic:
+**Every finding gets action — not just critical ones.** For each finding, classify it before
+verdict. Review is not a read-only phase: simple fixes are repaired here; code-level fixes
+that change behaviour use /tdd discipline; design holes route to /plan supersede.
 
 | Classification | Criteria | Action |
 |---------------|----------|--------|
 | **AUTO-FIX** | Typo, dead import, formatting, obvious rename, missing null check | Fix in place immediately. Note the fix. |
-| **ASK** | Behavioral change, design decision, architecture shift, ambiguous correctness | Report to user via AskUserQuestion. Do NOT silently fix. |
+| **ASK — code fix** | Behavioral bug, missing edge case, failing acceptance, test gap with a clear code-level fix | AskUserQuestion. If the user approves fixing now, run the /tdd methodology here: RED test, verify RED, GREEN implementation, verify GREEN, REFACTOR if needed. |
+| **ASK — design hole** | Architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | AskUserQuestion. If confirmed, route to /plan supersede. Do not patch around the plan. |
+| **SKIP** | User explicitly accepts the risk and chooses not to fix this finding in this review | Treat it as resolved by user risk acceptance; record it as `action:"skipped"` in the APPROVE log. |
 
 AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
-ASK findings are what block APPROVE until resolved.
+ASK findings block APPROVE until the user either approves a fix and it is verified, routes the
+work to /plan, or explicitly accepts skipping the finding.
 
-**Test stub override.** Any finding that has a \`test_stub\` field (generated by a specialist
-subagent) is reclassified as ASK regardless of its original classification. When presenting
-the ASK, include the \`test_stub\` so the user can copy-paste it into a test file. Findings
-with only architectural or design-only concerns do not receive a \`test_stub\` (skip it).
+**Review repair loop.** When the user approves an ASK code fix, apply the /tdd discipline in this review session:
+1. RED — add or update the smallest failing test that proves the finding.
+2. Verify RED — run the real test command and confirm it fails for the expected reason.
+3. GREEN — make the smallest code change that fixes the finding.
+4. Verify GREEN — rerun the same test and the relevant wider gate.
+5. REFACTOR — clean only what this fix touched, then rerun the affected gate if changed.
+
+**Design hole route.** If the finding means the plan/scenarios are wrong or incomplete, stop
+code repair and route to /plan supersede.
+
+**Test stub override.** Any finding that has a `test_stub` field (generated by a checklist
+subagent) is reclassified as ASK — code fix unless it is clearly a design hole. Present the
+`test_stub` with the question so the user can approve turning it into the RED test. Findings
+with only architectural or design-only concerns do not receive a `test_stub` (skip it).
+
+**Skipped findings.** If the user declines or defers a finding, include it in the Step 4 log
+`findings[]` with `action:"skipped"`, its fingerprint, and the file path so future reviews can
+deduplicate the same known risk.
 
 ### 2.5 Evidence gate
 
@@ -518,95 +575,6 @@ After the passes complete, synthesize:
 
 Every FIXABLE / CONFIRMED finding carries into the Verdict Gate below. Unresolved
 adversarial findings block APPROVE the same as any other ASK finding.
-
----
-
-## Review Army — Parallel Specialist Dispatch
-
-For larger diffs, escalate from the sequential checklist pass to parallel specialist
-subagents. Each specialist runs the same `references/` checklist you already have, but in a
-fresh-context subagent — independent, parallel, and adaptively gated by past hit rate.
-
-### Detect scope and diff size
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts <base>` → `{stacks, scopes, diffLines}`.
-- **diffLines < 50** → skip the army; the sequential checklist pass already covered it. Stop here.
-- **diffLines >= 50** → continue.
-
-### Read hit rates (adaptive gating)
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/specialist-stats.ts stats` → one line per specialist with a
-`[GATE_CANDIDATE]` / `[NEVER_GATE]` / `[ACTIVE]` tag.
-
-### Select specialists
-
-Map each to its checklist under `${CLAUDE_PLUGIN_ROOT}/skills/review/references/`:
-- **Always-on:** testing, maintainability.
-- **Conditional on scope:** security (scopes include auth/backend), performance (backend or
-  frontend), correctness + engineering (any code change).
-
-**Adaptive gating** (applied after scope selection):
-- `[GATE_CANDIDATE]` (0 findings in 10+ dispatches) → skip it; print "[name] auto-gated (0 findings in N reviews)."
-- `[NEVER_GATE]` (security, data-migration) → always dispatch even when silent — they are insurance.
-- A `--<name>` or `--all-specialists` flag in the user prompt force-includes that specialist regardless of gating.
-
-Print the selection: "Dispatching N specialists: [names]. Skipped: [names] (scope). Gated: [names]."
-
-### Dispatch in parallel
-
-Launch ALL selected specialists in a single message (multiple Agent tool calls, `subagent_type: "general-purpose"`, NOT background) so they run in parallel. Each subagent prompt:
-
-"You are a specialist code reviewer. Read the checklist below, then run
-`git diff <base>...HEAD` and apply the checklist to the diff. For each finding, output one
-JSON object per line:
-`{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"specialist\":\"<name>\"}`
-Required: severity, confidence, path, category, summary, specialist. If no findings, output exactly `NO FINDINGS` and nothing else. No preamble, no commentary.
-
-CHECKLIST:
-{the checklist file's content}"
-
-If a specialist fails or times out, log it and continue — specialists are additive, partial results beat none.
-
-### Merge findings
-
-1. Parse each specialist's lines as JSON; skip "NO FINDINGS" and non-JSON lines.
-2. Fingerprint each: use the `fingerprint` field, else `path:line:category`.
-3. Group by fingerprint. Same fingerprint from 2+ specialists → keep the highest confidence,
-   tag **MULTI-SPECIALIST CONFIRMED ({names})**, boost confidence +1 (cap 10).
-4. Apply the Confidence Calibration gates (7+ show, 5-6 caveat, 3-4 appendix, 1-2 suppress).
-
-Present merged findings (CRITICAL first, then INFORMATIONAL, confidence descending). They flow
-into the same AUTO-FIX vs ASK classification and the Verdict Gate as every other finding.
-
-### Red Team dispatch (conditional)
-
-**Activation:** Only if diffLines > 200 OR any specialist produced a CRITICAL finding.
-If activated, dispatch one more subagent via the Agent tool (foreground, NOT background).
-
-The Red Team subagent receives:
-1. The red-team checklist from `${CLAUDE_PLUGIN_ROOT}/skills/review/references/red-team.md` (if it exists; otherwise skip the checklist and run raw).
-2. The merged specialist findings from the merge step above (so it knows what was already caught).
-3. The git diff command.
-
-Prompt: "You are a red team reviewer. The code has already been reviewed by N specialists
-who found the following issues: {merged findings summary}. Your job is to find what they
-MISSED. Read the checklist, run `git diff <base>...HEAD`, and look for gaps.
-Output findings as JSON objects (same schema as the specialists). Focus on cross-cutting
-concerns, integration boundary issues, and failure modes that specialist checklists
-don't cover."
-
-If the Red Team finds additional issues, merge them into the findings list before the
-verdict. Red Team findings are tagged with `"specialist":"red-team"`.
-
-If the Red Team returns NO FINDINGS, note: "Red Team review: no additional issues found."
-If the Red Team subagent fails or times out, skip silently and continue.
-
-### Record hit rates
-
-After the merge, log one dispatch record per specialist that ran, so future gating learns:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/specialist-stats.ts log '{"specialist":"<name>","findings":N}'`
-where N is that specialist's finding count this round (0 if it found nothing). Skip specialists
-that were gated/skipped (they did not run).
 
 ---
 
@@ -742,13 +710,13 @@ The JSON record:
     - `file` = repo-relative file path
   - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
     - `critical` (number), `informational` (number), `quality_score` (number)
-    - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
+    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
@@ -779,10 +747,12 @@ doing the work behind it.
 - [ ] Any box unticked → go back, complete, re-check
 - [ ] 0 findings across all checklists → verdict = **APPROVE**
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
+- [ ] ASK findings resolved by verified fix, /plan route, or user-accepted skip → verdict = **APPROVE**
 - [ ] ASK findings unresolved → verdict = **BLOCKED**
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
-If BLOCKED: list the blocking findings, route back to /implement. Do NOT write a review file.
+If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered
+for in-review /tdd repair; design holes route to /plan supersede. Do NOT write a review file.
 If APPROVE: proceed to write.
 
 Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
@@ -918,20 +888,22 @@ After the file is written, log the machine completion record. The md file is the
 done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"specialists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
 - `quality_score` is the PR quality score (1-10), derived from review output.
-- `specialists` records per-specialist dispatch + count stats (review-army rounds only; omit if none ran).
+- `checklists` records per-checklist dispatch + count stats (parallel checklist rounds only; omit if none ran).
 - Include `findings` only when there are per-finding actions to preserve.
 - If this log command fails after one retry, report it: the md still closes the human review,
   but the machine ledger is incomplete.
 
-**BLOCKED** → do NOT write a review file. Present the blocking findings and route back to
-/implement to fix, then re-run /review. (No file written = requirement stays at its prior
-status, not done.)
+**BLOCKED** → do NOT write a review file. Present only unresolved ASK findings:
+- code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
+- design/architecture hole → route to /plan supersede;
+- user-accepted skip → not unresolved; include it in the APPROVE log as `action:"skipped"`.
+(No file written = requirement stays at its prior status, not done.)
 
 ---
 
@@ -940,7 +912,7 @@ status, not done.)
 - **APPROVE** → the `review-*.md` file you just wrote IS the human done-marker: its
   presence in the plan folder means this requirement is reviewed and closed. The
   matching `reviews.jsonl` row you logged is the machine/audit record.
-- **BLOCKED** → no file written; the requirement is still in flight (back to /implement).
+- **BLOCKED** → no file written; unresolved ASK work remains in flight.
 
 ## Review Readiness Dashboard
 

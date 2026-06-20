@@ -38,14 +38,21 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 ## Format contract (our machine shape — do not change)
 
-Scenarios live in a `*-scenarios.md` artifact. The scenarios file IS the acceptance standard —
-there is no separate numbered criteria list it points back to. The **validated unit is the
-`### title` block**; `## ` headings are OPTIONAL cosmetic grouping (the validator ignores them —
-they become inert text between blocks, never a scenario boundary). This matches scenarios's
-flat `### title` rule. Each scenario is:
+Scenarios live in one `scenarios.md` artifact in the plan folder. The scenarios file IS the
+acceptance standard — there is no separate numbered criteria list it points back to. The
+file has exactly four top-level behaviour groups, always present:
 
-- a `### title` block (markdown H3; `###` is the only block delimiter — what `scenarios.ts validate` splits on),
-- containing `Given` / `When` / `Then` (strict order).
+- `## Happy Path`
+- `## Boundary`
+- `## Failure`
+- `## Invalid Input`
+
+A group with no scenarios contains exactly `none`. Otherwise, each scenario is:
+
+- a `### S<n>: <title>` block inside one of the four `##` groups,
+- containing `Given` / `When` / `Then` in strict order.
+
+The validator enforces the four `##` groups and validates each `### S<n>` block inside them.
 
 ## Guiding principles (universal)
 
@@ -133,4 +140,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's `### + Given/When/Then` artifact contract (`scenarios.ts validate`).
+Reconciled to this project's four-group `scenarios.md` artifact contract (`scenarios.ts validate`).

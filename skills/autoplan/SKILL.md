@@ -4,7 +4,7 @@ description: |
   Review orchestrator, second pipeline phase. Reads the frozen plan.md in
   the plan folder, dispatches sub-reviews (plan-review always;
   eng-review when code), then reads their verdict files and writes the
-  summary report to autoplan.md. Pure review — it writes nothing else.
+  summary report to autoplan.md and logs approved sub-review records.
   Use when asked to "review the plan", "autoplan".
 allowed-tools:
   - Bash
@@ -207,10 +207,9 @@ skill's own gate below (not here).
 ## Step 1 — Project routing (script decisions, not LLM guesses)
 
 1. **Code in play?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`
-   - `backend` or `frontend` in scopes, or stacks non-empty → code is in play →
-     dispatch plan-review AND eng-review.
-   - Otherwise → dispatch plan-review only (no code to engineer-review).
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - `backend` or `frontend` in scopes → code is in play → dispatch plan-review AND eng-review.
+   - Otherwise → dispatch plan-review only (no code to engineer-review). `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
 
 2. **Dual-voice.**
@@ -515,8 +514,8 @@ After logging the sub-review decisions, log one audit entry per phase that ran d
 This is forensic data for cross-model consensus analysis — no consumer gates on it.
 
 \`\`\`
-bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"eng-review","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 \`\`\`
 
 \`source\` = which voice(s) actually ran per the degradation matrix.
@@ -534,17 +533,19 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 By the summary Verdict:
 - **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this
   one; the frozen plan.md is never edited).
-- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /scenarios — write the behavior
+- **PASS / PASS_WITH_CONCERNS, code path** → 1) /scenarios — write the behavior
   spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
   (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
-- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable,
+- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable,
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

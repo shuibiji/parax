@@ -38,11 +38,11 @@ as the acceptance standard for this requirement.
 
 1. {{LOCATE_PLAN}}
 
-2. **Software-only check.** Scenarios are written for software projects only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`
-   - no `backend` or `frontend` in scopes AND stacks empty → STOP. "No code detected —
+2. **Software-only check.** Scenarios are written for software changes only.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - no `backend` or `frontend` in scopes → STOP. "No code changes detected —
      scenarios are skipped; acceptance is traced to deliverable sections."
-   - Otherwise → proceed.
+   - Otherwise → proceed. `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to proceed (the requirement reached scenarios,
      so code is almost certainly in play).
 
@@ -55,14 +55,16 @@ as the acceptance standard for this requirement.
 
 ## Step 1 — Gate
 
-The plan must have been reviewed: **autoplan.md (the summary, preferred) OR
-plan-review.md (the base review)** with a PASS / PASS_WITH_CONCERNS verdict.
+The plan must have a passing machine review gate. The gate reads the project
+`<branch>-reviews.jsonl` ledger and requires the latest `plan-review` record for
+this plan to have `status:"clean"`. Human files (`autoplan-*`, `plan-review-*`)
+are evidence to read, but their existence alone does not open the gate.
 eng-review is a technical supplement — it does NOT open the gate on its own.
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
 - exit 0 → PASS. Proceed.
 - exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
-- exit 2 → a review file exists but is missing its Verdict line (broken artifact — fix it).
+- exit 2 → invalid input or damaged machine ledger; report the reason and stop.
 
 ---
 
@@ -204,7 +206,7 @@ Scenarios completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
 - [ ] Every Success Criterion in plan.md traces to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
-- [ ] `scenarios.ts coverage` reported no gap
+- [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)
 - [ ] Adversarial review passed; Reviewed-by line appended
 ```
 

@@ -1,0 +1,185 @@
+/**
+ * @fileoverview 选清单:按 diff 碰了什么 + 历史命中率,确定性地决定 review 派哪些审查清单。
+ * 用法: bun select-checklists.ts <slug> [base] [--<name>|--no-<name>|--all-checklists ...]
+ *   读 references/ 实际清单 + diff-scope(scope) + checklist-stats(命中率,派生自 reviews.jsonl),
+ *   逐清单判 LOAD/SKIP + 原因,打印一张表。决策是纯函数,同输入同输出(无歧义)。
+ * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
+ */
+import { existsSync, readdirSync } from "node:fs";
+import { computeDiffScope } from "./diff-scope.ts";
+import { projectHitRates } from "./checklist-stats.ts";
+
+/** 某清单何时相关:always=永远;code=任何代码改动;string[]=scope 命中其一。 */
+type Rule = "always" | "code" | string[];
+
+/** 一份清单的选择结果:加载/跳过 + 人读原因。 */
+interface Selection {
+  checklist: string;
+  decision: "LOAD" | "SKIP";
+  reason: string;
+}
+
+/** 旗标覆盖:强制开/强制关/全开(用户在 prompt 里推翻脚本判断)。 */
+interface Flags {
+  on: Set<string>;
+  off: Set<string>;
+  all: boolean;
+}
+
+/** 规则表:每份清单何时相关。references/ 有文件但这没列 → 默认按代码改动(decide 兜底)。 */
+const CHECKLIST_RULES: Record<string, Rule> = {
+  testing: "always",
+  maintainability: "always",
+  correctness: "code",
+  engineering: "code",
+  security: ["auth", "backend"],
+  performance: ["backend", "frontend"],
+  "data-migration": ["db"],
+};
+/** 保险类:scope 命中时即便命中率为零也永不被自学习门控跳过。 */
+const NEVER_GATE = new Set(["security", "data-migration"]);
+
+/** scope 规则是否命中。 */
+function ruleHits(rule: Rule, scopeSet: Set<string>, hasCode: boolean): boolean {
+  if (rule === "always") {
+    return true;
+  }
+  if (rule === "code") {
+    return hasCode;
+  }
+  return rule.some((s) => scopeSet.has(s));
+}
+
+/** 单清单判断:旗标 > 探测兜底 > scope > 命中率门控 > 加载。 */
+function decide(
+  checklist: string,
+  scopeSet: Set<string>,
+  hasCode: boolean,
+  undetermined: boolean,
+  tag: string,
+  flags: Flags,
+): Selection {
+  if (flags.off.has(checklist)) {
+    return { checklist, decision: "SKIP", reason: "forced off (--no flag)" };
+  }
+  if (flags.all || flags.on.has(checklist)) {
+    return { checklist, decision: "LOAD", reason: "forced on (flag)" };
+  }
+  if (undetermined) {
+    return { checklist, decision: "LOAD", reason: "fallback: scope undetermined" };
+  }
+  const rule = CHECKLIST_RULES[checklist] ?? "code";
+  if (!ruleHits(rule, scopeSet, hasCode)) {
+    return { checklist, decision: "SKIP", reason: "scope-miss" };
+  }
+  if (Array.isArray(rule) && tag === "GATE_CANDIDATE" && !NEVER_GATE.has(checklist)) {
+    return { checklist, decision: "SKIP", reason: "gated (0 findings in 10+ reviews)" };
+  }
+  const reason = NEVER_GATE.has(checklist) ? "scope-hit (insurance)"
+    : rule === "always" ? "always-on"
+    : rule === "code" ? "code change"
+    : "scope-hit";
+  return { checklist, decision: "LOAD", reason };
+}
+
+/** 纯函数:清单册 + scope + stack + 命中率 tag + 旗标 → 每份清单 LOAD/SKIP。可注入供测试。 */
+export function selectChecklists(
+  roster: string[],
+  scopes: string[],
+  stacks: string[],
+  tags: Map<string, string>,
+  flags: Flags,
+): Selection[] {
+  const scopeSet = new Set(scopes);
+  const hasCode = scopeSet.has("backend") || scopeSet.has("frontend");
+  // 探测全空(diff-scope 失败或空 diff)→ 兜底:非旗标关掉的都跑,宁多勿漏。
+  const undetermined = scopes.length === 0 && stacks.length === 0;
+  return roster
+    .map((c) => decide(c, scopeSet, hasCode, undetermined, tags.get(c) ?? "ACTIVE", flags))
+    .sort((a, b) => a.checklist.localeCompare(b.checklist));
+}
+
+/** 读 references/ 下实际存在的清单名(去 .md)。 */
+function readRoster(): string[] {
+  const dir = `${import.meta.dir}/../skills/review/references`;
+  if (!existsSync(dir)) {
+    return [];
+  }
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => f.slice(0, -3))
+    .sort();
+}
+
+/** 解析旗标:--no-X(强制关)/ --X(强制开)/ --all-checklists(全开)。 */
+function parseFlags(args: string[]): Flags {
+  const on = new Set<string>();
+  const off = new Set<string>();
+  let all = false;
+  for (const a of args) {
+    if (a === "--all-checklists") {
+      all = true;
+    } else if (a.startsWith("--no-")) {
+      off.add(a.slice(5));
+    } else if (a.startsWith("--")) {
+      on.add(a.slice(2));
+    }
+  }
+  return { on, off, all };
+}
+
+/** 缺规则/缺文件的不一致 → 打 warn 到 stderr(不阻断,绝不静默)。 */
+function warnInconsistencies(roster: string[]): void {
+  for (const name of Object.keys(CHECKLIST_RULES)) {
+    if (!roster.includes(name)) {
+      process.stderr.write(`[warn] rule names "${name}" but references/${name}.md is missing — skipped\n`);
+    }
+  }
+  for (const name of roster) {
+    if (!(name in CHECKLIST_RULES)) {
+      process.stderr.write(`[warn] "${name}" has no rule — defaulting to code-change\n`);
+    }
+  }
+}
+
+/** 打印 LOAD/SKIP 表 + 汇总行(给 LLM 读,决定跑哪些清单)。 */
+function printTable(selections: Selection[]): void {
+  process.stdout.write("checklist        decision  reason\n");
+  for (const s of selections) {
+    process.stdout.write(`${s.checklist.padEnd(16)} ${s.decision.padEnd(8)} ${s.reason}\n`);
+  }
+  const load = selections.filter((s) => s.decision === "LOAD").map((s) => s.checklist);
+  const skip = selections.filter((s) => s.decision === "SKIP").map((s) => s.checklist);
+  process.stdout.write(`\nLOAD: ${load.join(", ") || "(none)"}\nSKIP: ${skip.join(", ") || "(none)"}\n`);
+}
+
+function main(): void {
+  const slug = process.argv[2] ?? "";
+  if (slug.trim().length === 0) {
+    process.stderr.write("select-checklists: <slug> is required\n");
+    process.exit(1);
+  }
+  const arg3 = process.argv[3];
+  const base = arg3 && !arg3.startsWith("--") ? arg3 : "origin/main";
+  const flags = parseFlags(process.argv.slice(3).filter((a) => a.startsWith("--")));
+
+  const roster = readRoster();
+  if (roster.length === 0) {
+    process.stderr.write("select-checklists: no checklists found in references/\n");
+    process.exit(2);
+  }
+  warnInconsistencies(roster);
+
+  const { scopes, stacks } = computeDiffScope(base, process.cwd());
+  const tags = new Map<string, string>();
+  for (const a of projectHitRates(slug)) {
+    tags.set(a.checklist, a.tag);
+  }
+
+  printTable(selectChecklists(roster, scopes, stacks, tags, flags));
+  process.exit(0);
+}
+
+if (import.meta.main) {
+  main();
+}

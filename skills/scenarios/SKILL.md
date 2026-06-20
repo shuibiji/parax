@@ -161,11 +161,11 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Software-only check.** Scenarios are written for software projects only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`
-   - no `backend` or `frontend` in scopes AND stacks empty → STOP. "No code detected —
+2. **Software-only check.** Scenarios are written for software changes only.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - no `backend` or `frontend` in scopes → STOP. "No code changes detected —
      scenarios are skipped; acceptance is traced to deliverable sections."
-   - Otherwise → proceed.
+   - Otherwise → proceed. `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to proceed (the requirement reached scenarios,
      so code is almost certainly in play).
 
@@ -178,14 +178,16 @@ skill's own gate below (not here).
 
 ## Step 1 — Gate
 
-The plan must have been reviewed: **autoplan.md (the summary, preferred) OR
-plan-review.md (the base review)** with a PASS / PASS_WITH_CONCERNS verdict.
+The plan must have a passing machine review gate. The gate reads the project
+`<branch>-reviews.jsonl` ledger and requires the latest `plan-review` record for
+this plan to have `status:"clean"`. Human files (`autoplan-*`, `plan-review-*`)
+are evidence to read, but their existence alone does not open the gate.
 eng-review is a technical supplement — it does NOT open the gate on its own.
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts scenarios <slug> <req>`
 - exit 0 → PASS. Proceed.
 - exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
-- exit 2 → a review file exists but is missing its Verdict line (broken artifact — fix it).
+- exit 2 → invalid input or damaged machine ledger; report the reason and stop.
 
 ---
 
@@ -428,7 +430,7 @@ Scenarios completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
 - [ ] Every Success Criterion in plan.md traces to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
-- [ ] `scenarios.ts coverage` reported no gap
+- [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)
 - [ ] Adversarial review passed; Reviewed-by line appended
 ```
 
@@ -447,12 +449,14 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
-scenarios only runs for software/mixed — a document project stopped at Step 0.2 — so there
-is a single option set, regardless of the classify read above.
+scenarios only runs for the code path — a non-code change stopped at Step 0.2 — so there
+is a single option set, regardless of the scope read above.
 
 scenarios.md is the acceptance standard. Offer:
 - 1) /implement — build it against these scenarios (recommended)

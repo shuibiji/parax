@@ -23,8 +23,8 @@ interface Finding {
   file: string;         // 发现所在文件(去重时比对"该文件是否动过")
 }
 
-/** 单个 expert 的 dispatch 小结:是否派遣、发现数、严重度拆账。review-army 写,review-dashboard 读。 */
-interface SpecialistSummary {
+/** 单个审查清单的 dispatch 小结:是否派遣、发现数、严重度拆账。并行清单审查写入,落进 review 记录备查。 */
+interface ChecklistSummary {
   dispatched: boolean;        // 本轮是否执行
   findings?: number;          // 总发现数(含 0 代表无发现)
   critical?: number;          // CRITICAL 发现数
@@ -46,7 +46,7 @@ interface Decision {
   critical?: number;        // 代码评审:未决 CRITICAL 发现数
   informational?: number;   // 代码评审:未决 INFORMATIONAL 发现数
   quality_score?: number;   // 代码评审:PR 质量评分
-  specialists?: Record<string, SpecialistSummary>;  // 代码评审:各 expert 统计
+  checklists?: Record<string, ChecklistSummary>;  // 代码评审:各审查清单统计
   source?: string;          // autoplan-voices:双声源
   phase?: string;           // autoplan-voices:所属 review phase
   consensus_confirmed?: number;  // autoplan-voices:双声一致的维度数
@@ -74,13 +74,13 @@ export function normalizeFindings(raw: unknown): Finding[] {
   return out;
 }
 
-/** 纯函数:把原始 specialists object 收成合法 Record<string, SpecialistSummary>。非对象/坏条目丢弃。 */
-export function normalizeSpecialists(raw: unknown): Record<string, SpecialistSummary> | undefined {
+/** 纯函数:把原始 checklists object 收成合法 Record<string, ChecklistSummary>。非对象/坏条目丢弃。 */
+export function normalizeChecklists(raw: unknown): Record<string, ChecklistSummary> | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
   const src = raw as Record<string, unknown>;
-  const out: Record<string, SpecialistSummary> = {};
+  const out: Record<string, ChecklistSummary> = {};
   let hasValid = false;
   for (const [key, val] of Object.entries(src)) {
     if (val === null || typeof val !== "object" || Array.isArray(val)) {
@@ -90,7 +90,7 @@ export function normalizeSpecialists(raw: unknown): Record<string, SpecialistSum
     if (typeof s.dispatched !== "boolean") {
       continue;
     }
-    const entry: SpecialistSummary = { dispatched: s.dispatched };
+    const entry: ChecklistSummary = { dispatched: s.dispatched };
     if (typeof s.findings === "number") { entry.findings = s.findings; }
     if (typeof s.critical === "number") { entry.critical = s.critical; }
     if (typeof s.informational === "number") { entry.informational = s.informational; }
@@ -162,8 +162,8 @@ function toDecision(raw: unknown): Decision | null {
   if (typeof d.quality_score === "number") { entry.quality_score = d.quality_score; }
   const findings = normalizeFindings(d.findings);
   if (findings.length > 0) { entry.findings = findings; }
-  const specialists = normalizeSpecialists(d.specialists);
-  if (specialists) { entry.specialists = specialists; }
+  const checklists = normalizeChecklists(d.checklists);
+  if (checklists) { entry.checklists = checklists; }
   if (typeof d.source === "string") { entry.source = d.source; }
   if (typeof d.phase === "string") { entry.phase = d.phase; }
   if (typeof d.consensus_confirmed === "number") { entry.consensus_confirmed = d.consensus_confirmed; }
@@ -240,8 +240,8 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   if (!planDirPath || planDirPath.trim().length === 0) {
     throw new Error("plan-dir is required (empty path would write reviews.jsonl to wrong location)");
   }
-  if (planDirPath.startsWith(".") && !planDirPath.startsWith("./")) {
-    throw new Error(`plan-dir "${planDirPath}" looks like a relative path — must be an absolute path`);
+  if (!planDirPath.startsWith("/") && !planDirPath.startsWith("~")) {
+    throw new Error(`plan-dir "${planDirPath}" is not an absolute path (must start with / or ~)`);
   }
   if (typeof record.type !== "string" || !VALID_LOG_TYPES.has(record.type)) {
     throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_LOG_TYPES].join("|")}; autoplan logs child reviews via="autoplan")`);

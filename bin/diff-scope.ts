@@ -90,13 +90,14 @@ function detectScopes(diffPaths: string[]): string[] {
   for (const path of diffPaths) {
     const ext = extOf(path);
     const base = path.split("/").pop() ?? path;
+    let fileIsFrontend = false;
 
-    if ([".css",".scss",".less",".sass",".pcss",".module.css",".module.scss"].includes(ext)) { s.add("frontend"); }
-    if ([".tsx",".jsx",".vue",".svelte",".astro"].includes(ext)) { s.add("frontend"); }
-    if ([".erb",".haml",".slim",".hbs",".ejs"].includes(ext)) { s.add("frontend"); }
-    if (ext === ".html") { s.add("frontend"); }
-    if (base.startsWith("tailwind.config.") || base.startsWith("postcss.config.")) { s.add("frontend"); }
-    if (globAny(path, ["app/views/*","*/components/*","styles/*","css/*","app/assets/stylesheets/*"])) { s.add("frontend"); }
+    if ([".css",".scss",".less",".sass",".pcss",".module.css",".module.scss"].includes(ext)) { s.add("frontend"); fileIsFrontend = true; }
+    if ([".tsx",".jsx",".vue",".svelte",".astro"].includes(ext)) { s.add("frontend"); fileIsFrontend = true; }
+    if ([".erb",".haml",".slim",".hbs",".ejs"].includes(ext)) { s.add("frontend"); fileIsFrontend = true; }
+    if (ext === ".html") { s.add("frontend"); fileIsFrontend = true; }
+    if (base.startsWith("tailwind.config.") || base.startsWith("postcss.config.")) { s.add("frontend"); fileIsFrontend = true; }
+    if (globAny(path, ["app/views/*","*/components/*","styles/*","css/*","app/assets/stylesheets/*"])) { s.add("frontend"); fileIsFrontend = true; }
 
     if (matchesAny(base, ["prompt_builder","generation_service","writer_service","designer_service"])) { s.add("prompts"); }
     if (matchesAny(base, ["evaluator","scorer","classifier_service","analyzer"])) { s.add("prompts"); }
@@ -124,7 +125,7 @@ function detectScopes(diffPaths: string[]): string[] {
 
     if (matchesAny(base, ["auth","session","jwt","oauth","permission","role"])) { s.add("auth"); }
 
-    if (!s.has("frontend")) {
+    if (!fileIsFrontend) {
       const backendExts = [".rb",".py",".go",".rs",".java",".php",".ex",".exs",
                            ".ts",".js",".mjs",".cjs",".mts",".cts"];
       if (backendExts.includes(ext)) { s.add("backend"); }
@@ -245,16 +246,25 @@ function rootFileNames(root: string): string[] {
   } catch { return []; }
 }
 
+/** 与 git 交互前做 base 参数消毒:只允许 git ref 安全字符,拒 shell 元字符。 */
+function sanitizeBase(raw: string): string {
+  const safe = raw.replace(/[^a-zA-Z0-9._\-\/]/g, "");
+  if (safe !== raw) {
+    throw new Error(`diff-scope: unsafe base "${raw}" — contains shell metacharacters`);
+  }
+  return safe;
+}
+
+/** 析出某 base 相对当前树的 DiffScope(包好 git+fs 采集,供 CLI 与选清单脚本共用)。 */
+export function computeDiffScope(base: string, root: string): DiffScope {
+  const safe = sanitizeBase(base);
+  return analyzeDiff(diffFileNames(safe), rootFileNames(root), scanFiles(root), diffLines(safe));
+}
+
 function main(): void {
   const base = process.argv[2] ?? "origin/main";
   const root = process.argv[3] ?? process.cwd();
-  const r = analyzeDiff(
-    diffFileNames(base),
-    rootFileNames(root),
-    scanFiles(root),
-    diffLines(base),
-  );
-  process.stdout.write(JSON.stringify(r));
+  process.stdout.write(JSON.stringify(computeDiffScope(base, root)));
 }
 
 if (import.meta.main) {

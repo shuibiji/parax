@@ -9,7 +9,7 @@ import { isPlanId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { GATE_VERDICTS } from "../bin/phase-gate.ts";
-import { normalizeFindings, normalizeSpecialists } from "../bin/reviews.ts";
+import { normalizeFindings, normalizeChecklists } from "../bin/reviews.ts";
 
 describe("buildPlanId", () => {
   const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };
@@ -160,9 +160,9 @@ describe("gate verdict", () => {
   });
 });
 
-describe("decisions specialists", () => {
-  test("保留合法 specialist 条目,用于 review dashboard 汇总展示", () => {
-    expect(normalizeSpecialists({
+describe("decisions checklists", () => {
+  test("保留合法审查清单条目,落进 review 记录备查", () => {
+    expect(normalizeChecklists({
       security: { dispatched: true, findings: 1, critical: 1, informational: 0 },
       testing: { dispatched: true, findings: 0 },
       correctness: { dispatched: false },
@@ -173,8 +173,8 @@ describe("decisions specialists", () => {
     });
   });
 
-  test("丢弃 dispatched 缺失的条目与非法值,不污染 dashboard 汇总", () => {
-    expect(normalizeSpecialists({
+  test("丢弃 dispatched 缺失的条目与非法值,不污染 review 记录", () => {
+    expect(normalizeChecklists({
       security: { dispatched: true, findings: 1 },
       bad: { findings: 3 },
       alsoBad: null,
@@ -185,10 +185,10 @@ describe("decisions specialists", () => {
   });
 
   test("全坏 → undefined,空对象也走不污染逻辑", () => {
-    expect(normalizeSpecialists(null)).toBeUndefined();
-    expect(normalizeSpecialists("bad")).toBeUndefined();
-    expect(normalizeSpecialists([])).toBeUndefined();
-    expect(normalizeSpecialists({})).toBeUndefined();
+    expect(normalizeChecklists(null)).toBeUndefined();
+    expect(normalizeChecklists("bad")).toBeUndefined();
+    expect(normalizeChecklists([])).toBeUndefined();
+    expect(normalizeChecklists({})).toBeUndefined();
   });
 });
 

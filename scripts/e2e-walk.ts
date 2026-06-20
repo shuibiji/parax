@@ -62,6 +62,9 @@ function main(): void {
   // 再记一条更晚的 clean 判决 → 门禁应取最新 plan-review 放行
   run([bin("reviews.ts"), "log", decDir, '{"type":"plan-review","status":"clean","via":"autoplan"}']);
   check("re-review (later clean child review) opens the gate — latest wins", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
+  // 双声审计是独立 type,即便更晚也不能覆盖 plan-review 门禁。
+  run([bin("reviews.ts"), "log", decDir, '{"type":"autoplan-voices","status":"autoplan-voices","phase":"plan-review","via":"autoplan"}']);
+  check("autoplan-voices audit log does not close an already-open gate", run([bin("phase-gate.ts"), "scenarios", SLUG, PID]).code === 0);
 
   // scenarios: 新格式校验(4 段)
   const scenariosBody = `# Scenarios — ${PID}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;

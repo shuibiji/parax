@@ -1,8 +1,8 @@
 /**
  * @fileoverview 出口"下一步"指引,跨阶段共享:跑完一步 → 动态列选项 → 建议 + 停。
  * 原则(对齐手动 opt-in 流水线):skill 跑完绝不自动调下一个,只呈现选项让用户点。
- * 选项随两件事变:① 当前 skill(plan / 评审 / autoplan)② 项目类型(software/document)
- *   (来自 diff-scope.ts 扫项目目录;出口处现读一次,不落盘)。
+ * 选项随两件事变:① 当前 skill(plan / 评审 / autoplan)② 本次 diff 是否碰代码
+ *   (来自 diff-scope.ts 的 scopes;出口处现读一次,不落盘)。
  */
 import type { BuildContext } from "./index.ts";
 
@@ -32,16 +32,18 @@ Before presenting, read the output preference:
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level\` → \`default\` | \`terse\`
 (terse = trim the prose to the bare options).
 
-Read the project type once: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts\`
-→ \`{type: software|document|mixed, ...}\`. Present the matching options via
+Read the change scope once: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts\`
+→ \`{stacks, scopes, diffLines, testFw}\`. Treat \`backend\` or \`frontend\` in
+\`scopes\` as the code path; otherwise use the non-code path. \`stacks\` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.`;
 
 const PLAN_EXIT = `${HEADER}
 
 plan.md is frozen. Offer:
-- **software / mixed**: 1) /autoplan — one-shot, runs every review (recommended) ·
+- **code path**: 1) /autoplan — one-shot, runs every review (recommended) ·
   2) /plan-review — just the foundational review · 3) Not now — leave it; review later.
-- **document**: 1) /plan-review — foundational review (recommended) · 2) Not now.
+- **non-code path**: 1) /plan-review — foundational review (recommended) · 2) Not now.
 
 "Not now" is a plain suggestion — nothing is recorded; the frozen plan.md just waits.`;
 
@@ -53,10 +55,10 @@ you, it owns the hand-off — just write your verdict file and return.
 Standalone, by latest Verdict:
 - **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
-- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
+- **PASS / PASS_WITH_CONCERNS, code path** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·
   3) /scenarios — write the spec · 4) Re-review if still unsure.
-- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable
+- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).`;
 
 const AUTOPLAN_EXIT = `${HEADER}
@@ -64,16 +66,16 @@ const AUTOPLAN_EXIT = `${HEADER}
 By the summary Verdict:
 - **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this
   one; the frozen plan.md is never edited).
-- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /scenarios — write the behavior
+- **PASS / PASS_WITH_CONCERNS, code path** → 1) /scenarios — write the behavior
   spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
   (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
-- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable,
+- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable,
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).`;
 
 const SCENARIOS_EXIT = `${HEADER}
 
-scenarios only runs for software/mixed — a document project stopped at Step 0.2 — so there
-is a single option set, regardless of the classify read above.
+scenarios only runs for the code path — a non-code change stopped at Step 0.2 — so there
+is a single option set, regardless of the scope read above.
 
 scenarios.md is the acceptance standard. Offer:
 - 1) /implement — build it against these scenarios (recommended)

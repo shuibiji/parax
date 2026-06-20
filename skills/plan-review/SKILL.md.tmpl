@@ -42,14 +42,14 @@ the authority; autoplan reads it to build the summary table.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
 3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   This gates the code-context step below (probe only when code is in play).
-   - scopes has `backend` / `frontend`, or stacks non-empty → code is in play, probe the codebase.
-   - Otherwise → skip the codebase probe (no code to inspect).
+   This gates the code-context step below (probe only when this diff changes code).
+   - scopes has `backend` / `frontend` → code is in play, probe the codebase.
+   - Otherwise → skip the codebase probe (no code to inspect). `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to probe (over-probing is harmless).
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 
-5. **Probe the codebase** (only if `type` is software/mixed; document → skip). You MUST
+5. **Probe the codebase** (only when code is in play; non-code → skip). You MUST
    call /codegraph before auditing the plan — without it you cannot judge whether the
    proposed work already exists, is half-built, or conflicts with existing code. These
    are key inputs to Direction and Scope dimensions. Unavailable → degrade to Glob +

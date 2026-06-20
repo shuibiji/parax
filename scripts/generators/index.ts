@@ -25,7 +25,7 @@ import { genPlanCompletionAudit } from "./gen-plan-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
 import { genSpecReviewLoop } from "./gen-spec-review-loop.ts";
 import { genCrossReviewDedup } from "./gen-cross-review-dedup.ts";
-import { genReviewArmy } from "./gen-review-army.ts";
+import { genParallelChecklists } from "./gen-parallel-checklists.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -74,5 +74,5 @@ export const RESOLVERS: Record<string, Resolver> = {
   REVIEW_DASHBOARD: () => genReviewDashboard(),
   SPEC_REVIEW_LOOP: () => genSpecReviewLoop(),
   CROSS_REVIEW_DEDUP: () => genCrossReviewDedup(),
-  REVIEW_ARMY: () => genReviewArmy(),
+  PARALLEL_CHECKLISTS: () => genParallelChecklists(),
 };

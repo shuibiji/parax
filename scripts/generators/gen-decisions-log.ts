@@ -24,13 +24,13 @@ The JSON record:
     - \`file\` = repo-relative file path
   - Review-specific (for \`type:"review"\` only; dashboard and cross-review-dedup consume these):
     - \`critical\` (number), \`informational\` (number), \`quality_score\` (number)
-    - \`specialists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
+    - \`checklists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 Examples:
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'\`
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'\`
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'\`
 
 Only \`skipped\` findings are used to suppress future repeats. \`fixed\` and \`auto-fixed\` are
 logged for auditability but MUST be re-checkable in later reviews.

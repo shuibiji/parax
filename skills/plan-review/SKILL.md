@@ -165,14 +165,14 @@ skill's own gate below (not here).
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
 3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   This gates the code-context step below (probe only when code is in play).
-   - scopes has `backend` / `frontend`, or stacks non-empty → code is in play, probe the codebase.
-   - Otherwise → skip the codebase probe (no code to inspect).
+   This gates the code-context step below (probe only when this diff changes code).
+   - scopes has `backend` / `frontend` → code is in play, probe the codebase.
+   - Otherwise → skip the codebase probe (no code to inspect). `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to probe (over-probing is harmless).
 
 4. **Read the plan doc** in full. This is the only artifact under review.
 
-5. **Probe the codebase** (only if `type` is software/mixed; document → skip). You MUST
+5. **Probe the codebase** (only when code is in play; non-code → skip). You MUST
    call /codegraph before auditing the plan — without it you cannot judge whether the
    proposed work already exists, is half-built, or conflicts with existing code. These
    are key inputs to Direction and Scope dimensions. Unavailable → degrade to Glob +
@@ -497,13 +497,13 @@ The JSON record:
     - `file` = repo-relative file path
   - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
     - `critical` (number), `informational` (number), `quality_score` (number)
-    - `specialists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
+    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"specialists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
 
 Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
 logged for auditability but MUST be re-checkable in later reviews.
@@ -689,8 +689,10 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 This applies only when the user ran this review STANDALONE. When /autoplan dispatched
@@ -699,10 +701,10 @@ you, it owns the hand-off — just write your verdict file and return.
 Standalone, by latest Verdict:
 - **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
   replaces this one; the frozen plan.md is never edited) · 2) Re-review.
-- **PASS / PASS_WITH_CONCERNS, software / mixed** → 1) /autoplan — complete + summarize
+- **PASS / PASS_WITH_CONCERNS, code path** → 1) /autoplan — complete + summarize
   reviews (recommended) · 2) /eng-review — add the technical review if not run ·
   3) /scenarios — write the spec · 4) Re-review if still unsure.
-- **PASS / PASS_WITH_CONCERNS, document** → 1) /implement — produce the deliverable
+- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

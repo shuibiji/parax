@@ -22,7 +22,7 @@ metadata:
 {{PREAMBLE}}
 
 Query and maintain the project's learnings store. Each skill's capture
-step) writes it via `bin/learnings.ts`; this reads/maintains it.
+step writes it via `bin/learnings.ts`; this reads/maintains it.
 
 ## When to invoke this skill
 
@@ -40,7 +40,7 @@ search script; write operations use the log script:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>
 ```
 
 ## Operations
@@ -63,6 +63,10 @@ type (pattern / pitfall / preference / architecture / tool / operational /
 investigation), a short key, the insight (one sentence), confidence (1-10),
 and optional related files. Then log it via the log script (schema-validated
 append):
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> '<json>'
+```
 
 ## Script details
 

@@ -190,8 +190,8 @@ Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes, or stacks non-empty → code path (TDD).
-   - Otherwise → non-code path (produce the deliverable, no test cycle).
+   - `backend` or `frontend` in scopes → code path (TDD).
+   - Otherwise → non-code path (produce the deliverable, no test cycle). `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to code path.
 
 3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
@@ -205,10 +205,12 @@ skill's own gate below (not here).
 ## Step 1 — Review gate
 
 The plan must have passed review before any code is written — the SAME gate scenarios uses.
+The gate reads the project `<branch>-reviews.jsonl` ledger and requires the latest
+`plan-review` record for this plan to have `status:"clean"`.
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/phase-gate.ts implement <slug> <req>`
-- exit 0 → PASS (autoplan, or at least plan-review, is PASS / PASS_WITH_CONCERNS). Proceed.
+- exit 0 → PASS. Proceed.
 - exit 1 → not reviewed / not passed. "Run /autoplan (or at least /plan-review) first."
-- exit 2 → a review file exists but is missing its Verdict line (broken artifact — fix it).
+- exit 2 → invalid input or damaged machine ledger; report the reason and stop.
 
 Defensive: if the gate passes but `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`
 reports no review, treat it as a corrupt artifact and STOP — never build on a gate that
@@ -226,8 +228,12 @@ cannot name its evidence.
    latest of each review type:
    - an `eng-review-*` file → **What already exists** (reuse it, don't rebuild) ·
      **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases) · **Security**.
+     - `reviews.ts status` has no eng-review record → eng-review was never run (optional — skip).
+     - `reviews.ts status` has an eng-review record but the file is missing/unreadable →
+       **STOP** "eng-review ran but its file is corrupt — fix the artifact before implementing."
    - an `autoplan-*` / `plan-review-*` file → scope + premises.
-   - A review file won't read → skip it, note "review unreadable, degraded", do not block.
+     - `reviews.ts status` has a plan-review record → its file must be readable, or STOP same rule.
+   - A review type that never ran (no record in `reviews.ts status`) → skip silently, no block.
 
 3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 
@@ -351,8 +357,10 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:

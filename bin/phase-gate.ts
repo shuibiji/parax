@@ -81,6 +81,12 @@ function main(): void {
   }
 
   if (phase === "scenarios" || phase === "implement") {
+    // 确认计划夹确实存在(plan-id 格式合法不代表夹还在)
+    if (!existsSync(expandTilde(planDirPath))) {
+      const reason = `plan folder not found: ${planDirPath} — the plan-id is valid but the folder is missing`;
+      process.stdout.write(json ? JSON.stringify({ verdict: "ERROR", reason }) : reason);
+      process.exit(2);
+    }
     const branch = extractBranch(planId);
     const jsonlPath = `${expandTilde(projectDir(slug))}/${branch}-reviews.jsonl`;
     if (!existsSync(jsonlPath)) {

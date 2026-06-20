@@ -711,14 +711,16 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the project type once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{type: software|document|mixed, ...}`. Present the matching options via
+Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
+→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
+`scopes` as the code path; otherwise use the non-code path. `stacks` is project
+context, not proof this diff changed code. Present the matching options via
 AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
 
 plan.md is frozen. Offer:
-- **software / mixed**: 1) /autoplan — one-shot, runs every review (recommended) ·
+- **code path**: 1) /autoplan — one-shot, runs every review (recommended) ·
   2) /plan-review — just the foundational review · 3) Not now — leave it; review later.
-- **document**: 1) /plan-review — foundational review (recommended) · 2) Not now.
+- **non-code path**: 1) /plan-review — foundational review (recommended) · 2) Not now.
 
 "Not now" is a plain suggestion — nothing is recorded; the frozen plan.md just waits.
 

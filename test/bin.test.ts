@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { analyzeDiff } from "../bin/diff-scope.ts";
 import { verdictToExit } from "../bin/phase-gate.ts";
 
 /** 某 slug 的运行期项目目录(与 paths.ts 同根),用于落盘断言 + 清理。 */
@@ -96,6 +97,18 @@ describe("diff-scope (扫改动域)", () => {
     expect(Array.isArray(r.stacks)).toBe(true);
     expect(Array.isArray(r.scopes)).toBe(true);
     expect(typeof r.diffLines).toBe("number");
+  });
+
+  test("frontend 文件不遮蔽同一 diff 里的 backend 文件", () => {
+    const r = analyzeDiff(["src/view.tsx", "bin/task.ts"], ["package.json"], [], 12);
+    expect(r.scopes).toContain("frontend");
+    expect(r.scopes).toContain("backend");
+  });
+
+  test("docs-only diff 在有技术栈项目里仍只标 docs", () => {
+    const r = analyzeDiff(["README.md"], ["package.json"], [], 2);
+    expect(r.stacks).toContain("node");
+    expect(r.scopes).toEqual(["docs"]);
   });
 });
 
