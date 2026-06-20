@@ -1,7 +1,7 @@
 {
   "name": "strictest-father",
   "version": "0.1.0",
-  "description": "PRD-driven, gated, traceable Claude Code skills plugin. Pipeline: plan → autoplan → scenarios → implement → review, plus auxiliary guards (careful/freeze/unfreeze), codex second-opinion, and bdd/tdd reference disciplines. Clean rebuild of tailor's business logic, all-TypeScript engine (zero shell at runtime).",
+  "description": "PRD-driven, traceable Claude Code skills plugin. Fixed-phase pipeline (plan → autoplan → scenarios → implement → review) where each phase consumes the previous one's artifacts; reviews self-log to a per-branch ledger and the user approves at soft gates. Plus auxiliary guards (careful/freeze/unfreeze), codex second-opinion, and bdd/tdd reference disciplines. All-TypeScript engine (zero shell at runtime).",
   "author": { "name": "wjq" },
   "license": "MIT",
   "keywords": ["skills", "pipeline", "tdd", "bdd", "code-review", "traceability"]

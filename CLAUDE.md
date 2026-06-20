@@ -4,7 +4,8 @@ This file is for Claude Code working inside the `strictest-father` repository.
 
 ## Project
 
-strictest-father: a PRD-driven, gated, traceable Claude Code skills plugin.
+strictest-father: a PRD-driven, traceable Claude Code skills plugin with a
+fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
 A clean rebuild of `../tailor`'s business logic following best practices.
 
 **Scope (honest):** SF is **primarily for code work** — the full pipeline
