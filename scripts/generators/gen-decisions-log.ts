@@ -13,7 +13,7 @@ After writing the verdict file, log the machine record (the machine counterpart 
 The JSON record:
 - \`type\` = plan-review | eng-review | review
   - \`autoplan\` is NOT a log type. /autoplan writes child review records with \`via:"autoplan"\`.
-- \`status\` = clean (no blocking findings) | issues_found (blocking findings remain) | skipped (not applicable)
+- \`status\` = clean (no blocking findings) | issues_found (blocking findings remain)
 - Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
   - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
   - \`commit\` (current HEAD short sha — \`git rev-parse --short HEAD\`, for staleness detection)

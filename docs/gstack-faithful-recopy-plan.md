@@ -92,15 +92,25 @@ implementation(gstack 无独立 skill,直接写码)
    无 `status:autoplan-voices`——`autoplan-voices` 是 `skill`(type)字段的值,status 照填 clean。
    → SF 的 `skipped`(悬空)、`autoplan-voices`(占 status)两个值在 gstack 无依据。
 
+## 重要纠正(读构建产物后推翻的前期错判)
+
+**"SF 评审不自写 jsonl、只有 autoplan 写" —— 这个贯穿多轮的判断是错的。**
+真相(skills/plan-review/SKILL.md:476、eng-review/SKILL.md:619,构建产物核实):
+- 三个评审模板都有 `{{CODE_LOG}}`(plan-review.tmpl:229 / eng-review:326 / review:217),
+  展开成"### Persist decision:写完 verdict 后 log 机器记录" → **单独跑就自写 jsonl**。
+- autoplan 调度时,子代理 prompt"只写 verdict 文件"抑制自写,autoplan 改写 `via:"autoplan"`。
+- **这正是 gstack 模型**(单独自写无 via;autoplan 写带 via)。**SF 此处本就 gstack-faithful,无需改。**
+- 错因:前期 grep `.tmpl` 字面找 `reviews.ts log` 没命中(命令来自宏展开),没读构建产物就下结论。
+
 ## 待砍清单(每条砍前必须再次对 gstack 源码确认)
 
-| SF 物件 | 初判 | gstack 对应 | 处置(待用户逐条拍板) |
+| SF 物件 | 复核结论 | gstack 对应 | 处置 |
 |---|---|---|---|
-| `phase-gate.ts` 硬门(exit 1 拦 scenarios/implement) | 自造 | gstack 无 gate 脚本;ship dashboard 软提醒不拦 | 待定 |
-| `status:"skipped"` | 悬空值(无人写无人读) | gstack 用"记录缺失"表达没跑 | 待定 |
-| `status:"autoplan-voices"` | 错位(审计记录塞进 status) | gstack status 照填 clean,靠 skill/type 名区分审计记录 | 待定 |
-| `select-checklists.ts` | 疑似自造 | 待查 gstack 有无对应 | 待查 |
-| `checklist-stats.ts` | 疑似抄歪(原 gstack-specialist-stats 改名) | `gstack-specialist-stats` | 待查 |
+| `phase-gate.ts` 硬门 | **真自造** | gstack 无 gate 脚本;ship dashboard 软提醒不拦 | ✅ 已砍(eefaafa+34596b8) |
+| 评审自写 jsonl | **本就对**(上方纠正) | gstack 评审自写 | 不动 |
+| `status:"skipped"` | CODE_LOG 文档列为合法值("not applicable");实际无消费方判它 | gstack 用"记录缺失"表达没跑 | 待核:谁真写它 |
+| `status:"autoplan-voices"` | autoplan 写 type+status 同值;gstack 只 type 用此名 | gstack status 照填 clean,靠 skill 名区分审计 | 待核:对齐成本 |
+| `select-checklists.ts` / `checklist-stats.ts` | 疑似自造/抄歪 | `gstack-specialist-stats` | 待查 |
 
 ## 诚实边界
 

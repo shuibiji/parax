@@ -473,44 +473,6 @@ Example:
 `[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
 `[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
 
-### Persist decision
-
-After writing the verdict file, log the machine record (the machine counterpart of the
-.md, which is for humans):
-
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
-
-The JSON record:
-- `type` = plan-review | eng-review | review
-  - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
-- `status` = clean (no blocking findings) | issues_found (blocking findings remain) | skipped (not applicable)
-- Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
-  - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
-  - `commit` (current HEAD short sha — `git rev-parse --short HEAD`, for staleness detection)
-  - `via` (who ran it — e.g. "autoplan" when dispatched; omit when run standalone)
-  - `findings` (array of per-finding action records for cross-review dedup):
-    - `fingerprint` = stable `path:line:category`
-    - `action` = skipped | fixed | auto-fixed
-    - `file` = repo-relative file path
-  - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
-    - `critical` (number), `informational` (number), `quality_score` (number)
-    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
-
-Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
-
-Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
-logged for auditability but MUST be re-checkable in later reviews.
-
-Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
-md's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
-
-MUST retry once if the log command fails. Still failing after retry → note it and continue:
-the .md preserves the findings for humans, and the jsonl can be re-logged later.
-
 **Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
 not a substitute for it. Finding issues and dumping them straight into the verdict file —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
@@ -671,6 +633,44 @@ DUAL VOICES — CONSENSUS TABLE:
 Cross-model agreement is a strong signal, not permission to auto-apply.
 
 ---
+
+### Persist decision
+
+After writing the verdict file, log the machine record (the machine counterpart of the
+.md, which is for humans):
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
+
+The JSON record:
+- `type` = plan-review | eng-review | review
+  - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
+- `status` = clean (no blocking findings) | issues_found (blocking findings remain)
+- Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
+  - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
+  - `commit` (current HEAD short sha — `git rev-parse --short HEAD`, for staleness detection)
+  - `via` (who ran it — e.g. "autoplan" when dispatched; omit when run standalone)
+  - `findings` (array of per-finding action records for cross-review dedup):
+    - `fingerprint` = stable `path:line:category`
+    - `action` = skipped | fixed | auto-fixed
+    - `file` = repo-relative file path
+  - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
+    - `critical` (number), `informational` (number), `quality_score` (number)
+    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
+
+Examples:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
+
+Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
+logged for auditability but MUST be re-checkable in later reviews.
+
+Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
+md's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
+
+MUST retry once if the log command fails. Still failing after retry → note it and continue:
+the .md preserves the findings for humans, and the jsonl can be re-logged later.
 
 ## Completion
 
