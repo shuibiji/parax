@@ -189,7 +189,9 @@ tiebreakers: P1 + P2).
 - **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
-missing voice = N/A). A DISAGREE both voices treat as a scope/security risk → USER CHALLENGE.
+missing voice = N/A). When BOTH voices agree the user's stated direction should change
+(merge/split/add/remove a premise/scope/approach) → USER CHALLENGE, never auto-decided.
+If both also flag it as a security/feasibility risk, say so in the challenge framing.
 
 **Phase 1 outputs (into autoplan.md):** premise gate result · seven-dimension findings with
 auto-decisions · NOT-in-scope · What-already-exists · consensus table.
@@ -207,7 +209,8 @@ Override: every AskUserQuestion → auto-decide with the six principles (eng-rev
 tiebreakers: P5 + P3).
 
 **Override rules:**
-- Architecture: explicit over clever (P5); codex disagrees with valid reason → TASTE.
+- Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
+  both voices agree the user's stated direction should change → USER CHALLENGE.
 - Scope: never reduce a sound plan (P2).
 - Test gaps: identify the gap → decide add-or-defer (with rationale + principle) → log it.
   Auto-deciding a gap is NOT skipping the analysis.
@@ -292,9 +295,12 @@ missing → go back and produce it. Max 2 attempts, then proceed noting what's i
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — verdict final; write logs (5.1); ready for next phase.
+- **A) Approve** — accept all recommendations; verdict final; write logs (3.1); ready for next phase.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
-- **C) Interrogate** — answer freeform; re-present the gate.
+- **B2) Approve with challenge responses** — user accepts or rejects each user challenge
+  individually; apply; re-present. (Separate from B: challenges change the user's own
+  direction, so each is resolved on its own, not lumped with taste flips.)
+- **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the plan itself needs changing → back to /plan (supersede route).
 - **E) Reject** — design unsound → back to /plan.
 
