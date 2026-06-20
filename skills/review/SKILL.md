@@ -844,13 +844,14 @@ VERDICT: APPROVE
 NO UNRESOLVED DECISIONS
 ```
 
-After the file is written, log the machine completion record. The md file is the human
-done-marker; this jsonl row is the machine/audit counterpart:
+After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below). The md
+file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
+- `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
 - `quality_score` is the PR quality score (1-10), derived from review output.
@@ -859,11 +860,18 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","statu
 - If this log command fails after one retry, report it: the md still closes the human review,
   but the machine ledger is incomplete.
 
-**BLOCKED** → do NOT write a review file. Present only unresolved ASK findings:
+**BLOCKED** → do NOT write the review `.md` file (its absence is what keeps the requirement
+"not done"). Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
 - design/architecture hole → route to /plan supersede;
-- user-accepted skip → not unresolved; include it in the APPROVE log as `action:"skipped"`.
-(No file written = requirement stays at its prior status, not done.)
+- user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
+(No `.md` = requirement stays at its prior status, not done.)
+
+**Still log the jsonl record** (same command as APPROVE, but `status:"issues_found"`). The
+`.md` is the human done-marker and stays absent; the jsonl row is the machine/audit trail —
+its `checklists` feed checklist-stats' hit-rate learning and its `findings` feed cross-review
+dedup, both of which need this round's data even though the verdict is BLOCKED. The only
+case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
 
 ---
 
