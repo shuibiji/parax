@@ -1,11 +1,11 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator, second pipeline phase. Reads the frozen plan.md in
-  the plan folder, dispatches sub-reviews (plan-review always;
-  eng-review when code), then reads their verdict files and writes the
-  summary report to autoplan.md and logs approved sub-review records.
-  Use when asked to "review the plan", "autoplan".
+  Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
+  (plan-review always; eng-review when code) with auto-decisions from six
+  principles, surfacing only premise confirmation and user challenges. Writes
+  the summary + decision audit trail to autoplan.md and logs the reviews
+  (via:"autoplan"). Use when asked to "review the plan", "autoplan".
 allowed-tools:
   - Bash
   - Read
@@ -21,7 +21,7 @@ preamble-tier: 3
 metadata:
   sf-type: pipeline
   sf-module: autoplan
-  version: "4.0.0"
+  version: "5.0.0"
 ---
 
 <!-- PREAMBLE (tier 3) -->
@@ -166,17 +166,91 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Review the frozen plan.md and write a summary report. plan.md stays
-frozen and read-only. Each sub-review writes its own timestamped verdict file
-(`plan-review-<dt>.md` / `eng-review-<dt>.md`); autoplan reads the latest of each
-and composes the summary with a Review Report table into `autoplan-<dt>.md`.
-Re-reviews add new timestamped files, never overwrite — consumers read the latest.
+Review the frozen plan.md and auto-decide it to an approved verdict. plan.md
+stays frozen and read-only. autoplan runs each review's methodology IN ITS OWN
+context (it does NOT dispatch a subagent for the primary review), auto-deciding
+every intermediate question with the six principles below. The summary, the
+decision audit trail, and each review's findings go into a single
+`autoplan-<dt>.md`. The machine records are logged with `via:"autoplan"`.
+
+(Running a review standalone — `/plan-review`, `/eng-review` — still writes its
+own verdict file + jsonl. Only this orchestrated path is inline + auto-decided.)
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
-## Step 0 — Pre-flight (every run)
+## The 6 Decision Principles
+
+These rules auto-answer every intermediate question:
+
+1. **Choose completeness** — Ship the whole thing. Pick the approach that covers more edge cases.
+2. **Boil lakes** — Fix everything in the blast radius (files the plan touches + direct importers). Auto-approve expansions that are in blast radius AND < 1 day of effort (< 5 files, no new infra).
+3. **Pragmatic** — If two options fix the same thing, pick the cleaner one. 5 seconds choosing, not 5 minutes.
+4. **DRY** — Duplicates existing functionality? Reject. Reuse what exists.
+5. **Explicit over clever** — A 10-line obvious fix beats a 200-line abstraction. Pick what a new contributor reads in 30 seconds.
+6. **Bias toward action** — Progress over review cycles over stale deliberation. Flag concerns but don't block.
+
+**Conflict resolution (context-dependent tiebreakers):**
+- **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
+- **eng-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
+
+---
+
+## Decision Classification
+
+Every auto-decision is classified:
+
+**Mechanical** — one clearly right answer. Auto-decide silently.
+Examples: run codex (always yes), reduce scope on a complete plan (always no).
+
+**Taste** — reasonable people could disagree. Auto-decide with a recommendation, but surface at the final gate. Three natural sources:
+1. **Close approaches** — top two are both viable with different tradeoffs.
+2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
+3. **Codex disagreements** — codex recommends differently and has a valid point.
+
+**User Challenge** — both voices agree the user's stated direction should change
+(merge, split, add, remove a premise/scope/approach the user specified). This is
+qualitatively different from a taste decision and is NEVER auto-decided. It goes
+to the final gate with richer context:
+- **What the user said** (their original direction)
+- **What both voices recommend** (the change) and **why**
+- **What we might be missing** (explicit blind-spot acknowledgment)
+- **If we're wrong, the cost is** (downside of changing a correct direction)
+
+The user's original direction is the default. The voices must make the case for
+change, not the other way around.
+
+**Exception:** If both voices flag the change as a security or feasibility risk
+(not a preference), the final-gate framing says so explicitly: "Both voices
+believe this is a security/feasibility risk, not just a preference."
+
+---
+
+## What "Auto-Decide" Means
+
+Auto-decide replaces the USER'S judgment with the six principles. It does NOT
+replace the ANALYSIS. Every section of the loaded review skill runs at the same
+depth as the interactive version. The only thing that changes is who answers the
+question: you do, using the six principles, instead of the user.
+
+**Two things are never auto-decided:**
+1. **Premise confirmation** (plan-review) — which problem to solve needs human judgment.
+2. **User Challenges** — when both voices agree the user's stated direction should change.
+
+**You MUST still:** read the actual code/diff/files each section references; produce
+every output the section requires (tables, diagrams, registries); identify every
+issue the section is designed to catch; decide each issue with the six principles;
+log each decision in the audit trail.
+
+**You MUST NOT:** compress a review section to a one-line row; write "no issues found"
+without showing what you examined; skip a section because "it doesn't apply" without
+stating what you checked. "No issues found" is valid only after the analysis — state
+what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-listed section.
+
+---
+
+## Phase 0 — Intake
 
 1. **Locate the plan.** Plans are folders under the project; the
 current one is simply the latest by datetime (no backlog, no status registry).
@@ -189,78 +263,174 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
-   - exit 0 → proceed.
-   - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
+2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+   - exit 0 → proceed. exit ≠ 0 → BLOCKED, stop, point back to /plan.
 
-3. **Read the plan doc** in full.
+3. **Read plan.md in full.**
 
-4. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
----
-
-## Step 1 — Project routing (script decisions, not LLM guesses)
-
-1. **Code in play?**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code is in play → dispatch plan-review AND eng-review.
-   - Otherwise → dispatch plan-review only (no code to engineer-review). `stacks` is project context, not proof this diff changed code.
+5. **Code in play?** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
+   - `backend` or `frontend` in scopes → code is in play → run plan-review AND eng-review.
+   - Otherwise → plan-review only. `stacks` is project context, not proof this diff changed code.
    - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
 
-2. **Dual-voice.**
-   Each reviewer gets a second read from Codex: probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available).
-   - codex available → each reviewer runs twice (Claude subagent + codex voice).
-   - codex unavailable (exit != 0) → single-voice. Does NOT block.
+6. **Load the review skills from disk** (you will FOLLOW their methodology inline):
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (only if code is in play)
+
+   **Section skip list — when following a loaded review skill, SKIP these (autoplan
+   handles them itself):**
+   - the Preamble block (its routing/format is already in your context)
+   - Step 0 — Pre-flight (autoplan did intake above)
+   - the Verdict Gate step (you auto-decide, not gate-and-ask)
+   - the "Write the … file" step (no separate verdict file — decisions go to the audit trail)
+   - the "### Persist decision" / Review Log block (autoplan logs in Completion, via:"autoplan")
+   - Completion / Exit / Review Report scaffolding
+
+   Follow ONLY the review-specific methodology, sections, and required outputs.
+
+7. **Mint the summary filename.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
+   → e.g. `autoplan-20260101-120000.md`. Create it now in the plan folder; every
+   phase appends to THIS file (findings + audit trail). A re-run mints a NEW file,
+   never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
+   summary filename" (never hand-pick a timestamp).
+
+8. Output: "Working with: [plan summary]. Code in play: [yes/no]. Loaded review
+   skills. Starting inline review with auto-decisions."
 
 ---
 
-## Step 2 — Dispatch reviewers (Agent tool, parallel)
+## Phase 0.5 — Codex preflight (dual voice)
 
-Each reviewer writes its OWN verdict file under a timestamped name
-(`<type>-<dt>.md` via `reviews.ts name`). They run in parallel — they do not
-depend on each other.
+Each phase gets a second, independent read. Probe once:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available).
+- available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
+- unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
 
-**Claude voice:**
-
-- Agent: "You are /plan-review. Run the seven-dimension checklist against the
-  plan doc at `<plan.md path>`. **Write your verdict file** (filename from
-  `reviews.ts name plan-review`) in the plan folder with the Verdict line,
-  Premise Gate, Findings table, and `NO UNRESOLVED DECISIONS` as the final line.
-  Follow the template in your skill file exactly."
-
-- Agent (only if type is software/mixed): "You are /eng-review. Run the eight-dimension
-  checklist against the plan doc and codebase at `<plan.md path>`.
-  **Write your verdict file** (filename from `reviews.ts name eng-review`) in the
-  plan folder with the Verdict line, Findings table, NOT in scope, What
-  already exists, and `NO UNRESOLVED DECISIONS` as the final line. Follow the
-  template in your skill file exactly."
-
-**Both Agent prompts MUST also say:** "You are dispatched by /autoplan — write your
-verdict file ONLY, then return; the verdict file is your whole output."
-
-**Codex voice:**
-
-- Get Codex's read: pipe the same review prompt to
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult` (probe first with
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe`). It returns codex's verbatim read, or the
-  probe reports unavailable → degrade to single-voice. Mark the voice source in the
-  Cross-Model section.
-
-**Exception handling:**
-
-- Reviewer crash or timeout → retry once. Still failing → mark that
-  voice as unavailable, proceed with the remaining voice(s).
-- Both voices for a reviewer fail → that reviewer's verdict file is not written;
-  the Review Report row for that review marks "reviewer unavailable."
+The Claude subagent is the OUTSIDE voice (fresh context, no prior-phase findings —
+genuine independence). It does NOT replace the inline primary review; it challenges it.
 
 ---
 
-## Step 3 — Synthesize (LLM judgment)
+## Phase 1 — plan-review (inline + auto-decide)
 
-You now have up to two verdict files (plan-review.md, eng-review.md).
+Follow `plan-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
+Override: every AskUserQuestion → auto-decide with the six principles (plan-review
+tiebreakers: P1 + P2).
+
+**Override rules:**
+- Premises: accept reasonable ones (P6), challenge only clearly wrong ones.
+  **GATE — NOT auto-decided:** present the premises to the user for confirmation.
+- Alternatives: pick highest completeness (P1); tie → simplest (P5); top two close → TASTE.
+- Scope: in blast radius + small → approve (P2); outside → defer to follow-up (P3);
+  duplicate → reject (P4); borderline 3-5 files → TASTE.
+- Every audit dimension: run fully, auto-decide each finding, log every decision.
+
+**Dual voices:** run the Claude subagent first (Agent tool, foreground), then codex.
+
+- **Claude subagent (outside voice):** "Read plan.md at `<path>`. You are an independent
+  reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
+  Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
+  what's wrong, severity, fix."
+- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult`.
+
+Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
+missing voice = N/A). A DISAGREE both voices treat as a scope/security risk → USER CHALLENGE.
+
+**Phase 1 outputs (into autoplan.md):** premise gate result · seven-dimension findings with
+auto-decisions · NOT-in-scope · What-already-exists · consensus table.
+
+**Premise gate must pass** (≥1 confirmed premise) before Phase 2.
+
+---
+
+## Phase 2 — eng-review (inline + auto-decide; only if code in play)
+
+Skip entirely if code is not in play (log: "Phase 2 skipped — no code scope").
+
+Follow `eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
+Override: every AskUserQuestion → auto-decide with the six principles (eng-review
+tiebreakers: P5 + P3).
+
+**Override rules:**
+- Architecture: explicit over clever (P5); codex disagrees with valid reason → TASTE.
+- Scope: never reduce a sound plan (P2).
+- Test gaps: identify the gap → decide add-or-defer (with rationale + principle) → log it.
+  Auto-deciding a gap is NOT skipping the analysis.
+
+**Dual voices:** Claude subagent first, then codex (same mechanism as Phase 1).
+- **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
+  review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
+  Hidden complexity? For each finding: what's wrong, severity, fix."
+- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult`.
+
+Build the eng consensus table (same rules as Phase 1).
+
+**Phase 2 outputs (into autoplan.md):** architecture findings · failure-modes / data-flow ·
+test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
+
+## Codegraph Probe Rules
+
+Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
+
+### Availability
+
+Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
+- Available → use all codegraph structured data
+- Unavailable → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
+
+### Degrade path
+
+| Priority | Tool | Degrade |
+|----------|------|---------|
+| Module structure | codegraph files | Glob top-level dirs + build files |
+| Related code | codegraph explore | Grep keywords + Read key files |
+| Caller relationships | codegraph callers | grep class/method name across project |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
+
+### Marking
+
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
+
+---
+
+## Decision Audit Trail
+
+After each auto-decision, append a row to **autoplan.md** (NOT plan.md — it stays frozen)
+via Edit, so the audit lives on disk, not in conversation context:
+
+```markdown
+## Decision Audit Trail
+| # | Phase | Decision | Classification | Principle | Rationale |
+|---|-------|----------|----------------|-----------|-----------|
+```
+
+One row per decision. Mechanical and Taste both get a row; User Challenges get a row
+once the user resolves them at the gate.
+
+---
+
+## Pre-Gate Verification
+
+Before the final gate, verify these were actually produced (check autoplan.md). Any
+missing → go back and produce it. Max 2 attempts, then proceed noting what's incomplete.
+
+- [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
+- [ ] plan-review: NOT-in-scope + What-already-exists written
+- [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
+- [ ] eng-review (if code): architecture findings + test-gap decisions + consensus table
+- [ ] eng-review (if code): NOT-in-scope + What-already-exists written
+- [ ] Decision Audit Trail has ≥1 row per auto-decision (not empty)
+- [ ] autoplan.md Verdict line is top-anchored; `NO UNRESOLVED DECISIONS` is the final line
+
+---
+
+## Phase 3 — Final Approval Gate (user decides)
 
 ## AskUserQuestion Format
 
@@ -354,171 +524,84 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-### 3.1 Read the sub-reviews' verdict files (no guessing)
+**STOP and present the final state**, then AskUserQuestion:
 
-The dispatched subagents wrote their verdict files (`plan-review-*.md`, `eng-review-*.md` —
-the most recent of each) but did NOT log to reviews.jsonl — that is your job in Step 5.1.
-So read the FILES here; `reviews.ts status` is still empty for these reviews.
+```
+## /autoplan Review Complete
 
-For each verdict file, read its top `VERDICT:` line and its Findings section to:
-- Extract Premise Gate counts (plan-review only)
-- Collect NOT in scope / What already exists (eng-review only)
-- Count findings (issues_found, critical_gaps) — you need these for the jsonl records in Step 5.1
-- Extract per-finding action records when the sub-review report marks a finding skipped/fixed/auto-fixed; each needs `fingerprint`, `action`, and `file` for reviews.jsonl
-- Identify any disagreements between voices
+### Plan Summary
+<1-3 sentences>
 
-If a verdict file is missing, or its `VERDICT:` line is missing/garbled, that reviewer's
-output is unusable: mark its Report row "malformed — reviewer error" and do NOT let the
-summary claim clean while any review that ran is unparseable.
+### Decisions: N total (M auto-decided · K taste · J user challenges)
 
-### 3.2 Premise gate (hard rule)
+### User Challenges  (both voices disagree with your stated direction)
+<per challenge: You said … / Both recommend … / Why … / Might be missing … / Cost if wrong …>
 
-Count the plan doc's premises confirmed during plan-review:
-- ≥1 confirmed → gate passes.
-- 0 confirmed → Verdict is forced to FAIL. This is not a judgment call —
-  a design with zero confirmed premises cannot proceed.
+### Your Choices  (taste decisions)
+<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### 3.3 Cross-Model (equal dual-voice check)
+### Auto-Decided: M decisions  [see Decision Audit Trail in autoplan.md]
 
-Both voices have EQUAL weight — this is not a "second opinion". Run the cross-model check:
-
-Build a consensus table per phase:
-
-\`\`\`
-DUAL VOICES — CONSENSUS TABLE:
-═══════════════════════════════════════════════════════════════
-  Dimension                    Claude  Codex  Consensus
-  ──────────────────────────── ─────── ─────── ─────────
-  1. Premises valid?           ✓       ✓      CONFIRMED
-  2. Scope correct?            ✓       ✗      DISAGREE
-  ...
-═══════════════════════════════════════════════════════════════
-\`\`\`
-
-**Degradation matrix.** Only one voice ran → tag its source:
-- Both ran → \`source: "codex+subagent"\`
-- Codex only → \`source: "codex-only"\`
-- Subagent only → \`source: "subagent-only"\`
-- Neither → \`source: "unavailable"\`
-
-For each DISAGREE, present both views in the Cross-Model section via AskUserQuestion.
-DISAGREE items that both models consider a scope risk become a USER CHALLENGE — the user
-must explicitly decide.
-
-### 3.4 Pre-gate checklist
-
-**Copy this checklist. Max 2 retries. MUST NOT proceed with any unticked.**
-
-- [ ] plan-review verdict file present; its Verdict line + findings readable
-- [ ] eng-review verdict file present and readable (or document-only, note "skipped")
-- [ ] Premise Gate counts recorded (>=1 confirmed → pass; 0 → forced FAIL)
-- [ ] Review Report table has one row per review (plan-review required, eng-review if code)
-- [ ] Cross-Model section present (or "none" with reason if single voice / not run)
-- [ ] autoplan summary file ready to write with top-anchored Verdict
-- [ ] `NO UNRESOLVED DECISIONS` will be the final line
-
-Any item unchecked → fix, re-check. Max 2 retries. After 2 retries → FAIL with note "pre-gate incomplete".
-
-### 3.5 Compose the autoplan summary
-
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
-→ e.g. `autoplan-20260101-120000.md`.
-- name fails → STOP "couldn't mint a summary filename." Never hand-pick a timestamp.
-- Write fails (perm/disk) → report and STOP; do NOT run the status register (3.5).
-
-Write the summary under THAT name in the plan folder (Write — a fresh file;
-plan.md is never touched). A re-synthesis ADDS a new timestamped file, never overwrites —
-the gate reads the latest.
-The `VERDICT:` line MUST be top-anchored — it is the human-readable synthesis. autoplan
-writes NO machine record under its own type. The dispatched plan-review / eng-review
-subagents write verdict files ONLY while autoplan is still deciding; after the user approves,
-autoplan logs their machine records with `via:"autoplan"` in Step 5.1. That is what
-phase-gate reads.
-
-```markdown
-# Autoplan — <plan-id>
-
-## Review Report
-| Review | Status | Findings | Detail |
-|--------|--------|----------|--------|
-| {Review} | {PASS\|PASS_WITH_CONCERNS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
-| {Review} | {PASS\|FAIL} | {N} | {the plan-review-* / eng-review-* file} |
-
-VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
+### Review Scores
+- plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
+- eng-review: <summary or "skipped — no code scope">
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
-
-### Cross-Model
-- {Codex agrees with Claude on dimension X / "none — single voice" / "none — second opinion not run"}
-
-NO UNRESOLVED DECISIONS
 ```
 
-The Review Report table has one row per review that ran. The Detail column
-points to the verdict file that holds the full findings. `VERDICT:` is
-top-anchored. `NO UNRESOLVED DECISIONS` is the very last line.
+**Cognitive load:** 0 challenges → drop that section. 0 taste → drop that section.
+8+ taste → group by phase and warn "high ambiguity — review carefully."
 
-## Step 4 — Pre-gate checklist (confirm before asking the user)
-
-Before presenting the final gate, verify every item. Missing items → go
-back and produce them. Max 2 retries.
-
-- [ ] the plan-review file written, readable, AND its top-anchored Verdict parses
-- [ ] the eng-review file written, readable, AND its Verdict parses (or type=document, skipped with note)
-- [ ] Premise gate counts are recorded
-- [ ] Review Report table has one row per review
-- [ ] Cross-Model section present (or "none" with reason)
-- [ ] the autoplan summary file written with top-anchored Verdict line
-- [ ] `NO UNRESOLVED DECISIONS` is the final non-whitespace line
+Options:
+- **A) Approve** — verdict final; write logs (5.1); ready for next phase.
+- **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
+- **C) Interrogate** — answer freeform; re-present the gate.
+- **D) Revise** — the plan itself needs changing → back to /plan (supersede route).
+- **E) Reject** — design unsound → back to /plan.
 
 ---
 
-## Step 5 — Final approval gate (user decides)
+### 3.1 Persist the review records (A or B only)
 
-Present the summary to the user via AskUserQuestion:
-
-- Verdict recommendation: PASS / PASS_WITH_CONCERNS / FAIL
-- Number of HIGH / MEDIUM / LOW findings per review
-- Any disagreements between voices that the user resolved
-- Premise gate status
-
-Options:
-- **A) Approve** — the verdict is final. autoplan.md now carries the review.
-- **B) Approve with changes** — user specifies what to change; update and re-present.
-- **C) Revise the design** — back to /plan. Use the supersede route.
-- **D) Reject** — design is fundamentally unsound. Scrap it and start over in /plan.
-
-### 5.1 Persist the sub-reviews' decisions (A or B only)
-
-The dispatched plan-review / eng-review subagents wrote their verdict files ONLY — they did
-NOT log to reviews.jsonl (that was your job as orchestrator). On **A** or **B (after the
-update)**, log each review that ran, reading its status from its verdict file's findings and
-tagging `via:"autoplan"`:
+On **A** or **B (after applying overrides)**, log one record per review that ran,
+reading status from that phase's findings, tagging `via:"autoplan"`:
 
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
 bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
 ```
 
-(eng-review line only if it ran.) autoplan writes NO record under its own name — phase-gate
-reads these sub-review entries. On **C / D**, log nothing (gate stays closed — the design goes
-back to /plan).
+(eng-review line only if Phase 2 ran.) `status` is `clean` when no blocking findings
+remain, else `issues_found`. autoplan writes NO record under its own name — these
+sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
-### 5.2 Persist the dual-voice audit log (A or B only, after 5.1)
+### 3.2 Persist the dual-voice audit log (A or B only, after 3.1)
 
-After logging the sub-review decisions, log one audit entry per phase that ran dual voices.
-This is forensic data for cross-model consensus analysis — no consumer gates on it.
+One audit entry per phase that ran dual voices. Forensic only — no consumer gates on it.
+The `type` marks it as an audit entry; `status` carries the phase's real verdict
+(`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
-\`\`\`
-bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"autoplan-voices","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-\`\`\`
+```
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+```
 
-\`source\` = which voice(s) actually ran per the degradation matrix.
-\`consensus_confirmed\` / \`consensus_disagree\` = counts from the consensus table.
-These entries are audit-trail-only — they do NOT appear in the dashboard and are
-not checked by any consumer.
+`source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
+counts from the consensus tables.
+
+---
+
+## Important Rules
+
+- **Never abort.** The user chose /autoplan. Surface taste decisions and user challenges;
+  never silently redirect to interactive review.
+- **Two human gates only:** premise confirmation (Phase 1) and User Challenges. Everything
+  else is auto-decided with the six principles.
+- **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
+- **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
+  than 3 sentences for a review section usually means you compressed.
+- **plan.md is frozen.** The audit trail and all decisions go into autoplan.md, never plan.md.
 
 ---
 
@@ -546,8 +629,3 @@ By the summary Verdict:
   scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
-
-### Outside Voice (codex)
-
-Optional second opinion: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-(prompt = summary of findings above). Codex unavailable → skip, note "single voice".

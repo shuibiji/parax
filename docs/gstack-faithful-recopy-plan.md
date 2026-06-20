@@ -121,8 +121,42 @@ implementation(gstack 无独立 skill,直接写码)
   select-checklists(gstack LLM 选择的脚本化)、status clean/issues_found 枚举。
 - 教训:多处"疑似自造"实为我前期没读 gstack 源码的误判。**核查必须读源码,不凭印象。**
 
-剩余真待办:**D — status:autoplan-voices**(随 autoplan 重抄处理);autoplan 子代理 vs gstack inline
-执行模型的取舍(SF 用子代理做上下文隔离,可能有意,需用户拍板)。
+剩余真待办:**D — status:autoplan-voices**(随 autoplan 重抄处理)。
+
+## autoplan 对齐 gstack inline(用户已拍板:要 auto-decide)
+
+用户确认:autoplan 改成 gstack 的"自动拍板"模型(inline 跑评审 + 6 决策原则 auto-decide,
+不派子代理做主评审、不留 per-review verdict 文件)。
+
+**gstack→SF 映射(SF 只有 plan-review/eng-review,无 CEO/Design/DX):**
+| gstack autoplan 段 | SF 适配 |
+|---|---|
+| 6 Decision Principles | 照抄(通用),tiebreaker 改 plan-review/eng-review 两相 |
+| Decision Classification(Mechanical/Taste/User Challenge) | 照抄 |
+| What Auto-Decide Means | 照抄,引用改 SF 段名 |
+| Phase 0:载入 skill + skip-list | 载入 SF plan-review/eng-review;skip-list 改 SF 段名(Preamble/CODE_LOG/Completion Status) |
+| Phase 0.5 codex preflight | 复用 SF `codex.ts probe`(SF 已有) |
+| Phase 1 CEO | → SF **plan-review** inline + auto-decide + 双声 |
+| Phase 2 Design | **删**(SF 无 UI 评审) |
+| Phase 3 Eng | → SF **eng-review** inline(仅 code)+ auto-decide + 双声 |
+| Phase 3.5 DX | **删**(SF 无 DX 评审) |
+| Decision Audit Trail | 照抄,写进 plan 文件 |
+| Pre-Gate Verification | 照抄,清单改 SF 两相 |
+| Phase 4 Final Gate | 照抄(taste + user challenge) |
+| Completion: Write Review Logs | 照抄;**status:autoplan-voices→clean/issues_found(修 D)** |
+
+**执行顺序(做一个抄一个,每段标注 照抄/SF适配)**:
+1. 基础框架(6 原则 + 分类 + auto-decide 定义)
+2. Phase 0(载入 + skip-list)+ Phase 0.5(codex)
+3. Phase 1(plan-review inline)
+4. Phase 2(eng-review inline,仅 code)
+5. Decision Audit Trail + Pre-Gate 校验
+6. Final Gate
+7. Completion logs(含修 D)
+8. build + repo-check + e2e + commit
+
+**保留的 SF 现状**:双声机制(SF 已有 codex+subagent);standalone plan-review/eng-review
+仍自写 verdict + jsonl(不受影响,只有"经 autoplan"这条路改成 inline)。
 
 ## 诚实边界
 

@@ -35,7 +35,7 @@ interface ChecklistSummary {
 interface Decision {
   plan_id: string;          // 属于哪次 plan(plan-dir 末段,即 plan-id)
   type: string;             // plan-review | eng-review | review | autoplan-voices
-  status: string;           // clean | issues_found | autoplan-voices
+  status: string;           // clean | issues_found
   ts: string;               // ISO 8601
   via?: string;             // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
   unresolved?: number;      // 未决发现数
@@ -109,7 +109,7 @@ interface DecisionState {
 
 const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices"]);
 const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
-const VALID_STATUSES = new Set(["clean", "issues_found", "autoplan-voices"]);
+const VALID_STATUSES = new Set(["clean", "issues_found"]);
 // primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
 const TYPE_PRIORITY = ["plan-review"];
 
