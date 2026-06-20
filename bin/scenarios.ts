@@ -7,7 +7,7 @@
  * 纯逻辑内联于此,只做命令分发与 IO。
  */
 import { existsSync, readFileSync } from "node:fs";
-import { readFileOrExit } from "../lib/fs.ts";
+import { expandTilde, readFileOrExit } from "../lib/fs.ts";
 
 
 
@@ -180,8 +180,8 @@ function dispatch(cmd: string): number {
       return errors.length === 0 ? 0 : 1;
     }
     case "coverage": {
-      const planPath = process.argv[3] ?? "";
-      const scenariosPath = process.argv[4] ?? "";
+      const planPath = expandTilde(process.argv[3] ?? "");
+      const scenariosPath = expandTilde(process.argv[4] ?? "");
       if (!planPath || !scenariosPath) {
         process.stderr.write("scenarios coverage: usage: scenarios.ts coverage <plan.md> <scenarios.md>\n");
         return 1;

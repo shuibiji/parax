@@ -3,7 +3,7 @@
  * 每个命令用 Bun.spawn 真起进程,断退出码 + stdout。
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzeDiff } from "../bin/diff-scope.ts";
@@ -153,5 +153,67 @@ describe("learnings (log+search)", () => {
   test("log illegal confidence → non-zero exit (schema-safe)", async () => {
     const bad = JSON.stringify({ type: "pattern", key: "k-2", insight: "i", confidence: 99 });
     expect((await run("learnings.ts", ["log", slug, bad])).code).not.toBe(0);
+  });
+});
+
+describe("reviews log→status 往返(~ 路径必经 fs.ts 展开)", () => {
+  const home = mkdtempSync(join(tmpdir(), "sf-rv-home-"));
+  const SLUG = "rv-proj";
+  const PLAN_ID = "wjq-feat-login-20260620-160000";
+  const planDirAbs = join(home, ".strictest-father", "projects", SLUG, PLAN_ID);
+  mkdirSync(planDirAbs, { recursive: true });
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  /** 带 HOME 覆盖跑 reviews(落盘进临时 home,~ 由 fs.ts 展开到此)。 */
+  async function runRv(args: string[]): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", pathTo("reviews.ts"), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    return { code, out: out.trim() };
+  }
+
+  test("log 写入后 status 必须读回同一条(绝对 plan-dir)", async () => {
+    const rec = JSON.stringify({ type: "plan-review", status: "clean", issues_found: 0, via: "autoplan" });
+    expect((await runRv(["log", planDirAbs, rec])).code).toBe(0);
+    const { code, out } = await runRv(["status", planDirAbs]);
+    expect(code).toBe(0);
+    const state = JSON.parse(out);
+    expect(state.reviewed).toBe(true);
+    expect(state.decisions).toHaveLength(1);
+    expect(state.decisions[0]).toMatchObject({ type: "plan-review", status: "clean" });
+  });
+
+  test("status 接受 ~ 形式 plan-dir(经 expandTilde 命中临时 home)", async () => {
+    const tildeDir = `~/.strictest-father/projects/${SLUG}/${PLAN_ID}`;
+    const { code, out } = await runRv(["status", tildeDir]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).reviewed).toBe(true);
+  });
+});
+
+describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
+  const home = mkdtempSync(join(tmpdir(), "sf-sc-home-"));
+  const sub = join(home, "wk");
+  mkdirSync(sub, { recursive: true });
+  const scBody = `# Scenarios — wjq-feature-login-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  writeFileSync(join(sub, "scenarios.md"), scBody);
+  writeFileSync(join(sub, "plan.md"), "## Premises\nnone\n## Constraints\nnone\n");
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  /** 带 HOME 覆盖跑 scenarios(~ 由 fs.ts 展开到临时 home)。 */
+  async function runSc(args: string[]): Promise<number> {
+    const proc = Bun.spawn(["bun", pathTo("scenarios.ts"), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    return proc.exited;
+  }
+
+  test("validate ~/…scenarios.md → exit 0(readFileOrExit 展开,不再读不了)", async () => {
+    expect(await runSc(["validate", "~/wk/scenarios.md"])).toBe(0);
+  });
+  test("coverage ~/…plan.md ~/…scenarios.md → exit 0(不再假性 file-not-found)", async () => {
+    expect(await runSc(["coverage", "~/wk/plan.md", "~/wk/scenarios.md"])).toBe(0);
   });
 });

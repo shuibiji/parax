@@ -12,7 +12,7 @@
  * 消费方:phase-gate(读判决决定门禁)、autoplan(合成)、cross-review-dedup(去重)。
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { appendJsonl, readJsonl } from "../lib/fs.ts";
+import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 import { projectDir } from "../lib/paths.ts";
 
@@ -173,9 +173,7 @@ function toDecision(raw: unknown): Decision | null {
 
 /** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn。文件不存在 → 空数组。 */
 function readDecisions(path: string): Decision[] {
-  if (!existsSync(path)) {
-    return [];
-  }
+  // path 可能是 ~ 形式;统一交 readJsonl(经 fs.ts 展开 + 缺文件返回空),不在此裸用 existsSync。
   const result: Decision[] = [];
   for (const raw of readJsonl(path)) {
     const d = toDecision(raw);
@@ -190,7 +188,7 @@ function readDecisions(path: string): Decision[] {
 
 /** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。 */
 function scanDecisions(planDirPath: string): DecisionState | null {
-  if (!planDirPath || !existsSync(planDirPath)) {
+  if (!planDirPath || !existsSync(expandTilde(planDirPath))) {
     return null;
   }
   const planId = extractPlanId(planDirPath);
@@ -259,8 +257,8 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   const slug = slugIdx === -1 ? "unknown" : projPath.slice(slugIdx + 1);
 
   const path = reviewsPath(slug, branch);
-  // 确保项目目录存在
-  mkdirSync(projPath, { recursive: true });
+  // 确保项目目录存在(projPath 可能是 ~ 形式,先展开再建,否则会在 cwd 造字面 ~ 夹)
+  mkdirSync(expandTilde(projPath), { recursive: true });
   // ts 由这里盖戳;plan_id 自动注入
   const entry = toDecision({ ...record, plan_id: planId, ts: new Date().toISOString() });
   if (!entry) {

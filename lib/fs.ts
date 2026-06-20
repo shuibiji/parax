@@ -101,7 +101,7 @@ export function appendJsonl(path: string, record: unknown): void {
  */
 export function readFileOrExit(path: string, cmd: string): string {
   try {
-    return readFileSync(path, "utf8");
+    return readFileSync(expandTilde(path), "utf8");
   } catch {
     process.stderr.write(`${cmd}: cannot read "${path}"\n`);
     process.exit(2);
