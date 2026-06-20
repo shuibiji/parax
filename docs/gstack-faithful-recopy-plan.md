@@ -108,9 +108,21 @@ implementation(gstack 无独立 skill,直接写码)
 |---|---|---|---|
 | `phase-gate.ts` 硬门 | **真自造** | gstack 无 gate 脚本;ship dashboard 软提醒不拦 | ✅ 已砍(eefaafa+34596b8) |
 | 评审自写 jsonl | **本就对**(上方纠正) | gstack 评审自写 | 不动 |
-| `status:"skipped"` | CODE_LOG 文档列为合法值("not applicable");实际无消费方判它 | gstack 用"记录缺失"表达没跑 | 待核:谁真写它 |
-| `status:"autoplan-voices"` | autoplan 写 type+status 同值;gstack 只 type 用此名 | gstack status 照填 clean,靠 skill 名区分审计 | 待核:对齐成本 |
-| `select-checklists.ts` / `checklist-stats.ts` | 疑似自造/抄歪 | `gstack-specialist-stats` | 待查 |
+| `status:"skipped"` | 无模板真写它(在用的 skipped 是 finding action) | gstack 无 skipped status,用记录缺失表达没跑 | ✅ 已删(7065487) |
+| `status:"autoplan-voices"` | autoplan 写 type+status 同值;gstack 只 type 用此名 | gstack status 照填 clean,靠 skill 名区分审计 | 待办(D):随 autoplan 重抄一起 |
+| `checklist-stats.ts` | **忠实拷贝**(读核实),非抄歪 | `bin/gstack-specialist-stats`(逻辑逐行一致,仅 specialist→checklist 改名) | 不动 |
+| `select-checklists.ts` | **gstack 机制的脚本化**,非自造 | gstack 选择在 review skill 内由 LLM 按 scope+stats 做;SF 抽成确定性脚本(对齐 script-first) | 不动 |
+
+## 核查总结(读 gstack 源码后)
+
+本会话把"疑似 SF 自造"的几项逐个对 gstack 源码核实,结论:
+- **真自造(无 gstack 依据)= 仅 `phase-gate.ts` 硬门** → 已砍。
+- **其余全是忠实的**:评审自写 jsonl(我误判)、checklist-stats(逐行拷贝 specialist-stats)、
+  select-checklists(gstack LLM 选择的脚本化)、status clean/issues_found 枚举。
+- 教训:多处"疑似自造"实为我前期没读 gstack 源码的误判。**核查必须读源码,不凭印象。**
+
+剩余真待办:**D — status:autoplan-voices**(随 autoplan 重抄处理);autoplan 子代理 vs gstack inline
+执行模型的取舍(SF 用子代理做上下文隔离,可能有意,需用户拍板)。
 
 ## 诚实边界
 
