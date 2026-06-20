@@ -1,11 +1,11 @@
 /**
  * @fileoverview preamble 段:管线结构(TIER2 管线成员+)。
- * 管线成员需要知道自己在全链的位置:各阶段职责一句话 + 门禁原则。
+ * 管线成员需要知道自己在全链的位置:各阶段职责一句话 + 产物衔接。
  */
 export function genPreambleRouting(_tier: number): string {
   return `## Pipeline
 
-SF gates work through a fixed-phase pipeline. Each phase has a corresponding
+SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 \`plan → autoplan → scenarios → implement → review\`
@@ -15,9 +15,6 @@ skill and consumes specific artifacts in the plan folder.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan verdict file (review.md); APPROVE unlocks done.
-
-Gates (phase-gate) enforce artifact presence before each phase. Done stamps
-require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity

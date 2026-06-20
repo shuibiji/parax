@@ -9,7 +9,7 @@
  * log 的 type ∈ {plan-review,eng-review,review,autoplan-voices};autoplan 只产人读 summary md,
  * 批准后写子评审记录 via="autoplan"。name 额外允许 autoplan,用于生成 autoplan-<dt>.md。
  * reviews.jsonl 放在项目级/<branch>-reviews.jsonl;每条记录带 plan_id 区分属于哪次 plan。
- * 消费方:phase-gate(读判决决定门禁)、autoplan(合成)、cross-review-dedup(去重)。
+ * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)。
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
@@ -110,7 +110,7 @@ interface DecisionState {
 const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices"]);
 const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found", "skipped", "autoplan-voices"]);
-// 与 phase-gate.ts 对齐:门禁只认 plan-review;autoplan 只负责批准后代写子评审记录。
+// primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
 const TYPE_PRIORITY = ["plan-review"];
 
 /** plan-id 格式:USER-BRANCH-YYYYMMDD-HHMMSS。从 plan-dir 末段提取。 */

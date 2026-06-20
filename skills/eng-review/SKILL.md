@@ -81,7 +81,7 @@ problem with it?
 No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
-SF gates work through a fixed-phase pipeline. Each phase has a corresponding
+SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
@@ -91,9 +91,6 @@ skill and consumes specific artifacts in the plan folder.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan verdict file (review.md); APPROVE unlocks done.
-
-Gates (phase-gate) enforce artifact presence before each phase. Done stamps
-require script-verified evidence, never LLM self-report.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -621,8 +618,8 @@ review". All entries at HEAD → no staleness note.
 
 ### Persist decision
 
-After writing the verdict file, log the machine record (this is what phase-gate reads — the
-.md is for humans):
+After writing the verdict file, log the machine record (the machine counterpart of the
+.md, which is for humans):
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'`
 
@@ -655,8 +652,7 @@ Decide `status` directly from the findings — there is NO PASS/FAIL verdict enu
 md's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → note it and continue:
-the .md preserves the findings for humans, and a missing log entry makes phase-gate report
-"not reviewed" (fail-safe — the gate stays closed).
+the .md preserves the findings for humans, and the jsonl can be re-logged later.
 
 ## Exit
 

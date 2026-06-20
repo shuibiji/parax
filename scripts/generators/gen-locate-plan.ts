@@ -1,7 +1,7 @@
 /**
  * @fileoverview 定位计划的共享步骤:下游 skill 单独跑时,确定处理哪个计划。
  * 已放弃计划堆积——永远只认"最新那个"(夹名末段 datetime 最大),不按状态过滤、不读登记簿。
- * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己的闸(phase-gate / git log)判,不在这里。
+ * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己判(如 implement 读 git log 认进度),不在这里。
  */
 export function genLocatePlan(): string {
   return `**Locate the plan.** Plans are folders under the project; the

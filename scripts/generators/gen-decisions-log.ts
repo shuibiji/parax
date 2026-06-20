@@ -1,12 +1,12 @@
 /**
  * @fileoverview reviews.jsonl 写入指令 resolver——注入到所有评审 skill 模板。
- * 评审写完 verdict 文件后,LLM 调此命令落一条机器记录(md 的机器镜像,phase-gate 读它)。
+ * 评审写完 verdict 文件后,LLM 调此命令落一条机器记录(md 报告的机器镜像)。
  */
 export function genDecisionsLog(): string {
   return `### Persist decision
 
-After writing the verdict file, log the machine record (this is what phase-gate reads — the
-.md is for humans):
+After writing the verdict file, log the machine record (the machine counterpart of the
+.md, which is for humans):
 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '<json>'\`
 
@@ -39,6 +39,5 @@ Decide \`status\` directly from the findings — there is NO PASS/FAIL verdict e
 md's human "VERDICT:" line is prose for readers; this jsonl \`status\` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → note it and continue:
-the .md preserves the findings for humans, and a missing log entry makes phase-gate report
-"not reviewed" (fail-safe — the gate stays closed).`;
+the .md preserves the findings for humans, and the jsonl can be re-logged later.`;
 }
