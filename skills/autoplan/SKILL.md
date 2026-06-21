@@ -134,7 +134,7 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
@@ -293,7 +293,7 @@ skill's own gate below (not here).
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
-7. **Mint the summary filename.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name autoplan`
+7. **Mint the summary filename.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name autoplan`
    → e.g. `autoplan-20260101-120000.md`. Create it now in the plan folder; every
    phase appends to THIS file (findings + audit trail). A re-run mints a NEW file,
    never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
@@ -577,8 +577,8 @@ On **A** or **B (after applying overrides)**, log one record per review that ran
 reading status from that phase's findings, tagging `via:"autoplan"`:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
 ```
 
 (eng-review line only if Phase 2 ran.) `status` is `clean` when no blocking findings
@@ -592,8 +592,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =

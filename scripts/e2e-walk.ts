@@ -51,9 +51,9 @@ function main(): void {
   const dv = run([bin("plan.ts"), "validate", join(planDirPath(PID), "plan.md")]);
   check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
 
-  // reviews.jsonl 写入契约:autoplan 不是机器判决 type,不能写入
+  // journal.jsonl 写入契约:autoplan 不是机器判决 type,不能写入
   const decDir = planDirPath(PID);
-  check("autoplan is not a machine decision type", run([bin("reviews.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
+  check("autoplan is not a machine decision type", run([bin("journal.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
 
   // scenarios: 新格式校验(4 段)
   const scenariosBody = `# Scenarios — ${PID}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;

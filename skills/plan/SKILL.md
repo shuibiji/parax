@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
@@ -308,13 +308,13 @@ One requirement at a time: the "current" one is simply the latest folder. No bac
 - **A latest exists** → is it done? Ask the ledger, not the files. "Reviewed and closed" is a
   machine state — read it from the latest `review` entry, not from the presence of a
   `review-*.md` (that file is the human report, not the state signal). Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
   and look in `decisions` for the entry whose `type` is `review`:
   - **`review` present with `status:"clean"`** → **Done**. Proceed to Step 1 for the new
     requirement. Being newer, it automatically becomes "the latest" — that is how a new
     requirement supersedes an old one: by recency, no marking needed.
   - **no `review` entry, or its `status` is `issues_found`** (never code-reviewed, or reviewed
-    but blocked), or `reviews.ts status` exits non-zero (no ledger yet) → **In-flight**. Ask via
+    but blocked), or `journal.ts status` exits non-zero (no ledger yet) → **In-flight**. Ask via
     AskUserQuestion: "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
     (the new one becomes the latest)?"
     - **Continue** → EXIT plan; point the user at its next step.
@@ -650,19 +650,32 @@ Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here)
 - **pass + user's explicit nod** → frozen. From now on nothing may write this file.
-  The frozen plan.md in the folder is the record — no status to register.
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
   Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
   (likely a generation issue) — here are the errors", delete plan.md + the folder.
 - **user walks away** → delete plan.md + the folder, exit with zero traces.
 
-### 6.3 (Optional) Learnings
+### 6.3 Log the plan record to the journal
+
+Once plan.md is frozen, append one record to the project journal so downstream skills read the
+work type instead of re-deriving it from prose:
+
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>"}'`
+
+- `plan_type` is the work type detected in Step 1.5. This is the one machine-readable copy —
+  plan-review / eng-review / scenarios / implement read it via `journal.ts status`, they do NOT
+  re-judge the type.
+- `status` is always `clean` here (a frozen plan.md exists; this is not a review verdict).
+- Log fails after one retry → note it and continue; the frozen plan.md still stands, the record
+  can be re-logged. Do NOT delete the plan over a journal-write failure.
+
+### 6.4 (Optional) Learnings
 
 Only if this session produced a durable insight (see Capture learnings below).
 
-### 6.4 Exit
+### 6.5 Exit
 
-plan.md is frozen.
+plan.md is frozen and the plan record is logged.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 

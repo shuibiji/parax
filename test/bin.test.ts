@@ -168,7 +168,7 @@ describe("learnings (log+search)", () => {
   });
 });
 
-describe("reviews log→status 往返(~ 路径必经 fs.ts 展开)", () => {
+describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
   const home = mkdtempSync(join(tmpdir(), "sf-rv-home-"));
   const SLUG = "rv-proj";
   const PLAN_ID = "wjq-feat-login-20260620-160000";
@@ -178,7 +178,7 @@ describe("reviews log→status 往返(~ 路径必经 fs.ts 展开)", () => {
 
   /** 带 HOME 覆盖跑 reviews(落盘进临时 home,~ 由 fs.ts 展开到此)。 */
   async function runRv(args: string[]): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(["bun", pathTo("reviews.ts"), ...args], {
+    const proc = Bun.spawn(["bun", pathTo("journal.ts"), ...args], {
       stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
     });
     const out = await new Response(proc.stdout).text();

@@ -8,7 +8,7 @@ import { analyzeDiff } from "../bin/diff-scope.ts";
 import { isPlanId } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
-import { normalizeFindings, normalizeChecklists } from "../bin/reviews.ts";
+import { normalizeFindings, normalizeChecklists } from "../bin/journal.ts";
 
 describe("buildPlanId", () => {
   const base = { user: "wjq", branch: "async-export", datetime: "20260620-143022" };

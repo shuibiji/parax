@@ -10,7 +10,7 @@ export function genOutsideVoice(skillName: string): string {
     ? `
 
 **Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}'\`
 \`status\` = clean if the outside voice raised no unresolved finding, else issues_found.
 (Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
 this section is skipped there.)`

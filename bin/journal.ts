@@ -1,14 +1,15 @@
 /**
- * @fileoverview 评审日志(reviews.jsonl)管理入口:报状态 + 记日志 + 取新文件名(多命令分发)。
- * 用法: bun reviews.ts <cmd> ...
- *   status <plan-dir>  → 读 <branch>-reviews.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
- *   log <plan-dir> <json> → 追加一条评审记录。json 必含 {type,status},自动注入 plan_id + ts。
+ * @fileoverview 计划流水台账(journal.jsonl)管理入口:报状态 + 记一条 + 取新文件名(多命令分发)。
+ * 一次计划从 plan 到 review 的全程事件按时间追加在这里,不止评审。
+ * 用法: bun journal.ts <cmd> ...
+ *   status <plan-dir>  → 读 <branch>-journal.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
+ *   log <plan-dir> <json> → 追加一条记录。json 必含 {type,status},自动注入 plan_id + ts。
  *      非法 → exit 1
  *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
  * 机器侧只认 status(clean|issues_found);md 里的人话 VERDICT 行与这里无映射关系,不解析。
- * log 的 type ∈ {plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 只产人读 summary md,
+ * log 的 type ∈ {plan,plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 只产人读 summary md,
  * 批准后写子评审记录 via="autoplan"。name 额外允许 autoplan,用于生成 autoplan-<dt>.md。
- * reviews.jsonl 放在项目级/<branch>-reviews.jsonl;每条记录带 plan_id 区分属于哪次 plan。
+ * journal.jsonl 放在项目级/<branch>-journal.jsonl;每条记录带 plan_id 区分属于哪次 plan。
  * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)。
  */
 import { existsSync, mkdirSync } from "node:fs";
@@ -34,9 +35,10 @@ interface ChecklistSummary {
 /** 评审记录:机器可读。plan_id/type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
   plan_id: string;          // 属于哪次 plan(plan-dir 末段,即 plan-id)
-  type: string;             // plan-review | eng-review | review | autoplan-voices | outside-voice
+  type: string;             // plan | plan-review | eng-review | review | autoplan-voices | outside-voice
   status: string;           // clean | issues_found
   ts: string;               // ISO 8601
+  plan_type?: string;       // 仅 type=plan:工作类型 feature|fix|refactor(下游按它分流,不再重判)
   via?: string;             // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
   unresolved?: number;      // 未决发现数
   critical_gaps?: number;   // 关键缺口数(计划评审用)
@@ -107,9 +109,11 @@ interface DecisionState {
   primarySource: string | null;
 }
 
-const VALID_LOG_TYPES = new Set(["plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
+const VALID_LOG_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
 const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
+// 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。
+const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
 // primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
 const TYPE_PRIORITY = ["plan-review"];
 
@@ -136,9 +140,9 @@ function extractBranch(planId: string): string {
   return withoutSuffix.slice(firstDash + 1);
 }
 
-/** reviews.jsonl 文件路径:项目级/<branch>-reviews.jsonl。 */
-function reviewsPath(slug: string, branch: string): string {
-  return `${projectDir(slug)}/${branch}-reviews.jsonl`;
+/** journal.jsonl 文件路径:项目级/<branch>-journal.jsonl。 */
+function journalPath(slug: string, branch: string): string {
+  return `${projectDir(slug)}/${branch}-journal.jsonl`;
 }
 
 /** 把一条原始记录收成 Decision:必有 type/status/ts,富字段按类型挑。形状不对 → null。 */
@@ -152,6 +156,7 @@ function toDecision(raw: unknown): Decision | null {
     return null;
   }
   const entry: Decision = { plan_id: d.plan_id, type: d.type, status: d.status, ts: d.ts };
+  if (typeof d.plan_type === "string") { entry.plan_type = d.plan_type; }
   if (typeof d.via === "string") { entry.via = d.via; }
   if (typeof d.commit === "string") { entry.commit = d.commit; }
   if (typeof d.unresolved === "number") { entry.unresolved = d.unresolved; }
@@ -180,7 +185,7 @@ function readDecisions(path: string): Decision[] {
     if (d) {
       result.push(d);
     } else {
-      console.warn(`[reviews] ${path}: skipped record with wrong shape (need plan_id/type/status/ts)`);
+      console.warn(`[journal] ${path}: skipped record with wrong shape (need plan_id/type/status/ts)`);
     }
   }
   return result;
@@ -205,7 +210,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   }
   const slug = projPath.slice(slugIdx + 1);
   const branch = extractBranch(planId);
-  const path = reviewsPath(slug, branch);
+  const path = journalPath(slug, branch);
   const all = readDecisions(path);
   // 只取当前 plan_id 的记录
   const own = all.filter((d) => d.plan_id === planId);
@@ -230,13 +235,15 @@ function scanDecisions(planDirPath: string): DecisionState | null {
       break;
     }
   }
-  return { reviewed: decisions.length > 0, decisions, primarySource };
+  // 审过没:必须有评审类记录且该类最新一条是 clean。plan 记录(及 voices)不算评审,不让它把 reviewed 顶成真。
+  const reviewed = decisions.some((d) => REVIEW_TYPES.has(d.type) && d.status === "clean");
+  return { reviewed, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
 function logDecision(planDirPath: string, record: Record<string, unknown>): void {
   if (!planDirPath || planDirPath.trim().length === 0) {
-    throw new Error("plan-dir is required (empty path would write reviews.jsonl to wrong location)");
+    throw new Error("plan-dir is required (empty path would write journal.jsonl to wrong location)");
   }
   if (!planDirPath.startsWith("/") && !planDirPath.startsWith("~")) {
     throw new Error(`plan-dir "${planDirPath}" is not an absolute path (must start with / or ~)`);
@@ -256,7 +263,7 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   const slugIdx = projPath.lastIndexOf("/");
   const slug = slugIdx === -1 ? "unknown" : projPath.slice(slugIdx + 1);
 
-  const path = reviewsPath(slug, branch);
+  const path = journalPath(slug, branch);
   // 确保项目目录存在(projPath 可能是 ~ 形式,先展开再建,否则会在 cwd 造字面 ~ 夹)
   mkdirSync(expandTilde(projPath), { recursive: true });
   // ts 由这里盖戳;plan_id 自动注入
@@ -274,7 +281,7 @@ function dispatch(cmd: string): number {
       const planDirPath = process.argv[3] ?? "";
       const state = scanDecisions(planDirPath);
       if (state === null) {
-        process.stderr.write(`reviews status: not a directory: "${planDirPath}"\n`);
+        process.stderr.write(`journal status: not a directory: "${planDirPath}"\n`);
         return 1;
       }
       process.stdout.write(JSON.stringify(state));
@@ -287,17 +294,17 @@ function dispatch(cmd: string): number {
       try {
         record = JSON.parse(raw);
       } catch {
-        process.stderr.write(`reviews log: invalid JSON: ${raw}\n`);
+        process.stderr.write(`journal log: invalid JSON: ${raw}\n`);
         return 1;
       }
       if (record === null || typeof record !== "object") {
-        process.stderr.write("reviews log: record must be a JSON object {type, status, ...}\n");
+        process.stderr.write("journal log: record must be a JSON object {type, status, ...}\n");
         return 1;
       }
       try {
         logDecision(planDirPath, record as Record<string, unknown>);
       } catch (e) {
-        process.stderr.write(`reviews log: ${(e as Error).message}\n`);
+        process.stderr.write(`journal log: ${(e as Error).message}\n`);
         return 1;
       }
       return 0;
@@ -305,14 +312,14 @@ function dispatch(cmd: string): number {
     case "name": {
       const type = process.argv[3] ?? "";
       if (!VALID_NAME_TYPES.has(type)) {
-        process.stderr.write(`reviews name: illegal type "${type}" (allowed: ${[...VALID_NAME_TYPES].join("|")})\n`);
+        process.stderr.write(`journal name: illegal type "${type}" (allowed: ${[...VALID_NAME_TYPES].join("|")})\n`);
         return 1;
       }
       process.stdout.write(`${type}-${getTimestamp()}.md`);
       return 0;
     }
     default: {
-      process.stderr.write(`reviews: unknown subcommand "${cmd}" (status|log|name)\n`);
+      process.stderr.write(`journal: unknown subcommand "${cmd}" (status|log|name)\n`);
       return 1;
     }
   }

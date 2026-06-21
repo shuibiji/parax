@@ -1,7 +1,7 @@
 /**
  * @fileoverview 跨评审发现去重 resolver——注入到 review(代码路径)。
  * 同一分支被反复评审时,用户上次主动跳过的发现、且相关文件没再动过,本次别重复打扰。
- * 真相源 = reviews.jsonl 的 findings[] 结构化台账,人读 md 不参与机器去重。
+ * 真相源 = journal.jsonl 的 findings[] 结构化台账,人读 md 不参与机器去重。
  */
 export function genCrossReviewDedup(): string {
   return `## Cross-Review Dedup
@@ -11,7 +11,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   \`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>\`
+   \`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>\`
 
 2. From every decision's optional \`findings\` array, collect entries where:
    - \`action\` is exactly \`skipped\`
@@ -38,7 +38,7 @@ when nothing changed, is noise.
 
    Print: \`Suppressed N finding(s) the user previously skipped (code unchanged since).\`
 
-6. When writing this round's \`reviews.jsonl\` record, include per-finding actions:
+6. When writing this round's \`journal.jsonl\` record, include per-finding actions:
    - user skipped → \`{ "fingerprint":"path:line:category", "action":"skipped", "file":"path" }\`
    - fixed manually after review → \`action:"fixed"\`
    - auto-fixed by the review pass → \`action:"auto-fixed"\`

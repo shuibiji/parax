@@ -10,7 +10,7 @@ export function genParallelChecklists(): string {
 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> <base>\` → a LOAD/SKIP table.
 It reads what the diff touches (diff-scope) + each checklist's hit rate (derived from this
-project's reviews.jsonl) and decides which checklists apply. Print the table for the user.
+project's journal.jsonl) and decides which checklists apply. Print the table for the user.
 - The \`LOAD:\` line = the checklists to run this round; \`SKIP:\` = the rest, with reasons.
 - The user may override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
@@ -58,7 +58,7 @@ the merged findings so far, and the diff. Prompt it to find what the checklists 
 
 ### Record hit rates (for next time — no separate file)
 
-After the merge, compile a \`checklists\` object for this round's \`reviews.ts log\` entry (Step 4):
+After the merge, compile a \`checklists\` object for this round's \`journal.ts log\` entry (Step 4):
 - each LOADed checklist → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
 - each SKIPped checklist → \`{ "dispatched": false }\`
 The next review's Select step derives hit rates from these records — there is no stats file to write.`;

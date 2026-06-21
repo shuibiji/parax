@@ -1,7 +1,7 @@
 /**
  * @fileoverview 选清单:按 diff 碰了什么 + 历史命中率,确定性地决定 review 派哪些审查清单。
  * 用法: bun select-checklists.ts <slug> [base] [--<name>|--no-<name>|--all-checklists ...]
- *   读 references/ 实际清单 + diff-scope(scope) + checklist-stats(命中率,派生自 reviews.jsonl),
+ *   读 references/ 实际清单 + diff-scope(scope) + checklist-stats(命中率,派生自 journal.jsonl),
  *   逐清单判 LOAD/SKIP + 原因,打印一张表。决策是纯函数,同输入同输出(无歧义)。
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */

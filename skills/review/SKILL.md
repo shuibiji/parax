@@ -133,7 +133,7 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
@@ -212,7 +212,7 @@ skill's own gate below (not here).
   the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>` → if an
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
   eng-review record exists, read its reuse / failure-mode / security points and confirm they
   were honoured. Its prose lives where it was produced: `via:"autoplan"` → the latest
   `autoplan-*` summary; no `via` → the latest `eng-review-*` file. (eng-review is optional —
@@ -323,7 +323,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
 
 2. From every decision's optional `findings` array, collect entries where:
    - `action` is exactly `skipped`
@@ -350,7 +350,7 @@ when nothing changed, is noise.
 
    Print: `Suppressed N finding(s) the user previously skipped (code unchanged since).`
 
-6. When writing this round's `reviews.jsonl` record, include per-finding actions:
+6. When writing this round's `journal.jsonl` record, include per-finding actions:
    - user skipped → `{ "fingerprint":"path:line:category", "action":"skipped", "file":"path" }`
    - fixed manually after review → `action:"fixed"`
    - auto-fixed by the review pass → `action:"auto-fixed"`
@@ -400,7 +400,7 @@ Run the review checklists this change warrants — selected by a script, not gue
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> <base>` → a LOAD/SKIP table.
 It reads what the diff touches (diff-scope) + each checklist's hit rate (derived from this
-project's reviews.jsonl) and decides which checklists apply. Print the table for the user.
+project's journal.jsonl) and decides which checklists apply. Print the table for the user.
 - The `LOAD:` line = the checklists to run this round; `SKIP:` = the rest, with reasons.
 - The user may override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
@@ -448,7 +448,7 @@ the merged findings so far, and the diff. Prompt it to find what the checklists 
 
 ### Record hit rates (for next time — no separate file)
 
-After the merge, compile a `checklists` object for this round's `reviews.ts log` entry (Step 4):
+After the merge, compile a `checklists` object for this round's `journal.ts log` entry (Step 4):
 - each LOADed checklist → `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
 - each SKIPped checklist → `{ "dispatched": false }`
 The next review's Select step derives hit rates from these records — there is no stats file to write.
@@ -820,7 +820,7 @@ Before calling AskUserQuestion, verify every item:
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the plan folder (Write — plan.md is never touched):
@@ -850,7 +850,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -881,7 +881,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 ## Step 5 — Exit
 
-- **APPROVE** → the `reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
+- **APPROVE** → the `journal.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
   machine done-marker: /plan reads it to see this requirement is reviewed and closed. The
   `review-*.md` you wrote is the human-readable report of the same verdict.
 - **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.
@@ -890,7 +890,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 After the verdict is written, read the decision ledger and print the status table:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.

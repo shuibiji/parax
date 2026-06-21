@@ -134,7 +134,7 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
@@ -184,7 +184,7 @@ skill's own gate below (not here).
    - `## Risks & Drawbacks` → Failure / edge-case scenarios
 
 2. **Review findings**(script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`.
    It reads the machine ledger and returns the latest record per review type:
    ```json
    {"reviewed":true,"primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
@@ -396,7 +396,7 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
      plan-review / eng-review). The re-review reads three things together — plan.md
      (frozen) + the latest prior review of that type + this new problem — and writes
      a NEW timestamped file (`<type>-<dt>.md`, never overwriting the old). Then
-     re-read via `reviews.ts status`, re-generate only the affected scenario blocks,
+     re-read via `journal.ts status`, re-generate only the affected scenario blocks,
      and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
      ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
 

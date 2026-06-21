@@ -19,13 +19,13 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["plan.ts init", "plan.ts validate", "plan.ts questions", "plan.ts current"],
-  "plan-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
-  "eng-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "reviews.ts name"],
-  autoplan: ["plan.ts current", "diff-scope.ts", "reviews.ts name", "reviews.ts log"],
-  "scenarios": ["plan.ts current", "diff-scope.ts", "plan.ts validate", "scenarios.ts validate", "reviews.ts status", "scenarios.ts coverage"],
-  implement: ["plan.ts current", "diff-scope.ts", "plan.ts validate", "reviews.ts status"],
-  review: ["plan.ts current", "diff-scope.ts", "reviews.ts status", "reviews.ts name"],
+  plan: ["plan.ts init", "plan.ts validate", "plan.ts questions", "plan.ts current", "journal.ts log"],
+  "plan-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "journal.ts name"],
+  "eng-review": ["plan.ts current", "plan.ts validate", "diff-scope.ts", "journal.ts name"],
+  autoplan: ["plan.ts current", "diff-scope.ts", "journal.ts name", "journal.ts log"],
+  "scenarios": ["plan.ts current", "diff-scope.ts", "plan.ts validate", "scenarios.ts validate", "journal.ts status", "scenarios.ts coverage"],
+  implement: ["plan.ts current", "diff-scope.ts", "plan.ts validate", "journal.ts status"],
+  review: ["plan.ts current", "diff-scope.ts", "journal.ts status", "journal.ts name"],
   learn: ["bin/learnings.ts"],
 };
 

@@ -1,8 +1,8 @@
 /**
- * @fileoverview 审查清单命中率:从评审台账(reviews.jsonl)现算各清单命中率,喂给自适应门控。
+ * @fileoverview 审查清单命中率:从评审台账(journal.jsonl)现算各清单命中率,喂给自适应门控。
  * 用法: bun checklist-stats.ts stats <slug>
- *   读项目下所有 <branch>-reviews.jsonl,抽每条记录的 checklists 字段,按清单汇总 dispatches/findings,
- *   打标签(GATE_CANDIDATE/NEVER_GATE/ACTIVE)。无独立存储——派生视图,reviews.jsonl 是唯一真相源。
+ *   读项目下所有 <branch>-journal.jsonl,抽每条记录的 checklists 字段,按清单汇总 dispatches/findings,
+ *   打标签(GATE_CANDIDATE/NEVER_GATE/ACTIVE)。无独立存储——派生视图,journal.jsonl 是唯一真相源。
  * 消费方:并行清单审查(读 stats 决定跳哪份清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
@@ -79,7 +79,7 @@ export function dispatchesFromReviews(records: unknown[]): Dispatch[] {
   return out;
 }
 
-/** 读项目下所有 <branch>-reviews.jsonl,摊平成派发列表。文件夹缺失 → 空。 */
+/** 读项目下所有 <branch>-journal.jsonl,摊平成派发列表。文件夹缺失 → 空。 */
 function readProjectDispatches(slug: string): Dispatch[] {
   const dir = expandTilde(projectDir(slug));
   if (!existsSync(dir)) {
@@ -87,7 +87,7 @@ function readProjectDispatches(slug: string): Dispatch[] {
   }
   const records: unknown[] = [];
   for (const name of readdirSync(dir)) {
-    if (name.endsWith("-reviews.jsonl")) {
+    if (name.endsWith("-journal.jsonl")) {
       for (const raw of readJsonl(`${dir}/${name}`)) {
         records.push(raw);
       }
@@ -96,7 +96,7 @@ function readProjectDispatches(slug: string): Dispatch[] {
   return dispatchesFromReviews(records);
 }
 
-/** 某项目当前命中率(派生入口):读 reviews.jsonl → 摊平 → 汇总。选清单脚本与本 CLI 共用。 */
+/** 某项目当前命中率(派生入口):读 journal.jsonl → 摊平 → 汇总。选清单脚本与本 CLI 共用。 */
 export function projectHitRates(slug: string): ChecklistAgg[] {
   return aggregateStats(readProjectDispatches(slug));
 }

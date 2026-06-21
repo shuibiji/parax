@@ -133,7 +133,7 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
@@ -207,7 +207,7 @@ skill's own gate below (not here).
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <reqDir>`. For the latest record of each
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`. For the latest record of each
    review type, read its prose findings from where it was produced:
    - **`via:"autoplan"`** → the latest `autoplan-*` summary (autoplan ran the review inline
      and folded its findings + audit trail there — there is NO separate `<type>-*` file, so
@@ -218,7 +218,7 @@ skill's own gate below (not here).
    - From the eng-review findings (wherever they live): **What already exists** (reuse, don't
      rebuild) · **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases)
      · **Security**. From plan-review: scope + premises.
-   - A review type with NO record in `reviews.ts status` → never ran (optional) → skip silently, no block.
+   - A review type with NO record in `journal.ts status` → never ran (optional) → skip silently, no block.
    - **`reviewed=false`** (no review of any type ran on this plan) → do NOT silently build.
      Warn: "This plan has not been reviewed (no /autoplan or /plan-review on record). Building
      straight from an unreviewed plan skips the premise + architecture checks. Proceed anyway?"
