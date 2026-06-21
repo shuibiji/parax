@@ -15,7 +15,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
   return binNames.filter((name) => !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 
-// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(对照 docs/PIPELINE-FLOW.md 主链节点)。
+// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(契约即下方 SKILL_REQUIRED_CALLS,本文件就是唯一事实源)。
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
@@ -87,6 +87,34 @@ export function orphanExports(): string[] {
     .filter((s) => s.kind === "orphan" || s.kind === "test-only")
     .map((s) => `${s.file}:${s.name}`);
 }
+// 生成器接线:每个 gen-*.ts 必须被两个接线点之一引用——中央表 index.ts(普通 {{宏}})
+// 或 gen-preamble.ts(开场白组装)。两处都没有 = 悬空生成器(写了没接,构建永远不会调它)。
+// 注释/字符串会骗 grep,通用可达性工具看不见"塞进数组登记"的调用,故只查这两个确定接线文件的
+// import 文本——窄而准。preamble/ 子目录的生成器接进 gen-preamble.ts,顶层的接进 index.ts。
+export function danglingGenerators(): string[] {
+  const genDir = join(ROOT, "scripts", "generators");
+  const wiringFiles = ["index.ts", "gen-preamble.ts"].map((f) =>
+    readFileSync(join(genDir, f), "utf8"),
+  );
+  const dangling: string[] = [];
+  for (const f of readdirSync(genDir, { recursive: true }) as string[]) {
+    const base = f.replace(/\\/g, "/").split("/").pop()!;
+    if (!base.startsWith("gen-") || base === "gen-preamble.ts") {
+      continue; // 只查 gen-* 段文件;gen-preamble.ts 自己是接线点,不自查
+    }
+    const text = readFileSync(join(genDir, f), "utf8");
+    const exportName = text.match(/export function (gen[A-Za-z0-9_]+)/)?.[1];
+    if (!exportName) {
+      continue; // 没有 gen* 导出(罕见)→ 不在本检查范围
+    }
+    const wired = wiringFiles.some((w) => new RegExp(`\\b${exportName}\\b`).test(w));
+    if (!wired) {
+      dangling.push(`${f}:${exportName}`);
+    }
+  }
+  return dangling;
+}
+
 // adapter 名册:硬编码,不靠 skill 自我声明 sf-type 标记。
 // 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
 export const ADAPTER_ROSTER: readonly string[] = ["codegraph"];
@@ -376,6 +404,14 @@ function main(): void {
     name: "no orphan exports (lib symbols reachable from prod)",
     ok: orphans.length === 0,
     note: orphans.length ? orphans.join(", ") : undefined,
+  });
+
+  // ⑨ 生成器接线:每个 gen-*.ts 必须接进 index.ts 或 gen-preamble.ts,否则写了白写。
+  const dangling = danglingGenerators();
+  results.push({
+    name: "generators wired (every gen-*.ts reachable from index.ts or gen-preamble.ts)",
+    ok: dangling.length === 0,
+    note: dangling.length ? dangling.join(", ") : undefined,
   });
 
   // 汇总

@@ -63,16 +63,54 @@ function dynamicReferenceCount(text: string, name: string): number {
 }
 
 /** 数引用前剥掉注释:注释里提到符号名不等于有人在用它,算进引用会把孤儿养成假活跃。
- *  块注释整段剥;行注释仅当 `//` 前是行首或空白才剥(字符串里的 URL 是 `://`,不命中)。 */
+ *  单遍扫描,一旦进入字符串(" ' `)就停止识别注释——否则代码里的字符串字面量(如 "斜杠星")
+ *  会被当成块注释起点,把后面整段真代码连引用一起吞掉,把活跃符号误判成孤儿。行注释剥到行尾、
+ *  连同本行尾随空白。正则字面量里出现的注释符序列属罕见边角(需真解析器区分除号与正则),不处理。 */
 export function stripComments(text: string): string {
-  const noBlocks = text.replace(/\/\*[\s\S]*?\*\//g, "");
-  return noBlocks
-    .split("\n")
-    .map((line) => {
-      const m = line.match(/(^|\s)\/\//);
-      return m && m.index !== undefined ? line.slice(0, m.index) : line;
-    })
-    .join("\n");
+  let out = "";
+  let str: string | null = null; // 当前所在字符串的定界符;null = 不在字符串里
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    const next = text[i + 1];
+    if (str !== null) {
+      out += c;
+      if (c === "\\") {
+        out += text[i + 1] ?? ""; // 转义:连同下一字符整体跳过,定界符被转义时不误判闭合
+        i += 2;
+        continue;
+      }
+      if (c === str) {
+        str = null;
+      }
+      i++;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      str = c;
+      out += c;
+      i++;
+      continue;
+    }
+    if (c === "/" && next === "/") {
+      out = out.replace(/[ \t]+$/, ""); // 行注释:连同前面的尾随空白一并剥到行尾
+      while (i < text.length && text[i] !== "\n") {
+        i++;
+      }
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      i += 2; // 块注释:跳到配对的结束符
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
 }
 
 /** 统计一个符号在生产/测试/动态引用里的出现次数。声明行本身不算使用,注释里的提及不算引用。 */
