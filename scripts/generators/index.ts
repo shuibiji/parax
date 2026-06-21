@@ -22,7 +22,7 @@ import { genOutsideVoice } from "./gen-outside-voice.ts";
 import { genCodexDocReview } from "./gen-codex-doc-review.ts";
 import { genPlanCompletionAudit } from "./gen-plan-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
-import { genSpecReviewLoop } from "./gen-spec-review-loop.ts";
+import { genImplementerReadiness } from "./gen-implementer-readiness.ts";
 import { genCrossReviewDedup } from "./gen-cross-review-dedup.ts";
 import { genParallelChecklists } from "./gen-parallel-checklists.ts";
 
@@ -70,7 +70,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   CODEX_DOC_REVIEW: () => genCodexDocReview(),
   PLAN_COMPLETION_AUDIT: () => genPlanCompletionAudit(),
   REVIEW_DASHBOARD: () => genReviewDashboard(),
-  SPEC_REVIEW_LOOP: () => genSpecReviewLoop(),
+  IMPLEMENTER_READINESS: () => genImplementerReadiness(),
   CROSS_REVIEW_DEDUP: () => genCrossReviewDedup(),
   PARALLEL_CHECKLISTS: () => genParallelChecklists(),
 };

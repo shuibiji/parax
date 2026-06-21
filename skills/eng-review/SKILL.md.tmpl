@@ -1,12 +1,12 @@
 ---
 name: eng-review
 description: |
-  Technical sub-review of a code-bearing design: architecture, existing-code
-  reuse, failure modes, verification, performance, security. Runs only when
-  the code signal is true (autoplan code-detect). Writes eng-review.md to the
-  plan folder — its own verdict file that autoplan reads to build the summary
-  report. Reviews the plan's technical soundness in four sections (architecture,
-  code quality, tests, performance) plus an independent outside-voice challenge.
+  Technical sub-review that clarifies HOW to build a code-bearing plan, before
+  any code. Six dimensions: implementation contract, how-to-build + reuse,
+  dependencies & unknowns, impact & failure modes, test strategy, complexity
+  brake. Runs only when the code signal is true (autoplan code-detect). Writes
+  eng-review-<dt>.md to the plan folder — its own verdict file that autoplan reads to
+  build the summary report, plus an independent outside-voice challenge.
 allowed-tools:
   - Bash
   - Read
@@ -28,15 +28,15 @@ metadata:
 {{PREAMBLE}}
 
 Technical review of a code-bearing plan, before any code is written. Writes
-eng-review.md — its own verdict file that autoplan reads to build the summary.
+eng-review-<dt>.md — its own verdict file that autoplan reads to build the summary.
 
-**Scope:** eng-review assesses the PLAN DOCUMENT's technical soundness — the
-architecture of the proposed approach, existing-code reuse, test strategy, and the
-failure-mode / performance / security risks the plan must account for. It runs
-before code exists, so there is no diff to review here: scope-drift detection, the
-adversarial diff pass, and the parallel checklist review belong to /review (the code
-phase), not to this plan-stage review. eng-review runs only when the code signal is
-true (autoplan code-detect); a pure-doc requirement skips it.
+**Scope:** eng-review clarifies HOW to build the plan across six dimensions —
+implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
+failure modes, test strategy, complexity brake. It runs before code exists, so there
+is no diff to review here: scope-drift detection, the adversarial diff pass, and the
+parallel checklist review belong to /review (the code phase), not to this plan-stage
+review. eng-review runs only when the code signal is true (autoplan code-detect); a
+pure-doc requirement skips it.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
 runs as a standard step (see below). It never gates on its own — its findings feed
@@ -76,57 +76,72 @@ this review's verdict.
 
 ---
 
-## Step 1 — Spec Review (plan-document quality gate)
-
-{{SPEC_REVIEW_LOOP}}
+{{IMPLEMENTER_READINESS}}
 
 ---
 
 ## Step 2 — Technical Review of the Plan
 
-These four sections assess the PLAN's technical soundness. No new diff exists yet, so cite
-existing code (codegraph / Read) where the plan touches it, and reason about the proposed
-approach where it does not.
+These six dimensions clarify HOW to build the plan, so a developer can start coding without
+inventing the design. No new diff exists yet, so cite existing code (codegraph / Read) where the
+plan touches it, and reason about the proposed approach where it does not. The dimensions are the
+same for every work type; the detected `plan_type` only shifts WHERE you press hardest — a `fix`
+leans on ④ + ⑤ (regression), a `refactor` on ④ (blast radius / compatibility), a `feature` on
+① + ② — it never changes what makes a verdict FAIL.
 
 **Copy this checklist into your response. Tick each box as you finish.** You MUST NOT move to
-the verdict with any box unticked. If a section genuinely has zero findings, say "No issues,
-moving on" — but you MUST evaluate it; never skip a section because "it's just a doc."
+the verdict with any box unticked. A section with genuinely zero findings still MUST be evaluated
+— say "No issues, moving on"; an empty box is never a pass.
 
 {{ANTI_SHORTCUT}}
 
-### ① Architecture review
-- [ ] Overall design + component boundaries; dependency graph + coupling; data-flow patterns +
-  bottlenecks; scaling + single points of failure; security architecture (auth, data access,
-  API boundaries); whether a key flow deserves an ASCII diagram in the plan.
-- For each new codepath or integration point the plan introduces, describe one realistic
-  production failure scenario and whether the plan accounts for it.
-- New artifact (binary, package, container)? How does it get built, published, updated — is
-  that in the plan or deferred?
+### ① Implementation contract
+- [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
+  reads/changes, what each error path returns, the data shape it produces/consumes, and any
+  API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
+- Record the contract as the `### Implementation Contract` block in the verdict file (prose, not
+  a journal field — scenarios writes Gherkin against it, implement codes the error returns from it).
 
-### ② Code quality review
-- [ ] Code organization + module structure; DRY violations (be aggressive); error-handling
-  patterns + missing edge cases; technical-debt hotspots; over- or under-engineering relative
-  to the plan's constraints; whether ASCII diagrams in touched files stay accurate.
+### ② How to build it + reuse
+- [ ] Which modules/layers the change lives in, and the implementation path through them.
+- Reuse first: what existing code/stack already solves part of this? The plan MUST reuse it
+  rather than rebuild a parallel one — name the existing symbol/file it should lean on. A plan
+  that reinvents something the codebase already has is a finding.
 
-### ③ Test review
-- [ ] For each success criterion in plan.md: name the command that will prove it, and confirm
-  it comes from the project's build config — never invented from memory. Identify coverage
-  gaps the plan does not yet account for.
-- [ ] **Regression rule (mandatory).** If the plan modifies existing behaviour (not just new
-  code) and the change could break a path existing callers rely on, the plan MUST include a
-  regression test for it — as a critical requirement, not an optional one. A regression is:
-  the plan changes existing behaviour, the current suite doesn't cover the changed path, and
-  the change introduces a new failure mode for existing callers. When unsure whether something
-  is a regression, require the test anyway. (This flags a missing test in the PLAN; /review
-  later confirms the test actually exists in the diff.)
+### ③ Dependencies & unknowns
+- [ ] Walk plan.md's `## Dependencies` and `## Open Questions` sections item by item. Tag each:
+  **resolved** (no action) · **spike** (must investigate before coding) · **deferred** (known,
+  non-blocking, recorded). A `## Open Questions` item that is blocking AND still unresolved is a
+  finding — you cannot start coding on an open blocker.
 
-### ④ Performance review
-- [ ] N+1 / database access patterns; memory upper bounds; caching opportunities; slow or
-  high-complexity code paths the plan introduces.
+### ④ Impact & failure modes
+- [ ] **Blast radius:** which callers/modules the change affects (codegraph callers/impact);
+  is it backward-compatible, or does it break a contract existing callers depend on?
+- [ ] **Failure modes:** for each new codepath, one realistic production failure (timeout, nil
+  ref, race, stale data) and whether (1) a test covers it, (2) error handling exists, (3) the
+  user sees a clear error or a silent failure. No test AND no error handling AND silent →
+  flag as a **critical gap**.
 
-**For each issue found in any section, call AskUserQuestion individually — one issue per
+### ⑤ Test strategy
+- [ ] For each success criterion in plan.md: name the command that will prove it, taken from the
+  project's build config — never invented from memory. Identify coverage gaps the plan misses.
+- [ ] **Regression rule (mandatory).** If the plan changes existing behaviour and the change
+  could break a path existing callers rely on, the plan MUST include a regression test as a
+  critical requirement, not an option. A regression is: the plan changes existing behaviour, the
+  current suite doesn't cover the changed path, and the change adds a new failure mode for
+  existing callers. When unsure, require the test anyway. (This flags a missing test in the
+  PLAN; /review later confirms the test exists in the diff.)
+
+### ⑥ Complexity brake
+- [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
+  introduces several new abstractions, or cannot be expressed as a small set of scenarios.
+- Too big → this is a **scope error, not an acceptable risk**: do NOT emit a task list, do NOT
+  waive it. FAIL and route back to /plan to narrow the Narrowest Wedge (supersede). Decomposition
+  belongs to plan's wedge and to scenarios, never here.
+
+**For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
-with a one-line reason, and **STOP**: do NOT proceed to the next section or assign a verdict
+with a one-line reason, and **STOP**: do NOT proceed to the next dimension or assign a verdict
 until the user responds. plan.md is frozen — you are surfacing issues for the verdict, not
 patching the plan; a confirmed design hole routes back to /plan (supersede), it is not fixed
 here. An "obvious fix" is still an issue and still needs explicit approval.
@@ -230,18 +245,27 @@ suppression.
 
 **BLOCKING: You MUST pass this gate before writing the verdict file.**
 
-- [ ] ALL 4 technical review sections ticked → proceed
+- [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table present AND complete → proceed
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
-- [ ] 0 findings across all sections → verdict = **PASS**
+- [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
 - [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
+- [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, route back to /plan — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 **Verdict logic:**
 - **PASS**: the plan is technically sound enough to proceed.
-- **FAIL**: the plan has open technical issues that must go back to /plan or be explicitly accepted by the user.
+- **FAIL**: the plan has open technical issues. A confirmed design hole routes back to /plan
+  (supersede).
+- **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
+  instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
+  and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
+  why, mitigations) so scenarios/implement and a later /review see it proceeded under protest,
+  not clean.
+  - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
+    is a scope error, NOT a risk you can accept — it always FAILs back to /plan.
 - This is a plan-stage review. Do not run post-implementation review machinery here.
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -290,6 +314,14 @@ final non-whitespace line.
 
 VERDICT: PASS | FAIL
 
+### Implementation Contract
+- Inputs: <...>
+- Outputs: <...>
+- State read/changed: <...>
+- Error returns: <each error path → what it returns>
+- Data shape: <...>
+- API/interface contract: <... or "none">
+
 ### Findings
 | 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
 |------|---------------------------|--------|------|
@@ -302,11 +334,13 @@ VERDICT: PASS | FAIL
 (ASCII flow diagram)
 (Edge-case table)
 
-### Plan Technical Assessment
-- Architecture: <PASS/FAIL summary>
-- Code quality: <PASS/FAIL summary>
-- Test strategy: <PASS/FAIL summary>
-- Performance: <PASS/FAIL summary>
+### Dimension Assessment
+- ① Implementation contract: <summary>
+- ② How-to-build + reuse: <summary>
+- ③ Dependencies & unknowns: <resolved / spike / deferred / blocking-unresolved>
+- ④ Impact & failure modes: <summary>
+- ⑤ Test strategy: <summary>
+- ⑥ Complexity brake: <within bounds | too big → back to /plan>
 
 ### NOT in scope
 - ...

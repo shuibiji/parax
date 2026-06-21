@@ -22,6 +22,11 @@ The JSON record:
     - \`fingerprint\` = stable \`path:line:category\`
     - \`action\` = skipped | fixed | auto-fixed
     - \`file\` = repo-relative file path
+  - \`risk_accepted\` (object; present only when the user knowingly accepted a specific technical
+    finding instead of fixing it): \`{by, reason, mitigations}\`. The \`status\` stays
+    \`issues_found\` (the finding is real and unresolved); this block records that it proceeds
+    under protest, so downstream sees an accepted risk, not a clean pass. Never attach it to an
+    oversized-slice verdict — that is a scope error, not a waivable risk.
   - Review-specific (for \`type:"review"\` only; dashboard and cross-review-dedup consume these):
     - \`critical\` (number), \`informational\` (number), \`quality_score\` (number)
     - \`checklists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
@@ -38,6 +43,9 @@ logged for auditability but MUST be re-checkable in later reviews.
 Decide \`status\` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
 md's human "VERDICT:" line is prose for readers; this jsonl \`status\` is the machine truth.
 
-MUST retry once if the log command fails. Still failing after retry → note it and continue:
-the .md preserves the findings for humans, and the jsonl can be re-logged later.`;
+MUST retry once if the log command fails. Still failing after retry → STOP and tell the user the
+verdict is NOT recorded. Downstream skills read this ledger record (not the .md) to decide whether
+the review ran — an unlogged verdict means scenarios/implement would proceed as if this review
+never happened. The .md alone does not close it; surface the failure loudly so the record can be
+re-logged before anyone moves on.`;
 }

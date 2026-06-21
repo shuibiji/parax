@@ -300,9 +300,10 @@ work type instead of re-deriving it from prose:
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>"}'`
 
-- `plan_type` is the work type detected in Step 1.5. This is the one machine-readable copy —
-  plan-review / eng-review / scenarios / implement read it via `journal.ts status`, they do NOT
-  re-judge the type.
+- `plan_type` is the work type detected in Step 1.5 — the one machine-readable copy, so a
+  downstream skill reads it via `journal.ts status` instead of re-judging the type. It only
+  shifts emphasis (a `fix` leans on regression, a `refactor` on blast radius, a `feature` on
+  the contract); no downstream skill branches its pass/fail logic on it.
 - `status` is always `clean` here (a frozen plan.md exists; this is not a review verdict).
 - Log fails after one retry → note it and continue; the frozen plan.md still stands, the record
   can be re-logged. Do NOT delete the plan over a journal-write failure.

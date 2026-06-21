@@ -53,6 +53,8 @@ interface Decision {
   phase?: string;           // autoplan-voices:所属 review phase
   consensus_confirmed?: number;  // autoplan-voices:双声一致的维度数
   consensus_disagree?: number;   // autoplan-voices:双声分歧的维度数
+  risk_accepted?: { by: string; reason: string; mitigations: string };  // 带风险放行:谁批/为什么/怎么补救(下游据此区分"放行"与"未决")
+  [key: string]: unknown;   // 宽容读取:新增字段原样保留,加字段只改本接口一处,不必再改解析器
 }
 
 const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
@@ -145,34 +147,32 @@ function journalPath(slug: string, branch: string): string {
   return `${projectDir(slug)}/${branch}-journal.jsonl`;
 }
 
-/** 把一条原始记录收成 Decision:必有 type/status/ts,富字段按类型挑。形状不对 → null。 */
+/** 把一条原始记录收成 Decision:宽容读取——只校验必有的信封(plan_id/type/status/ts),
+ *  其余字段原样保留。追加型台账新增字段天然向后兼容,不该在落盘前被悄悄丢弃。
+ *  唯二例外:findings/checklists 是嵌套结构,裸放行会让坏形状混入,故仍走结构化清洗。 */
 function toDecision(raw: unknown): Decision | null {
   if (raw === null || typeof raw !== "object") {
     return null;
   }
   const d = raw as Record<string, unknown>;
-  if (typeof d.type !== "string" || typeof d.status !== "string" || typeof d.ts !== "string"
-    || typeof d.plan_id !== "string") {
+  if (typeof d.plan_id !== "string" || typeof d.type !== "string"
+    || typeof d.status !== "string" || typeof d.ts !== "string") {
     return null;
   }
-  const entry: Decision = { plan_id: d.plan_id, type: d.type, status: d.status, ts: d.ts };
-  if (typeof d.plan_type === "string") { entry.plan_type = d.plan_type; }
-  if (typeof d.via === "string") { entry.via = d.via; }
-  if (typeof d.commit === "string") { entry.commit = d.commit; }
-  if (typeof d.unresolved === "number") { entry.unresolved = d.unresolved; }
-  if (typeof d.critical_gaps === "number") { entry.critical_gaps = d.critical_gaps; }
-  if (typeof d.issues_found === "number") { entry.issues_found = d.issues_found; }
-  if (typeof d.critical === "number") { entry.critical = d.critical; }
-  if (typeof d.informational === "number") { entry.informational = d.informational; }
-  if (typeof d.quality_score === "number") { entry.quality_score = d.quality_score; }
-  const findings = normalizeFindings(d.findings);
-  if (findings.length > 0) { entry.findings = findings; }
-  const checklists = normalizeChecklists(d.checklists);
-  if (checklists) { entry.checklists = checklists; }
-  if (typeof d.source === "string") { entry.source = d.source; }
-  if (typeof d.phase === "string") { entry.phase = d.phase; }
-  if (typeof d.consensus_confirmed === "number") { entry.consensus_confirmed = d.consensus_confirmed; }
-  if (typeof d.consensus_disagree === "number") { entry.consensus_disagree = d.consensus_disagree; }
+  const { findings, checklists, ...rest } = d;
+  const entry = { ...rest, plan_id: d.plan_id, type: d.type, status: d.status, ts: d.ts } as Decision;
+  const cleanFindings = normalizeFindings(findings);
+  if (cleanFindings.length > 0) {
+    entry.findings = cleanFindings;
+  } else {
+    delete entry.findings;
+  }
+  const cleanChecklists = normalizeChecklists(checklists);
+  if (cleanChecklists) {
+    entry.checklists = cleanChecklists;
+  } else {
+    delete entry.checklists;
+  }
   return entry;
 }
 

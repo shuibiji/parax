@@ -1,8 +1,8 @@
 ---
 name: plan-review
 description: |
-  Sub-review of a plan doc's approach/premises/scope/alternatives/
-  consistency/wording, before building. Always runs (code or not). Writes
+  Sub-review of a plan doc's direction/premises/scope/alternatives/
+  consistency/wording/completeness, before building. Always runs (code or not). Writes
   plan-review.md to the plan folder — its own verdict file that
   autoplan reads to build the summary report.
   Use when asked to "review the approach", "critique the plan".
@@ -163,19 +163,16 @@ A plan with zero premises is a wishlist, not an engineering plan.
   determine whether it was achieved? Verifiability is binary — a statement
   either names a measurable outcome or it doesn't.
 
-- [ ] **⑦ Dream State** — Steelman the plan: ignore today's constraints and build the strongest version of the idea.
-  Ignore today's constraints (team size, deadline, existing codebase):
-  what does the BEST outcome look like? Steelman the strongest version of
-  what this plan is trying to accomplish in 2-3 sentences — treat it
-  charitably, make it bigger and bolder than the plan itself does.
-  Then measure the gap:
-  - What is the distance between the plan's current scope and the dream state?
-  - What is the ONE thing the plan could borrow from the dream state at
-    marginal cost?
-  - What existing open-source project or tool gets 50% of the way to the
-    dream state, and what is the 50% they would need to build?
-  - If you had one weekend to build the dream state, what would you build
-    first? Be specific — tech stack, features, what you would skip.
+- [ ] **⑦ Completeness** — Does the plan account for the unhappy paths, or only the happy one?
+  A plan that handles only the success case is incomplete (IEEE 830: a spec must respond to all
+  realizable input classes, including invalid inputs). Walk the plan and check whether it addresses:
+  - **invalid / malformed input** — empty, out-of-range, wrong-type, missing fields
+  - **failure paths** — the thing it depends on is down / errors / times out
+  - **boundary cases** — zero items, one item, the maximum, concurrent access
+  For each gap, quote the plan section that should have covered it and name what is missing.
+  **Boundary with ③ Scope:** this dimension flags only cases the plan never mentions (a real
+  omission). A case the plan *explicitly* declares out of scope ("this round does not handle X")
+  is a scope decision — that belongs to ③, do NOT double-report it here.
 
 ### Evidence rule
 
@@ -240,7 +237,7 @@ plan chose dated Y without rationale").
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
 - [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
 - [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
-- [ ] Dream State steelman written → proceed
+- [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
 - [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL**
@@ -307,13 +304,10 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 ### Scope Negotiation
 - proposed N · accepted N · deferred N
 
-### Dream State
-<Steelman — 2-3 sentences of the strongest version of this plan>
-
-Distance from current scope: <gap assessment>
-One thing to borrow at marginal cost: <specific recommendation>
-50% open-source head start: <tool name> — <what it covers / what remains>
-Weekend prototype: <what to build first — tech stack, features, what to skip>
+### Completeness
+- invalid input: <covered | gap — what's missing>
+- failure paths: <covered | gap — what's missing>
+- boundary cases: <covered | gap — what's missing>
 
 ### Findings
 | 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
@@ -330,8 +324,9 @@ NO UNRESOLVED DECISIONS
 
 The Review Report table has exactly ONE row (this review). The Verdict line is
 top-anchored. The Premise Gate counts are from Step 1. The Scope Negotiation
-tracks what was proposed, accepted, and deferred through the review. The Dream
-State section captures the steelman analysis from dimension ⑦. The Findings
+tracks what was proposed, accepted, and deferred through the review. The Completeness
+section captures the unhappy-path walk from dimension ⑦ (invalid input / failure / boundary).
+The Findings
 table lists every finding above the confidence threshold, each with the
 dimension name, the exact plan doc quote, severity, confidence, and resolution.
 `NO UNRESOLVED DECISIONS` is the file's very last line — no trailing content.

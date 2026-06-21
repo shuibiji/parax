@@ -12,8 +12,9 @@ export function genNextSteps(ctx: BuildContext): string {
     case "plan":
       return PLAN_EXIT;
     case "plan-review":
+      return PLAN_REVIEW_EXIT;
     case "eng-review":
-      return REVIEW_EXIT;
+      return ENG_REVIEW_EXIT;
     case "autoplan":
       return AUTOPLAN_EXIT;
     case "scenarios":
@@ -47,9 +48,9 @@ plan.md is frozen. Offer:
 
 "Not now" is a plain suggestion — nothing is recorded; the frozen plan.md just waits.`;
 
-const REVIEW_EXIT = `${HEADER}
+const PLAN_REVIEW_EXIT = `${HEADER}
 
-This applies only when the user ran this review STANDALONE. When /autoplan dispatched
+This applies only when the user ran plan-review STANDALONE. When /autoplan dispatched
 you, it owns the hand-off — just write your verdict file and return.
 
 Standalone, by latest Verdict:
@@ -60,6 +61,19 @@ Standalone, by latest Verdict:
   3) /scenarios — write the spec · 4) Re-review if still unsure.
 - **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable
   (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).`;
+
+// eng-review 自己的出口:不再自指 /eng-review(它刚跑完),按 verdict 指向真正的下一步。
+const ENG_REVIEW_EXIT = `${HEADER}
+
+This applies only when the user ran eng-review STANDALONE. When /autoplan dispatched
+you, it owns the hand-off — just write your verdict file and return.
+
+Standalone, by latest Verdict:
+- **FAIL** → 1) Back to /plan (supersede — a new plan replaces this one; the frozen
+  plan.md is never edited) · 2) Re-review after the plan is narrowed.
+- **PASS (code path)** → 1) /autoplan — summarize plan-review + eng-review together
+  (recommended) · 2) /scenarios — write the behaviour spec · 3) /plan-review — add the
+  foundational review if not yet run · 4) Re-review if still unsure.`;
 
 const AUTOPLAN_EXIT = `${HEADER}
 
