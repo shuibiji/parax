@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { ROUTING_PHASES } from "../lib/skill-routing.ts";
-import { genPreambleRoutingSetup } from "../scripts/generators/gen-preamble-routing-setup.ts";
+import { genPreambleRoutingSetup } from "../scripts/generators/preamble/gen-routing-setup.ts";
 
 describe("routing", () => {
   test("scenarios is a user-facing routing phase, not bare 'case'", () => {

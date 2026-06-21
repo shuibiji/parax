@@ -3,16 +3,16 @@
  * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
  */
 
-import { genPreambleSelfcheck } from "./gen-preamble-selfcheck.ts";
-import { genSearchBeforeBuilding } from "./gen-search-before-building.ts";
-import { genPreambleEnv } from "./gen-preamble-env.ts";
-import { genPreambleVoice } from "./gen-preamble-voice.ts";
-import { genPreambleCompletionStatus } from "./gen-preamble-completion-status.ts";
-import { genPreambleRouting } from "./gen-preamble-routing.ts";
-import { genPreambleRoutingSetup } from "./gen-preamble-routing-setup.ts";
-import { genPreambleContextRecovery } from "./gen-preamble-context-recovery.ts";
-import { genPreambleProjectEnv } from "./gen-preamble-project-env.ts";
-import { genPreambleTriage } from "./gen-preamble-triage.ts";
+import { genPreambleSelfcheck } from "./preamble/gen-selfcheck.ts";
+import { genSearchBeforeBuilding } from "./preamble/gen-search-before-building.ts";
+import { genPreambleEnv } from "./preamble/gen-env.ts";
+import { genPreambleVoice } from "./preamble/gen-voice.ts";
+import { genPreambleCompletionStatus } from "./preamble/gen-completion-status.ts";
+import { genPreambleRouting } from "./preamble/gen-routing.ts";
+import { genPreambleRoutingSetup } from "./preamble/gen-routing-setup.ts";
+import { genPreambleContextRecovery } from "./preamble/gen-context-recovery.ts";
+import { genPreambleProjectEnv } from "./preamble/gen-project-env.ts";
+import { genPreambleTriage } from "./preamble/gen-triage.ts";
 
 /** 组装 TIER1(全员底座)。 */
 function tier1(tier: number): string {
