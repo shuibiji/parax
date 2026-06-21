@@ -67,13 +67,33 @@ describe("plan init (需求号生成 + 建夹)", () => {
   });
 });
 
-describe("plan questions (按需加载)", () => {
-  test("打印统一诊断模板(D1-D4 四维)", async () => {
-    const { code, out } = await run("plan.ts", ["questions"]);
+describe("plan questions (按 type 分三套主线)", () => {
+  test("feature → 决策链问题集", async () => {
+    const { code, out } = await run("plan.ts", ["questions", "feature"]);
     expect(code).toBe(0);
-    expect(out).toContain("Diagnostic Questions");
-    expect(out).toContain("D1");
-    expect(out).toContain("D4");
+    expect(out).toContain("Feature — Diagnostic Questions");
+    expect(out).toContain("Should this be built at all?");
+    expect(out).toContain("why is it better?");
+  });
+
+  test("fix → 根因诊断问题集", async () => {
+    const { code, out } = await run("plan.ts", ["questions", "fix"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Fix — Diagnostic Questions");
+    expect(out).toContain("Is the bug real");
+    expect(out).toContain("root cause");
+  });
+
+  test("refactor → 重构纪律问题集(测试保护是前提)", async () => {
+    const { code, out } = await run("plan.ts", ["questions", "refactor"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Refactor — Diagnostic Questions");
+    expect(out).toContain("test coverage to protect it");
+  });
+
+  test("缺/非法 type → 非零退出", async () => {
+    expect((await run("plan.ts", ["questions"])).code).not.toBe(0);
+    expect((await run("plan.ts", ["questions", "bogus"])).code).not.toBe(0);
   });
 });
 

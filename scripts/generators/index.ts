@@ -9,7 +9,6 @@ import { genPreamble } from "./gen-preamble.ts";
 import { genAskUserFormat } from "./gen-ask-user-format.ts";
 import { genCodegraphProbe } from "./gen-codegraph-probe.ts";
 import { genQuestionFormat } from "./gen-question-format.ts";
-import { genDynamicDimensions } from "./gen-dynamic-dimensions.ts";
 import { genDocSections } from "./gen-plan-sections.ts";
 import { genNextSteps } from "./gen-next-steps.ts";
 import { genLocatePlan } from "./gen-locate-plan.ts";
@@ -62,7 +61,6 @@ export const RESOLVERS: Record<string, Resolver> = {
 
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
   QUESTION_FORMAT: () => genQuestionFormat(),
-  DYNAMIC_DIMENSIONS: () => genDynamicDimensions(),
   PLAN_SECTIONS: () => genDocSections(),
   CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
   CODE_LOG: () => genDecisionsLog(),

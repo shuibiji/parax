@@ -28,7 +28,7 @@ supersedes: <old plan id>
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
 | 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (scenarios) |
-| 8 | Approaches Considered | Step 4 — \`### Approach A/B\`, each with source/precedent/known-issues (machine gate: ≥2) | LLM (implement) |
+| 8 | Approaches Considered | Step 4 — \`### Approach A/B\`, each with source/precedent/known-issues. feature: ≥2 (minimal-viable + ideal-architecture poles); fix/refactor: usually 1, say why | LLM (implement) |
 | 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
 | 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |

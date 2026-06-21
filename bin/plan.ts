@@ -1,7 +1,7 @@
 /**
  * @fileoverview plan skill 的入口:搞 plan.md + 计划夹的全部操作(多命令分发)。
  * 用法: bun plan.ts <cmd> ...
- *   questions                                         → 打印统一诊断拷问 + 维度表(不分 type)
+ *   questions <feature|fix|refactor>                  → 打印对应工作类型的诊断问题集
  *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
  *   current <slug>                                   → stdout=当前(最新)计划号,无→空串
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
@@ -147,40 +147,89 @@ export function validatePlanDoc(doc: string): string[] {
   return errors;
 }
 
-/** 诊断提问材料:灵魂拷问 + 固定维度表。 */
-interface TypeQuestions {
-  soul: string;
-  dimensions: string;
-}
+/** 三种工作类型各自的诊断问题集;提问按 type 分流,进来即定向。
+ *  feature 走"该不该做→方案对比"决策链;fix 走"复现→根因→影响"诊断;
+ *  refactor 走"痛点→测试保护→目标结构"纪律。一次一问、按顺序、只问没说清的。 */
+const QUESTIONS_BY_TYPE: Record<string, string> = {
+  feature: `## Feature — Diagnostic Questions
 
-/** 统一诊断拷问 + 固定维度(不分 type,LLM 按上下文自行裁量深浅)。 */
-const UNIFIED_QUESTIONS: TypeQuestions = {
-  soul: `Q1: What exactly is the change needed? (Concrete evidence, not assumption)
-  🟢 Pass: can point to specific source — issue / user feedback / repro steps / log line / file:line
-  🔴 Red flag: "Feels like we should" / "Other products have it" / "Someone said" / "Might need"
-  Example:
-    BAD: "Let me just do what you asked" → starts immediately without probing
-    GOOD: "Where does the evidence come from? Show me the log / issue / code / repro."
+Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
 
-Q2: What must NOT change, and what happens if we don't do this?
-  🟢 Pass: lists external contracts + codegraph callers; can name cost of inaction (time/money/outages)
-  🔴 Red flag: "Internal change, won't affect anything" / "Nothing bad if we skip it" / "Just that one line"
-  Example:
-    BAD: "Just an improvement" or "Just change that one line"
-    GOOD: "These interfaces cannot change (3 external callers). Every cycle we delay costs 2h/day in manual work."`,
-  dimensions: `| # | Dimension | Red Flags |
-|---|-----------|-----------|
-| D1 | Wedge — smallest independently verifiable slice that pays off THIS WEEK? Push hard. | "only useful once ALL of it is done" |
-| D2 | Evidence — documented source? prior art? reproduction? codegraph trace? | "should work" / "it is popular" / "probably" |
-| D3 | Blast radius — what else touches the same code? what callers could break? | "just change that one line" / "internal only" |
-| D4 | Verification — how to confirm it worked? test coverage? manual checklist? | "equivalent transformation, cannot break" / "looks right" |
+Q1 — Should this be built at all?
+  🟢 Pass: points to a concrete source — issue / user feedback / log line / data; can name the cost of NOT doing it
+  🔴 Red flag: "feels like we should" / "other products have it" / "someone mentioned it"
 
-Wedge follow-through (D1): counter ready when the user resists — "if the small
-version has no value, the value is not thought through; it does not mean it must be big."
-- User narrows → scope locks to the wedge. The cut-off part has NO record
-  mechanism — say so plainly: it stays in your head; run /plan again when its time comes.
-- User insists on full scope → fine, scope = everything; digestion happens at
-  /scenarios, from the Narrowest Wedge defined in plan.md.`,
+Q2 — What exactly, and what is explicitly OUT?
+  🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
+  🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
+
+Q3 — Has anyone solved this already? [web search]
+  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
+  🔴 Red flag: jumps to "I'll write my own" without looking
+
+Q4 — Adopt an existing solution, or build your own?
+  🟢 Pass: picks one explicitly, with a reason
+  🔴 Red flag: defaults to building without comparing
+
+Q5 — If building your own, why is it better? [web verify]
+  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
+  🔴 Red flag: "simpler" / "fits us better" with no evidence
+
+Q6 — Blast radius + red lines
+  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
+  🔴 Red flag: "just this one spot, nothing else" / "internal only"
+
+After Q1-Q6: present 2-3 approaches — one "minimal viable" (smallest diff, ships fastest),
+one "ideal architecture" (best long-term), optional one creative. Give a recommendation with a
+one-line reason, then STOP and let the user pick. Fewer than 2 approaches → stop, think of one more.`,
+
+  fix: `## Fix — Diagnostic Questions
+
+Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
+
+Q1 — Is the bug real, and can you reproduce it? [web search for known issues]
+  🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
+  🔴 Red flag: "a user said it's broken" with no reproduction
+
+Q2 — Where is the root cause?
+  🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
+  🔴 Red flag: "let me just add a null check and see"
+
+Q3 — What does NOT fixing it cost?
+  🟢 Pass: names the scope / frequency / severity of the harm happening now
+  🔴 Red flag: "happens occasionally, probably fine"
+
+Q4 — What will the fix affect? Any collateral risk?
+  🟢 Pass: lists the change points AND the affected callers
+  🔴 Red flag: "just this one spot, won't touch anything else"
+
+A bug fix usually has ONE sensible fix — do NOT force 2-3 alternatives. State the fix in Recommended Approach.`,
+
+  refactor: `## Refactor — Diagnostic Questions
+
+Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
+
+Q1 — What concrete pain forces this refactor? What happens if you don't?
+  🟢 Pass: a concrete smell — duplication / coupling / "change one spot, three break" / measured perf
+  🔴 Red flag: "the code is messy" / "it bothers me"
+
+Q2 — Is there test coverage to protect it?
+  🟢 Pass: tests cover this area, runnable and green — a real safety net exists
+  🔴 Red flag: wants to refactor with no tests (solid tests are the essential precondition for refactoring)
+
+Q3 — What is the target structure, and in what steps?
+  🟢 Pass: a clear target shape AND an incremental step plan
+  🔴 Red flag: "I'll restructure as I go"
+
+Q4 — How do you guarantee structure-only, behaviour-unchanged?
+  🟢 Pass: leans on the tests AND adds no new functionality mid-refactor
+  🔴 Red flag: sneaks in logic changes along the way
+
+Q5 — Blast radius + red lines
+  🟢 Pass: lists affected callers AND names what must NOT change
+  🔴 Red flag: "internal change, doesn't matter"
+
+A refactor usually has ONE target structure — do NOT force 2-3 alternatives. State it in Recommended Approach.`,
 };
 
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
@@ -237,9 +286,13 @@ function createPlan(
 function dispatch(cmd: string): number {
   switch (cmd) {
     case "questions": {
-      process.stdout.write(
-        `## Diagnostic Questions\n\n${UNIFIED_QUESTIONS.soul}\n\n## Fixed Dimensions\n\n${UNIFIED_QUESTIONS.dimensions}\n`
-      );
+      const type = process.argv[3] ?? "";
+      const set = QUESTIONS_BY_TYPE[type];
+      if (!set) {
+        process.stderr.write("plan questions: usage: plan.ts questions <feature|fix|refactor>\n");
+        return 1;
+      }
+      process.stdout.write(`${set}\n`);
       return 0;
     }
     case "init": {

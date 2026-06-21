@@ -419,10 +419,10 @@ authority is autoplan's code-detect signal.
 ## Step 2 — Challenge the Premise
 
 **Even when the user hands you a fully-formed plan, this step is not optional.** A complete,
-confident-looking proposal is the case that most needs premise-challenging and forced
-alternatives (Step 4) — not the one that earns a skip. You may move faster through questions
-the user already answered in their proposal, but you still challenge the premises and still
-produce ≥2 approaches. Writing down what the user handed you, unexamined, is the failure here.
+confident-looking proposal is the case that most needs premise-challenging — not the one that
+earns a skip. You may move faster through questions the user already answered in their proposal,
+but you still challenge every premise (and, for a feature, still force ≥2 approaches in Step 4).
+Writing down what the user handed you, unexamined, is the failure here.
 
 **Use the AUQ format (see AskUserQuestion Format above) for every question.**
 One question at a time. Wait for answer.
@@ -466,15 +466,20 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - Do not repeat questions the user already answered.
 - Do not ask more than 5 dynamic questions (from domain checklist search).
 
-### Load the questions for the detected type (on demand)
+### Load the question set for the detected work type
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions`
-It prints the unified diagnostic question set (two soul questions with 🟢/🔴
-criteria and BAD/GOOD demonstrations) AND the four fixed-dimension entries —
-a single template applicable regardless of work type. Ask the two soul questions
-per the rules above; keep the dimension table for Step 3.1. Tailor your follow-up
-to the specific type of work based on your Step 1 code evidence findings.
-Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not the script's.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions <type>`, where `<type>` is the work type
+detected from code evidence in Step 1.5 (`feature` | `fix` | `refactor`). It prints that type's
+mainline questions, in order, each with 🟢 pass / 🔴 red-flag criteria:
+- **feature** → should-it-be-built → what + what's-out → has-anyone-done-it (web) → adopt-or-build
+  → why-yours-is-better (web) → blast radius. Then Step 4 produces the approaches.
+- **fix** → is-the-bug-real + reproduce (web) → root cause → cost of not fixing → what the fix affects.
+- **refactor** → what pain forces it → test coverage to protect it → target structure + steps
+  → structure-only guarantee → blast radius.
+
+Ask the questions one at a time, in the printed order. Skip any the user already answered;
+never recite as a checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR
+work, not the script's.
 
 ### Common Exit
 
@@ -486,68 +491,14 @@ Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not 
 
 ---
 
-## Step 3 — Conversational Requirements
+## Step 3 — Drive the Conversation
 
-NOT a checklist. One question at a time. Direction determined by previous answer.
-LLM holds: fixed dimensions (must cover) + dynamic dimensions (search results).
-Narrowest Wedge is defined in the plan doc; the rest goes into the backlog
-conversationally — no further splitting step exists.
+NOT a checklist. One question at a time. Direction determined by the previous answer.
+The work-type question set from Step 2 is the spine; this step is the rules for HOW you ask.
+Narrowest Wedge is defined in the plan doc; the rest goes into the backlog conversationally —
+no further splitting step exists.
 
-### 3.1 Fixed Dimensions
-
-Cover every dimension in the table that `plan.ts questions` printed at Step 2
-(D1/D2/D3/D4 — wedge, evidence, blast radius, verification — including the wedge
-follow-through). These are NOT questions to recite in order —
-they are gaps to fill conversationally.
-
-### 3.2 Dynamic Dimensions
-
-## Dynamic Domain Checklist
-
-Run ONCE at the start of Step 3, before any questions. Do not run per-question.
-
-### Procedure
-
-1. Extract 2-4 domain keywords from the user's description + Step 1 code analysis.
-   Example: user says "add Redis distributed lock" → keywords: redis, distributed-lock, redisson
-
-2. Privacy gate (ask BEFORE any external search):
-   "Search with generalized terms only — no project name, no internal identifiers?"
-   - Agree → proceed using the generalized keywords only
-   - Decline → skip dynamic dimensions, use fixed dimensions only,
-     mark 🟡 "dynamic dimensions skipped — privacy"
-
-3. Search for the domain checklist with the native WebSearch tool:
-   "{generalized keywords} requirements checklist what to ask"
-
-4. If search succeeds:
-   - Extract domain dimensions from search results
-   - Each dimension MUST cite its source URL
-   - Form a temporary checklist
-
-5. If search fails OR WebSearch unavailable:
-   - Skip dynamic dimensions entirely
-   - Fall back to fixed dimensions only
-   - Mark 🟡 "dynamic dimensions skipped — search unavailable"
-
-6. Compare coverage:
-   - User already covered → skip
-   - Not covered → candidate question
-   - Hard limit: max 5 dynamic questions total
-
-7. Each dynamic question must:
-   a) Point to the specific gap: "You mentioned X, but didn't address Y"
-   b) Explain why Y matters in this domain (one sentence)
-   c) Cite the search source: "Redis official docs mention this (URL)"
-
-### Do NOT
-
-- Fabricate dimensions without a search source
-- Skip dynamic dimensions silently — always mark skipped or used
-- Run more than one search per plan invocation
-- Search before clearing the privacy gate, or with project/internal identifiers
-
-### 3.3 Interaction Modes
+### 3.1 Interaction Modes
 
 Use AUQ format for every question.
 
@@ -556,9 +507,9 @@ Use AUQ format for every question.
   Each: fits scenario / doesn't fit / which one recommended + why.
 - User clear → 🟢 advance to next gap.
 
-### 3.4 Stop Conditions
+### 3.2 Stop Conditions
 
-- All fixed dimensions covered + no critical dynamic gaps
+- Every question in the work-type set is covered (or 🟡-labelled)
 - User says "that's enough, let's make a plan"
 - Proactively: "We still haven't covered X and Y. Discuss now or proceed to solutions?"
 
@@ -566,16 +517,27 @@ Use AUQ format for every question.
 
 ## Step 4 — How To Do It
 
+How this step runs depends on the work type from Step 1.5:
+
+**feature** — produce real alternatives (this is where the decision is made):
 B1. Cost of status quo
 B2. Smallest independently verifiable unit
 B3. Top risks
-B4. 2-3 approaches, each with: source / precedent / known issues
-B5. User picks one (direction choice — implementation alternatives live in the autoplan Concerns)
+B4. 2-3 approaches, each with: source / precedent / known issues. Anchor the spread at two poles:
+    one **minimal viable** (smallest diff, ships fastest) and one **ideal architecture** (best
+    long-term); an optional third can be a creative/lateral take.
+B5. State a **recommendation** with a one-line reason, then let the user pick (direction choice —
+    implementation alternatives live in the autoplan Concerns). A clear winner is still a choice
+    the user makes, not one you make for them.
 
-**Machine gate:** fewer than 2 approaches → stop.
+**Machine gate (feature only):** fewer than 2 approaches → stop.
   "I only thought of 1 approach. Think of at least one more: the opposite direction,
   or the simplified version. Two side by side lets you see the difference."
   0 approaches → return to B4.
+
+**fix / refactor** — usually ONE sensible path (a bug has one root-cause fix; a refactor has one
+target structure). Do NOT force 2-3 alternatives. State the single path as the Recommended
+Approach, note the cost of status quo + top risks, and still confirm it with the user in Step 5.
 
 ---
 
@@ -645,7 +607,7 @@ supersedes: <old plan id>
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
 | 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (scenarios) |
-| 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues (machine gate: ≥2) | LLM (implement) |
+| 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues. feature: ≥2 (minimal-viable + ideal-architecture poles); fix/refactor: usually 1, say why | LLM (implement) |
 | 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
 | 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
