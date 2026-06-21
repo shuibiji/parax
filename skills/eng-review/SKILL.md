@@ -135,7 +135,8 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a `review-<dt>.md` file → reviewed and closed (done).
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+     → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -606,9 +607,9 @@ than 7 days.
 ```
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest `review` entry is "clean" (within 7 days). This mirrors the
-  `review-*.md` done-marker /plan reads to detect closure; a clean review entry and the
-  .md are written together on APPROVE.
+- **DONE** — the latest `review` entry is "clean" (within 7 days). This is the same ledger
+  record /plan reads to detect closure. (The `review-*.md` written alongside on APPROVE is the
+  human-readable report of the same verdict, not the state signal.)
 - **IN PROGRESS** — no clean `review` entry yet. Show what the plan still needs: plan-review
   is the always-on plan gate, eng-review joins it when the code signal is true, and `review`
   is the post-implementation pass that closes the requirement.

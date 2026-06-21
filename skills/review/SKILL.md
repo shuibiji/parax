@@ -133,7 +133,8 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a `review-<dt>.md` file → reviewed and closed (done).
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+     → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -817,10 +818,11 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-**APPROVE** → write the review file (its existence ON DISK is what marks the requirement done):
+**APPROVE** → write the review file (the human-readable report; the machine done-marker is the
+ledger row logged below, not this file):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts name review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
-- Write fails → report and STOP (no file = not done).
+- Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the plan folder (Write — plan.md is never touched):
 
 ```markdown
@@ -857,15 +859,17 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts log <plan-dir> '{"type":"review","statu
 - `quality_score` is the PR quality score (1-10), derived from review output.
 - `checklists` records per-checklist dispatch + count stats (parallel checklist rounds only; omit if none ran).
 - Include `findings` only when there are per-finding actions to preserve.
-- If this log command fails after one retry, report it: the md still closes the human review,
-  but the machine ledger is incomplete.
+- This ledger row is the done-marker /plan reads to decide the requirement is closed. On APPROVE
+  it MUST succeed: if the log still fails after one retry, the requirement is NOT recorded as done
+  (the `.md` alone does not close it) — STOP and report so it can be re-logged.
 
-**BLOCKED** → do NOT write the review `.md` file (its absence is what keeps the requirement
-"not done"). Present only unresolved ASK findings:
+**BLOCKED** → do NOT write the review `.md` file (there is no approved report to show). The
+ledger row logged below with `status:"issues_found"` is what keeps the requirement "not done".
+Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
 - design/architecture hole → route to /plan supersede;
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
-(No `.md` = requirement stays at its prior status, not done.)
+(The `issues_found` ledger row keeps the requirement not-done; /plan reads the ledger, not the file.)
 
 **Still log the jsonl record** (same command as APPROVE, but `status:"issues_found"`). The
 `.md` is the human done-marker and stays absent; the jsonl row is the machine/audit trail —
@@ -877,10 +881,10 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 ## Step 5 — Exit
 
-- **APPROVE** → the `review-*.md` file you just wrote IS the human done-marker: its
-  presence in the plan folder means this requirement is reviewed and closed. The
-  matching `reviews.jsonl` row you logged is the machine/audit record.
-- **BLOCKED** → no file written; unresolved ASK work remains in flight.
+- **APPROVE** → the `reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
+  machine done-marker: /plan reads it to see this requirement is reviewed and closed. The
+  `review-*.md` you wrote is the human-readable report of the same verdict.
+- **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.
 
 ## Review Status
 
@@ -906,9 +910,9 @@ than 7 days.
 ```
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest `review` entry is "clean" (within 7 days). This mirrors the
-  `review-*.md` done-marker /plan reads to detect closure; a clean review entry and the
-  .md are written together on APPROVE.
+- **DONE** — the latest `review` entry is "clean" (within 7 days). This is the same ledger
+  record /plan reads to detect closure. (The `review-*.md` written alongside on APPROVE is the
+  human-readable report of the same verdict, not the state signal.)
 - **IN PROGRESS** — no clean `review` entry yet. Show what the plan still needs: plan-review
   is the always-on plan gate, eng-review joins it when the code signal is true, and `review`
   is the post-implementation pass that closes the requirement.

@@ -137,7 +137,8 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a `review-<dt>.md` file → reviewed and closed (done).
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+     → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -304,11 +305,18 @@ One requirement at a time: the "current" one is simply the latest folder. No bac
 (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
-- **A latest exists** → is it already done? (a `review-*.md` file in its folder = reviewed and closed.)
-  - **Done** → proceed to Step 1 for the new requirement. Being newer, it automatically becomes
-    "the latest" — that is how a new requirement supersedes an old one: by recency, no marking needed.
-  - **In-flight** (no `review-*.md`) → ask via AskUserQuestion: "An in-flight requirement exists:
-    <plan-id>. Continue it, or start a new one (the new one becomes the latest)?"
+- **A latest exists** → is it done? Ask the ledger, not the files. "Reviewed and closed" is a
+  machine state — read it from the latest `review` entry, not from the presence of a
+  `review-*.md` (that file is the human report, not the state signal). Run
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
+  and look in `decisions` for the entry whose `type` is `review`:
+  - **`review` present with `status:"clean"`** → **Done**. Proceed to Step 1 for the new
+    requirement. Being newer, it automatically becomes "the latest" — that is how a new
+    requirement supersedes an old one: by recency, no marking needed.
+  - **no `review` entry, or its `status` is `issues_found`** (never code-reviewed, or reviewed
+    but blocked), or `reviews.ts status` exits non-zero (no ledger yet) → **In-flight**. Ask via
+    AskUserQuestion: "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
+    (the new one becomes the latest)?"
     - **Continue** → EXIT plan; point the user at its next step.
     - **Start new** → Step 1.
 

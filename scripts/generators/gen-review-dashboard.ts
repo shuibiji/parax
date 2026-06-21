@@ -1,7 +1,7 @@
 /**
  * @fileoverview 评审状态速览 resolver——注入到 review/eng-review。
  * 评审写完后读判决台账,在对话里打印三类评审的最新状态 + 需求闭环判定(DONE/IN PROGRESS/
- * OPEN ISSUES,以 review 那条 clean 记录为闭环判据,对齐 /plan 读 review-*.md 的逻辑)+ 陈旧检测。
+ * OPEN ISSUES,以 review 那条 clean 记录为闭环判据,与 /plan 读同一条台账记录)+ 陈旧检测。
  */
 export function genReviewDashboard(): string {
   return `## Review Status
@@ -28,9 +28,9 @@ than 7 days.
 \`\`\`
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest \`review\` entry is "clean" (within 7 days). This mirrors the
-  \`review-*.md\` done-marker /plan reads to detect closure; a clean review entry and the
-  .md are written together on APPROVE.
+- **DONE** — the latest \`review\` entry is "clean" (within 7 days). This is the same ledger
+  record /plan reads to detect closure. (The \`review-*.md\` written alongside on APPROVE is the
+  human-readable report of the same verdict, not the state signal.)
 - **IN PROGRESS** — no clean \`review\` entry yet. Show what the plan still needs: plan-review
   is the always-on plan gate, eng-review joins it when the code signal is true, and \`review\`
   is the post-implementation pass that closes the requirement.

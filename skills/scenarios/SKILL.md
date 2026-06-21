@@ -134,7 +134,8 @@ the plan folder + git, never a separate registry:
    - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a `review-<dt>.md` file → reviewed and closed (done).
+   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews.ts status <plan-dir>`)
+     → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
 Consume plan.md + autoplan.md and write scenarios.md — a single file with
