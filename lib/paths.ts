@@ -20,7 +20,7 @@ export function projectDir(slug: string): string {
 /** 计划号格式:USER-BRANCH-YYYYMMDD-HHMMSS。BRANCH 为 lowercase-kebab。 */
 const PLAN_ID_RE = /^[a-z0-9_]+-[a-z0-9]([a-z0-9-]*[a-z0-9])?-\d{8}-\d{6}$/;
 
-/** 是否合法计划号(夹名/CLI 参数/supersedes 指针的格式校验都走这一个真相)。 */
+/** 是否合法计划号(夹名/CLI 参数格式校验都走这一个真相)。 */
 export function isPlanId(s: string): boolean {
   return PLAN_ID_RE.test(s);
 }

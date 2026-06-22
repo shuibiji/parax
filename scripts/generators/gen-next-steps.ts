@@ -36,11 +36,11 @@ Do NOT run the next skill yourself.`;
 
 const PLAN_EXIT = `${HEADER}
 
-plan.md is locked. Offer:
+plan.md is ready for review. Offer:
 - 1) /autoplan — one-shot, runs plan-review + eng-review (recommended)
 - 2) /plan-review — standalone foundational review
 - 3) /eng-review — standalone technical review
-- 4) Not now — leave it; the locked plan.md waits.`;
+- 4) Not now — plan.md waits until you're ready.`;
 
 const PLAN_REVIEW_EXIT = `${HEADER}
 
@@ -48,8 +48,7 @@ This applies only when the user ran plan-review STANDALONE. When /autoplan dispa
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
-- **FAIL** → 1) Back to /plan (supersede — a new plan replaces this one)
-  2) Re-review (run /plan-review again after fixes).
+- **FAIL** → 1) Fix the problem in plan.md directly, then re-run this review.
 - **PASS** → 1) /eng-review — add the technical review (recommended)
   2) /autoplan — complete + summarize reviews
   3) /scenarios — write the behaviour spec
@@ -62,7 +61,7 @@ This applies only when the user ran eng-review STANDALONE. When /autoplan dispat
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
-- **FAIL** → 1) Back to /plan (supersede) · 2) Re-review after the plan is narrowed.
+- **FAIL** → 1) Fix the problem in plan.md directly · 2) Re-review after the plan is narrowed.
 - **PASS** → 1) /autoplan — summarize plan-review + eng-review together (recommended)
   2) /scenarios — write the behaviour spec
   3) /plan-review — add the foundational review if not yet run
@@ -71,7 +70,7 @@ Standalone, by latest Verdict:
 const AUTOPLAN_EXIT = `${HEADER}
 
 By the summary Verdict:
-- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this one).
+- **FAIL** (any type) → Fix the problem in plan.md directly, then re-run the review.
 - **PASS** → 1) /scenarios — write the behavior spec (recommended)
   2) /implement — build it directly
   3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).`;
@@ -81,7 +80,7 @@ const SCENARIOS_EXIT = `${HEADER}
 scenarios.md is the acceptance standard. Offer:
 - 1) /implement — build it against these scenarios (recommended)
 - 2) Revise scenarios — re-run /scenarios to regenerate
-- 3) Not now — leave it; the locked plan + scenarios.md wait.`;
+- 3) Not now — leave it; the plan + scenarios.md wait.`;
 
 const IMPLEMENT_EXIT = `${HEADER}
 

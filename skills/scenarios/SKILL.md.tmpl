@@ -2,7 +2,7 @@
 name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
-  the frozen plan.md and the autoplan review. One requirement = one
+  the plan.md and its `## REVIEW REPORT`. One requirement = one
   scenarios.md file with four fixed behaviour groups. The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
@@ -26,7 +26,7 @@ metadata:
 
 {{PREAMBLE}}
 
-Consume plan.md + autoplan.md and write scenarios.md — a single file with
+Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file with
 four fixed behaviour groups (Happy Path / Boundary / Failure / Invalid Input)
 as the acceptance standard for this requirement.
 
@@ -161,15 +161,15 @@ Then ...
    - Does every scenario faithfully express a requirement from the plan doc?
    - Are there gaps a fresh reader would spot?
    - Scenario-level finding (the scenario is wrong) → fix the block in place.
-   - Design-level finding (the design itself has a hole) → do NOT write a review file
+   - Design-level finding (the design itself has a hole) → do NOT patch the design
      yourself. Ask the user, then send the problem back to whoever reviewed this
      requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
      plan-review / eng-review). The re-review reads three things together — plan.md
-     (frozen) + the latest prior review of that type + this new problem — and writes
-     a NEW timestamped file (`<type>-<dt>.md`, never overwriting the old). Then
+     (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
+     — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,
-     and re-run `scenarios.ts validate`. plan.md stays frozen throughout.
-     ≤3 cycles; still unresolved → back to /plan (supersede) for a real redesign.
+     and re-run `scenarios.ts validate`. plan.md can be edited by reviews throughout.
+     ≤3 cycles; still unresolved → fix in plan.md directly for a real redesign.
 
 4. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).

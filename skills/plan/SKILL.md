@@ -2,9 +2,9 @@
 name: plan
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  frozen plan.md inside a fresh plan folder. Search before building,
-  evidence over claims, the user decides. 
-  plan produces the plan folder and the frozen plan.md.
+  validated plan.md inside a fresh plan folder. Search before building,
+  evidence over claims, the user decides.
+  plan produces the plan folder and the plan.md.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -172,7 +172,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Turn a fuzzy request into a frozen plan.md in its own plan folder.
+Turn a fuzzy request into a plan.md in its own plan folder.
 Downstream reads it as a why-snapshot; execution truth lives in the
 implementation. No code is written here.
 
@@ -270,16 +270,17 @@ Before calling AskUserQuestion, verify every item:
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Iron contract — a plan.md on disk is always a validated, locked one
+## Iron contract — a plan.md on disk is always a validated one
 
 Write `plan.md` directly, then validate it (Step 6.2,
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`). It is "locked"
-once (a) validation passes and (b) the user explicitly approves. The **structural
-sections (1-12) are locked** — no rewrite of Problem Statement, Status Quo, etc.
-**Downstream reviews (plan-review, eng-review, autoplan) append a single
-`## REVIEW REPORT` section at the end of the file (delete-old-write-new).**
-This is the only post-/plan edit permitted. If validation never passes (max 3
-tries) or the user walks away, delete plan.md + the folder — zero traces.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`). It is "done"
+once (a) validation passes and (b) the user explicitly approves. plan.md is the
+living design doc: /plan writes the initial version, and downstream reviews
+(plan-review, eng-review, autoplan) can edit any section directly when they find
+a problem — the fix goes into the plan body, not a separate file or a supersede
+round-trip. Reviews also append a single `## REVIEW REPORT` section at the end
+(delete-old-write-new). If validation never passes (max 3 tries) or the user
+walks away, delete plan.md + the folder — zero traces.
 
 ---
 
@@ -569,18 +570,12 @@ No tension → "No tension — the outside voice agrees."
 
 ## Plan Sections
 
-The doc is a locked why-snapshot: plan writes the structural sections (1-12) once.
-Downstream reviews append a `## REVIEW REPORT` section (delete-old-write-new).
-It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
-The ONLY exception: when this doc
-replaces an older plan, prepend exactly this 3-line block (the validator
-rejects any other header key AND a bare `supersedes:` line outside the fences):
-
-```text
----
-supersedes: <old plan id>
----
-```
+plan.md is the living design doc (gstack model): /plan writes the initial version,
+and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
+when they find problems, rather than routing back to /plan. There is no supersede
+mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
+(delete-old-write-new). Work type is captured in the Problem Statement and Existing
+Architecture prose sections.
 
 ### Section Order (all 12 ALWAYS present — empty ones say "none", never omit a heading)
 
@@ -605,15 +600,15 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate → lock; fail ⇒ delete)
+### Write Rules (write → validate; fail ⇒ delete)
 
 - The plan folder + id come from `plan.ts init <slug> <branch>` (Step 6.1)
 - Write `plan.md` directly INSIDE the plan folder, then validate it
-  (`plan.ts validate plan.md <slug>`). Structural sections (1-12) are locked
-  once validation passes AND the user explicitly approves.
-- Downstream reviews (plan-review, eng-review, autoplan) append a single
-  `## REVIEW REPORT` section at the end of the file (delete-old-write-new).
-  This is the only post-/plan edit permitted.
+  (`plan.ts validate plan.md`). Once validated and the user approves, plan.md
+  is the living design doc — reviews edit its body directly to fix problems.
+- Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
+  needed AND append a single `## REVIEW REPORT` section at the end of the file
+  (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete plan.md + the folder, zero traces. Any plan.md that survives is validated
 
@@ -623,23 +618,17 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 (BRANCH comes from the user — pick a short kebab name for the git branch.
 The script prints `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
-### 6.2 Write plan.md → validate → lock
+### 6.2 Write plan.md → validate
 
-Write `plan.md` directly inside the new folder. Normally NO frontmatter; route C
-is the only exception — prepend exactly this 3-line block (the validator rejects a
-bare `supersedes:` line and any other header key):
-
-```text
----
-supersedes: <old plan id>
----
-```
+Write `plan.md` directly inside the new folder. There is NO frontmatter — plan.md
+starts with `## Problem Statement`. Reviews and /plan itself can edit any section directly
+in place; there is no supersede mechanism (gstack model: one file, edited over time).
 
 Validate (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`
-(passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here)
-- **pass + user's explicit nod** → locked. Structural sections (1-12) may not be rewritten.
-  Downstream reviews append a `## REVIEW REPORT` section at the end (delete-old-write-new).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`
+- **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
+  reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
+- **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
   Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
   (likely a generation issue) — here are the errors", delete plan.md + the folder.
@@ -647,15 +636,15 @@ Validate (script, not by eye):
 
 ### 6.3 Log the plan record to the journal
 
-Once plan.md is locked, append one record to the project journal so downstream skills can
+Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence and work type:
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>"}'`
 
 - `plan_type` is the work type detected in Step 1 — the one machine-readable copy, so a
   downstream skill reads it via `journal.ts status` instead of re-judging the type.
-- `status` is always `clean` here (a locked plan.md exists; this is not a review verdict).
-- Log fails after one retry → note it and continue; the locked plan.md still stands, the record
+- `status` is always `clean` here (a plan.md exists; this is not a review verdict).
+- Log fails after one retry → note it and continue; the plan.md still stands, the record
   can be re-logged. Do NOT delete the plan over a journal-write failure.
 
 ### 6.4 (Optional) Learnings
@@ -664,7 +653,7 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 ### 6.5 Exit
 
-plan.md is locked and the plan record is logged.
+plan.md is validated and the plan record is logged.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
@@ -675,10 +664,10 @@ Before presenting, read the output preference:
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
 Do NOT run the next skill yourself.
 
-plan.md is locked. Offer:
+plan.md is ready for review. Offer:
 - 1) /autoplan — one-shot, runs plan-review + eng-review (recommended)
 - 2) /plan-review — standalone foundational review
 - 3) /eng-review — standalone technical review
-- 4) Not now — leave it; the locked plan.md waits.
+- 4) Not now — plan.md waits until you're ready.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

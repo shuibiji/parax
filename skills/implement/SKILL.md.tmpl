@@ -1,7 +1,7 @@
 ---
 name: implement
 description: |
-  Implementation phase. Build one reviewed requirement against its locked
+  Implementation phase. Build one reviewed requirement against its
   plan.md (and its scenarios.md when present), using TDD. Consumes the
   upstream review findings from the plan.md \`## REVIEW REPORT\` — it builds
   a planned, reviewed requirement, not free-form code from a bare prompt.
@@ -26,7 +26,7 @@ metadata:
 {{PREAMBLE}}
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and stays frozen; the requirement's scenarios.md, when present, is the acceptance
+and can be edited by reviews; the requirement's scenarios.md, when present, is the acceptance
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
@@ -112,8 +112,8 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - Honour the eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
-  detail) → do NOT force it into code. STOP, tell the user, route back to /plan via supersede.
-  plan.md structural sections stay locked.
+  detail) → do NOT force it into code. STOP, tell the user, fix the problem in plan.md directly.
+  plan.md can be edited by reviews.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 

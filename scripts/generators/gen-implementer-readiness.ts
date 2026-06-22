@@ -1,13 +1,13 @@
 /**
  * @fileoverview 实现者就绪检查 resolver——注入到 eng-review 技术审之前。
- * 派一个独立子代理(无对话上下文,只看冻结的计划文档)只问两件 plan-review 不管的事:
+ * 派一个独立子代理(无对话上下文,只看计划文档)只问两件 plan-review 不管的事:
  * 给实现者够不够清楚、技术上做不做得成。需求质量(完整/一致/范围)归 plan-review,这里不重复审。
  */
 export function genImplementerReadiness(): string {
   return `## Step 1 — Implementer Readiness Check
 
 Dispatch an independent reviewer subagent via the Agent tool. It has fresh context and sees only
-the frozen plan.md — not the brainstorming conversation. This is the engineering lens that
+the plan.md — not the brainstorming conversation. This is the engineering lens that
 plan-review does not cover: not "is the requirement good?" (plan-review owns completeness,
 consistency, scope, wording) but "can a developer build it from here?"
 
@@ -30,9 +30,13 @@ become buildable.
 
 ### What to do with the findings
 
-plan.md's structural sections (1-12) are locked — never edit them to "fix" a finding. Each
-unresolved clarity/feasibility gap becomes a finding carried into Step 2's verdict; a genuine
-design hole routes back to /plan via supersede. There is no fix-and-re-dispatch loop here.
+plan.md is the living design doc — edit it directly to fix clarity or feasibility gaps.
+A genuine design hole is also fixed in plan.md directly, not routed elsewhere. Fix the
+problem, update the REVIEW REPORT, and continue.
+
+If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
+readiness check unavailable — proceeding to the technical review", and continue. It is a quality
+bonus, not a gate.
 
 If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
 readiness check unavailable — proceeding to the technical review", and continue. It is a quality

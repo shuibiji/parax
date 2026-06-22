@@ -2,7 +2,7 @@
  * @fileoverview plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
  */
 import { describe, expect, test } from "bun:test";
-import { validatePlanDoc, checkSupersedesHeader, PLAN_SECTIONS } from "../bin/plan.ts";
+import { validatePlanDoc, PLAN_SECTIONS, PLAN_OPTIONAL_SECTIONS } from "../bin/plan.ts";
 
 /** 合法正文(12 段全必在;无内容的段写"none")。 */
 const BODY = `# Design: x
@@ -72,6 +72,25 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
     const errs = validatePlanDoc(BODY + "\n## Review Audit Trail\nx\n");
     expect(errs.some((e) => e.includes("Review Audit Trail"))).toBe(true);
   });
+  test("评审追加的 ## REVIEW REPORT 附录段 → 放行(可选段,不报非法)", () => {
+    const withReport = BODY + "\n## REVIEW REPORT\n\n| Review | Status |\n|--------|--------|\n| Plan Review | clean |\n\n### Premise Gate\n- confirmed 2\n\nNO UNRESOLVED DECISIONS\n";
+    expect(validatePlanDoc(withReport)).toEqual([]);
+  });
+  test("REVIEW REPORT 是可选的:评审前(无 REPORT)的 plan.md 不因缺它报错", () => {
+    expect(validatePlanDoc(BODY).some((e) => e.includes("REVIEW REPORT"))).toBe(false);
+  });
+  test("PLAN_OPTIONAL_SECTIONS 恰为评审附录段(REVIEW REPORT),不混入必备集", () => {
+    expect([...PLAN_OPTIONAL_SECTIONS]).toEqual(["## REVIEW REPORT"]);
+    expect(PLAN_SECTIONS.has("## REVIEW REPORT")).toBe(false);
+  });
+  test("REVIEW REPORT 后面还有 `## ` 段 → 报'必须在末尾'(守删旧写新不变量)", () => {
+    const bad = BODY + "\n## REVIEW REPORT\n\nx\n\n## Constraints\nextra\n";
+    expect(validatePlanDoc(bad).some((e) => e.includes("must be the last"))).toBe(true);
+  });
+  test("重复的 ## REVIEW REPORT(旧份没删干净)→ 报'at most once'", () => {
+    const bad = BODY + "\n## REVIEW REPORT\n\na\n\n## REVIEW REPORT\n\nb\n";
+    expect(validatePlanDoc(bad).some((e) => e.includes("at most once"))).toBe(true);
+  });
   test("围栏里引用的 ## 标题不算段名(不误杀)", () => {
     const withFence = BODY.replace("p\n", "p\n```markdown\n## Fenced Example Heading\n```\n");
     expect(validatePlanDoc(withFence)).toEqual([]);
@@ -86,70 +105,5 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
   });
 });
 
-describe("supersedes 头(唯一合法的 frontmatter)", () => {
-  test("严格三行头 + 合法需求号 → 无错", () => {
-    const doc = "---\nsupersedes: wjq-login-rate-20260512-101533\n---\n" + BODY;
-    expect(validatePlanDoc(doc)).toEqual([]);
-  });
-  test("头里出现别的键(旧模板 type 头复活)→ 报错", () => {
-    const { errors } = checkSupersedesHeader("---\ntype: refactor\n---\n" + BODY);
-    expect(errors.some((e) => e.includes("supersedes"))).toBe(true);
-  });
-  test("supersedes 值不是计划号 → 报错", () => {
-    const { errors } = checkSupersedesHeader("---\nsupersedes: old-doc.md\n---\n" + BODY);
-    expect(errors.some((e) => e.includes("not a plan id"))).toBe(true);
-  });
-  test("头不闭合 → 报错", () => {
-    const { errors } = checkSupersedesHeader("---\nsupersedes: wjq-login-rate-20260512-101533\n" + BODY);
-    expect(errors.some((e) => e.includes("unclosed"))).toBe(true);
-  });
-  test("无头文档原样透传(supersedes=null)", () => {
-    expect(checkSupersedesHeader(BODY)).toEqual({ errors: [], body: BODY, supersedes: null });
-  });
-  test("合法头解析出 supersedes 值(供存在性检查消费)", () => {
-    const { supersedes } = checkSupersedesHeader("---\nsupersedes: wjq-login-rate-20260512-101533\n---\n" + BODY);
-    expect(supersedes).toBe("wjq-login-rate-20260512-101533");
-  });
-  test("正文裸 supersedes 行(无围栏头)→ 报错(防格式手滑被当散文静默放行)", () => {
-    const errs = validatePlanDoc("supersedes: wjq-login-rate-20260512-101533\n" + BODY);
-    expect(errs.some((e) => e.includes("bare"))).toBe(true);
-  });
-  test("围栏代码块里的 supersedes 示例不误杀", () => {
-    const withFence = BODY.replace("p\n", "p\n```\nsupersedes: wjq-login-rate-20260512-101533\n```\n");
-    expect(validatePlanDoc(withFence)).toEqual([]);
-  });
-});
-
-import { mkdtempSync, mkdirSync, writeFileSync as wf, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-describe("CLI:supersedes 目标存在性", () => {
-  const BIN = join(import.meta.dir, "..", "bin", "plan.ts");
-  const SLUG = "dv-cli-proj";
-
-  async function run(home: string, draft: string): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(["bun", BIN, "validate", draft, SLUG], {
-      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
-    });
-    const out = await new Response(proc.stdout).text();
-    return { code: await proc.exited, out };
-  }
-
-  test("围栏头指向不存在的需求夹 → exit 1 + 点名错号;指向真实夹 → exit 0", async () => {
-    const home = mkdtempSync(join(tmpdir(), "sf-dv-home-"));
-    try {
-      const real = "wjq-login-rate-20260612-101010";
-      mkdirSync(join(home, ".strictest-father", "projects", SLUG, real), { recursive: true });
-      const draft = join(home, "draft.md");
-
-      wf(draft, `---\nsupersedes: wjq-bogus-20990101-000000\n---\n${BODY}`, "utf8");
-      const bad = await run(home, draft);
-      expect(bad.code).toBe(1);
-      expect(bad.out).toContain("supersedes target not found");
-
-      wf(draft, `---\nsupersedes: ${real}\n---\n${BODY}`, "utf8");
-      expect((await run(home, draft)).code).toBe(0);
-    } finally { rmSync(home, { recursive: true, force: true }); }
-  });
-});
+// plan.md 不再支持 supersede frontmatter:方案要改就原地改,不开新文件夹作废旧的。
+// 对应的 supersede 头解析测试和 CLI 目标存在性测试已移除。

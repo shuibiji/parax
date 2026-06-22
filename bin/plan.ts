@@ -70,7 +70,7 @@ export function getLatestPlanId(names: string[]): string | null {
   return valid.length ? valid[valid.length - 1]! : null;
 }
 
-/** plan.md 的全部合法段名(由 plan 一次产出,无下游回填段)。 */
+/** plan.md 由 plan 一次产出的必备段名(下游评审只追加 REVIEW REPORT 附录,不动这些)。 */
 export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Problem Statement",
   "## Status Quo",
@@ -86,7 +86,12 @@ export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Open Questions",
 ]);
 
-/** 落盘必在的段:十二段全必在,无内容写"无",不许整段缺席。 */
+/** 评审追加的可选附录段:出现则放行,但不在必备之列——评审前的 plan.md 还没有它。 */
+export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
+  "## REVIEW REPORT",
+]);
+
+/** 落盘必在的段:十二段全必在,无内容写"无",不许整段缺席。附录段不在此列。 */
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [...PLAN_SECTIONS];
 
 /** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
@@ -96,41 +101,17 @@ export function hasSection(text: string, header: string): boolean {
 }
 
 /**
- * 校验可选的 supersedes 头。形状必须严格三行:`---` / `supersedes: <计划号>` / `---`,别的键一律拒。
- * @returns 错误列表 + 剥头之后的正文(供段名检查)+ 解析出的 supersedes 值
- */
-export function checkSupersedesHeader(doc: string): { errors: string[]; body: string; supersedes: string | null } {
-  if (!doc.startsWith("---\n")) {
-    return { errors: [], body: doc, supersedes: null };
-  }
-  const m = doc.match(/^---\n([^\n]*)\n---\n?/);
-  if (!m) {
-    return { errors: ["unclosed frontmatter (only a single `supersedes: <plan-id>` line is allowed)"], body: doc, supersedes: null };
-  }
-  const kv = m[1]!.match(/^supersedes:\s*(\S+)\s*$/);
-  if (!kv) {
-    return { errors: [`illegal header line "${m[1]}" (only \`supersedes: <plan-id>\` is allowed)`], body: doc.slice(m[0].length), supersedes: null };
-  }
-  if (!isPlanId(kv[1]!)) {
-    return { errors: [`supersedes value "${kv[1]}" is not a plan id (USER-BRANCH-YYYYMMDD-HHMMSS)`], body: doc.slice(m[0].length), supersedes: null };
-  }
-  return { errors: [], body: doc.slice(m[0].length), supersedes: kv[1]! };
-}
-
-/**
- * 校验 plan.md 结构:① supersedes 头合法;② 每个 `## ` 段在 PLAN_SECTIONS 内;③ 必备十二段在场且正文非空。
+ * 校验 plan.md 结构:① 每个 `## ` 段在 PLAN_SECTIONS 或 PLAN_OPTIONAL_SECTIONS 内;
+ * ② 必备十二段在场且正文非空;③ REVIEW REPORT 附录若出现,必须恰一次且在末尾(删旧写新的不变量)。
+ * plan.md 没有 frontmatter:不再支持 supersede 头(方案要改就原地改,评审和 /plan 都可编辑)。
  * @returns 错误列表(空 = 全合法)
  */
 export function validatePlanDoc(doc: string): string[] {
-  const { errors, body: rawBody } = checkSupersedesHeader(doc);
-  const body = stripFences(rawBody); // 结构判据一律在剥围栏后的文本上做
-
-  if (/^supersedes:/m.test(body)) {
-    errors.push("bare `supersedes:` line in body — use the 3-line frontmatter block: --- / supersedes: <plan-id> / ---");
-  }
+  const errors: string[] = [];
+  const body = stripFences(doc); // 结构判据一律在剥围栏后的文本上做
   for (const line of body.split("\n")) {
     const m = line.match(/^(##\s+.+?)\s*$/);
-    if (m && !PLAN_SECTIONS.has(m[1]!)) {
+    if (m && !PLAN_SECTIONS.has(m[1]!) && !PLAN_OPTIONAL_SECTIONS.has(m[1]!)) {
       errors.push(`illegal section name: "${m[1]}"`);
     }
   }
@@ -143,6 +124,18 @@ export function validatePlanDoc(doc: string): string[] {
     if (content === null || content.trim().length === 0) {
       errors.push(`required section is empty: "${sec}"`);
     }
+  }
+  // REVIEW REPORT 是评审追加的附录:整套设计按"单份且在末尾"解析(删旧写新)。守住这条,
+  // 否则残留的旧 REPORT / 评审后误插的段都会悄悄通过。
+  const headers = body.split("\n")
+    .map((l) => l.match(/^(##\s+.+?)\s*$/)?.[1])
+    .filter((h): h is string => h !== undefined);
+  const reportCount = headers.filter((h) => h === "## REVIEW REPORT").length;
+  if (reportCount > 1) {
+    errors.push("duplicate `## REVIEW REPORT` — the review appendix must appear at most once (delete-old-write-new)");
+  }
+  if (reportCount > 0 && headers[headers.length - 1] !== "## REVIEW REPORT") {
+    errors.push("`## REVIEW REPORT` must be the last `## ` section (the review appendix is appended at the end)");
   }
   return errors;
 }
@@ -311,14 +304,8 @@ function dispatch(cmd: string): number {
     }
     case "validate": {
       const path = process.argv[3] ?? "";
-      // slug 可选:给了才做 supersedes 目标存在性检查
-      const slug = process.argv[4];
       const doc = readFileOrExit(path, "plan validate");
       const errors = validatePlanDoc(doc);
-      const { supersedes } = checkSupersedesHeader(doc);
-      if (slug && supersedes && !existsSync(expandTilde(planDir(slug, supersedes)))) {
-        errors.push(`supersedes target not found: ${supersedes} (no such plan folder under ${slug})`);
-      }
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
     }

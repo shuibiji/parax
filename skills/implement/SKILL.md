@@ -1,7 +1,7 @@
 ---
 name: implement
 description: |
-  Implementation phase. Build one reviewed requirement against its locked
+  Implementation phase. Build one reviewed requirement against its
   plan.md (and its scenarios.md when present), using TDD. Consumes the
   upstream review findings from the plan.md \`## REVIEW REPORT\` — it builds
   a planned, reviewed requirement, not free-form code from a bare prompt.
@@ -169,7 +169,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 <!-- /PREAMBLE -->
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and stays frozen; the requirement's scenarios.md, when present, is the acceptance
+and can be edited by reviews; the requirement's scenarios.md, when present, is the acceptance
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
@@ -289,17 +289,17 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - Honour the eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
-  detail) → do NOT force it into code. STOP, tell the user, route back to /plan via supersede.
-  plan.md structural sections stay locked.
+  detail) → do NOT force it into code. STOP, tell the user, fix the problem in plan.md directly.
+  plan.md can be edited by reviews.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 
-**Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into the verdict file —
+**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
+not a substitute for it. Finding issues and dumping them straight into that record —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
 clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
 goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to write the verdict with
+that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
 unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
 recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
 the suite green, narrowing a check so it can no longer fire, or marking a box ticked without

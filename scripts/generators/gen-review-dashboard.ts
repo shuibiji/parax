@@ -28,8 +28,9 @@ than 7 days.
 \`\`\`
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest \`review\` entry is "clean" (within 7 days). plan.md's
-  \`## REVIEW REPORT\` mirrors this state in human-readable form.
+- **DONE** — the latest \`review\` entry is "clean" (within 7 days). /review's own verdict
+  lives in its \`review-<dt>.md\`; plan.md's \`## REVIEW REPORT\` is the human-readable record
+  of the plan-stage reviews (plan-review + eng-review), not this \`review\` entry.
 - **IN PROGRESS** — no clean \`review\` entry yet. Show what the plan still needs:
   plan-review and eng-review are the required plan-stage reviews; \`review\` is the
   post-implementation pass that closes the requirement.

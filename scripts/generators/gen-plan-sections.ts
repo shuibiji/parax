@@ -1,22 +1,16 @@
 /**
- * @fileoverview Step 6 冻结设计文档结构(正常无头 + 12 节,全段必在)。
+ * @fileoverview plan.md 结构(无 frontmatter + 12 节,全段必在)。方案书是活的:评审可编辑。
  */
 
 export function genDocSections(): string {
   return `## Plan Sections
 
-The doc is a locked why-snapshot: plan writes the structural sections (1-12) once.
-Downstream reviews append a \`## REVIEW REPORT\` section (delete-old-write-new).
-It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
-The ONLY exception: when this doc
-replaces an older plan, prepend exactly this 3-line block (the validator
-rejects any other header key AND a bare \`supersedes:\` line outside the fences):
-
-\`\`\`text
----
-supersedes: <old plan id>
----
-\`\`\`
+plan.md is the living design doc (gstack model): /plan writes the initial version,
+and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
+when they find problems, rather than routing back to /plan. There is no supersede
+mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section
+(delete-old-write-new). Work type is captured in the Problem Statement and Existing
+Architecture prose sections.
 
 ### Section Order (all 12 ALWAYS present — empty ones say "none", never omit a heading)
 
@@ -41,15 +35,15 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate → lock; fail ⇒ delete)
+### Write Rules (write → validate; fail ⇒ delete)
 
 - The plan folder + id come from \`plan.ts init <slug> <branch>\` (Step 6.1)
 - Write \`plan.md\` directly INSIDE the plan folder, then validate it
-  (\`plan.ts validate plan.md <slug>\`). Structural sections (1-12) are locked
-  once validation passes AND the user explicitly approves.
-- Downstream reviews (plan-review, eng-review, autoplan) append a single
-  \`## REVIEW REPORT\` section at the end of the file (delete-old-write-new).
-  This is the only post-/plan edit permitted.
+  (\`plan.ts validate plan.md\`). Once validated and the user approves, plan.md
+  is the living design doc — reviews edit its body directly to fix problems.
+- Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
+  needed AND append a single \`## REVIEW REPORT\` section at the end of the file
+  (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete plan.md + the folder, zero traces. Any plan.md that survives is validated`;
 }

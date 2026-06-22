@@ -169,15 +169,17 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
-Review the frozen plan.md and auto-decide it to an approved verdict. plan.md
-stays frozen and read-only. autoplan runs each review's methodology IN ITS OWN
+Review the plan.md and auto-decide it to an approved verdict. plan.md is the living design doc — reviews edit it directly; autoplan writes its results into the plan.md
+`## REVIEW REPORT` section. autoplan runs each review's methodology IN ITS OWN
 context (it does NOT dispatch a subagent for the primary review), auto-deciding
 every intermediate question with the six principles below. The summary, the
-decision audit trail, and each review's findings go into a single
-`autoplan-<dt>.md`. The machine records are logged with `via:"autoplan"`.
+decision audit trail, and each review's findings go into a single unified
+`## REVIEW REPORT` at the end of plan.md (delete-old-write-new). The machine
+records are logged with `via:"autoplan"`.
 
-(Running a review standalone — `/plan-review`, `/eng-review` — still writes its
-own verdict file + jsonl. Only this orchestrated path is inline + auto-decided.)
+(Running a review standalone — `/plan-review`, `/eng-review` — also edits the
+plan.md `## REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
+inline + auto-decided.)
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -285,17 +287,16 @@ skill's own gate below (not here).
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
    - the "Edit plan.md / Write REVIEW REPORT" step (autoplan writes the unified
-     REVIEW REPORT in Phase 4)
+     REVIEW REPORT in Phase 3.1)
    - the "### Persist decision" / Review Log block (autoplan logs in Completion, via:"autoplan")
    - Completion / Exit / Review Report scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
 6. **No separate summary file.** autoplan writes a unified `## REVIEW REPORT` into
-   plan.md in Phase 4 (delete-old-write-new). Do NOT create an autoplan-<dt>.md file.
-   phase appends to THIS file (findings + audit trail). A re-run mints a NEW file,
-   never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
-   summary filename" (never hand-pick a timestamp).
+   plan.md in Phase 3.1 (delete-old-write-new). Do NOT create an autoplan-<dt>.md file.
+   A re-run rewrites the existing REPORT in place (delete-old-write-new); it never
+   leaves a second copy behind.
 
 8. Output: "Working with: [plan summary]. Loaded review
    skills. Starting inline review with auto-decisions."
@@ -341,7 +342,7 @@ missing voice = N/A). When BOTH voices agree the user's stated direction should 
 (merge/split/add/remove a premise/scope/approach) → USER CHALLENGE, never auto-decided.
 If both also flag it as a security/feasibility risk, say so in the challenge framing.
 
-**Phase 1 outputs (into plan.md via Phase 4 REPORT):** premise gate result · seven-dimension findings with
+**Phase 1 outputs (into plan.md via Phase 3.1 REPORT):** premise gate result · seven-dimension findings with
 auto-decisions · NOT-in-scope · What-already-exists · consensus table.
 
 **Premise gate must pass** (≥1 confirmed premise) before Phase 2.
@@ -369,7 +370,7 @@ tiebreakers: P5 + P3).
 
 Build the eng consensus table (same rules as Phase 1).
 
-**Phase 2 outputs (into plan.md via Phase 4 REPORT):** architecture findings · failure-modes / data-flow ·
+**Phase 2 outputs (into plan.md via Phase 3.1 REPORT):** architecture findings · failure-modes / data-flow ·
 test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ## Codegraph Probe Rules
@@ -403,8 +404,10 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ## Decision Audit Trail
 
-After each auto-decision, append a row to the Decision Audit Trail (it will be folded into the unified REVIEW REPORT in Phase 4)
-via Edit, so the audit lives on disk, not in conversation context:
+After each auto-decision, append a row to a scratch `## Decision Audit Trail` heading via Edit,
+so the audit lives on disk, not in conversation context. Phase 3.1 folds these rows into the
+unified REVIEW REPORT's `### Decision Audit Trail` and removes this scratch heading, so the
+final plan.md carries only `## REVIEW REPORT` (no stray `## Decision Audit Trail` section):
 
 ```markdown
 ## Decision Audit Trail
@@ -419,7 +422,7 @@ once the user resolves them at the gate.
 
 ## Pre-Gate Verification
 
-Before the final gate, verify these were actually produced (check autoplan.md). Any
+Before the final gate, verify these were actually produced (check the plan.md `## REVIEW REPORT`). Any
 missing → go back and produce it. Max 2 attempts, then proceed noting what's incomplete.
 
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
@@ -542,7 +545,7 @@ Before calling AskUserQuestion, verify every item:
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### Auto-Decided: M decisions  [see Decision Audit Trail in autoplan.md]
+### Auto-Decided: M decisions  [see Decision Audit Trail in plan.md `## REVIEW REPORT`]
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
@@ -562,7 +565,7 @@ Options:
   individually; apply; re-present. (Separate from B: challenges change the user's own
   direction, so each is resolved on its own, not lumped with taste flips.)
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
-- **D) Revise** — the plan itself needs changing → back to /plan (supersede route).
+- **D) Revise** — the plan itself needs changing → fix in plan.md directly.
 - **E) Reject** — design unsound → back to /plan.
 
 ---
@@ -571,7 +574,8 @@ Options:
 
 On **A** or **B (after applying overrides)**:
 
-1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section.
+1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section AND the scratch
+   `## Decision Audit Trail` heading (its rows fold into the REPORT's `### Decision Audit Trail` below).
 
 2. **Append the unified `## REVIEW REPORT`** at the end of plan.md. The REPORT
    synthesizes findings from all phases that ran:
@@ -611,7 +615,8 @@ VERDICT: <PLAN + ENG verdict>
 NO UNRESOLVED DECISIONS
 ```
 
-3. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+3. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading and no scratch
+   `## Decision Audit Trail` heading remains outside it.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
 
@@ -652,7 +657,8 @@ counts from the consensus tables.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **plan.md is frozen.** The audit trail and all decisions go into autoplan.md, never plan.md.
+- **plan.md is the living design doc — reviews edit it directly.** The audit trail and all decisions go into the
+  plan.md `## REVIEW REPORT` (delete-old-write-new), never into the plan body.
 
 ---
 
@@ -668,7 +674,7 @@ Present the matching options via AskUserQuestion, then STOP and let the user pic
 Do NOT run the next skill yourself.
 
 By the summary Verdict:
-- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this one).
+- **FAIL** (any type) → Fix the problem in plan.md directly, then re-run the review.
 - **PASS** → 1) /scenarios — write the behavior spec (recommended)
   2) /implement — build it directly
   3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).
