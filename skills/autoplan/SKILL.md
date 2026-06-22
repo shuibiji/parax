@@ -2,10 +2,10 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review always; eng-review when code) with auto-decisions from six
-  principles, surfacing only premise confirmation and user challenges. Writes
-  the summary + decision audit trail to autoplan.md and logs the reviews
-  (via:"autoplan"). Use when asked to "review the plan", "autoplan".
+  (plan-review + eng-review, always) with auto-decisions from eight principles,
+  surfacing only premise confirmation and user challenges. Writes a unified
+  ## REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
+  Use when asked to "review the plan", "autoplan".
 allowed-tools:
   - Bash
   - Read
@@ -297,7 +297,7 @@ skill's own gate below (not here).
    never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
    summary filename" (never hand-pick a timestamp).
 
-8. Output: "Working with: [plan summary]. Code in play: [yes/no]. Loaded review
+8. Output: "Working with: [plan summary]. Loaded review
    skills. Starting inline review with auto-decisions."
 
 ---
@@ -341,7 +341,7 @@ missing voice = N/A). When BOTH voices agree the user's stated direction should 
 (merge/split/add/remove a premise/scope/approach) → USER CHALLENGE, never auto-decided.
 If both also flag it as a security/feasibility risk, say so in the challenge framing.
 
-**Phase 1 outputs (into autoplan.md):** premise gate result · seven-dimension findings with
+**Phase 1 outputs (into plan.md via Phase 4 REPORT):** premise gate result · seven-dimension findings with
 auto-decisions · NOT-in-scope · What-already-exists · consensus table.
 
 **Premise gate must pass** (≥1 confirmed premise) before Phase 2.
@@ -369,7 +369,7 @@ tiebreakers: P5 + P3).
 
 Build the eng consensus table (same rules as Phase 1).
 
-**Phase 2 outputs (into autoplan.md):** architecture findings · failure-modes / data-flow ·
+**Phase 2 outputs (into plan.md via Phase 4 REPORT):** architecture findings · failure-modes / data-flow ·
 test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ## Codegraph Probe Rules
@@ -403,7 +403,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ## Decision Audit Trail
 
-After each auto-decision, append a row to **autoplan.md** (NOT plan.md — it stays frozen)
+After each auto-decision, append a row to the Decision Audit Trail (it will be folded into the unified REVIEW REPORT in Phase 4)
 via Edit, so the audit lives on disk, not in conversation context:
 
 ```markdown
@@ -425,10 +425,10 @@ missing → go back and produce it. Max 2 attempts, then proceed noting what's i
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
-- [ ] eng-review (if code): architecture findings + test-gap decisions + consensus table
-- [ ] eng-review (if code): NOT-in-scope + What-already-exists written
+- [ ] eng-review: architecture findings + test-gap decisions + consensus table
+- [ ] eng-review: NOT-in-scope + What-already-exists written
 - [ ] Decision Audit Trail has ≥1 row per auto-decision (not empty)
-- [ ] autoplan.md Verdict line is top-anchored; `NO UNRESOLVED DECISIONS` is the final line
+- [ ] plan.md `## REVIEW REPORT` Verdict line is top-anchored; `NO UNRESOLVED DECISIONS` is the final line
 
 ---
 

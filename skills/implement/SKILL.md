@@ -1,10 +1,10 @@
 ---
 name: implement
 description: |
-  Implementation phase. Build one reviewed requirement against its frozen
-  plan.md (and its scenarios.md when present): TDD for code, the deliverable
-  for non-code. Consumes the upstream review findings — it builds a planned,
-  reviewed requirement, not free-form code from a bare prompt.
+  Implementation phase. Build one reviewed requirement against its locked
+  plan.md (and its scenarios.md when present), using TDD. Consumes the
+  upstream review findings from the plan.md \`## REVIEW REPORT\` — it builds
+  a planned, reviewed requirement, not free-form code from a bare prompt.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -276,7 +276,7 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
    - None covered → fresh implementation (the normal first run).
 
 ### 2.3 Build
-- **Code path, scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
+- **scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, by its level (set by /bdd when scenarios wrote it):
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
@@ -284,15 +284,13 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
   - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
-- **Code path, no scenarios.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
+- **no scenarios.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
-- **Non-code path** (document) — do NOT invoke /tdd; write the deliverable and note, per
-  section, which design requirement it satisfies (LLM-judged, not script-verified).
-- Both code paths: honour the eng-review reuse / failure-modes / data-flow / security findings,
+- Honour the eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP, tell the user, route back to /plan via supersede.
-  plan.md stays frozen.
+  plan.md structural sections stay locked.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 

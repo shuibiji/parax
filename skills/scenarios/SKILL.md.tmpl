@@ -60,12 +60,13 @@ as the acceptance standard for this requirement.
    ```json
    {"reviewed":true,"primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
    ```
-   - **Where a record's prose findings live depends on `via`:** `via:"autoplan"` →
-     the latest `autoplan-*` summary (autoplan ran the review inline and folded its
-     findings + audit trail there — there is NO separate verdict file). No `via`
-     (a standalone review) → that type's own latest file (`plan-review-*` / `eng-review-*`).
-   - `primarySource="plan-review"` and status `clean` → read Findings + Premise Gate from that source.
-   - An `eng-review` decision present → read technical findings + NOT in scope + What already exists from that source.
+   - **Review findings live in plan.md's `## REVIEW REPORT` section.** Read it:
+     the REPORT contains verdicts, findings tables, failure modes, data flow
+     diagrams, and NOT-in-scope / What-already-exists from both plan-review and
+     eng-review. `via:"autoplan"` or `via:"standalone"` both write to the same
+     REPORT (delete-old-write-new).
+   - `primarySource="plan-review"` and status `clean` → read premise gate + direction findings.
+   - An `eng-review` decision present → read technical findings + NOT in scope + What already exists.
    - `reviewed=false` → warn: "No review has been run on this design. Scenarios
      from the design alone may miss edge cases and failure modes. Continue anyway?"
      If the user says proceed → use plan.md only.

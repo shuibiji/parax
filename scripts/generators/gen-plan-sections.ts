@@ -5,8 +5,9 @@
 export function genDocSections(): string {
   return `## Plan Sections
 
-The doc is a FROZEN why-snapshot: plan writes it once, nothing ever writes it
-again. It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
+The doc is a locked why-snapshot: plan writes the structural sections (1-12) once.
+Downstream reviews append a \`## REVIEW REPORT\` section (delete-old-write-new).
+It carries NO frontmatter normally — work type is captured in the Problem Statement and Existing Architecture prose sections.
 The ONLY exception: when this doc
 replaces an older plan, prepend exactly this 3-line block (the validator
 rejects any other header key AND a bare \`supersedes:\` line outside the fences):
@@ -38,7 +39,7 @@ Acceptance criteria are NOT a doc section: per-plan scenarios produced by
 scenarios ARE the acceptance standard (so there is no Success Criteria section).
 Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
-(a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
+(a missing heading is ambiguous: "nothing here" vs "forgot it").
 
 ### Write Rules (write → validate → lock; fail ⇒ delete)
 

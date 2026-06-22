@@ -4,9 +4,9 @@ description: |
   Technical sub-review that clarifies HOW to build a code-bearing plan, before
   any code. Six dimensions: implementation contract, how-to-build + reuse,
   dependencies & unknowns, impact & failure modes, test strategy, complexity
-  brake. Runs only when the code signal is true (autoplan code-detect). Writes
-  eng-review-<dt>.md to the plan folder — its own verdict file that autoplan reads to
-  build the summary report, plus an independent outside-voice challenge.
+  brake. Always runs — every plan gets a technical review. Edits plan.md directly
+  (each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT
+  section (delete-old-write-new), plus an independent outside-voice challenge.
 allowed-tools:
   - Bash
   - Read
@@ -27,16 +27,16 @@ metadata:
 
 {{PREAMBLE}}
 
-Technical review of a code-bearing plan, before any code is written. Writes
-eng-review-<dt>.md — its own verdict file that autoplan reads to build the summary.
+Technical review of any plan, before code is written. Edits plan.md directly
+(each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT section.
 
 **Scope:** eng-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
 failure modes, test strategy, complexity brake. It runs before code exists, so there
 is no diff to review here: scope-drift detection, the adversarial diff pass, and the
 parallel checklist review belong to /review (the code phase), not to this plan-stage
-review. eng-review runs only when the code signal is true (autoplan code-detect); a
-pure-doc requirement skips it.
+review. eng-review always runs — every plan gets a technical review. The methodology
+adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
 runs as a standard step (see below). It never gates on its own — its findings feed

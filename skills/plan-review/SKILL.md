@@ -2,9 +2,9 @@
 name: plan-review
 description: |
   Sub-review of a plan doc's direction/premises/scope/alternatives/
-  consistency/wording/completeness, before building. Always runs (code or not). Writes
-  plan-review.md to the plan folder — its own verdict file that
-  autoplan reads to build the summary report.
+  consistency/wording/completeness, before building. Always runs. Edits
+  plan.md directly (each finding → AskUserQuestion → Edit) and writes the
+  ## REVIEW REPORT section (delete-old-write-new).
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
-Review the plan doc's approach and write plan-review.md — a verdict file.
+Review the plan doc's approach and write findings directly to plan.md.
 Every finding MUST cite a specific sentence from the plan doc. The file is
 the authority; autoplan reads it to build the summary table.
 
