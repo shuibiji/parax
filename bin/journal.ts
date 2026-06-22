@@ -2,22 +2,20 @@
  * @fileoverview 计划流水台账(journal.jsonl)管理入口:报状态 + 记一条 + 取新文件名(多命令分发)。
  * 一次计划从 plan 到 review 的全程事件按时间追加在这里,不止评审。
  * 用法: bun journal.ts <cmd> ...
- *   status <plan-dir>  → 读 <branch>-journal.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
- *   log <plan-dir> <json> → 追加一条记录。json 必含 {type,status},自动注入 plan_id + ts。
+ *   status <plan-dir>  → 读 <plan-dir>/journal.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
+ *   log <plan-dir> <json> → 向 <plan-dir>/journal.jsonl 追加一条。json 必含 {type,status},自动注入 plan_id + ts。
  *      建议带 commit(via git rev-parse --short HEAD)和 via("standalone"|"autoplan"),用于陈旧检测和来源区分。
  *      非法 → exit 1
  *   name <type>        → 打印新文件名 <type>-<当前时间戳>.md。仅允许 "review"(实现后评审仍独立落盘);
  *      plan-review / eng-review / autoplan 已改为直接 Edit plan.md 的 ## REVIEW REPORT 段,不调 name。
  * 机器侧只认 status(clean|issues_found);md 里的人话 VERDICT 行与这里无映射关系,不解析。
  * log 的 type ∈ {plan,plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 批准后
- * 统一写子评审记录 via="autoplan"。journal.jsonl 放在项目级/<branch>-journal.jsonl;
- * 每条记录带 plan_id 区分属于哪次 plan。
+ * 统一写子评审记录 via="autoplan"。journal.jsonl 放在 plan-dir 内与 plan.md 同级。
  * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)、phase-gate(下游闸门)。
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
-import { projectDir } from "../lib/paths.ts";
 
 /** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
 interface Finding {
@@ -128,25 +126,10 @@ function extractPlanId(planDirPath: string): string {
   return last === -1 ? trimmed : trimmed.slice(last + 1);
 }
 
-/** 从 plan-id 提取分支名:去掉 USER 前缀和 -YYYYMMDD-HHMMSS 后缀。 */
-function extractBranch(planId: string): string {
-  // plan-id = USER-BRANCH-YYYYMMDD-HHMMSS, 尾部 15 字符 = YYYYMMDD-HHMMSS
-  let withoutSuffix = planId.slice(0, -15);
-  // 去掉尾部的 - 分隔符
-  while (withoutSuffix.endsWith("-")) {
-    withoutSuffix = withoutSuffix.slice(0, -1);
-  }
-  // 去掉 USER 前缀(第一个 - 之前)
-  const firstDash = withoutSuffix.indexOf("-");
-  if (firstDash === -1) {
-    return withoutSuffix;
-  }
-  return withoutSuffix.slice(firstDash + 1);
-}
-
-/** journal.jsonl 文件路径:项目级/<branch>-journal.jsonl。 */
-function journalPath(slug: string, branch: string): string {
-  return `${projectDir(slug)}/${branch}-journal.jsonl`;
+/** journal.jsonl 文件路径:plan-dir 内,与 plan.md 同级。 */
+function journalPath(planDirPath: string): string {
+  const trimmed = planDirPath.replace(/\/+$/, "");
+  return `${trimmed}/journal.jsonl`;
 }
 
 /** 把一条原始记录收成 Decision:宽容读取——只校验必有的信封(plan_id/type/status/ts),
@@ -199,29 +182,15 @@ function scanDecisions(planDirPath: string): DecisionState | null {
     return null;
   }
   const planId = extractPlanId(planDirPath);
-  // 从 plan-dir 推断 slug: planDirPath = .../projects/<slug>/<planId>
-  const trimmed = planDirPath.replace(/\/+$/, "");
-  const planIdx = trimmed.lastIndexOf(`/${planId}`);
-  if (planIdx === -1) {
-    return null;
-  }
-  const projPath = trimmed.slice(0, planIdx);
-  const slugIdx = projPath.lastIndexOf("/");
-  if (slugIdx === -1) {
-    return null;
-  }
-  const slug = projPath.slice(slugIdx + 1);
-  const branch = extractBranch(planId);
-  const path = journalPath(slug, branch);
+  const path = journalPath(planDirPath);
   const all = readDecisions(path);
-  // 只取当前 plan_id 的记录
-  const own = all.filter((d) => d.plan_id === planId);
-  if (own.length === 0) {
+  // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
+  if (all.length === 0) {
     return { reviewed: false, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
-  for (const d of own) {
+  for (const d of all) {
     const prev = byType.get(d.type);
     if (!prev || d.ts > prev.ts) {
       byType.set(d.type, d);
@@ -257,17 +226,10 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
     throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
   }
   const planId = extractPlanId(planDirPath);
-  const branch = extractBranch(planId);
-  // 从 planDirPath 反推 slug
-  const trimmed = planDirPath.replace(/\/+$/, "");
-  const planIdx = trimmed.lastIndexOf(`/${planId}`);
-  const projPath = trimmed.slice(0, planIdx);
-  const slugIdx = projPath.lastIndexOf("/");
-  const slug = slugIdx === -1 ? "unknown" : projPath.slice(slugIdx + 1);
-
-  const path = journalPath(slug, branch);
-  // 确保项目目录存在(projPath 可能是 ~ 形式,先展开再建,否则会在 cwd 造字面 ~ 夹)
-  mkdirSync(expandTilde(projPath), { recursive: true });
+  const path = journalPath(planDirPath);
+  // 确保 plan-dir 存在
+  const expandedDir = expandTilde(planDirPath);
+  mkdirSync(expandedDir, { recursive: true });
   // ts 由这里盖戳;plan_id 自动注入
   const entry = toDecision({ ...record, plan_id: planId, ts: new Date().toISOString() });
   if (!entry) {
