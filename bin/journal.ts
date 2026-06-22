@@ -104,9 +104,14 @@ export function normalizeChecklists(raw: unknown): Record<string, ChecklistSumma
   return hasValid ? out : undefined;
 }
 
+/** 评审三态:none=一条评审记录都没有;issues=有评审但至少一类带未决;clean=有评审且每类最新都干净。
+ *  确定性派生,供下游(如 scenarios)精确措辞,不必从 decisions 里自己猜。 */
+type ReviewState = "none" | "issues" | "clean";
+
 /** 判决状态汇总 */
 interface DecisionState {
   reviewed: boolean;
+  reviewState: ReviewState;
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -186,7 +191,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   const all = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -206,11 +211,16 @@ function scanDecisions(planDirPath: string): DecisionState | null {
       break;
     }
   }
-  // 审过没:必须有评审类记录,且每一类评审的最新一条都是 clean。任一类未决(含带风险放行)就不算审过——
-  // 否则一道干净、另一道留着未决发现会被当成"全过"放行给下游写用例/写码。plan 记录(及 voices)不算评审。
+  // 评审三态:必须有评审类记录,且每一类评审的最新一条都是 clean,才算审干净(clean)。
+  // 有评审但任一类未决(含带风险放行)→ issues;一条评审记录都没有 → none。
+  // reviewed 由三态派生(clean=true),保留布尔供既有消费方;下游措辞用三态区分"没审过"与"审了有未决"。
+  // plan 记录(及 voices)不算评审,不让它把状态顶上去。
   const reviews = decisions.filter((d) => REVIEW_TYPES.has(d.type));
-  const reviewed = reviews.length > 0 && reviews.every((d) => d.status === "clean");
-  return { reviewed, decisions, primarySource };
+  const reviewState: ReviewState = reviews.length === 0
+    ? "none"
+    : reviews.every((d) => d.status === "clean") ? "clean" : "issues";
+  const reviewed = reviewState === "clean";
+  return { reviewed, reviewState, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */

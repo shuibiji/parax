@@ -181,7 +181,7 @@ skill's own gate below (not here).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`.
    It reads the machine ledger and returns the latest record per review type:
    ```json
-   {"reviewed":true,"primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
+   {"reviewed":true,"reviewState":"clean","primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
    ```
    - **Review findings live in plan.md's `## REVIEW REPORT` section.** Read it:
      the REPORT contains verdicts, findings tables, failure modes, data flow
@@ -190,9 +190,14 @@ skill's own gate below (not here).
      REPORT (delete-old-write-new).
    - `primarySource="plan-review"` and status `clean` → read premise gate + direction findings.
    - An `eng-review` decision present → read technical findings + NOT in scope + What already exists.
-   - `reviewed=false` → warn: "No review has been run on this design. Scenarios
-     from the design alone may miss edge cases and failure modes. Continue anyway?"
-     If the user says proceed → use plan.md only.
+   - **`reviewState` tells you the review situation precisely (computed in the ledger, not inferred):**
+     - `"clean"` (reviewed=true) → reviews passed; read the `## REVIEW REPORT` findings and proceed.
+     - `"issues"` → a review RAN but left unresolved findings (e.g. an accepted-risk eng-review). Warn:
+       "A review ran on this design but left unresolved findings — the gaps it flagged may not be
+       covered by scenarios written now. Send it back to re-review, or continue anyway?"
+     - `"none"` → no review has run at all. Warn: "No review has been run on this design. Scenarios
+       from the design alone may miss edge cases and failure modes. Continue anyway?"
+     On either warning, if the user says proceed → use plan.md only.
 
 ---
 

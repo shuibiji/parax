@@ -193,6 +193,7 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect(code).toBe(0);
     const state = JSON.parse(out);
     expect(state.reviewed).toBe(true);
+    expect(state.reviewState).toBe("clean");
     expect(state.decisions).toHaveLength(1);
     expect(state.decisions[0]).toMatchObject({ type: "plan-review", status: "clean" });
   });
@@ -212,7 +213,18 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     const { out } = await runRv(["status", mixDir]);
     const state = JSON.parse(out);
     expect(state.reviewed).toBe(false);
+    expect(state.reviewState).toBe("issues");
     expect(state.decisions).toHaveLength(2);
+  });
+
+  test("只有 plan 记录、无任何评审 → reviewState=none(区别于'审了有未决')", async () => {
+    const noneDir = join(home, ".strictest-father", "projects", SLUG, "wjq-feat-none-20260620-180000");
+    mkdirSync(noneDir, { recursive: true });
+    await runRv(["log", noneDir, JSON.stringify({ type: "plan", status: "clean", plan_type: "feature" })]);
+    const { out } = await runRv(["status", noneDir]);
+    const state = JSON.parse(out);
+    expect(state.reviewed).toBe(false);
+    expect(state.reviewState).toBe("none");
   });
 });
 
@@ -238,5 +250,34 @@ describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
   });
   test("coverage ~/…plan.md ~/…scenarios.md → exit 0(不再假性 file-not-found)", async () => {
     expect(await runSc(["coverage", "~/wk/plan.md", "~/wk/scenarios.md"])).toBe(0);
+  });
+
+  test("coverage 只数 ## Premises / ## Constraints 段,REVIEW REPORT 的 confirmed 行和别段列表不虚高", async () => {
+    const planWithReport = [
+      "## Premises",
+      "- P1 (confirmed): a",
+      "- P2 (confirmed): b",
+      "## Constraints",
+      "- c1",
+      "- c2",
+      "- c3",
+      "## REVIEW REPORT",
+      "### Premise Gate",
+      "- confirmed 2 · revised 0 · rejected 0",
+      "### NOT in scope",
+      "- x",
+      "- y",
+      "",
+    ].join("\n");
+    writeFileSync(join(sub, "plan-report.md"), planWithReport);
+    const proc = Bun.spawn(["bun", pathTo("scenarios.ts"), "coverage", "~/wk/plan-report.md", "~/wk/scenarios.md"], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    await proc.exited;
+    const cov = JSON.parse(out);
+    // 旧实现扫全文会数成 confirmed 3 / constraints 6;限定段后回到真值 2 / 3。
+    expect(cov.premises.confirmed).toBe(2);
+    expect(cov.constraints).toBe(3);
   });
 });

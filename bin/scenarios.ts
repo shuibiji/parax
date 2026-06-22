@@ -107,7 +107,7 @@ export function validateScenarioFile(text: string): string[] {
   return errors;
 }
 
-/** 从 plan.md 的 Premises 数 confirmed / revised / rejected。 */
+/** 数给定文本里 confirmed / revised / rejected 的行数(调用方已限定到 ## Premises 段)。 */
 function countPremises(text: string): CoverageInfo["premises"] {
   let confirmed = 0, revised = 0, rejected = 0;
   for (const line of text.split("\n")) {
@@ -122,7 +122,7 @@ function countPremises(text: string): CoverageInfo["premises"] {
   return { confirmed, revised, rejected, total: confirmed + revised + rejected };
 }
 
-/** 约束条数(每行 `- ` 开头算一条,`- none` 不算)。 */
+/** 约束条数:给定文本里每行 `- ` 开头算一条,`- none` 不算(调用方已限定到 ## Constraints 段)。 */
 function countConstraints(text: string): number {
   let count = 0;
   for (const line of text.split("\n")) {
@@ -162,11 +162,13 @@ function countScenarios(text: string): CoverageInfo["scenarios"] {
   return { happyPath, boundary, failure, invalidInput, total: happyPath + boundary + failure + invalidInput };
 }
 
-/** plan.md 前提/约束 vs scenarios.md 场景计数(参考,不判)。 */
+/** plan.md 前提/约束 vs scenarios.md 场景计数(参考,不判)。
+ *  前提/约束只数各自的 ## 段——限定段后,REVIEW REPORT 里的 "confirmed N" 和别段的 `- ` 列表不再被误计。
+ *  段缺失(理论上 validate 已挡)→ 当空文本,计 0。 */
 export function computeCoverage(planText: string, scenariosText: string): CoverageInfo {
   return {
-    premises: countPremises(planText),
-    constraints: countConstraints(planText),
+    premises: countPremises(sectionBody(planText, "## Premises") ?? ""),
+    constraints: countConstraints(sectionBody(planText, "## Constraints") ?? ""),
     scenarios: countScenarios(scenariosText),
   };
 }
