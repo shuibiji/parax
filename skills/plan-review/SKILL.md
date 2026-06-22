@@ -471,12 +471,12 @@ Example:
 `[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
 `[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
 
-**Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into the verdict file —
+**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
+not a substitute for it. Finding issues and dumping them straight into that record —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
 clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
 goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to write the verdict with
+that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
 unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
 recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
 the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
@@ -484,7 +484,7 @@ doing the work behind it.
 
 ## Step 3 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the verdict file.**
+**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
@@ -502,14 +502,14 @@ unevaluated".
 
 ### Anti-shortcut clause
 
-**The plan-review file is the OUTPUT of the interactive review, not a substitute
+**The `## REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
 for it.** Writing every finding into one plan write without firing AskUserQuestion
 is the precise failure mode this gate prevents — the model explored, found issues,
 and dumped them into a deliverable rather than walking the user through them.
 If you have ANY non-trivial finding in any dimension, the path from finding to
 verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
 only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
-to write a plan-review file with findings before asking, stop and call
+to write the `## REVIEW REPORT` with findings before asking, stop and call
 AskUserQuestion now — recognize the pattern.
 
 ### Mandatory outputs (regardless of findings)
@@ -548,8 +548,8 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 - proposed N · accepted N · deferred N
 
 ### Findings
-| 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
-|------|----------------|--------|--------|------|
+| Dimension | plan.md quote | Severity | Confidence | Resolution |
+|-----------|---------------|----------|------------|------------|
 
 ### NOT in scope
 - ...
@@ -667,8 +667,7 @@ This applies only when the user ran plan-review STANDALONE. When /autoplan dispa
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
-- **FAIL** → 1) Back to /plan (supersede — a new plan replaces this one)
-  2) Re-review (run /plan-review again after fixes).
+- **FAIL** → 1) Fix the problem in plan.md directly, then re-run this review.
 - **PASS** → 1) /eng-review — add the technical review (recommended)
   2) /autoplan — complete + summarize reviews
   3) /scenarios — write the behaviour spec

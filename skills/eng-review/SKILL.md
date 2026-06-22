@@ -225,7 +225,7 @@ skill's own gate below (not here).
 ## Step 1 — Implementer Readiness Check
 
 Dispatch an independent reviewer subagent via the Agent tool. It has fresh context and sees only
-the frozen plan.md — not the brainstorming conversation. This is the engineering lens that
+the plan.md — not the brainstorming conversation. This is the engineering lens that
 plan-review does not cover: not "is the requirement good?" (plan-review owns completeness,
 consistency, scope, wording) but "can a developer build it from here?"
 
@@ -248,9 +248,13 @@ become buildable.
 
 ### What to do with the findings
 
-plan.md's structural sections (1-12) are locked — never edit them to "fix" a finding. Each
-unresolved clarity/feasibility gap becomes a finding carried into Step 2's verdict; a genuine
-design hole routes back to /plan via supersede. There is no fix-and-re-dispatch loop here.
+plan.md is the living design doc — edit it directly to fix clarity or feasibility gaps.
+A genuine design hole is also fixed in plan.md directly, not routed elsewhere. Fix the
+problem, update the REVIEW REPORT, and continue.
+
+If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
+readiness check unavailable — proceeding to the technical review", and continue. It is a quality
+bonus, not a gate.
 
 If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
 readiness check unavailable — proceeding to the technical review", and continue. It is a quality
@@ -276,12 +280,12 @@ leans on ④ + ⑤ (regression), a `refactor` on ④ (blast radius / compatibili
 the verdict with any box unticked. A section with genuinely zero findings still MUST be evaluated
 — say "No issues, moving on"; an empty box is never a pass.
 
-**Anti-shortcut clause:** The verdict file is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into the verdict file —
+**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
+not a substitute for it. Finding issues and dumping them straight into that record —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
 clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
 goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to write the verdict with
+that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
 unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
 recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
 the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
@@ -291,7 +295,7 @@ doing the work behind it.
 - [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as the `### Implementation Contract` block in the verdict file (prose, not
+- Record the contract as the `### Implementation Contract` block in the plan.md `## REVIEW REPORT` (prose, not
   a journal field — scenarios writes Gherkin against it, implement codes the error returns from it).
 
 ### ② How to build it + reuse
@@ -328,14 +332,14 @@ doing the work behind it.
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
   introduces several new abstractions, or cannot be expressed as a small set of scenarios.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit a task list, do NOT
-  waive it. FAIL and route back to /plan to narrow the Narrowest Wedge (supersede). Decomposition
+  waive it. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
   belongs to plan's wedge and to scenarios, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
 with a one-line reason, and **STOP**: do NOT proceed to the next dimension or assign a verdict
-until the user responds. plan.md is frozen — you are surfacing issues for the verdict, not
-patching the plan; a confirmed design hole routes back to /plan (supersede), it is not fixed
+until the user responds. plan.md is the living design doc — you are surfacing issues for the verdict, not
+patching the plan; a confirmed design hole should be fixed directly in plan.md, not patched around
 here. An "obvious fix" is still an issue and still needs explicit approval.
 
 ## Confidence Calibration
@@ -493,7 +497,7 @@ suppression.
 
 ## Step 5 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the verdict file.**
+**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table present AND complete → proceed
@@ -502,20 +506,19 @@ suppression.
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
 - [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
-- [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, route back to /plan — NOT waivable
+- [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 **Verdict logic:**
 - **PASS**: the plan is technically sound enough to proceed.
-- **FAIL**: the plan has open technical issues. A confirmed design hole routes back to /plan
-  (supersede).
+- **FAIL**: the plan has open technical issues. A confirmed design hole should be fixed directly in plan.md.
 - **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
   instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
   and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
   why, mitigations) so scenarios/implement and a later /review see it proceeded under protest,
   not clean.
   - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
-    is a scope error, NOT a risk you can accept — it always FAILs back to /plan.
+    is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
 - This is a plan-stage review. Do not run post-implementation review machinery here.
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -533,14 +536,20 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading.
+1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading. If one exists,
+   it is plan-review's report — **capture its `### Findings` rows verbatim now**, before
+   you delete anything. The combined report must carry plan-review's findings forward, not
+   collapse them to a count: delete-old-write-new replaces the section, it must not lose the
+   prior review's detail (a reader of plan.md should still see WHAT plan-review found, not
+   just how many).
 
 2. **Read prior review status.** Call `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts
    status <plan-dir>` → get the latest plan-review status so the new REPORT can
    include both plan-review and eng-review.
 
 3. **Delete the old `## REVIEW REPORT`** section (if present). Match from the
-   heading through end of file, replace with empty string.
+   heading through end of file, replace with empty string. (You already captured its
+   `### Findings` rows in step 1 — they go into the combined Findings table below.)
 
 4. **Append the new `## REVIEW REPORT`** at the end of plan.md. The REPORT is
    the LAST `##` section in the file. Content:
@@ -563,8 +572,11 @@ VERDICT: <plan-review status> + ENG <verdict>
 - Data shape: <...>
 
 ### Findings
-| 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
-|------|---------------------------|--------|------|
+(Carry forward EVERY plan-review finding row captured in step 1, then append eng-review's own.
+The `Review` column says which review found each row, so neither review's detail is lost when the
+report is rewritten. If plan-review had zero findings, the carried-forward rows are simply none.)
+| Review | Dimension | plan.md quote / code location | Severity | Resolution |
+|--------|-----------|-------------------------------|----------|------------|
 
 ### Failure Modes
 | CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
@@ -580,7 +592,7 @@ VERDICT: <plan-review status> + ENG <verdict>
 - ③ Dependencies & unknowns: <resolved / spike / deferred / blocking-unresolved>
 - ④ Impact & failure modes: <summary>
 - ⑤ Test strategy: <summary>
-- ⑥ Complexity brake: <within bounds | too big → back to /plan>
+- ⑥ Complexity brake: <within bounds | too big → narrow directly in plan.md>
 
 ### NOT in scope
 - ...
@@ -663,7 +675,7 @@ This applies only when the user ran eng-review STANDALONE. When /autoplan dispat
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
-- **FAIL** → 1) Back to /plan (supersede) · 2) Re-review after the plan is narrowed.
+- **FAIL** → 1) Fix the problem in plan.md directly · 2) Re-review after the plan is narrowed.
 - **PASS** → 1) /autoplan — summarize plan-review + eng-review together (recommended)
   2) /scenarios — write the behaviour spec
   3) /plan-review — add the foundational review if not yet run

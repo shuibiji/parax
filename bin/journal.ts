@@ -206,8 +206,10 @@ function scanDecisions(planDirPath: string): DecisionState | null {
       break;
     }
   }
-  // 审过没:必须有评审类记录且该类最新一条是 clean。plan 记录(及 voices)不算评审,不让它把 reviewed 顶成真。
-  const reviewed = decisions.some((d) => REVIEW_TYPES.has(d.type) && d.status === "clean");
+  // 审过没:必须有评审类记录,且每一类评审的最新一条都是 clean。任一类未决(含带风险放行)就不算审过——
+  // 否则一道干净、另一道留着未决发现会被当成"全过"放行给下游写用例/写码。plan 记录(及 voices)不算评审。
+  const reviews = decisions.filter((d) => REVIEW_TYPES.has(d.type));
+  const reviewed = reviews.length > 0 && reviews.every((d) => d.status === "clean");
   return { reviewed, decisions, primarySource };
 }
 

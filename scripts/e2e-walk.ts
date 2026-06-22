@@ -39,17 +39,17 @@ function cleanup(): void {
 }
 
 function main(): void {
-  // plan: 发号 + 建夹 + plan.md 冻结
+  // plan: 发号 + 建夹 + 写 plan.md
   const an = run([bin("plan.ts"), "init", SLUG, "e2e-test", "e2e", "20260612-100000"]);
   check("plan id minted + folder created", an.code === 0 && an.out === "e2e-e2e-test-20260612-100000", an.err);
   const PID = an.out;
 
   const planContent = `# Plan: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
 
-  // 写盘:直接写 plan.md → validate → 通过即冻结
+  // 写盘:直接写 plan.md → validate(通过即可进入评审,plan.md 仍可后续编辑)
   writeFileSync(join(planDirPath(PID), "plan.md"), planContent);
   const dv = run([bin("plan.ts"), "validate", join(planDirPath(PID), "plan.md")]);
-  check("plan.md validates (frozen on pass)", dv.code === 0, dv.out);
+  check("plan.md validates", dv.code === 0, dv.out);
 
   // journal.jsonl 写入契约:autoplan 不是机器判决 type,不能写入
   const decDir = planDirPath(PID);

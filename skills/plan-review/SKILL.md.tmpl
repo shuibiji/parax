@@ -225,7 +225,7 @@ plan chose dated Y without rationale").
 
 ## Step 3 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the verdict file.**
+**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
@@ -243,14 +243,14 @@ unevaluated".
 
 ### Anti-shortcut clause
 
-**The plan-review file is the OUTPUT of the interactive review, not a substitute
+**The `## REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
 for it.** Writing every finding into one plan write without firing AskUserQuestion
 is the precise failure mode this gate prevents — the model explored, found issues,
 and dumped them into a deliverable rather than walking the user through them.
 If you have ANY non-trivial finding in any dimension, the path from finding to
 verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
 only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
-to write a plan-review file with findings before asking, stop and call
+to write the `## REVIEW REPORT` with findings before asking, stop and call
 AskUserQuestion now — recognize the pattern.
 
 ### Mandatory outputs (regardless of findings)
@@ -289,8 +289,8 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 - proposed N · accepted N · deferred N
 
 ### Findings
-| 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
-|------|----------------|--------|--------|------|
+| Dimension | plan.md quote | Severity | Confidence | Resolution |
+|-----------|---------------|----------|------------|------------|
 
 ### NOT in scope
 - ...

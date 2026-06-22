@@ -203,6 +203,17 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect(code).toBe(0);
     expect(JSON.parse(out).reviewed).toBe(true);
   });
+
+  test("一道评审 clean + 另一道 issues_found → reviewed=false(任一未决就不算审过,不放水给下游)", async () => {
+    const mixDir = join(home, ".strictest-father", "projects", SLUG, "wjq-feat-mix-20260620-170000");
+    mkdirSync(mixDir, { recursive: true });
+    await runRv(["log", mixDir, JSON.stringify({ type: "plan-review", status: "clean", via: "standalone" })]);
+    await runRv(["log", mixDir, JSON.stringify({ type: "eng-review", status: "issues_found", via: "standalone" })]);
+    const { out } = await runRv(["status", mixDir]);
+    const state = JSON.parse(out);
+    expect(state.reviewed).toBe(false);
+    expect(state.decisions).toHaveLength(2);
+  });
 });
 
 describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {

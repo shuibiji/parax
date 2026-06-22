@@ -93,7 +93,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
 - [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as the `### Implementation Contract` block in the verdict file (prose, not
+- Record the contract as the `### Implementation Contract` block in the plan.md `## REVIEW REPORT` (prose, not
   a journal field — scenarios writes Gherkin against it, implement codes the error returns from it).
 
 ### ② How to build it + reuse
@@ -130,14 +130,14 @@ the verdict with any box unticked. A section with genuinely zero findings still 
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
   introduces several new abstractions, or cannot be expressed as a small set of scenarios.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit a task list, do NOT
-  waive it. FAIL and route back to /plan to narrow the Narrowest Wedge (supersede). Decomposition
+  waive it. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
   belongs to plan's wedge and to scenarios, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
 with a one-line reason, and **STOP**: do NOT proceed to the next dimension or assign a verdict
-until the user responds. plan.md is frozen — you are surfacing issues for the verdict, not
-patching the plan; a confirmed design hole routes back to /plan (supersede), it is not fixed
+until the user responds. plan.md is the living design doc — you are surfacing issues for the verdict, not
+patching the plan; a confirmed design hole should be fixed directly in plan.md, not patched around
 here. An "obvious fix" is still an issue and still needs explicit approval.
 
 {{CONFIDENCE_CALIBRATION}}
@@ -237,7 +237,7 @@ suppression.
 
 ## Step 5 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the verdict file.**
+**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table present AND complete → proceed
@@ -246,20 +246,19 @@ suppression.
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
 - [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
-- [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, route back to /plan — NOT waivable
+- [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 **Verdict logic:**
 - **PASS**: the plan is technically sound enough to proceed.
-- **FAIL**: the plan has open technical issues. A confirmed design hole routes back to /plan
-  (supersede).
+- **FAIL**: the plan has open technical issues. A confirmed design hole should be fixed directly in plan.md.
 - **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
   instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
   and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
   why, mitigations) so scenarios/implement and a later /review see it proceeded under protest,
   not clean.
   - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
-    is a scope error, NOT a risk you can accept — it always FAILs back to /plan.
+    is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
 - This is a plan-stage review. Do not run post-implementation review machinery here.
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -277,14 +276,20 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading.
+1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading. If one exists,
+   it is plan-review's report — **capture its `### Findings` rows verbatim now**, before
+   you delete anything. The combined report must carry plan-review's findings forward, not
+   collapse them to a count: delete-old-write-new replaces the section, it must not lose the
+   prior review's detail (a reader of plan.md should still see WHAT plan-review found, not
+   just how many).
 
 2. **Read prior review status.** Call `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts
    status <plan-dir>` → get the latest plan-review status so the new REPORT can
    include both plan-review and eng-review.
 
 3. **Delete the old `## REVIEW REPORT`** section (if present). Match from the
-   heading through end of file, replace with empty string.
+   heading through end of file, replace with empty string. (You already captured its
+   `### Findings` rows in step 1 — they go into the combined Findings table below.)
 
 4. **Append the new `## REVIEW REPORT`** at the end of plan.md. The REPORT is
    the LAST `##` section in the file. Content:
@@ -307,8 +312,11 @@ VERDICT: <plan-review status> + ENG <verdict>
 - Data shape: <...>
 
 ### Findings
-| 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
-|------|---------------------------|--------|------|
+(Carry forward EVERY plan-review finding row captured in step 1, then append eng-review's own.
+The `Review` column says which review found each row, so neither review's detail is lost when the
+report is rewritten. If plan-review had zero findings, the carried-forward rows are simply none.)
+| Review | Dimension | plan.md quote / code location | Severity | Resolution |
+|--------|-----------|-------------------------------|----------|------------|
 
 ### Failure Modes
 | CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
@@ -324,7 +332,7 @@ VERDICT: <plan-review status> + ENG <verdict>
 - ③ Dependencies & unknowns: <resolved / spike / deferred / blocking-unresolved>
 - ④ Impact & failure modes: <summary>
 - ⑤ Test strategy: <summary>
-- ⑥ Complexity brake: <within bounds | too big → back to /plan>
+- ⑥ Complexity brake: <within bounds | too big → narrow directly in plan.md>
 
 ### NOT in scope
 - ...
