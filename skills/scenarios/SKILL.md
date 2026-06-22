@@ -85,11 +85,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -130,8 +132,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -159,15 +161,7 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Software-only check.** Scenarios are written for software changes only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - no `backend` or `frontend` in scopes → STOP. "No code changes detected —
-     scenarios are skipped; acceptance is traced to deliverable sections."
-   - Otherwise → proceed. `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to proceed (the requirement reached scenarios,
-     so code is almost certainly in play).
-
-3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
    exit ≠ 0 → BLOCKED, point back to /plan.
 
@@ -435,18 +429,12 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
-`scopes` as the code path; otherwise use the non-code path. `stacks` is project
-context, not proof this diff changed code. Present the matching options via
-AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
-
-scenarios only runs for the code path — a non-code change stopped at Step 0.2 — so there
-is a single option set, regardless of the scope read above.
+Present the matching options via AskUserQuestion, then STOP and let the user pick.
+Do NOT run the next skill yourself.
 
 scenarios.md is the acceptance standard. Offer:
 - 1) /implement — build it against these scenarios (recommended)
-- 2) Revise scenarios — re-run /scenarios to regenerate (this OVERWRITES scenarios.md)
-- 3) Not now — leave it; the frozen plan + scenarios.md just wait.
+- 2) Revise scenarios — re-run /scenarios to regenerate
+- 3) Not now — leave it; the locked plan + scenarios.md wait.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

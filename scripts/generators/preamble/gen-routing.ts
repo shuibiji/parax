@@ -10,11 +10,13 @@ skill and consumes specific artifacts in the plan folder.
 
 \`plan → autoplan → scenarios → implement → review\`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified \`## REVIEW REPORT\` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity

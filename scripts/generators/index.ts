@@ -19,7 +19,6 @@ import { genScopeDrift } from "./gen-scope-drift.ts";
 import { genAntiShortcut } from "./gen-anti-shortcut.ts";
 import { genAdversarialStep } from "./gen-adversarial-step.ts";
 import { genOutsideVoice } from "./gen-outside-voice.ts";
-import { genCodexDocReview } from "./gen-codex-doc-review.ts";
 import { genPlanCompletionAudit } from "./gen-plan-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
 import { genImplementerReadiness } from "./gen-implementer-readiness.ts";
@@ -67,7 +66,6 @@ export const RESOLVERS: Record<string, Resolver> = {
   SCOPE_DRIFT: () => genScopeDrift(),
   ANTI_SHORTCUT: () => genAntiShortcut(),
   ADVERSARIAL_STEP: () => genAdversarialStep(),
-  CODEX_DOC_REVIEW: () => genCodexDocReview(),
   PLAN_COMPLETION_AUDIT: () => genPlanCompletionAudit(),
   REVIEW_DASHBOARD: () => genReviewDashboard(),
   IMPLEMENTER_READINESS: () => genImplementerReadiness(),

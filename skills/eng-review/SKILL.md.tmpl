@@ -55,13 +55,7 @@ this review's verdict.
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop.
 
-3. **Check the diff scope.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts <base>` → `{stacks, scopes, ...}`.
-   eng-review is for code changes; no `backend`/`frontend` in scopes → there is no
-   engineering change to review, stop. `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to proceed (over-reviewing is harmless).
-
-4. **Probe /codegraph** (software/mixed only).
+3. **Probe /codegraph.**
    Call `/codegraph` (external adapter — it owns the availability probe).
    - Available → use codegraph callers/callees/impact/explore for architecture
      and existing-code dimensions.
@@ -69,9 +63,9 @@ this review's verdict.
      sources with 🟡 "source: grep, may miss dynamic dispatch."
    - Degradation does NOT block the review.
 
-5. **Read the plan doc** in full, and scan the relevant codebase areas.
+4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
-6. **Load prior learnings.**
+5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> eng-review`
 
 ---
@@ -281,38 +275,29 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ---
 
-## Step 6 — Write the eng-review file
+## Step 6 — Write findings to plan.md
 
-Get the filename:
-```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name eng-review
-```
-→ e.g. `eng-review-20260101-120000.md`.
-- name fails → STOP "couldn't mint a review filename." Never hand-pick a
-  timestamp — a guessed/duplicate stamp breaks "latest timestamp wins" for
-  every downstream reader.
-- Write fails (perm/disk) → report it and STOP. Do NOT run the status register:
-  with no artifact on disk you must not claim eng-review ran.
+1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading.
 
-Write your verdict file under THAT name in the plan folder (Write — a fresh
-file; plan.md is never touched). Re-reviews ADD a new timestamped file, never
-overwrite — consumers read the latest.
+2. **Read prior review status.** Call `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts
+   status <plan-dir>` → get the latest plan-review status so the new REPORT can
+   include both plan-review and eng-review.
 
-### Verdict file format
+3. **Delete the old `## REVIEW REPORT`** section (if present). Match from the
+   heading through end of file, replace with empty string.
 
-The `VERDICT:` line MUST be top-anchored. `NO UNRESOLVED DECISIONS` MUST be the
-final non-whitespace line.
+4. **Append the new `## REVIEW REPORT`** at the end of plan.md. The REPORT is
+   the LAST `##` section in the file. Content:
 
 ```markdown
-# Eng Review — <plan-id>
+## REVIEW REPORT
 
-## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
+| Plan Review | <from journal> | <from journal> |
 | Eng Review | PASS | N |
-| Eng Review | FAIL | N |
 
-VERDICT: PASS | FAIL
+VERDICT: <plan-review status> + ENG <verdict>
 
 ### Implementation Contract
 - Inputs: <...>
@@ -320,15 +305,14 @@ VERDICT: PASS | FAIL
 - State read/changed: <...>
 - Error returns: <each error path → what it returns>
 - Data shape: <...>
-- API/interface contract: <... or "none">
 
 ### Findings
 | 维度 | plan.md 原句 / 代码位置 | 严重度 | 处置 |
 |------|---------------------------|--------|------|
 
 ### Failure Modes
-| CODE PATH | WHAT CAN GO WRONG | EXCEPTION CLASS | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
-|-----------|-------------------|-----------------|----------|---------------|-----------|-------|
+| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
+|-----------|-------------------|----------|---------------|-----------|-------|
 
 ### Data Flow
 (ASCII flow diagram)
@@ -351,26 +335,23 @@ VERDICT: PASS | FAIL
 NO UNRESOLVED DECISIONS
 ```
 
-The review Report table has exactly ONE row (this review). The Verdict line is
-top-anchored. `NO UNRESOLVED DECISIONS` is the file's very last line.
+The REPORT table includes plan-review status (from journal) plus eng-review.
+Verdict line is top-anchored. Findings, Failure Modes, Data Flow, and Dimension
+Assessment are from this eng-review run.
 
-**Unresolved-decisions status (MANDATORY):**
-The report's final non-whitespace line MUST be exactly:
-- `NO UNRESOLVED DECISIONS` (unbolded), OR
-- A `**UNRESOLVED DECISIONS:**` header + one bullet per open item (last bullet
-  = final line; add `+ N unresolved from prior reviews` only when N > 0).
+5. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+
+6. **Log the journal record** (see Persist decision below).
 
 ---
-
-{{REVIEW_DASHBOARD}}
 
 {{CODE_LOG}}
 
 ## Exit
 
-- Findings presented to the user via AskUserQuestion → verdict assigned → the
-  eng-review file written.
-- Dispatched by /autoplan: just return; autoplan reads the latest eng-review file.
+- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
+  `## REVIEW REPORT` written (delete-old-write-new).
+- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 {{NEXT_STEPS}}
 

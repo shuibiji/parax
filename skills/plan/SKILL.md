@@ -88,11 +88,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -133,8 +135,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -268,15 +270,16 @@ Before calling AskUserQuestion, verify every item:
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-## Iron contract — a plan.md on disk is always a frozen, validated one
+## Iron contract — a plan.md on disk is always a validated, locked one
 
 Write `plan.md` directly, then validate it (Step 6.2,
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`). It is "frozen"
-once (a) validation passes and (b) the user explicitly approves — from that moment
-nothing rewrites it. If validation never passes (max 3 tries) or the user walks
-away, delete plan.md + the folder — zero traces. So any plan.md that survives on
-disk is a validated, approved one; the freeze is enforced by "fail ⇒ delete",
-not by a rename dance.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`). It is "locked"
+once (a) validation passes and (b) the user explicitly approves. The **structural
+sections (1-12) are locked** — no rewrite of Problem Statement, Status Quo, etc.
+**Downstream reviews (plan-review, eng-review, autoplan) append a single
+`## REVIEW REPORT` section at the end of the file (delete-old-write-new).**
+This is the only post-/plan edit permitted. If validation never passes (max 3
+tries) or the user walks away, delete plan.md + the folder — zero traces.
 
 ---
 
@@ -379,25 +382,7 @@ Degrade: Grep keywords + Read key files. Mark source.
 Priority: codegraph callers → list all callers
 Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispatch."
 
-### 1.5 Determine type + track
-
-**Type** — from code evidence, NOT user's wording:
-- No trace in code → **feature**
-- User reports a concrete bug (with evidence: logs/repro/trace) → **fix**
-- Functionality exists, changing structure/approach or adding variant → **refactor**
-Note: "change existing behaviour" is refactor unless it's so different it becomes a feature.
-Uncertain → ask user, show code evidence.
-Type picks the Step 2 questions only. It is NOT persisted in the plan folder name.
-The work type is captured in the Problem Statement and Existing Architecture prose sections of plan.md.
-
-**Track** — from what Step 1 actually found:
-- Code must be written or changed → **code**
-- Pure writing / docs / copy, no code to touch → **non-code**
-Uncertain → ask user (code vs non-code).
-Track is conversational reference ONLY — it is NOT persisted here. The runtime
-authority is autoplan's code-detect signal.
-
-### 1.6 Deepen by type
+### 1.5 Deepen by type
 
 - **feature** → sufficient; proceed to Step 2
 
@@ -619,12 +604,15 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate → freeze; fail ⇒ delete)
+### Write Rules (write → validate → lock; fail ⇒ delete)
 
 - The plan folder + id come from `plan.ts init <slug> <branch>` (Step 6.1)
 - Write `plan.md` directly INSIDE the plan folder, then validate it
-  (`plan.ts validate plan.md <slug>`). It is frozen once validation passes AND
-  the user explicitly approves — from then on nothing rewrites it
+  (`plan.ts validate plan.md <slug>`). Structural sections (1-12) are locked
+  once validation passes AND the user explicitly approves.
+- Downstream reviews (plan-review, eng-review, autoplan) append a single
+  `## REVIEW REPORT` section at the end of the file (delete-old-write-new).
+  This is the only post-/plan edit permitted.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete plan.md + the folder, zero traces. Any plan.md that survives is validated
 
@@ -634,7 +622,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 (BRANCH comes from the user — pick a short kebab name for the git branch.
 The script prints `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
 
-### 6.2 Write plan.md → validate → freeze
+### 6.2 Write plan.md → validate → lock
 
 Write `plan.md` directly inside the new folder. Normally NO frontmatter; route C
 is the only exception — prepend exactly this 3-line block (the validator rejects a
@@ -649,7 +637,8 @@ supersedes: <old plan id>
 Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md <slug>`
 (passing <slug> also verifies the supersedes target folder exists — a typo'd id dies here)
-- **pass + user's explicit nod** → frozen. From now on nothing may write this file.
+- **pass + user's explicit nod** → locked. Structural sections (1-12) may not be rewritten.
+  Downstream reviews append a `## REVIEW REPORT` section at the end (delete-old-write-new).
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
   Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
   (likely a generation issue) — here are the errors", delete plan.md + the folder.
@@ -657,17 +646,15 @@ Validate (script, not by eye):
 
 ### 6.3 Log the plan record to the journal
 
-Once plan.md is frozen, append one record to the project journal so downstream skills read the
-work type instead of re-deriving it from prose:
+Once plan.md is locked, append one record to the project journal so downstream skills can
+detect the plan's existence and work type:
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>"}'`
 
-- `plan_type` is the work type detected in Step 1.5 — the one machine-readable copy, so a
-  downstream skill reads it via `journal.ts status` instead of re-judging the type. It only
-  shifts emphasis (a `fix` leans on regression, a `refactor` on blast radius, a `feature` on
-  the contract); no downstream skill branches its pass/fail logic on it.
-- `status` is always `clean` here (a frozen plan.md exists; this is not a review verdict).
-- Log fails after one retry → note it and continue; the frozen plan.md still stands, the record
+- `plan_type` is the work type detected in Step 1 — the one machine-readable copy, so a
+  downstream skill reads it via `journal.ts status` instead of re-judging the type.
+- `status` is always `clean` here (a locked plan.md exists; this is not a review verdict).
+- Log fails after one retry → note it and continue; the locked plan.md still stands, the record
   can be re-logged. Do NOT delete the plan over a journal-write failure.
 
 ### 6.4 (Optional) Learnings
@@ -676,7 +663,7 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 ### 6.5 Exit
 
-plan.md is frozen and the plan record is logged.
+plan.md is locked and the plan record is logged.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
@@ -684,17 +671,13 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
-`scopes` as the code path; otherwise use the non-code path. `stacks` is project
-context, not proof this diff changed code. Present the matching options via
-AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
+Present the matching options via AskUserQuestion, then STOP and let the user pick.
+Do NOT run the next skill yourself.
 
-plan.md is frozen. Offer:
-- **code path**: 1) /autoplan — one-shot, runs every review (recommended) ·
-  2) /plan-review — just the foundational review · 3) Not now — leave it; review later.
-- **non-code path**: 1) /plan-review — foundational review (recommended) · 2) Not now.
-
-"Not now" is a plain suggestion — nothing is recorded; the frozen plan.md just waits.
+plan.md is locked. Offer:
+- 1) /autoplan — one-shot, runs plan-review + eng-review (recommended)
+- 2) /plan-review — standalone foundational review
+- 3) /eng-review — standalone technical review
+- 4) Not now — leave it; the locked plan.md waits.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

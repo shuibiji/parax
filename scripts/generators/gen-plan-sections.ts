@@ -40,12 +40,15 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous in a frozen doc: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate → freeze; fail ⇒ delete)
+### Write Rules (write → validate → lock; fail ⇒ delete)
 
 - The plan folder + id come from \`plan.ts init <slug> <branch>\` (Step 6.1)
 - Write \`plan.md\` directly INSIDE the plan folder, then validate it
-  (\`plan.ts validate plan.md <slug>\`). It is frozen once validation passes AND
-  the user explicitly approves — from then on nothing rewrites it
+  (\`plan.ts validate plan.md <slug>\`). Structural sections (1-12) are locked
+  once validation passes AND the user explicitly approves.
+- Downstream reviews (plan-review, eng-review, autoplan) append a single
+  \`## REVIEW REPORT\` section at the end of the file (delete-old-write-new).
+  This is the only post-/plan edit permitted.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete plan.md + the folder, zero traces. Any plan.md that survives is validated`;
 }

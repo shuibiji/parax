@@ -85,11 +85,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -130,8 +132,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -271,14 +273,9 @@ skill's own gate below (not here).
 
 4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
-5. **Code in play?** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code is in play → run plan-review AND eng-review.
-   - Otherwise → plan-review only. `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
-
-6. **Load the review skills from disk** (you will FOLLOW their methodology inline):
+5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (only if code is in play)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (always)
 
    **Section skip list — when following a loaded review skill, SKIP these (autoplan
    handles them itself):**
@@ -287,14 +284,15 @@ skill's own gate below (not here).
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - the "Write the … file" step (no separate verdict file — decisions go to the audit trail)
+   - the "Edit plan.md / Write REVIEW REPORT" step (autoplan writes the unified
+     REVIEW REPORT in Phase 4)
    - the "### Persist decision" / Review Log block (autoplan logs in Completion, via:"autoplan")
    - Completion / Exit / Review Report scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
-7. **Mint the summary filename.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name autoplan`
-   → e.g. `autoplan-20260101-120000.md`. Create it now in the plan folder; every
+6. **No separate summary file.** autoplan writes a unified `## REVIEW REPORT` into
+   plan.md in Phase 4 (delete-old-write-new). Do NOT create an autoplan-<dt>.md file.
    phase appends to THIS file (findings + audit trail). A re-run mints a NEW file,
    never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
    summary filename" (never hand-pick a timestamp).
@@ -350,9 +348,7 @@ auto-decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ---
 
-## Phase 2 — eng-review (inline + auto-decide; only if code in play)
-
-Skip entirely if code is not in play (log: "Phase 2 skipped — no code scope").
+## Phase 2 — eng-review (inline + auto-decide)
 
 Follow `eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
 Override: every AskUserQuestion → auto-decide with the six principles (eng-review
@@ -550,7 +546,7 @@ Before calling AskUserQuestion, verify every item:
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
-- eng-review: <summary or "skipped — no code scope">
+- eng-review: <summary>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -571,7 +567,53 @@ Options:
 
 ---
 
-### 3.1 Persist the review records (A or B only)
+### 3.1 Write the unified REVIEW REPORT (A or B only)
+
+On **A** or **B (after applying overrides)**:
+
+1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section.
+
+2. **Append the unified `## REVIEW REPORT`** at the end of plan.md. The REPORT
+   synthesizes findings from all phases that ran:
+
+```markdown
+## REVIEW REPORT
+
+| Review | Status | Findings |
+|--------|--------|----------|
+| Plan Review | <status> | <N findings> |
+| Eng Review | <status> | <N findings> |
+
+VERDICT: <PLAN + ENG verdict>
+
+### Premise Gate
+- confirmed N · revised N · rejected N
+
+### Decision Audit Trail
+| # | Phase | Decision | Classification | Principle | Rationale |
+|---|-------|----------|----------------|-----------|----------|
+
+### Dual Voice Consensus
+| Phase | Source | Confirmed | Disagree |
+|-------|--------|-----------|----------|
+| plan-review | <source> | N | N |
+| eng-review | <source> | N | N |
+
+### User Challenges
+<per challenge, if any>
+
+### NOT in scope
+- ...
+
+### What already exists
+- ...
+
+NO UNRESOLVED DECISIONS
+```
+
+3. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+
+### 3.2 Persist the review records (A or B only, after 3.1)
 
 On **A** or **B (after applying overrides)**, log one record per review that ran,
 reading status from that phase's findings, tagging `via:"autoplan"`:
@@ -581,11 +623,11 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","
 bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
 ```
 
-(eng-review line only if Phase 2 ran.) `status` is `clean` when no blocking findings
+(eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
-### 3.2 Persist the dual-voice audit log (A or B only, after 3.1)
+### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
 
 One audit entry per phase that ran dual voices. Forensic only — no consumer gates on it.
 The `type` marks it as an audit entry; `status` carries the phase's real verdict
@@ -622,19 +664,13 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
-`scopes` as the code path; otherwise use the non-code path. `stacks` is project
-context, not proof this diff changed code. Present the matching options via
-AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
+Present the matching options via AskUserQuestion, then STOP and let the user pick.
+Do NOT run the next skill yourself.
 
 By the summary Verdict:
-- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this
-  one; the frozen plan.md is never edited).
-- **PASS / PASS_WITH_CONCERNS, code path** → 1) /scenarios — write the behavior
-  spec (recommended) · 2) /implement — build it directly · 3) Re-review if still unsure
-  (/autoplan or /plan-review + /eng-review — adds a new timestamped review file).
-- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable,
-  scenarios skipped (recommended) · 2) Re-review · 3) Back to /plan (supersede).
+- **FAIL** (any type) → Back to /plan (supersede — a fresh plan replaces this one).
+- **PASS** → 1) /scenarios — write the behavior spec (recommended)
+  2) /implement — build it directly
+  3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

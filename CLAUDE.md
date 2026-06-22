@@ -8,14 +8,12 @@ strictest-father: a PRD-driven, traceable Claude Code skills plugin with a
 fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
 A clean rebuild of `../tailor`'s business logic following best practices.
 
-**Scope (honest):** SF is **primarily for code work** — the full pipeline
-(plan→autoplan→scenarios→implement→review) assumes a git repo, TDD,
-and test-based traceability. **Non-code work (papers/docs/copy) now flows through
-the whole pipeline too**, branched on the header `track` (code|non-code, derived
-from `sf-code-detect`): non-code skips the test cycle and scenarios, and traces
-each SC to a deliverable section instead of a test. That non-code path is
-**LLM-judged, not test-enforced** — it is deliberately weaker than the code path,
-so do not claim the same rigor for it.
+**Scope (honest):** SF runs the full pipeline (plan→autoplan→scenarios→implement→review)
+for every plan. Each review (plan-review, eng-review) always runs and adapts its
+methodology to the work. Reviews directly edit plan.md with user confirmation for
+each finding, and append a single `## REVIEW REPORT` section at the end of plan.md
+(delete-old-write-new). The pipeline assumes a git repo, TDD for code work, and
+test-based traceability. No `track` header — each skill detects its own scope.
 
 **Language rule:** code & output in English; comments in Chinese, detailed.
 

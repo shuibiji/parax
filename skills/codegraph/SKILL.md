@@ -84,11 +84,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -129,8 +131,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)

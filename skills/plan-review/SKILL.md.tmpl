@@ -41,21 +41,15 @@ the authority; autoplan reads it to build the summary table.
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   This gates the code-context step below (probe only when this diff changes code).
-   - scopes has `backend` / `frontend` → code is in play, probe the codebase.
-   - Otherwise → skip the codebase probe (no code to inspect). `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to probe (over-probing is harmless).
+3. **Read the plan doc** in full. This is the only artifact under review.
 
-4. **Read the plan doc** in full. This is the only artifact under review.
+4. **Probe the codebase.** You MUST call /codegraph before auditing the plan —
+   without it you cannot judge whether the proposed work already exists, is
+   half-built, or conflicts with existing code. These are key inputs to Direction
+   and Scope dimensions. Unavailable → degrade to Glob + Read + grep; mark findings
+   from degraded sources as 🟡. Degradation does NOT block.
 
-5. **Probe the codebase** (only when code is in play; non-code → skip). You MUST
-   call /codegraph before auditing the plan — without it you cannot judge whether the
-   proposed work already exists, is half-built, or conflicts with existing code. These
-   are key inputs to Direction and Scope dimensions. Unavailable → degrade to Glob +
-   Read + grep; mark findings from degraded sources as 🟡. Degradation does NOT block.
-
-6. **Load prior learnings.**
+5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 
@@ -268,33 +262,23 @@ AskUserQuestion now — recognize the pattern.
 
 ---
 
-## Step 4 — Write the plan-review file
+## Step 4 — Write findings to plan.md
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name plan-review`
-→ e.g. `plan-review-20260101-120000.md`.
-- name fails → STOP "couldn't mint a review filename." Never hand-pick a
-  timestamp — a guessed/duplicate stamp breaks "latest timestamp wins" for
-  every downstream reader.
-- Write fails (perm/disk) → report it and STOP. Do NOT run the status register
-  (Step 7.1): with no artifact on disk you must not claim plan-review ran.
+1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading anywhere
+   in the file.
 
-Write your verdict file under THAT name in the plan folder (Write — a fresh
-file; plan.md is never touched).
-Re-reviews ADD a new timestamped file, never overwrite — the gate reads the
-latest.
-The `VERDICT:` line MUST be top-anchored (column 0, exactly one in the file).
-`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded
-variant or trailing prose each FAIL the gate that consumes this file.
+2. **Delete the old REPORT** (if present). Use Edit to match from `## REVIEW REPORT`
+   through end of file, and replace with the empty string.
+
+3. **Append the new `## REVIEW REPORT`** at the end of plan.md via Edit. The REPORT
+   is the LAST `##` section in the file. Content:
 
 ```markdown
-# Plan Review — <plan-id>
+## REVIEW REPORT
 
-## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | PASS | 0 |
-| Plan Review | PASS_WITH_CONCERNS | N |
-| Plan Review | FAIL | N |
 
 VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
@@ -303,11 +287,6 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
 ### Scope Negotiation
 - proposed N · accepted N · deferred N
-
-### Completeness
-- invalid input: <covered | gap — what's missing>
-- failure paths: <covered | gap — what's missing>
-- boundary cases: <covered | gap — what's missing>
 
 ### Findings
 | 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
@@ -322,14 +301,12 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 NO UNRESOLVED DECISIONS
 ```
 
-The Review Report table has exactly ONE row (this review). The Verdict line is
-top-anchored. The Premise Gate counts are from Step 1. The Scope Negotiation
-tracks what was proposed, accepted, and deferred through the review. The Completeness
-section captures the unhappy-path walk from dimension ⑦ (invalid input / failure / boundary).
-The Findings
-table lists every finding above the confidence threshold, each with the
-dimension name, the exact plan doc quote, severity, confidence, and resolution.
-`NO UNRESOLVED DECISIONS` is the file's very last line — no trailing content.
+The table has ONE row (this review). The Verdict line is top-anchored. Premise
+Gate counts from Step 1. Findings table lists every finding above the confidence
+threshold with dimension name, exact plan.md quote, severity, confidence, and
+resolution. `NO UNRESOLVED DECISIONS` is the final non-whitespace line.
+
+4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 
 ---
 
@@ -341,10 +318,9 @@ dimension name, the exact plan doc quote, severity, confidence, and resolution.
 
 ## Completion
 
-- Findings presented to user via AskUserQuestion → verdict assigned → the
-  plan-review file written.
-- Dispatched by /autoplan: just return; autoplan reads the latest plan-review
-  file.
+- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
+  `## REVIEW REPORT` written (delete-old-write-new).
+- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 {{NEXT_STEPS}}
 

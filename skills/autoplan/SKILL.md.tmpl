@@ -121,14 +121,9 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
-5. **Code in play?** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code is in play → run plan-review AND eng-review.
-   - Otherwise → plan-review only. `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to BOTH (an extra eng-review is harmless).
-
-6. **Load the review skills from disk** (you will FOLLOW their methodology inline):
+5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (only if code is in play)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (always)
 
    **Section skip list — when following a loaded review skill, SKIP these (autoplan
    handles them itself):**
@@ -137,14 +132,15 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - the "Write the … file" step (no separate verdict file — decisions go to the audit trail)
+   - the "Edit plan.md / Write REVIEW REPORT" step (autoplan writes the unified
+     REVIEW REPORT in Phase 4)
    - the "### Persist decision" / Review Log block (autoplan logs in Completion, via:"autoplan")
    - Completion / Exit / Review Report scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
-7. **Mint the summary filename.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name autoplan`
-   → e.g. `autoplan-20260101-120000.md`. Create it now in the plan folder; every
+6. **No separate summary file.** autoplan writes a unified `## REVIEW REPORT` into
+   plan.md in Phase 4 (delete-old-write-new). Do NOT create an autoplan-<dt>.md file.
    phase appends to THIS file (findings + audit trail). A re-run mints a NEW file,
    never overwrites — consumers read the latest. name fails → STOP "couldn't mint a
    summary filename" (never hand-pick a timestamp).
@@ -200,9 +196,7 @@ auto-decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ---
 
-## Phase 2 — eng-review (inline + auto-decide; only if code in play)
-
-Skip entirely if code is not in play (log: "Phase 2 skipped — no code scope").
+## Phase 2 — eng-review (inline + auto-decide)
 
 Follow `eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
 Override: every AskUserQuestion → auto-decide with the six principles (eng-review
@@ -285,7 +279,7 @@ missing → go back and produce it. Max 2 attempts, then proceed noting what's i
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
-- eng-review: <summary or "skipped — no code scope">
+- eng-review: <summary>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -306,7 +300,53 @@ Options:
 
 ---
 
-### 3.1 Persist the review records (A or B only)
+### 3.1 Write the unified REVIEW REPORT (A or B only)
+
+On **A** or **B (after applying overrides)**:
+
+1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section.
+
+2. **Append the unified `## REVIEW REPORT`** at the end of plan.md. The REPORT
+   synthesizes findings from all phases that ran:
+
+```markdown
+## REVIEW REPORT
+
+| Review | Status | Findings |
+|--------|--------|----------|
+| Plan Review | <status> | <N findings> |
+| Eng Review | <status> | <N findings> |
+
+VERDICT: <PLAN + ENG verdict>
+
+### Premise Gate
+- confirmed N · revised N · rejected N
+
+### Decision Audit Trail
+| # | Phase | Decision | Classification | Principle | Rationale |
+|---|-------|----------|----------------|-----------|----------|
+
+### Dual Voice Consensus
+| Phase | Source | Confirmed | Disagree |
+|-------|--------|-----------|----------|
+| plan-review | <source> | N | N |
+| eng-review | <source> | N | N |
+
+### User Challenges
+<per challenge, if any>
+
+### NOT in scope
+- ...
+
+### What already exists
+- ...
+
+NO UNRESOLVED DECISIONS
+```
+
+3. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+
+### 3.2 Persist the review records (A or B only, after 3.1)
 
 On **A** or **B (after applying overrides)**, log one record per review that ran,
 reading status from that phase's findings, tagging `via:"autoplan"`:
@@ -316,11 +356,11 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","
 bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
 ```
 
-(eng-review line only if Phase 2 ran.) `status` is `clean` when no blocking findings
+(eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
-### 3.2 Persist the dual-voice audit log (A or B only, after 3.1)
+### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
 
 One audit entry per phase that ran dual voices. Forensic only — no consumer gates on it.
 The `type` marks it as an audit entry; `status` carries the phase's real verdict

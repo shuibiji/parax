@@ -28,14 +28,13 @@ than 7 days.
 \`\`\`
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest \`review\` entry is "clean" (within 7 days). This is the same ledger
-  record /plan reads to detect closure. (The \`review-*.md\` written alongside on APPROVE is the
-  human-readable report of the same verdict, not the state signal.)
-- **IN PROGRESS** — no clean \`review\` entry yet. Show what the plan still needs: plan-review
-  is the always-on plan gate, eng-review joins it when the code signal is true, and \`review\`
-  is the post-implementation pass that closes the requirement.
-- **OPEN ISSUES** — the latest \`review\` entry is "issues_found" (BLOCKED): the code was
-  reviewed but unresolved findings remain, so the requirement is not closed.
+- **DONE** — the latest \`review\` entry is "clean" (within 7 days). plan.md's
+  \`## REVIEW REPORT\` mirrors this state in human-readable form.
+- **IN PROGRESS** — no clean \`review\` entry yet. Show what the plan still needs:
+  plan-review and eng-review are the required plan-stage reviews; \`review\` is the
+  post-implementation pass that closes the requirement.
+- **OPEN ISSUES** — the latest \`review\` entry is "issues_found" (BLOCKED): the code
+  was reviewed but unresolved findings remain.
 
 **Staleness:** for an entry whose stored \`commit\` differs from current HEAD, run
 \`git rev-list --count <stored-commit>..HEAD\` and note "may be stale — N commits since

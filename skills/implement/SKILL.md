@@ -84,11 +84,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -129,8 +131,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -188,15 +190,10 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code path (TDD).
-   - Otherwise → non-code path (produce the deliverable, no test cycle). `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to code path.
-
-3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — exit ≠ 0 → BLOCKED, point back to /plan.
 
-4. **Load prior learnings.**
+3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> implement`
 
 ---
@@ -208,27 +205,21 @@ skill's own gate below (not here).
 
 2. **Review findings** (script — no guessing).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`. For the latest record of each
-   review type, read its prose findings from where it was produced:
-   - **`via:"autoplan"`** → the latest `autoplan-*` summary (autoplan ran the review inline
-     and folded its findings + audit trail there — there is NO separate `<type>-*` file, so
-     its absence is NOT corruption).
-   - **no `via`** (a standalone review) → that type's own latest file (`eng-review-*` /
-     `plan-review-*`). Record present but its file missing/unreadable → **STOP** "review ran
-     standalone but its file is corrupt — fix the artifact before implementing."
-   - From the eng-review findings (wherever they live): **What already exists** (reuse, don't
+   review type, read its prose findings from the plan.md `## REVIEW REPORT` section:
+   - **`via:"autoplan"`** → autoplan wrote the unified REVIEW REPORT.
+   - **`via:"standalone"`** → the review skill wrote the REVIEW REPORT directly.
+   - From the eng-review findings: **What already exists** (reuse, don't
      rebuild) · **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases)
      · **Security**. From plan-review: scope + premises.
-   - A review type with NO record in `journal.ts status` → never ran (optional) → skip silently, no block.
-   - **`reviewed=false`** (no review of any type ran on this plan) → do NOT silently build.
-     Warn: "This plan has not been reviewed (no /autoplan or /plan-review on record). Building
-     straight from an unreviewed plan skips the premise + architecture checks. Proceed anyway?"
-     User proceeds → build from plan.md alone. (Soft gate — a deliberate choice, not a hard block.)
+   - A review type with NO record in `journal.ts status` → never ran → BLOCK.
+     "Plan has not been reviewed. Run /plan-review and /eng-review first."
+   - **`reviewed=false`** (no review ran on this plan) → do NOT silently build. Warn + block.
 
 3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 
-4. **Codebase structure** (code path only; non-code → skip). Before writing code, you MUST
-   probe the existing structure — especially on change/refactor work where caller/callee
-   relationships determine safe change boundaries.
+4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
+   especially on change/refactor work where caller/callee relationships determine safe
+   change boundaries.
 
    ## Codegraph Probe Rules
 
@@ -346,11 +337,8 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
-`scopes` as the code path; otherwise use the non-code path. `stacks` is project
-context, not proof this diff changed code. Present the matching options via
-AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
+Present the matching options via AskUserQuestion, then STOP and let the user pick.
+Do NOT run the next skill yourself.
 
 The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 1) /review — code-review this implementation (recommended)

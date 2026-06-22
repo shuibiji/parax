@@ -84,11 +84,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -129,8 +131,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -189,17 +191,11 @@ current one is simply the latest by datetime (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code path.
-   - Otherwise → non-code path (review the deliverable, Step 2-doc). `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to code path.
-
-3. **Gate: is there an implementation to review?**
-   `git log --grep "[<plan-id>]" --fixed-strings` (code path) — are there tagged commits?
+2. **Gate: is there an implementation to review?**
+   `git log --grep "[<plan-id>]" --fixed-strings` — are there tagged commits?
    - None → STOP. "Nothing implemented yet — run /implement first."
-   - Non-code → the deliverable must exist in the plan folder; absent → STOP, run /implement.
 
-4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
+3. **Probe /codegraph.** Call `/codegraph` (it owns the probe).
    Available → use callers/impact/explore for the audit. Unavailable → degrade to
    Glob + Read + grep, mark degraded findings 🟡. Degradation does NOT block.
 
@@ -213,10 +209,9 @@ skill's own gate below (not here).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
-  eng-review record exists, read its reuse / failure-mode / security points and confirm they
-  were honoured. Its prose lives where it was produced: `via:"autoplan"` → the latest
-  `autoplan-*` summary; no `via` → the latest `eng-review-*` file. (eng-review is optional —
-  absent is fine, just nothing extra to confirm.)
+  eng-review record exists, read its reuse / failure-mode / security points from the
+  plan.md `## REVIEW REPORT` section and confirm they were honoured. (If no review records
+  exist, warn — the implementation was built without prior review.)
 
 ---
 
@@ -360,7 +355,7 @@ re-surface rather than suppress.
 
 ---
 
-## Step 2 — Audit (code path)
+## Step 2 — Audit
 
 **Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
 move to the verdict (Step 3) with any box unticked — an unticked box means the audit is
@@ -603,64 +598,6 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 
 ---
 
-## Step 2-doc — Audit (non-code path)
-
-**Copy this checklist into your response and tick each box.** You MUST NOT move to the
-verdict with any box unticked.
-
-```
-Doc audit — <plan-id>
-- [ ] Completeness   - [ ] Consistency   - [ ] Clarity   - [ ] Acceptance
-```
-
-Review the deliverable against plan.md (no code, no scenarios). Check, citing `section`:
-- **Completeness** — no TODO / TBD / placeholder / unfinished section.
-- **Consistency** — no internal contradiction.
-- **Clarity** — nothing ambiguous enough that a downstream reader builds the wrong thing.
-- **Acceptance** — each plan goal is met and traceable in the deliverable.
-
-After the self-audit, run the independent cross-model pass (non-code has no test net):
-
-## Outside Voice — Deliverable Review (non-code)
-
-A non-code deliverable has no test suite to catch defects, so run an independent cross-model
-pass that checks the deliverable against what plan.md asked for. Standard step, not opt-in.
-
-**Preflight:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available;
-exit != 0 = fall back to a Claude subagent. Never block.
-
-**Construct the prompt.** Read plan.md (its goals and constraints) and the deliverable. Build:
-
-"You are reviewing a written deliverable against the plan it was supposed to satisfy. Find:
-goals in the plan that the deliverable does not actually meet, internal contradictions, claims
-the deliverable makes that nothing supports, stale or placeholder content (TODO / TBD /
-unfinished sections), and anything ambiguous enough that a downstream reader would build the
-wrong thing. Be terse. Just the gaps.
-
-THE PLAN AND THE DELIVERABLE:
-<plan.md goals + the deliverable's content>"
-
-**If Codex available**, pipe the prompt:
-`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-Set the Bash `timeout` to 300000 (5 min). Present output verbatim under
-`CODEX SAYS (deliverable review):`. Errors are non-blocking — note and fall back.
-
-**If Codex unavailable (or it errored)**, dispatch a fresh-context Claude subagent (Agent
-tool, 5-min cap) with the same prompt. Present under `DELIVERABLE REVIEW (Claude subagent):`.
-Subagent fails → "Deliverable review unavailable. Continuing."
-
-**Apply decision — informational, never auto-edit.** Zero findings → "Deliverable matches the
-plan — no gaps." Otherwise present the findings, then AskUserQuestion ONCE:
-- A) Apply the fixes now
-- B) Skip — leave the deliverable as-is
-- C) Decide per-finding
-
-On A or per-finding approval, make the approved edits yourself (nothing is rewritten
-silently). On B, the gaps stay listed in the output so they are visible. Any unresolved gap
-carries into this review's verdict like any other finding.
-
----
-
 ## Confidence Calibration
 
 Every finding MUST include a confidence score (1-10):
@@ -704,7 +641,7 @@ doing the work behind it.
 
 **BLOCKING: You MUST pass this gate before writing the verdict file.**
 
-- [ ] ALL checklist boxes in Step 2 (or Step 2-doc) ticked → proceed
+- [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
 - [ ] 0 findings across all checklists → verdict = **APPROVE**
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
@@ -910,14 +847,13 @@ than 7 days.
 ```
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship):
-- **DONE** — the latest `review` entry is "clean" (within 7 days). This is the same ledger
-  record /plan reads to detect closure. (The `review-*.md` written alongside on APPROVE is the
-  human-readable report of the same verdict, not the state signal.)
-- **IN PROGRESS** — no clean `review` entry yet. Show what the plan still needs: plan-review
-  is the always-on plan gate, eng-review joins it when the code signal is true, and `review`
-  is the post-implementation pass that closes the requirement.
-- **OPEN ISSUES** — the latest `review` entry is "issues_found" (BLOCKED): the code was
-  reviewed but unresolved findings remain, so the requirement is not closed.
+- **DONE** — the latest `review` entry is "clean" (within 7 days). plan.md's
+  `## REVIEW REPORT` mirrors this state in human-readable form.
+- **IN PROGRESS** — no clean `review` entry yet. Show what the plan still needs:
+  plan-review and eng-review are the required plan-stage reviews; `review` is the
+  post-implementation pass that closes the requirement.
+- **OPEN ISSUES** — the latest `review` entry is "issues_found" (BLOCKED): the code
+  was reviewed but unresolved findings remain.
 
 **Staleness:** for an entry whose stored `commit` differs from current HEAD, run
 `git rev-list --count <stored-commit>..HEAD` and note "may be stale — N commits since

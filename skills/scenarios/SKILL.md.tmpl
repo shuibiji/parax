@@ -38,15 +38,7 @@ as the acceptance standard for this requirement.
 
 1. {{LOCATE_PLAN}}
 
-2. **Software-only check.** Scenarios are written for software changes only.
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - no `backend` or `frontend` in scopes → STOP. "No code changes detected —
-     scenarios are skipped; acceptance is traced to deliverable sections."
-   - Otherwise → proceed. `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to proceed (the requirement reached scenarios,
-     so code is almost certainly in play).
-
-3. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
    exit ≠ 0 → BLOCKED, point back to /plan.
 

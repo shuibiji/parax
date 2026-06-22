@@ -1,7 +1,7 @@
 /**
  * @fileoverview preamble 段:中断恢复(TIER2 管线成员+)。
  * 定位靠最新需求夹,阶段靠夹里产物 + git 提交;闭环判定读判决台账(journal.ts status 的 review 记录),
- * 不靠 review-*.md 在不在(那是给人看的报告)。
+ * 不靠 review-*.md 在不在(那是给人看的报告;计划评审不产此文件——结果在 journal + plan.md \`## REVIEW REPORT\`)。
  */
 export function genPreambleContextRecovery(_tier: number): string {
   return `## Context Recovery
@@ -13,8 +13,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - \`plan.md\` → planned (frozen why-snapshot).
-   - an \`autoplan-<dt>.md\` / \`plan-review-<dt>.md\` with \`VERDICT: PASS\` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - \`plan.md\` → planned (locked why-snapshot).
+   - plan.md has \`## REVIEW REPORT\` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - \`scenarios.md\` → behaviour spec written; /implement ready.
    - \`[<plan-id>]\` commits on the branch (\`git log --grep\`) → implementation under way.
    - a clean \`review\` entry in the ledger (\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>\`)

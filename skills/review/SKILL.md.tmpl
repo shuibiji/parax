@@ -39,17 +39,11 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 1. {{LOCATE_PLAN}}
 
-2. **Check the scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   - `backend` or `frontend` in scopes → code path.
-   - Otherwise → non-code path (review the deliverable, Step 2-doc). `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to code path.
-
-3. **Gate: is there an implementation to review?**
-   `git log --grep "[<plan-id>]" --fixed-strings` (code path) — are there tagged commits?
+2. **Gate: is there an implementation to review?**
+   `git log --grep "[<plan-id>]" --fixed-strings` — are there tagged commits?
    - None → STOP. "Nothing implemented yet — run /implement first."
-   - Non-code → the deliverable must exist in the plan folder; absent → STOP, run /implement.
 
-4. **Probe /codegraph** (code path only). Call `/codegraph` (it owns the probe).
+3. **Probe /codegraph.** Call `/codegraph` (it owns the probe).
    Available → use callers/impact/explore for the audit. Unavailable → degrade to
    Glob + Read + grep, mark degraded findings 🟡. Degradation does NOT block.
 
@@ -63,10 +57,9 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
-  eng-review record exists, read its reuse / failure-mode / security points and confirm they
-  were honoured. Its prose lives where it was produced: `via:"autoplan"` → the latest
-  `autoplan-*` summary; no `via` → the latest `eng-review-*` file. (eng-review is optional —
-  absent is fine, just nothing extra to confirm.)
+  eng-review record exists, read its reuse / failure-mode / security points from the
+  plan.md `## REVIEW REPORT` section and confirm they were honoured. (If no review records
+  exist, warn — the implementation was built without prior review.)
 
 ---
 
@@ -82,7 +75,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ---
 
-## Step 2 — Audit (code path)
+## Step 2 — Audit
 
 **Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
 move to the verdict (Step 3) with any box unticked — an unticked box means the audit is
@@ -192,28 +185,6 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 
 ---
 
-## Step 2-doc — Audit (non-code path)
-
-**Copy this checklist into your response and tick each box.** You MUST NOT move to the
-verdict with any box unticked.
-
-```
-Doc audit — <plan-id>
-- [ ] Completeness   - [ ] Consistency   - [ ] Clarity   - [ ] Acceptance
-```
-
-Review the deliverable against plan.md (no code, no scenarios). Check, citing `section`:
-- **Completeness** — no TODO / TBD / placeholder / unfinished section.
-- **Consistency** — no internal contradiction.
-- **Clarity** — nothing ambiguous enough that a downstream reader builds the wrong thing.
-- **Acceptance** — each plan goal is met and traceable in the deliverable.
-
-After the self-audit, run the independent cross-model pass (non-code has no test net):
-
-{{CODEX_DOC_REVIEW}}
-
----
-
 {{CONFIDENCE_CALIBRATION}}
 
 {{ANTI_SHORTCUT}}
@@ -222,7 +193,7 @@ After the self-audit, run the independent cross-model pass (non-code has no test
 
 **BLOCKING: You MUST pass this gate before writing the verdict file.**
 
-- [ ] ALL checklist boxes in Step 2 (or Step 2-doc) ticked → proceed
+- [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
 - [ ] 0 findings across all checklists → verdict = **APPROVE**
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**

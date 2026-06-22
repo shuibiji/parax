@@ -4,13 +4,15 @@
  * 用法: bun journal.ts <cmd> ...
  *   status <plan-dir>  → 读 <branch>-journal.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
  *   log <plan-dir> <json> → 追加一条记录。json 必含 {type,status},自动注入 plan_id + ts。
+ *      建议带 commit(via git rev-parse --short HEAD)和 via("standalone"|"autoplan"),用于陈旧检测和来源区分。
  *      非法 → exit 1
- *   name <type>        → 打印新判决文件名 <type>-<当前时间戳>.md(给评审 skill 落盘前取名用)
+ *   name <type>        → 打印新文件名 <type>-<当前时间戳>.md。仅允许 "review"(实现后评审仍独立落盘);
+ *      plan-review / eng-review / autoplan 已改为直接 Edit plan.md 的 ## REVIEW REPORT 段,不调 name。
  * 机器侧只认 status(clean|issues_found);md 里的人话 VERDICT 行与这里无映射关系,不解析。
- * log 的 type ∈ {plan,plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 只产人读 summary md,
- * 批准后写子评审记录 via="autoplan"。name 额外允许 autoplan,用于生成 autoplan-<dt>.md。
- * journal.jsonl 放在项目级/<branch>-journal.jsonl;每条记录带 plan_id 区分属于哪次 plan。
- * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)。
+ * log 的 type ∈ {plan,plan-review,eng-review,review,autoplan-voices,outside-voice};autoplan 批准后
+ * 统一写子评审记录 via="autoplan"。journal.jsonl 放在项目级/<branch>-journal.jsonl;
+ * 每条记录带 plan_id 区分属于哪次 plan。
+ * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)、phase-gate(下游闸门)。
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
@@ -112,7 +114,7 @@ interface DecisionState {
 }
 
 const VALID_LOG_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
-const VALID_NAME_TYPES = new Set(["plan-review", "eng-review", "autoplan", "review"]);
+const VALID_NAME_TYPES = new Set(["review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
 // 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。
 const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);

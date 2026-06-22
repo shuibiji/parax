@@ -30,9 +30,9 @@ become buildable.
 
 ### What to do with the findings
 
-plan.md is FROZEN — never edit it to "fix" a finding. Each unresolved clarity/feasibility gap
-becomes a finding carried into Step 2's verdict; a genuine design hole routes back to /plan via
-supersede (a new plan.md that replaces this one). There is no fix-and-re-dispatch loop here.
+plan.md's structural sections (1-12) are locked — never edit them to "fix" a finding. Each
+unresolved clarity/feasibility gap becomes a finding carried into Step 2's verdict; a genuine
+design hole routes back to /plan via supersede. There is no fix-and-re-dispatch loop here.
 
 If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
 readiness check unavailable — proceeding to the technical review", and continue. It is a quality

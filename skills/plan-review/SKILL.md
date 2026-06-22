@@ -83,11 +83,13 @@ skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → scenarios → implement → review`
 
-- **plan** — the only writer of the plan folder + frozen plan.md.
-- **autoplan** — dispatches sub-reviews and writes the summary verdict to autoplan.md.
+- **plan** — the only writer of the plan folder + locked plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
+- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
-- **review** — per-plan verdict file (review.md); APPROVE unlocks done.
+- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -128,8 +130,8 @@ the plan folder + git, never a separate registry:
    → the current plan (latest by datetime). Empty = nothing in flight.
 
 2. **What phase** — look at that plan's folder + git:
-   - `plan.md` → planned (frozen why-snapshot).
-   - an `autoplan-<dt>.md` / `plan-review-<dt>.md` with `VERDICT: PASS` (or PASS_WITH_CONCERNS) → reviewed; /scenarios or /implement ready.
+   - `plan.md` → planned (locked why-snapshot).
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
    - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
@@ -162,21 +164,15 @@ skill's own gate below (not here).
    - exit 0 → proceed.
    - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
 
-3. **Check the diff scope.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → `{stacks, scopes, ...}`.
-   This gates the code-context step below (probe only when this diff changes code).
-   - scopes has `backend` / `frontend` → code is in play, probe the codebase.
-   - Otherwise → skip the codebase probe (no code to inspect). `stacks` is project context, not proof this diff changed code.
-   - diff-scope errors / empty → default to probe (over-probing is harmless).
+3. **Read the plan doc** in full. This is the only artifact under review.
 
-4. **Read the plan doc** in full. This is the only artifact under review.
+4. **Probe the codebase.** You MUST call /codegraph before auditing the plan —
+   without it you cannot judge whether the proposed work already exists, is
+   half-built, or conflicts with existing code. These are key inputs to Direction
+   and Scope dimensions. Unavailable → degrade to Glob + Read + grep; mark findings
+   from degraded sources as 🟡. Degradation does NOT block.
 
-5. **Probe the codebase** (only when code is in play; non-code → skip). You MUST
-   call /codegraph before auditing the plan — without it you cannot judge whether the
-   proposed work already exists, is half-built, or conflicts with existing code. These
-   are key inputs to Direction and Scope dimensions. Unavailable → degrade to Glob +
-   Read + grep; mark findings from degraded sources as 🟡. Degradation does NOT block.
-
-6. **Load prior learnings.**
+5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 
@@ -525,33 +521,23 @@ AskUserQuestion now — recognize the pattern.
 
 ---
 
-## Step 4 — Write the plan-review file
+## Step 4 — Write findings to plan.md
 
-Get the filename: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name plan-review`
-→ e.g. `plan-review-20260101-120000.md`.
-- name fails → STOP "couldn't mint a review filename." Never hand-pick a
-  timestamp — a guessed/duplicate stamp breaks "latest timestamp wins" for
-  every downstream reader.
-- Write fails (perm/disk) → report it and STOP. Do NOT run the status register
-  (Step 7.1): with no artifact on disk you must not claim plan-review ran.
+1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading anywhere
+   in the file.
 
-Write your verdict file under THAT name in the plan folder (Write — a fresh
-file; plan.md is never touched).
-Re-reviews ADD a new timestamped file, never overwrite — the gate reads the
-latest.
-The `VERDICT:` line MUST be top-anchored (column 0, exactly one in the file).
-`NO UNRESOLVED DECISIONS` MUST be the final non-whitespace line — a bolded
-variant or trailing prose each FAIL the gate that consumes this file.
+2. **Delete the old REPORT** (if present). Use Edit to match from `## REVIEW REPORT`
+   through end of file, and replace with the empty string.
+
+3. **Append the new `## REVIEW REPORT`** at the end of plan.md via Edit. The REPORT
+   is the LAST `##` section in the file. Content:
 
 ```markdown
-# Plan Review — <plan-id>
+## REVIEW REPORT
 
-## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | PASS | 0 |
-| Plan Review | PASS_WITH_CONCERNS | N |
-| Plan Review | FAIL | N |
 
 VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
@@ -560,11 +546,6 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
 ### Scope Negotiation
 - proposed N · accepted N · deferred N
-
-### Completeness
-- invalid input: <covered | gap — what's missing>
-- failure paths: <covered | gap — what's missing>
-- boundary cases: <covered | gap — what's missing>
 
 ### Findings
 | 维度 | plan.md 原句 | 严重度 | 置信度 | 处置 |
@@ -579,14 +560,12 @@ VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 NO UNRESOLVED DECISIONS
 ```
 
-The Review Report table has exactly ONE row (this review). The Verdict line is
-top-anchored. The Premise Gate counts are from Step 1. The Scope Negotiation
-tracks what was proposed, accepted, and deferred through the review. The Completeness
-section captures the unhappy-path walk from dimension ⑦ (invalid input / failure / boundary).
-The Findings
-table lists every finding above the confidence threshold, each with the
-dimension name, the exact plan doc quote, severity, confidence, and resolution.
-`NO UNRESOLVED DECISIONS` is the file's very last line — no trailing content.
+The table has ONE row (this review). The Verdict line is top-anchored. Premise
+Gate counts from Step 1. Findings table lists every finding above the confidence
+threshold with dimension name, exact plan.md quote, severity, confidence, and
+resolution. `NO UNRESOLVED DECISIONS` is the final non-whitespace line.
+
+4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 
 ---
 
@@ -628,8 +607,8 @@ this section is skipped there.)
 
 ### Persist decision
 
-After writing the verdict file, log the machine record (the machine counterpart of the
-.md, which is for humans):
+After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
+counterpart; downstream gates read this, not the human-readable REPORT):
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '<json>'`
 
@@ -637,47 +616,43 @@ The JSON record:
 - `type` = plan-review | eng-review | review
   - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
 - `status` = clean (no blocking findings) | issues_found (blocking findings remain)
-- Optional, mirroring the md report so the jsonl is a real machine counterpart of it:
+- **Always include these fields** (used by phase-gate and staleness detection):
+  - `commit` — current HEAD short sha (`git rev-parse --short HEAD`). Phase-gate compares
+    this against plan.md's current HEAD to detect stale reviews.
+  - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
+    Downstream gates use this to show the review source.
+- Optional, mirroring the REVIEW REPORT so the jsonl is a full machine counterpart:
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
-  - `commit` (current HEAD short sha — `git rev-parse --short HEAD`, for staleness detection)
-  - `via` (who ran it — e.g. "autoplan" when dispatched; omit when run standalone)
   - `findings` (array of per-finding action records for cross-review dedup):
-    - `fingerprint` = stable `path:line:category`
+    - `fingerprint` = stable `path:line:category` (code findings) or `plan.md:<section>:<dimension>` (plan-level findings)
     - `action` = skipped | fixed | auto-fixed
-    - `file` = repo-relative file path
+    - `file` = repo-relative file path or plan.md section name
   - `risk_accepted` (object; present only when the user knowingly accepted a specific technical
     finding instead of fixing it): `{by, reason, mitigations}`. The `status` stays
     `issues_found` (the finding is real and unresolved); this block records that it proceeds
-    under protest, so downstream sees an accepted risk, not a clean pass. Never attach it to an
-    oversized-slice verdict — that is a scope error, not a waivable risk.
+    under protest, so downstream sees an accepted risk, not a clean pass.
   - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
     - `critical` (number), `informational` (number), `quality_score` (number)
     - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical_gaps":0,"commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"autoplan","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"clean","issues_found":0,"critical":0,"informational":0,"quality_score":9,"checklists":{"testing":{"dispatched":true,"findings":0}},"commit":"a1b2c3d"}'`
-
-Only `skipped` findings are used to suppress future repeats. `fixed` and `auto-fixed` are
-logged for auditability but MUST be re-checkable in later reviews.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
-md's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
+REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → STOP and tell the user the
-verdict is NOT recorded. Downstream skills read this ledger record (not the .md) to decide whether
-the review ran — an unlogged verdict means scenarios/implement would proceed as if this review
-never happened. The .md alone does not close it; surface the failure loudly so the record can be
-re-logged before anyone moves on.
+verdict is NOT recorded. Downstream skills read this ledger record (not the REVIEW REPORT) to decide
+whether the review ran — an unlogged verdict means scenarios/implement would proceed as if this
+review never happened. The REPORT alone does not close it; surface the failure loudly.
 
 ## Completion
 
-- Findings presented to user via AskUserQuestion → verdict assigned → the
-  plan-review file written.
-- Dispatched by /autoplan: just return; autoplan reads the latest plan-review
-  file.
+- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
+  `## REVIEW REPORT` written (delete-old-write-new).
+- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
@@ -685,22 +660,18 @@ Before presenting, read the output preference:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
-Read the change scope once: `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts`
-→ `{stacks, scopes, diffLines, testFw}`. Treat `backend` or `frontend` in
-`scopes` as the code path; otherwise use the non-code path. `stacks` is project
-context, not proof this diff changed code. Present the matching options via
-AskUserQuestion, then STOP and let the user pick. Do NOT run the next skill yourself.
+Present the matching options via AskUserQuestion, then STOP and let the user pick.
+Do NOT run the next skill yourself.
 
 This applies only when the user ran plan-review STANDALONE. When /autoplan dispatched
-you, it owns the hand-off — just write your verdict file and return.
+you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
-- **FAIL** (any type) → 1) Back to /plan (supersede — a new plan that
-  replaces this one; the frozen plan.md is never edited) · 2) Re-review.
-- **PASS / PASS_WITH_CONCERNS, code path** → 1) /autoplan — complete + summarize
-  reviews (recommended) · 2) /eng-review — add the technical review if not run ·
-  3) /scenarios — write the spec · 4) Re-review if still unsure.
-- **PASS / PASS_WITH_CONCERNS, non-code path** → 1) /implement — produce the deliverable
-  (no scenarios) · 2) Re-review · 3) Back to /plan (supersede).
+- **FAIL** → 1) Back to /plan (supersede — a new plan replaces this one)
+  2) Re-review (run /plan-review again after fixes).
+- **PASS** → 1) /eng-review — add the technical review (recommended)
+  2) /autoplan — complete + summarize reviews
+  3) /scenarios — write the behaviour spec
+  4) Re-review if still unsure.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
