@@ -127,8 +127,8 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current plan (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+   → the current plan on the branch you are on. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -180,13 +180,21 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+1. **Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  `branch=$(git branch --show-current)`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).

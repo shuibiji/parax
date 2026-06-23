@@ -129,8 +129,8 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current plan (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+   → the current plan on the branch you are on. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -191,13 +191,21 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+1. **Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  `branch=$(git branch --show-current)`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
@@ -205,7 +213,8 @@ skill's own gate below (not here).
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    - exit 0 → proceed.
-   - exit ≠ 0 → BLOCKED. Stop.
+   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
+   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
 
 3. **Probe /codegraph.**
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -251,10 +260,6 @@ become buildable.
 plan.md is the living design doc — edit it directly to fix clarity or feasibility gaps.
 A genuine design hole is also fixed in plan.md directly, not routed elsewhere. Fix the
 problem, update the REVIEW REPORT, and continue.
-
-If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
-readiness check unavailable — proceeding to the technical review", and continue. It is a quality
-bonus, not a gate.
 
 If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
 readiness check unavailable — proceeding to the technical review", and continue. It is a quality
@@ -481,7 +486,7 @@ Optional: line, fix, fingerprint, evidence, test_stub.
   [If MULTI-CHECKLIST CONFIRMED: show confirmation note]
 ```
 
-For findings from the 8-dimension audit (Step 2):
+For findings from the 6-dimension audit (Step 2):
 ```
 [SEVERITY] (confidence: N/10) <dimension> — <description>
 Plan: "<exact sentence>" | Code: `file:line`

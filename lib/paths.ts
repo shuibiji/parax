@@ -33,3 +33,31 @@ export function planDir(slug: string, planId: string): string {
   }
   return `${projectDir(slug)}/${planId}`;
 }
+
+/**
+ * git 分支名 → 计划号 BRANCH 段可用的小写 kebab。发号与按分支定位两侧同用此函数,
+ * 保证 `feature/Auth` 写入是 `feature-auth`、定位也按 `feature-auth` 比对,两侧一致可比。
+ * @param raw `git branch --show-current` 的原始输出
+ * @returns 小写 kebab(只含 [a-z0-9-],不以 - 起止);空/全非安全 → "unknown"
+ */
+export function sanitizeBranch(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned.length ? cleaned : "unknown";
+}
+
+/**
+ * 从计划号 USER-BRANCH-YYYYMMDD-HHMMSS 取 BRANCH 段。
+ * @returns BRANCH 段;计划号非法 → null。
+ */
+export function planBranch(planId: string): string | null {
+  if (!isPlanId(planId)) {
+    return null;
+  }
+  // 末尾 -YYYYMMDD-HHMMSS 共 16 字符;USER 段不含连字符,故首个 - 即 USER 与 BRANCH 的分隔。
+  const withoutDate = planId.slice(0, -16);
+  const firstDash = withoutDate.indexOf("-");
+  return firstDash === -1 ? null : withoutDate.slice(firstDash + 1);
+}

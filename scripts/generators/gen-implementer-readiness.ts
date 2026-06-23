@@ -38,10 +38,6 @@ If the subagent fails, times out, or is unavailable — skip this check, tell th
 readiness check unavailable — proceeding to the technical review", and continue. It is a quality
 bonus, not a gate.
 
-If the subagent fails, times out, or is unavailable — skip this check, tell the user "Implementer
-readiness check unavailable — proceeding to the technical review", and continue. It is a quality
-bonus, not a gate.
-
 ### When dispatched by /autoplan
 
 Skip this standalone step — autoplan runs plan-review immediately before, and the

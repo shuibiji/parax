@@ -1,16 +1,25 @@
 /**
  * @fileoverview 定位计划的共享步骤:下游 skill 单独跑时,确定处理哪个计划。
- * 已放弃计划堆积——永远只认"最新那个"(夹名末段 datetime 最大),不按状态过滤、不读登记簿。
+ * 计划按"创建时所在的 git 分支"归档(计划号 = USER-BRANCH-DATETIME);定位认当前分支,
+ * 不按全局时间、不读登记簿。同一分支上多个时不自动选,摊给用户挑。
  * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己判(如 implement 读 git log 认进度),不在这里。
  */
 export function genLocatePlan(): string {
-  return `**Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+  return `**Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>\`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  \`branch=$(git branch --show-current)\`
+  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"\` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).`;

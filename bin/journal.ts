@@ -112,6 +112,7 @@ type ReviewState = "none" | "issues" | "clean";
 interface DecisionState {
   reviewed: boolean;
   reviewState: ReviewState;
+  hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -191,7 +192,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   const all = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, reviewState: "none", decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -220,7 +221,9 @@ function scanDecisions(planDirPath: string): DecisionState | null {
     ? "none"
     : reviews.every((d) => d.status === "clean") ? "clean" : "issues";
   const reviewed = reviewState === "clean";
-  return { reviewed, reviewState, decisions, primarySource };
+  // eng-review 是否存在且最新状态为 clean(不靠"所有评审都 clean"间接推,直接查)。
+  const hasCleanEngReview = (byType.get("eng-review")?.status) === "clean";
+  return { reviewed, reviewState, hasCleanEngReview, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */

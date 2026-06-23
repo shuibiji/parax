@@ -71,9 +71,10 @@ walks away, delete plan.md + the folder — zero traces.
 
 ### Check for an in-flight requirement
 
-One requirement at a time: the "current" one is simply the latest folder. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>` → the latest plan id
-(empty = none yet).
+One requirement at a time per branch. The "current" one is the latest plan on the branch
+you are on. No backlog.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+→ the latest plan id on this branch (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. "Reviewed and closed" is a
@@ -92,6 +93,132 @@ One requirement at a time: the "current" one is simply the latest folder. No bac
     - **Start new** → Step 1.
 
 Only check ONCE. Do not force.
+
+### Related Plan Discovery
+
+After the user states what they want to build (the ask is in conversation),
+search existing plans for content overlap BEFORE investing in deep investigation.
+
+**Extract keywords** — 3-5 significant, concrete keywords from the user's ask.
+Good: "authentication", "JWT", "login", "OAuth", "session".
+Bad: "improve", "feature", "system".
+If fewer than 3 keywords can be extracted, search with what you have (minimum 1).
+Build the `-e` list only from non-empty keywords — never pass `-e ""`
+(empty pattern matches everything).
+
+**Search (script, not by eye). Use FIXED-STRING, case-insensitive matching:**
+keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
+`-F` avoids false matches or syntax errors; `-i` catches case variants.
+```bash
+# <slug> is the sanitized project slug from the preamble (bun bin/slug.ts output).
+# It is already clean; use it directly — do NOT re-sanitize.
+plan_dir=~/.strictest-father/projects/<slug>
+if [ ! -d "$plan_dir" ]; then
+  echo ""  # first plan ever — nothing to search
+  exit 0
+fi
+# rg preferred; degrade to grep. -F = fixed-string, -i = case-insensitive
+if command -v rg >/dev/null 2>&1; then
+  rg -l -F -i -e "$kw1" -e "$kw2" -e "$kw3" "$plan_dir" --glob "*/plan.md" 2>/dev/null
+else
+  grep -Rl -F -i -e "$kw1" -e "$kw2" -e "$kw3" "$plan_dir" --include="plan.md" 2>/dev/null
+fi
+```
+
+- **rg exit 1 / grep exit 1** → no matches found (normal, not an error).
+  Proceed to Step 1 silently.
+- **rg/grep exit ≥2, or command not found** → warn "Could not search prior
+  plans — proceeding without dedup check." Do NOT block. Proceed to Step 1.
+- **≥1 file paths returned (exit 0)** → **filter first**: keep only paths whose
+  parent-directory name passes the plan-id format
+  (`USER-BRANCH-YYYYMMDD-HHMMSS`). This gate ensures a stray `plan.md`
+  elsewhere is never mistaken for a plan. Discard non-matching paths silently.
+- Then read each remaining plan.md's `## Problem Statement` and
+  `## Narrowest Wedge` (first 20 lines of each). **Skip `> Continues:` metadata
+  lines** — these lineage breadcrumbs would otherwise produce false-positive
+  keyword hits on future runs. **LLM judges relevance**: is this genuinely
+  about the same problem space? Skip unreadable plan.md files.
+
+**Determine status and stage for each genuinely related plan.**
+
+Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
+in the file (the report is human-facing; journal is authoritative). Use
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>` → read
+`reviewState` directly (the script already selects latest-per-type internally).
+Supplement with filesystem + git for signals the journal doesn't carry
+(scenarios.md presence, tagged commits). **Check strongest signal first**
+(top row wins):
+
+| # | Conditions (cumulative AND) | Stage | Next command |
+|---|---|---|---|
+| 1 | `reviewState: "clean"` **and** latest `type:"review"` is `clean` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
+| 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
+| 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |
+| 5 | `reviewState: "issues"`(reviews ran, findings open) | **needs re-review** | `/autoplan` |
+| 6 | `reviewState: "none"`(no reviews yet) | **planned** | `/autoplan` |
+
+**Row 4 verdict check.** `reviewState: "clean"` → `/scenarios` then `/implement`.
+If the journal shows any `unresolved > 0` among the latest review records,
+route to `/autoplan` instead. Never send a plan with unresolved findings to
+scenarios/implement.
+
+**Row 1 completion guard.** "Completed" means the final review is clean AND
+no new `[plan-id]` commits were made after that review. If commits post-date
+the clean review, the plan is **building** (row 2), not completed — stale
+clean reviews must not misclassify actively-changing plans.
+
+**`git log` for commit detection.** Use `--all` (search the whole repo), not a
+branch name — the branch segment in the plan-id is sanitized
+(`feature/Auth` → `feature-auth`) and may not match any real git ref.
+
+**Surface to the user.** For each genuinely related plan, state:
+plan-id, the branch key from the plan-id (sanitized — may differ from the real git
+branch name; call it "plan branch key", not "branch"), Problem Statement
+summary(1 line), stage, and next command.
+
+**Ask (one AskUserQuestion).** The verb is different for Unfinished vs Done
+plans — do NOT use the same word for both. Unfinished = **Resume**(go back to
+that branch and pick it up). Done = **Build on**(create a new linked plan on
+the CURRENT branch).
+
+Also: if the Step 0 in-flight check already surfaced a plan-id, **exclude it**
+from this list — the user already decided whether to continue it. Don't ask
+twice about the same plan.
+
+- **0 genuinely related** → proceed silently to Step 1.
+- **Status unknown**(journal unreadable, branch deleted, plan.md missing):
+  show the match as 🟡 informational only. **Only "Start fresh" is offered.**
+- **1 match, Unfinished**: "Related plan found: <id>, plan branch key <key>
+  (<stage>). Resume it, or start fresh?"
+  - **Resume** → EXIT /plan. Tell user:
+    1. "The plan branch key is sanitized (e.g. `feature-auth`); your real git
+       branch may differ (e.g. `feature/Auth`). Check with `git branch`
+       before switching."
+    2. "Commit or stash any uncommitted changes before switching branches."
+    3. "Then run <next-command>." State the exact command from the table above.
+  - **Start fresh** → Step 1.
+- **1 match, Done**: "Related plan found: <id> (completed, plan branch key <key>).
+  Build on it (new plan on current branch, linked), or start fresh?"
+  - **Build on** → Step 1. The new plan.md will carry
+    `> Continues: <old-plan-id>` as its first line; the plan journal record
+    (Step 6.3) will include `"continues":"<old-plan-id>"`. Old plan is unchanged.
+  - **Start fresh** → Step 1.
+- **2+ matches** → numbered list, each choice labelled by its action:
+  "Resume <id> (<stage>, plan branch key <key>)" for Unfinished,
+  "Build on <id> (completed, plan branch key <key>)" for Done,
+  🟡 informational entries for unknown-status plans,
+  plus a final "None — start fresh". Exactly one choice per match plus the
+  None option.
+  - User picks a match → same handling as 1-match above.
+  - User picks "None" → Step 1.
+
+**Guard.** This step is advisory ONLY. The user can always say "start fresh"
+and proceed. It MUST NOT block /plan. The search is best-effort:
+rg/grep failure, unreadable plan.md files, or ambiguous keywords → warn
+if necessary, proceed anyway. False negatives (failing to find a genuinely
+related plan) are acceptable — false positives (nagging about unrelated plans)
+are worse, so the LLM should err toward "not related" in borderline cases.
 
 ---
 
@@ -252,21 +379,27 @@ Approach, note the cost of status quo + top risks, and still confirm it with the
 
 ### 6.1 Requirement id + folder
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> <branch>`
-(BRANCH comes from the user — pick a short kebab name for the git branch.
-The script prints `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` and creates the folder).
+The plan is keyed by the git branch you are on (gstack model — the branch is read,
+never invented). Read it and pass it through:
+`branch=$(git branch --show-current)`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch"`
+(the script sanitizes the branch to lowercase-kebab, prints
+`{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}`, and creates the folder).
+On `main`? The plan keys to `main` — allowed, but several plans on main pile up
+together; be on a feature branch if you want each requirement keyed apart.
 
 ### 6.2 Write plan.md → validate
 
 Write `plan.md` directly inside the new folder. There is NO frontmatter — plan.md
-starts with `## Problem Statement`. Reviews and /plan itself can edit any section directly
+starts with an optional `> Continues: <OLD-PLAN-ID>` lineage line (only when this
+plan was spawned from Related Plan Discovery's "Build on" choice), then
+`## Problem Statement`. Reviews and /plan itself can edit any section directly
 in place; there is no supersede mechanism (gstack model: one file, edited over time).
 
 Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`
 - **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
   reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
-- **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
   Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
   (likely a generation issue) — here are the errors", delete plan.md + the folder.
@@ -277,11 +410,22 @@ Validate (script, not by eye):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence and work type:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>","discovery_ran":true}'`
+  (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `plan_type` is the work type detected in Step 1 — the one machine-readable copy, so a
   downstream skill reads it via `journal.ts status` instead of re-judging the type.
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).
+- If this plan continues a prior one (user chose "Build on" in Related Plan Discovery),
+  add `"continues":"<old-plan-id>"` to the record. Omit the field when this is a fresh
+  plan — the field is optional and backward-compatible.
+- **Always** add `"discovery_ran":true` if the Related Plan Discovery search
+  was attempted (Step 0 search ran, regardless of whether it found matches).
+  This includes "first plan ever" (the `[ ! -d "$plan_dir" ]` check IS the discovery
+  attempt — it found nothing because there is nothing yet). Omit only if discovery
+  was genuinely skipped (e.g. rg AND grep both unavailable, search aborted).
+  Downstream skills can read this from `journal.ts status` → `decisions[]` array,
+  find the `type:"plan"` entry, and check `discovery_ran`.
 - Log fails after one retry → note it and continue; the plan.md still stands, the record
   can be re-logged. Do NOT delete the plan over a journal-write failure.
 

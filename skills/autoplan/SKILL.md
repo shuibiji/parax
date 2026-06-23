@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + eng-review, always) with auto-decisions from eight principles,
+  (plan-review + eng-review, always) with auto-decisions from six principles,
   surfacing only premise confirmation and user challenges. Writes a unified
   ## REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
   Use when asked to "review the plan", "autoplan".
@@ -128,8 +128,8 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current plan (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+   → the current plan on the branch you are on. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -257,19 +257,27 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 ## Phase 0 — Intake
 
-1. **Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+1. **Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  `branch=$(git branch --show-current)`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
-   - exit 0 → proceed. exit ≠ 0 → BLOCKED, stop, point back to /plan.
+   - exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Read plan.md in full.**
 
@@ -298,7 +306,7 @@ skill's own gate below (not here).
    A re-run rewrites the existing REPORT in place (delete-old-write-new); it never
    leaves a second copy behind.
 
-8. Output: "Working with: [plan summary]. Loaded review
+7. Output: "Working with: [plan summary]. Loaded review
    skills. Starting inline review with auto-decisions."
 
 ---

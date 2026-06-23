@@ -3,9 +3,9 @@
  * 纯函数 → Then = 返回值 / 抛异常,可直接断言。
  */
 import { describe, expect, test } from "bun:test";
-import { buildPlanId, getLatestPlanId } from "../bin/plan.ts";
+import { buildPlanId, getLatestPlanId, latestPlanForBranch } from "../bin/plan.ts";
 import { analyzeDiff } from "../bin/diff-scope.ts";
-import { isPlanId } from "../lib/paths.ts";
+import { isPlanId, sanitizeBranch, planBranch } from "../lib/paths.ts";
 import { parseJsonlLines } from "../lib/fs.ts";
 import { PLAN_SECTIONS } from "../bin/plan.ts";
 import { normalizeFindings, normalizeChecklists } from "../bin/journal.ts";
@@ -54,6 +54,53 @@ describe("getLatestPlanId", () => {
       "wjq-mmm-20260102-235959",
     ]);
     expect(got).toBe("wjq-aaa-20260103-090000");
+  });
+});
+
+describe("sanitizeBranch", () => {
+  test("已是小写 kebab → 原样", () => {
+    expect(sanitizeBranch("add-auth")).toBe("add-auth");
+  });
+  test("斜杠/大写 → 小写 kebab(feature/Auth → feature-auth)", () => {
+    expect(sanitizeBranch("feature/Auth")).toBe("feature-auth");
+  });
+  test("下划线/连续非安全字符 → 单个 -;首尾 - 去掉", () => {
+    expect(sanitizeBranch("JIRA-123_fix")).toBe("jira-123-fix");
+    expect(sanitizeBranch("/wip//x/")).toBe("wip-x");
+  });
+  test("空/全非安全 → unknown", () => {
+    expect(sanitizeBranch("")).toBe("unknown");
+    expect(sanitizeBranch("///")).toBe("unknown");
+  });
+  test("规整结果恒能进计划号(与定位侧同函数,保证可比)", () => {
+    const id = `wjq-${sanitizeBranch("feature/Auth")}-20260101-100000`;
+    expect(isPlanId(id)).toBe(true);
+  });
+});
+
+describe("planBranch", () => {
+  test("取 BRANCH 段(含连字符的分支也完整取出)", () => {
+    expect(planBranch("wjq-async-export-20260620-143022")).toBe("async-export");
+    expect(planBranch("wjq-a-20260101-100000")).toBe("a");
+    expect(planBranch("wjq-feature-x-20260101-100000")).toBe("feature-x");
+  });
+  test("非法计划号 → null", () => {
+    expect(planBranch("not-a-plan")).toBeNull();
+    expect(planBranch("")).toBeNull();
+  });
+});
+
+describe("latestPlanForBranch", () => {
+  const names = [
+    "wjq-auth-20260101-100000",
+    "wjq-auth-20260103-090000",
+    "wjq-cache-20260105-080000",
+  ];
+  test("只在该分支内取最新(忽略别的分支更新的)", () => {
+    expect(latestPlanForBranch(names, "auth")).toBe("wjq-auth-20260103-090000");
+  });
+  test("该分支无计划 → null", () => {
+    expect(latestPlanForBranch(names, "nope")).toBeNull();
   });
 });
 

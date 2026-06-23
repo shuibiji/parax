@@ -3,7 +3,7 @@ name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
   the plan.md and its `## REVIEW REPORT`. One requirement = one
-  scenarios.md file with four fixed behaviour groups. The file IS the
+  scenarios.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
 allowed-tools:
@@ -128,8 +128,8 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current plan (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+   → the current plan on the branch you are on. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -140,9 +140,9 @@ the plan folder + git, never a separate registry:
      → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
-Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file with
-four fixed behaviour groups (Happy Path / Boundary / Failure / Invalid Input)
-as the acceptance standard for this requirement.
+Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file
+of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
+this requirement.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -150,22 +150,30 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+1. **Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  `branch=$(git branch --show-current)`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
-   exit ≠ 0 → BLOCKED, point back to /plan.
+   exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
-4. **Load prior learnings.**
+3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
 
 ## Step 1 — Read inputs
@@ -389,8 +397,9 @@ unticked — an unticked box means scenarios.md is not yet the acceptance standa
 
 ```
 Scenarios completion — <plan-id>
-- [ ] All four behaviour groups present (Happy Path / Boundary / Failure / Invalid Input), each with scenarios or an explicit "none"
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
+  → `scenarios.ts validate` now mechanically rejects fuzzy Then clauses.
+  If validate exited 0, this box is confirmed by script — no LLM guesswork.
 - [ ] The plan's goal (`## Problem Statement`) and every confirmed premise + constraint trace to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
 - [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)

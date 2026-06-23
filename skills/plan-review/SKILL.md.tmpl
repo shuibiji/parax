@@ -39,7 +39,8 @@ the authority; autoplan reads it to build the summary table.
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    - exit 0 → proceed.
-   - exit ≠ 0 → BLOCKED. Stop. Point back to /plan.
+   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
+   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
 
 3. **Read the plan doc** in full. This is the only artifact under review.
 
@@ -252,15 +253,6 @@ verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
 only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
 to write the `## REVIEW REPORT` with findings before asking, stop and call
 AskUserQuestion now — recognize the pattern.
-
-### Mandatory outputs (regardless of findings)
-
-- **NOT in scope**: work considered and explicitly deferred, with one-line
-  rationale per item.
-- **What already exists**: existing work / documents / code that already
-  partially solve sub-problems.
-
----
 
 ## Step 4 — Write findings to plan.md
 

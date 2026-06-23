@@ -127,8 +127,8 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-   → the current plan (latest by datetime). Empty = nothing in flight.
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+   → the current plan on the branch you are on. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -179,19 +179,27 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are folders under the project; the
-current one is simply the latest by datetime (no backlog, no status registry).
+1. **Locate the plan.** Plans are folders keyed by the git branch they were
+created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug>`
-  → prints the latest plan id (empty = none yet).
-  - Empty → STOP. "No plan found — run /plan first."
-  - Otherwise → use it. State "Working on: <plan-id>".
+- Otherwise → read the current branch and list the plans on it:
+  `branch=$(git branch --show-current)`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
+  branch, newest first (empty = none). The script sanitizes the branch the same way
+  it did at plan time, so the match is exact.
+  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
+    branch whose plan you meant."
+  - **1 line** → use it. State "Working on: <plan-id>".
+  - **2+ lines** (several plans on this branch — common when several were planned on
+    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+    (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
-   — exit ≠ 0 → BLOCKED, point back to /plan.
+   — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> implement`
@@ -205,10 +213,14 @@ skill's own gate below (not here).
 
 2. **Review gate + findings** (script — no guessing).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
-   - **`reviewState`** (computed in the ledger):
-     - `"clean"` (reviewed=true, eng-review present) → proceed.
-     - `"issues"` or `"none"` or eng-review absent → BLOCK:
+   - **`reviewState`** and **`hasCleanEngReview`** (computed in the ledger):
+     - `reviewState: "clean"` AND `hasCleanEngReview: true` → proceed.
+     - Either false → BLOCK:
        "Plan has not passed eng-review. Run /eng-review first."
+       `reviewState: "clean"` alone is NOT sufficient — the script now also
+       reports `hasCleanEngReview` which checks that a clean eng-review
+       record actually exists. A plan-review-only pass will show
+       `reviewState: "clean"` but `hasCleanEngReview: false` → BLOCKED.
      implement writes real code — it does NOT proceed on an unresolved or
      unreviewed plan.
    - **Read substance from plan body**, not from the thin REPORT table:
@@ -260,8 +272,15 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 ### 2.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
-- `git checkout <branch>` (the branch name is the BRANCH segment of the plan id;
-  it doesn't exist yet → `git checkout -b <branch>`).
+- Build on the branch you are already on — implement does NOT create or switch branches
+  (you own the branch; gstack model). Sanity check: compare the BRANCH segment of the
+  plan id against the current branch, BOTH sanitized through the same function so the
+  comparison is exact:
+  `current=$(git branch --show-current)`
+  `current_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/lib/paths.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$current")`
+  Mismatch → soft warn ("you picked the plan for branch key <X> but you are on
+  <Y> — switch, or confirm you mean to build here"), then proceed only on the user's
+  nod.
 
 ### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
@@ -270,10 +289,21 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
 2. Read those commits' diffs + the existing tests, and judge against scenarios.md which
    scenarios are already covered.
-3. Present the finding to the user — never silently skip:
-   - All scenarios already covered → "already implemented; nothing to build → run /review." Stop.
-   - Some covered → name what is done vs unfinished, "resume from the first unfinished one?" —
-     confirm, then build only the unfinished ones.
+3. **Produce a structured coverage report** — one row per scenario:
+   | Scenario | Test file:line | Evidence | Coverage | Confidence |
+   |----------|---------------|----------|----------|------------|
+   | S1: ... | path/to/test.ts:42 | test asserts the expected behaviour | covered | high |
+   | S2: ... | — (no test found) | — | uncovered | — |
+   Every scenario MUST have a row. Omit nothing. The table makes LLM judgment
+   explicit and auditable — /review and the user can spot-check any row.
+   ⚠️ **These are LLM coverage judgments, not mechanical proof.** When evidence is
+   partial or confidence is low, treat the scenario as uncovered unless the user
+   confirms otherwise.
+4. Present the finding to the user — never silently skip:
+   - All scenarios covered (all rows covered or confirmed by user) → "already
+     implemented; nothing to build → run /review." Stop.
+   - Some covered → name what is done vs unfinished, "resume from the first
+     unfinished one?" — confirm, then build only the unfinished ones.
    - None covered → fresh implementation (the normal first run).
 
 ### 2.3 Build
@@ -290,21 +320,23 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 - Honour the eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
-  detail) → do NOT force it into code. STOP, tell the user, fix the problem in plan.md directly.
-  plan.md can be edited by reviews.
+  detail) → do NOT force it into code. STOP and tell the user.
+  - Fix the problem in plan.md directly.
+  - After editing: `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>` —
+    must pass. If not → fix and re-validate.
+  - **The old eng-review verdict is now stale** — plan content changed. Hard STOP:
+    "Plan content changed — the old eng-review no longer covers this plan.
+    Run /autoplan or /eng-review to re-review before continuing implement."
+  - Do NOT continue building until eng-review passes again on the revised plan.
+  plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 
-**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into that record —
-without walking the user through them via AskUserQuestion — is the precise failure mode this
-clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
-goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
-unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
-recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
-the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
-doing the work behind it.
+**Anti-shortcut clause for implementation:** Don't delete or weaken a test
+to make the suite green. Don't skip verify before committing. Don't claim a
+scenario is covered without reading the test that proves it. Don't mark work
+as done without running the real test command and seeing the green output.
+Each of these is a shortcut — recognize it, and stop.
 
 When picking a library / API / version to write against, verify it before relying on it:
 

@@ -3,7 +3,7 @@ name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
   the plan.md and its `## REVIEW REPORT`. One requirement = one
-  scenarios.md file with four fixed behaviour groups. The file IS the
+  scenarios.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
 allowed-tools:
@@ -26,9 +26,9 @@ metadata:
 
 {{PREAMBLE}}
 
-Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file with
-four fixed behaviour groups (Happy Path / Boundary / Failure / Invalid Input)
-as the acceptance standard for this requirement.
+Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file
+of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
+this requirement.
 
 {{PRIOR_LEARNINGS}}
 
@@ -40,9 +40,9 @@ as the acceptance standard for this requirement.
 
 2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    — confirm plan.md exists and is structurally valid before building scenarios from it.
-   exit ≠ 0 → BLOCKED, point back to /plan.
+   exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
-4. **Load prior learnings.**
+3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
 
 ## Step 1 — Read inputs
@@ -165,8 +165,9 @@ unticked — an unticked box means scenarios.md is not yet the acceptance standa
 
 ```
 Scenarios completion — <plan-id>
-- [ ] All four behaviour groups present (Happy Path / Boundary / Failure / Invalid Input), each with scenarios or an explicit "none"
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
+  → `scenarios.ts validate` now mechanically rejects fuzzy Then clauses.
+  If validate exited 0, this box is confirmed by script — no LLM guesswork.
 - [ ] The plan's goal (`## Problem Statement`) and every confirmed premise + constraint trace to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
 - [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)

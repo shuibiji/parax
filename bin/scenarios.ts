@@ -55,7 +55,7 @@ function extractScenarios(text: string): ScenarioBlock[] {
   return blocks;
 }
 
-/** 校验单个场景块:Given/When/Then 三件齐全。 */
+/** 校验单个场景块:Given/When/Then 三件齐全 + Then 必须可验证(非"works/正确/成功/应该/正常/适当")。 */
 function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!/\bGiven\b/.test(block.body)) {
@@ -66,6 +66,12 @@ function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[]
   }
   if (!/\bThen\b/.test(block.body)) {
     errors.push(`${block.title}: missing Then`);
+  }
+  // Then 行包含模糊断言 → 不可机械验证,报错
+  const thenLines = block.body.split("\n").filter((l) => /\bThen\b/.test(l));
+  const vague = thenLines.filter((l) => /\b(?:works?\s*(correctly|properly|fine|ok|well)|correct|successful(?:ly)?|as\s+expected|proper(?:ly)?|should\s+work|be\s+ok|no\s+errors?|passes?)\b/i.test(l));
+  for (const v of vague) {
+    errors.push(`${block.title}: Then not verifiable — "${v.trim()}" (use a concrete assertion: e.g. "returns HTTP 401", "throws ValidationError", "emits event X")`);
   }
   return { ok: errors.length === 0, errors };
 }

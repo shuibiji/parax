@@ -226,6 +226,27 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect(state.reviewed).toBe(false);
     expect(state.reviewState).toBe("none");
   });
+
+  test("只有 plan-review clean 但无 eng-review → hasCleanEngReview=false(防假门)", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-pronly-20260624-100000");
+    mkdirSync(d, { recursive: true });
+    await runRv(["log", d, JSON.stringify({ type: "plan-review", status: "clean", via: "autoplan" })]);
+    const { out } = await runRv(["status", d]);
+    const state = JSON.parse(out);
+    expect(state.reviewed).toBe(true);               // reviewState 全局聚合:有评审且全 clean
+    expect(state.reviewState).toBe("clean");
+    expect(state.hasCleanEngReview).toBe(false);      // 但 eng-review 根本没跑
+  });
+
+  test("eng-review clean → hasCleanEngReview=true", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-engok-20260624-100001");
+    mkdirSync(d, { recursive: true });
+    await runRv(["log", d, JSON.stringify({ type: "plan-review", status: "clean", via: "autoplan" })]);
+    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", via: "autoplan" })]);
+    const { out } = await runRv(["status", d]);
+    const state = JSON.parse(out);
+    expect(state.hasCleanEngReview).toBe(true);
+  });
 });
 
 describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {

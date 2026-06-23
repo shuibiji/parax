@@ -53,7 +53,8 @@ this review's verdict.
 2. **Gate the plan doc.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
    - exit 0 → proceed.
-   - exit ≠ 0 → BLOCKED. Stop.
+   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
+   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
 
 3. **Probe /codegraph.**
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -221,7 +222,7 @@ Optional: line, fix, fingerprint, evidence, test_stub.
   [If MULTI-CHECKLIST CONFIRMED: show confirmation note]
 ```
 
-For findings from the 8-dimension audit (Step 2):
+For findings from the 6-dimension audit (Step 2):
 ```
 [SEVERITY] (confidence: N/10) <dimension> — <description>
 Plan: "<exact sentence>" | Code: `file:line`

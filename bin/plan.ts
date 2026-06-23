@@ -2,13 +2,14 @@
  * @fileoverview plan skill 的入口:搞 plan.md + 计划夹的全部操作(多命令分发)。
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|fix|refactor>                  → 打印对应工作类型的诊断问题集
- *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号。非法/撞名 → exit 1
- *   current <slug>                                   → stdout=当前(最新)计划号,无→空串
+ *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号(branch 取当前 git 分支,内部 sanitize 成小写 kebab)。非法/撞名 → exit 1
+ *   current <slug> [branch]                           → stdout=当前计划号(给 branch=该分支最新,不给=全局最新),无→空串
+ *   list <slug> [branch]                              → stdout=候选计划号(给 branch 则只列该分支),新→旧、一行一个。多个时供 skill 消歧
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { planDir, isPlanId, projectDir } from "../lib/paths.ts";
+import { planDir, isPlanId, projectDir, sanitizeBranch, planBranch } from "../lib/paths.ts";
 import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
 
@@ -68,6 +69,25 @@ export function getLatestPlanId(names: string[]): string | null {
     .filter(isPlanId)
     .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
   return valid.length ? valid[valid.length - 1]! : null;
+}
+
+/**
+ * 某分支上的"当前计划" = BRANCH 段匹配该分支的计划里 datetime 最新的;无 → null。
+ * 分支过滤只在这一层,getLatestPlanId 保持纯全局工具不变。
+ */
+export function latestPlanForBranch(names: string[], branch: string): string | null {
+  return getLatestPlanId(names.filter((n) => planBranch(n) === branch));
+}
+
+/** 读项目夹下所有子夹名(候选计划号);夹不存在 → 空数组。 */
+function readPlanDirNames(slug: string): string[] {
+  try {
+    return readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
 }
 
 /** plan.md 由 plan 一次产出的必备段名(下游评审只追加 REVIEW REPORT 附录,不动这些)。 */
@@ -255,9 +275,11 @@ function createPlan(
   if (slug.trim().length === 0) {
     return { error: "slug must be non-empty" };
   }
+  // 分支名取自当前 git 分支(由 skill 读传入):规整成小写 kebab 再发号,与定位侧同一函数,保证可比。
+  const safeBranch = sanitizeBranch(branch);
   let planId: string;
   try {
-    planId = buildPlanId({ user, branch, datetime: givenDt ?? getTimestamp() });
+    planId = buildPlanId({ user, branch: safeBranch, datetime: givenDt ?? getTimestamp() });
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -269,7 +291,7 @@ function createPlan(
     return { error: `plan dir already exists: ${planId}` };
   }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildPlanId({ user, branch, datetime: bumpSeconds(planId.slice(-15), i) });
+    const retry = buildPlanId({ user, branch: safeBranch, datetime: bumpSeconds(planId.slice(-15), i) });
     if (makePlanDir(slug, retry)) {
       return { id: retry };
     }
@@ -312,21 +334,34 @@ function dispatch(cmd: string): number {
       return errors.length === 0 ? 0 : 1;
     }
     case "current": {
-      // 定位当前计划 = 项目夹里 datetime 最新的那个计划夹(无 → 空串)。
+      // 定位当前计划:给了分支 → 该分支上 datetime 最新;没给 → 全局最新(退回旧行为,e2e 不破)。
       const slug = process.argv[3] ?? "";
+      const rawBranch = process.argv[4] ?? "";
       if (!slug) {
-        process.stderr.write("plan current: usage: plan.ts current <slug>\n");
+        process.stderr.write("plan current: usage: plan.ts current <slug> [branch]\n");
         return 1;
       }
-      let dirs: string[] = [];
-      try {
-        dirs = readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
-          .filter((e) => e.isDirectory())
-          .map((e) => e.name);
-      } catch {
-        // 项目夹不存在 → 无计划
+      const dirs = readPlanDirNames(slug);
+      const id = rawBranch
+        ? latestPlanForBranch(dirs, sanitizeBranch(rawBranch))
+        : getLatestPlanId(dirs);
+      process.stdout.write(id ?? "");
+      return 0;
+    }
+    case "list": {
+      // 列候选计划号(给了分支 → 只列该分支),datetime 新→旧、一行一个。多个时给 skill 消歧用。
+      const slug = process.argv[3] ?? "";
+      const rawBranch = process.argv[4] ?? "";
+      if (!slug) {
+        process.stderr.write("plan list: usage: plan.ts list <slug> [branch]\n");
+        return 1;
       }
-      process.stdout.write(getLatestPlanId(dirs) ?? "");
+      const branch = rawBranch ? sanitizeBranch(rawBranch) : "";
+      const ids = readPlanDirNames(slug)
+        .filter(isPlanId)
+        .filter((n) => branch.length === 0 || planBranch(n) === branch)
+        .sort((a, b) => b.slice(-15).localeCompare(a.slice(-15)));
+      process.stdout.write(ids.join("\n"));
       return 0;
     }
     default: {

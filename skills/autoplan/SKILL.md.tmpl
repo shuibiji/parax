@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + eng-review, always) with auto-decisions from eight principles,
+  (plan-review + eng-review, always) with auto-decisions from six principles,
   surfacing only premise confirmation and user challenges. Writes a unified
   ## REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
   Use when asked to "review the plan", "autoplan".
@@ -117,7 +117,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
-   - exit 0 → proceed. exit ≠ 0 → BLOCKED, stop, point back to /plan.
+   - exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Read plan.md in full.**
 
@@ -146,7 +146,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
    A re-run rewrites the existing REPORT in place (delete-old-write-new); it never
    leaves a second copy behind.
 
-8. Output: "Working with: [plan summary]. Loaded review
+7. Output: "Working with: [plan summary]. Loaded review
    skills. Starting inline review with auto-decisions."
 
 ---
