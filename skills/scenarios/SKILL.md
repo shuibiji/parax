@@ -170,79 +170,56 @@ skill's own gate below (not here).
 
 ## Step 1 — Read inputs
 
-1. **plan.md**(always). Read every section — this is the primary source:
-   - `## Problem Statement` → Happy Path scenarios
+1. **plan.md** (always). Read the full plan body — this is the primary source:
+   - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → one verification scenario per confirmed premise
-   - `## Constraints` → reverse/denial scenarios (red lines that must hold)
+   - `## Constraints` → red lines that must hold (denial / boundary scenarios)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
-   - `## Risks & Drawbacks` → Failure / edge-case scenarios
+   - `## Risks & Drawbacks` → failure and edge-case material
+   - `## Failure Modes` (written by eng-review) → systematic failure and boundary scenarios
+   - `## Implementation Tasks` (written by eng-review, aggregated by autoplan) →
+     each task's Verify field maps to an acceptance scenario
 
-2. **Review findings**(script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`.
-   It reads the machine ledger and returns the latest record per review type:
-   ```json
-   {"reviewed":true,"reviewState":"clean","primarySource":"plan-review","decisions":[{"type":"plan-review","status":"clean","via":"autoplan","issues_found":0,"ts":"2026-01-01T12:00:00.000Z"}]}
-   ```
-   - **Review findings live in plan.md's `## REVIEW REPORT` section.** Read it:
-     the REPORT contains verdicts, findings tables, failure modes, data flow
-     diagrams, and NOT-in-scope / What-already-exists from both plan-review and
-     eng-review. `via:"autoplan"` or `via:"standalone"` both write to the same
-     REPORT (delete-old-write-new).
-   - `primarySource="plan-review"` and status `clean` → read premise gate + direction findings.
-   - An `eng-review` decision present → read technical findings + NOT in scope + What already exists.
-   - **`reviewState` tells you the review situation precisely (computed in the ledger, not inferred):**
-     - `"clean"` (reviewed=true) → reviews passed; read the `## REVIEW REPORT` findings and proceed.
-     - `"issues"` → a review RAN but left unresolved findings (e.g. an accepted-risk eng-review). Warn:
-       "A review ran on this design but left unresolved findings — the gaps it flagged may not be
-       covered by scenarios written now. Send it back to re-review, or continue anyway?"
-     - `"none"` → no review has run at all. Warn: "No review has been run on this design. Scenarios
-       from the design alone may miss edge cases and failure modes. Continue anyway?"
-     On either warning, if the user says proceed → use plan.md only.
+2. **Review gate** (script — no guessing). Run
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   It returns a machine-computed `reviewState`:
+   - `"clean"` (reviewed=true) → reviews passed; proceed.
+   - `"issues"` → a review ran but left unresolved findings. Warn: "A review
+     left unresolved findings on this plan — the gaps may not be covered by
+     scenarios written now. Re-review or continue anyway?"
+   - `"none"` → no review has run. Warn: "No review has been run on this design.
+     Scenarios from the design alone may miss edge cases and failure modes.
+     Continue anyway?"
+   On either warning, if the user says proceed → continue.
 
 ---
 
 ## Step 2 — Write scenarios.md
 
-Write `scenarios.md` in the plan folder. The file has exactly FOUR
-`##` sections, always present (write "none" if a section has no scenarios).
+Write `scenarios.md` in the plan folder. **No grouping** — scenarios are a flat
+sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
-Write fails (perm/disk) → report and STOP; do not proceed to coverage / validate / the
-status register — no acceptance file means scenarios did not run.
-
-**Structure rules:**
-- Skeleton (section headings / Given / When / Then / `### S<n>`) is ENGLISH, fixed.
-- Scenario titles and Gherkin body follow the conversation language.
-- Every `###` block is one scenario with at least Given + When + Then.
-- Every Then MUST be verifiable ("returns HTTP 429", NOT "rate limiting works").
-- Shared behaviour across sections does NOT get copied — use the first occurrence.
+Write fails (perm/disk) → report and STOP.
 
 ```markdown
 # Scenarios — <plan-id>
 
-## Happy Path
-### S1: <场景标题>
-Given <前置状态>
-When <触发动作>
-Then <可判定结果>
+### S1: <descriptive title in English>
+Given <precondition>
+When <action>
+Then <verifiable outcome>
 
-## Boundary
-### S2: <场景标题>
-Given ...
-When ...
-Then ...
-
-## Failure
-### S3: <场景标题>
-Given ...
-When ...
-Then ...
-
-## Invalid Input
-### S4: <场景标题>
-Given ...
-When ...
-Then ...
+### S2: <descriptive title in English>
+Given <precondition>
+When <action>
+Then <verifiable outcome>
 ```
+
+**Structure rules:**
+- Titles, Given, When, Then are **ENGLISH, fixed**.
+- Every `### S<n>` block is one scenario with Given + When + Then.
+- Every Then MUST be verifiable ("returns HTTP 404", NOT "works correctly").
+- Scenarios are independent — no shared state between them.
 
 ---
 

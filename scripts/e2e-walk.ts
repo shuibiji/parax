@@ -55,15 +55,15 @@ function main(): void {
   const decDir = planDirPath(PID);
   check("autoplan is not a machine decision type", run([bin("journal.ts"), "log", decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
 
-  // scenarios: 新格式校验(4 段)
-  const scenariosBody = `# Scenarios — ${PID}\n## Happy Path\n### S1: normal\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  // scenarios: 不分组,平铺 `### S<n>` 块,每块 Given/When/Then
+  const scenariosBody = `# Scenarios — ${PID}\n### S1: normal\nGiven a\nWhen b\nThen c\n`;
   writeFileSync(join(planDirPath(PID), "scenarios.md"), scenariosBody);
-  check("scenarios validates (new format)", run([bin("scenarios.ts"), "validate", join(planDirPath(PID), "scenarios.md")]).code === 0);
+  check("scenarios validates (flat format)", run([bin("scenarios.ts"), "validate", join(planDirPath(PID), "scenarios.md")]).code === 0);
 
-  // 缺段 → 报错
-  const badBody = scenariosBody.replace("## Boundary\nnone\n", "");
+  // 缺 Given → 报错
+  const badBody = `# Scenarios — ${PID}\n### S1: bad\nWhen b\nThen c\n`;
   writeFileSync(join(planDirPath(PID), "scenarios-bad.md"), badBody);
-  check("scenarios rejects missing section", run([bin("scenarios.ts"), "validate", join(planDirPath(PID), "scenarios-bad.md")]).code === 1);
+  check("scenarios rejects missing Given", run([bin("scenarios.ts"), "validate", join(planDirPath(PID), "scenarios-bad.md")]).code === 1);
 
   console.log(`\nALL ${step} CHECKPOINTS PASS`);
   cleanup();

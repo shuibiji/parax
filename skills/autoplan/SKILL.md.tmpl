@@ -303,32 +303,30 @@ Options:
 
 ---
 
-### 3.1 Write the unified REVIEW REPORT (A or B only)
+### 3.1 Aggregate Implementation Tasks + write thin REVIEW REPORT (A or B only)
 
 On **A** or **B (after applying overrides)**:
 
-1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section AND the scratch
-   `## Decision Audit Trail` heading (its rows fold into the REPORT's `### Decision Audit Trail` below).
+1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section AND
+   the scratch `## Decision Audit Trail` heading.
 
-2. **Append the unified `## REVIEW REPORT`** at the end of plan.md. The REPORT
-   synthesizes findings from all phases that ran:
+2. **Aggregate per-phase tasks** into the plan body. Run:
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tasks.ts aggregate <plan-dir>`
+   and write its output into plan.md as the `## Implementation Tasks` section
+   (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
+   write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
+
+3. **Append the thin `## REVIEW REPORT`** at the end of plan.md:
 
 ```markdown
 ## REVIEW REPORT
 
 | Review | Status | Findings |
 |--------|--------|----------|
-| Plan Review | <status> | <N findings> |
-| Eng Review | <status> | <N findings> |
+| Plan Review | <status> | <N> |
+| Eng Review | <status> | <N> |
 
 VERDICT: <PLAN + ENG verdict>
-
-### Premise Gate
-- confirmed N · revised N · rejected N
-
-### Decision Audit Trail
-| # | Phase | Decision | Classification | Principle | Rationale |
-|---|-------|----------|----------------|-----------|----------|
 
 ### Dual Voice Consensus
 | Phase | Source | Confirmed | Disagree |
@@ -339,17 +337,16 @@ VERDICT: <PLAN + ENG verdict>
 ### User Challenges
 <per challenge, if any>
 
-### NOT in scope
-- ...
-
-### What already exists
-- ...
-
 NO UNRESOLVED DECISIONS
 ```
 
-3. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading and no scratch
-   `## Decision Audit Trail` heading remains outside it.
+Decision Audit Trail rows are folded into this report at the agent's discretion
+(they are forensic, not consumer-facing). The thin REPORT has NO `### Premise
+Gate`, `### Scope Negotiation`, `### Findings`, or `### Implementation Contract`
+subsections — that substance lives in plan body sections (Failure Modes,
+Implementation Tasks) written by each review phase directly.
+
+4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
 

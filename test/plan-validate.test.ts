@@ -79,9 +79,15 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
   test("REVIEW REPORT 是可选的:评审前(无 REPORT)的 plan.md 不因缺它报错", () => {
     expect(validatePlanDoc(BODY).some((e) => e.includes("REVIEW REPORT"))).toBe(false);
   });
-  test("PLAN_OPTIONAL_SECTIONS 恰为评审附录段(REVIEW REPORT),不混入必备集", () => {
-    expect([...PLAN_OPTIONAL_SECTIONS]).toEqual(["## REVIEW REPORT"]);
+  test("PLAN_OPTIONAL_SECTIONS 含评审正文段(Failure Modes/Implementation Tasks)+附录(REVIEW REPORT)", () => {
+    expect(PLAN_OPTIONAL_SECTIONS.has("## Failure Modes")).toBe(true);
+    expect(PLAN_OPTIONAL_SECTIONS.has("## Implementation Tasks")).toBe(true);
+    expect(PLAN_OPTIONAL_SECTIONS.has("## REVIEW REPORT")).toBe(true);
     expect(PLAN_SECTIONS.has("## REVIEW REPORT")).toBe(false);
+  });
+  test("评审正文段(Failure Modes/Implementation Tasks)可位于任意位置,不在末尾不报错", () => {
+    const ok = BODY + "\n## Failure Modes\n\n| path | what |\n\n## Constraints\nextra\n";
+    expect(validatePlanDoc(ok)).toEqual([]);
   });
   test("REVIEW REPORT 后面还有 `## ` 段 → 报'必须在末尾'(守删旧写新不变量)", () => {
     const bad = BODY + "\n## REVIEW REPORT\n\nx\n\n## Constraints\nextra\n";

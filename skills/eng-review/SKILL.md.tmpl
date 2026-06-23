@@ -274,25 +274,67 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ---
 
+
 ## Step 6 — Write findings to plan.md
 
-1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading. If one exists,
-   it is plan-review's report — **capture its `### Findings` rows verbatim now**, before
-   you delete anything. The combined report must carry plan-review's findings forward, not
-   collapse them to a count: delete-old-write-new replaces the section, it must not lose the
-   prior review's detail (a reader of plan.md should still see WHAT plan-review found, not
-   just how many).
+### 6.1 Delete old REVIEW REPORT
 
-2. **Read prior review status.** Call `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts
-   status <plan-dir>` → get the latest plan-review status so the new REPORT can
-   include both plan-review and eng-review.
+**Read plan.md** in full. Search for a `## REVIEW REPORT` heading. If found, delete
+it (match from the heading through end of file, replace with empty string). A re-run
+overwrites in place; this must never leave a second copy behind.
 
-3. **Delete the old `## REVIEW REPORT`** section (if present). Match from the
-   heading through end of file, replace with empty string. (You already captured its
-   `### Findings` rows in step 1 — they go into the combined Findings table below.)
+### 6.2 Write `## Failure Modes` into plan body
 
-4. **Append the new `## REVIEW REPORT`** at the end of plan.md. The REPORT is
-   the LAST `##` section in the file. Content:
+Write (or update) a `## Failure Modes` section in the plan body — this is engineering
+substance that downstream (scenarios, implement) reads directly:
+
+```markdown
+## Failure Modes
+| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
+|-----------|-------------------|----------|---------------|-----------|-------|
+```
+
+One row per new codepath the plan introduces. A failure mode with no test AND no error
+handling AND a silent user outcome → **critical gap**.
+
+Place `## Failure Modes` before `## REVIEW REPORT`. It is a body section — reviews
+can edit it in place on re-run.
+
+### 6.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
+
+Synthesize findings into build-actionable tasks. Write the markdown list into plan
+body AND emit a JSONL artifact that /autoplan can aggregate.
+
+**Markdown section** (write into plan body):
+
+```markdown
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific
+finding above. Run with Claude Code or Codex; checkbox as you ship.
+
+- [ ] **T1 (P1, human: ~2h / CC: ~15min)** — <component> — <imperative title>
+  - Surfaced by: <dimension name> — <specific finding text>
+  - Files: <paths to touch>
+  - Verify: <test command or manual check>
+```
+
+Rules: P1 blocks ship; P2 should land same branch; P3 is a follow-up TODO. If a
+finding produced no actionable task, do not invent one. If a section had zero
+findings, emit `_No new tasks from <section>._`
+
+**JSONL artifact** (emit via CLI, one invocation per task identified):
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tasks.ts emit <plan-dir> eng-review \
+  '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
+```
+
+If zero tasks were identified, emit nothing — an absent file means "no tasks."
+
+### 6.4 Write `## REVIEW REPORT` (thin status table)
+
+Append at the END of plan.md. The REPORT is the LAST `## ` section — a thin
+status table only:
 
 ```markdown
 ## REVIEW REPORT
@@ -300,56 +342,23 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | <from journal> | <from journal> |
-| Eng Review | PASS | N |
+| Eng Review | <verdict> | <N> |
 
 VERDICT: <plan-review status> + ENG <verdict>
-
-### Implementation Contract
-- Inputs: <...>
-- Outputs: <...>
-- State read/changed: <...>
-- Error returns: <each error path → what it returns>
-- Data shape: <...>
-
-### Findings
-(Carry forward EVERY plan-review finding row captured in step 1, then append eng-review's own.
-The `Review` column says which review found each row, so neither review's detail is lost when the
-report is rewritten. If plan-review had zero findings, the carried-forward rows are simply none.)
-| Review | Dimension | plan.md quote / code location | Severity | Resolution |
-|--------|-----------|-------------------------------|----------|------------|
-
-### Failure Modes
-| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
-|-----------|-------------------|----------|---------------|-----------|-------|
-
-### Data Flow
-(ASCII flow diagram)
-(Edge-case table)
-
-### Dimension Assessment
-- ① Implementation contract: <summary>
-- ② How-to-build + reuse: <summary>
-- ③ Dependencies & unknowns: <resolved / spike / deferred / blocking-unresolved>
-- ④ Impact & failure modes: <summary>
-- ⑤ Test strategy: <summary>
-- ⑥ Complexity brake: <within bounds | too big → narrow directly in plan.md>
-
-### NOT in scope
-- ...
-
-### What already exists
-- ...
-
 NO UNRESOLVED DECISIONS
 ```
 
-The REPORT table includes plan-review status (from journal) plus eng-review.
-Verdict line is top-anchored. Findings, Failure Modes, Data Flow, and Dimension
-Assessment are from this eng-review run.
+The table includes plan-review status (from journal) plus eng-review. Verdict
+line is top-anchored. `NO UNRESOLVED DECISIONS` is the final non-whitespace
+line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
+body sections above (Failure Modes, Implementation Tasks).
 
-5. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+### 6.5 Verify + log
 
-6. **Log the journal record** (see Persist decision below).
+- **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+- **Log the journal record** (see Persist decision below).
+
+---
 
 ---
 

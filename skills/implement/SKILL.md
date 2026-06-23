@@ -203,24 +203,18 @@ skill's own gate below (not here).
 1. **plan.md** (always, read-only): `## Narrowest Wedge` (which slice to build) ·
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
-2. **Review findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>`. For the latest record of each
-   review type, read its prose findings from the plan.md `## REVIEW REPORT` section:
-   - **`via:"autoplan"`** → autoplan wrote the unified REVIEW REPORT.
-   - **`via:"standalone"`** → the review skill wrote the REVIEW REPORT directly.
-   - From the eng-review findings: **What already exists** (reuse, don't
-     rebuild) · **Failure Modes** (each failing path's rescue) · **Data Flow** (node edge cases)
-     · **Security**. From plan-review: scope + premises.
-   - A review type with NO record in `journal.ts status` → that review never ran → BLOCK.
-     "Plan has not been reviewed. Run /plan-review and /eng-review first."
-   - **`reviewState`** says precisely why a plan is not build-ready (computed in the ledger, not
-     inferred). implement BLOCKS on anything but `"clean"` — it writes real code, so an open gap
-     is not a warn-and-proceed:
-     - `"none"` → no review ran at all → BLOCK (message above).
-     - `"issues"` → a review RAN but left unresolved findings (e.g. an accepted-risk eng-review)
-       → BLOCK: "A review left unresolved findings on this plan — resolve them (or re-review)
-       before building." Do NOT build over a known-open gap.
-     - `"clean"` → reviews present and all clean → proceed.
+2. **Review gate + findings** (script — no guessing).
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   - **`reviewState`** (computed in the ledger):
+     - `"clean"` (reviewed=true, eng-review present) → proceed.
+     - `"issues"` or `"none"` or eng-review absent → BLOCK:
+       "Plan has not passed eng-review. Run /eng-review first."
+     implement writes real code — it does NOT proceed on an unresolved or
+     unreviewed plan.
+   - **Read substance from plan body**, not from the thin REPORT table:
+     - `## Failure Modes` → each failing path's rescue action + test coverage
+     - `## Implementation Tasks` → what to build, in priority order
+     - `## Narrowest Wedge` + `## Constraints` → build boundary
 
 3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 

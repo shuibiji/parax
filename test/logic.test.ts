@@ -4,18 +4,9 @@
 import { describe, expect, test } from "bun:test";
 import { validateScenarioFile } from "../bin/scenarios.ts";
 
-/** 包成合法 scenarios.md 外壳(标题 + 四段),把待测块放进 Happy Path。 */
-function wrap(happyPathBody: string): string {
-  return `# Scenarios — wjq-x-20260101-100000
-## Happy Path
-${happyPathBody}
-## Boundary
-none
-## Failure
-none
-## Invalid Input
-none
-`;
+/** 包成合法 scenarios.md 外壳(标题行 + 场景块平铺,不分组)。 */
+function wrap(body: string): string {
+  return `# Scenarios — wjq-x-20260101-100000\n${body}`;
 }
 
 describe("scenario 校验(经 validateScenarioFile)", () => {
@@ -27,7 +18,7 @@ describe("scenario 校验(经 validateScenarioFile)", () => {
     const errors = validateScenarioFile(wrap("### S1 title\nGiven a\nThen c"));
     expect(errors.join()).toContain("missing When");
   });
-  test("段写 none → 合法(该段无场景)", () => {
-    expect(validateScenarioFile(wrap("none"))).toEqual([]);
+  test("正文无 `### S<n>` 块 → 报错", () => {
+    expect(validateScenarioFile(wrap("some prose but no scenario blocks")).length).toBeGreaterThan(0);
   });
 });

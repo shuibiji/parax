@@ -128,7 +128,7 @@ describe("bin/sf-scenarios-validate", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
   const bad = join(dir, "bad.md");
-  const body = `# Scenarios — wjq-feature-login-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  const body = `# Scenarios — wjq-feature-login-20260613-101500\n### S1: t\nGiven a\nWhen b\nThen c\n`;
   writeFileSync(ok, body);
   writeFileSync(bad, body.replace("When b\n", ""));
   test("valid scenarios → exit 0", async () => {
@@ -232,7 +232,7 @@ describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
   const home = mkdtempSync(join(tmpdir(), "sf-sc-home-"));
   const sub = join(home, "wk");
   mkdirSync(sub, { recursive: true });
-  const scBody = `# Scenarios — wjq-feature-login-20260613-101500\n## Happy Path\n### S1: t\nGiven a\nWhen b\nThen c\n## Boundary\nnone\n## Failure\nnone\n## Invalid Input\nnone\n`;
+  const scBody = `# Scenarios — wjq-feature-login-20260613-101500\n### S1: t\nGiven a\nWhen b\nThen c\n`;
   writeFileSync(join(sub, "scenarios.md"), scBody);
   writeFileSync(join(sub, "plan.md"), "## Premises\nnone\n## Constraints\nnone\n");
   afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -279,5 +279,69 @@ describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
     // 旧实现扫全文会数成 confirmed 3 / constraints 6;限定段后回到真值 2 / 3。
     expect(cov.premises.confirmed).toBe(2);
     expect(cov.constraints).toBe(3);
+  });
+});
+
+describe("tasks emit→aggregate 往返(计划级任务清单,照 gstack task-emission-schema)", () => {
+  const home = mkdtempSync(join(tmpdir(), "sf-tsk-home-"));
+  const SLUG = "tsk-proj";
+  const PLAN = "wjq-feat-tasks-20260623-000000";
+  const planDirAbs = join(home, ".strictest-father", "projects", SLUG, PLAN);
+  mkdirSync(planDirAbs, { recursive: true });
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  async function runTsk(args: string[]): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", pathTo("tasks.ts"), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    return { code, out: out.trim() };
+  }
+
+  test("emit 一条 eng-review 任务 → aggregate 能读到", async () => {
+    const rec = JSON.stringify({
+      id: "T1", priority: "P1", component: "server", files: ["src/server.ts"],
+      effort_human: "1h", effort_cc: "10min", title: "Add DELETE route",
+      source_finding: "④ Impact", verify: "bun test",
+    });
+    const { code } = await runTsk(["emit", planDirAbs, "eng-review", rec]);
+    expect(code).toBe(0);
+    const { out } = await runTsk(["aggregate", planDirAbs]);
+    expect(out).toContain("Add DELETE route");
+    expect(out).toContain("eng-review");
+  });
+
+  test("聚合去重:同 component+files+title 只留一条", async () => {
+    const dedupDir = join(home, ".strictest-father", "projects", SLUG, "wjq-dedup-20260623-000001");
+    mkdirSync(dedupDir, { recursive: true });
+    const t1 = JSON.stringify({
+      id: "T1", priority: "P1", component: "lib", files: ["lib/x.ts"],
+      effort_human: "2h", effort_cc: "15min", title: "Refactor X",
+      source_finding: "f1", verify: "test",
+    });
+    const t2 = JSON.stringify({
+      id: "T1-dup", priority: "P1", component: "lib", files: ["lib/x.ts"],
+      effort_human: "1h", effort_cc: "5min", title: "Refactor X",
+      source_finding: "dup", verify: "test",
+    });
+    await runTsk(["emit", dedupDir, "eng-review", t1]);
+    await runTsk(["emit", dedupDir, "plan-review", t2]);
+    const { out } = await runTsk(["aggregate", dedupDir]);
+    const lines = (out.match(/^- \[ \]/gm) ?? []).length;
+    expect(lines).toBe(1);
+  });
+
+  test("非法 phase → exit 1", async () => {
+    const { code } = await runTsk(["emit", planDirAbs, "bogus", '{"id":"T1"}']);
+    expect(code).toBe(1);
+  });
+
+  test("空目录 → toutch 空结果(不崩)", async () => {
+    const emptyDir = join(home, ".strictest-father", "projects", SLUG, "wjq-empty-20260623-000001");
+    mkdirSync(emptyDir, { recursive: true });
+    const { code, out } = await runTsk(["aggregate", emptyDir]);
+    expect(code).toBe(0);
+    expect(out).toContain("No tasks");
   });
 });

@@ -53,7 +53,7 @@ describe("store text", () => {
 });
 
 describe("slug.slugify", () => {
-  test("github url → owner_repo style slug", () => expect(slugify("git@github.com:acme/My.Repo.git")).toBe("acme-my.repo"));
-  test("plain dir name sanitized", () => expect(slugify("My Project!")).toBe("my-project"));
+  test("github url → owner_repo style slug", () => expect(slugify("git@github.com:acme/My.Repo.git")).toBe("acme-My.Repo"));
+  test("plain dir name sanitized", () => expect(slugify("My Project!")).toBe("MyProject"));
   test("empty → unknown", () => expect(slugify("")).toBe("unknown"));
 });

@@ -1,50 +1,33 @@
 /**
- * @fileoverview 需求级 scenarios.md 校验(4 段 + Given/When/Then)。
+ * @fileoverview scenarios.md 校验(不分组,平铺 `### S<n>`,每块 Given/When/Then 三件齐全)。
  */
 import { describe, expect, test } from "bun:test";
 import { validateScenarioFile } from "../bin/scenarios.ts";
 
-const GOOD_BLOCK = "### S1: 正常路径\nGiven a\nWhen b\nThen c\n";
-const FULL_BODY = `# Scenarios — wjq-login-20260613-101500
+const S1 = "### S1: happy path\nGiven a\nWhen b\nThen c\n";
+const S2 = "### S2: sad path\nGiven x\nWhen y\nThen z\n";
+const VALID = `# Scenarios — wjq-login-20260613-101500\n${S1}\n${S2}`;
 
-## Happy Path
-${GOOD_BLOCK}
-
-## Boundary
-none
-
-## Failure
-none
-
-## Invalid Input
-none
-`;
-
-describe("validateScenarioFile (新格式:需求级,4 段)", () => {
-  test("合法文档(4 段全在,Happy Path 有块,其余写 none)→ 无错", () => {
-    expect(validateScenarioFile(FULL_BODY)).toEqual([]);
+describe("validateScenarioFile (不分组,平铺)", () => {
+  test("合法文档(标题 + 若干 `### S<n>` 块且 GWT 齐全)→ 无错", () => {
+    expect(validateScenarioFile(VALID)).toEqual([]);
   });
   test("缺标题行 → 报错", () => {
-    const errs = validateScenarioFile("## Happy Path\n" + GOOD_BLOCK);
-    expect(errs.some((e) => e.includes("missing") && e.includes("title"))).toBe(true);
+    const errs = validateScenarioFile(S1);
+    expect(errs.some((e) => e.includes("title"))).toBe(true);
   });
-  test("缺必段(无 Boundary)→ 报错", () => {
-    const body = FULL_BODY.replace("## Boundary\nnone\n", "");
-    const errs = validateScenarioFile(body);
-    expect(errs.some((e) => e.includes("Boundary"))).toBe(true);
-  });
-  test("段空着(既无块也没写 none)→ 报错", () => {
-    const body = FULL_BODY.replace("## Boundary\nnone\n", "## Boundary\n\n");
-    const errs = validateScenarioFile(body);
-    expect(errs.some((e) => e.includes("Boundary") && e.includes("empty"))).toBe(true);
-  });
-  test("段写了 none → 合法", () => {
-    // already in FULL_BODY: Boundary / Failure / Invalid Input = "none"
-    expect(validateScenarioFile(FULL_BODY)).toEqual([]);
+  test("无 `### S<n>` 块 → 报错", () => {
+    const errs = validateScenarioFile("# Scenarios — x\nsome prose\nno blocks\n");
+    expect(errs.some((e) => e.includes("no scenario blocks"))).toBe(true);
   });
   test("场景块缺 Then → 报错带块标题", () => {
-    const body = FULL_BODY.replace(GOOD_BLOCK, "### S1: 半截\nGiven a\nWhen b\n");
+    const errs = validateScenarioFile("# Scenarios — x\n### S1: half\nGiven a\nWhen b\n");
+    expect(errs.some((e) => e.includes("half") && e.includes("Then"))).toBe(true);
+  });
+  test("多条场景都能检出(不因第一条报错就跳过第二条)", () => {
+    // S1 缺 When+Then(2 errs), S2 缺 Given(1 err) → 共 3 条 missing
+    const body = `# Scenarios — x\n### S1: bad\nGiven a\n### S2: also bad\nWhen b\nThen c\n`;
     const errs = validateScenarioFile(body);
-    expect(errs.some((e) => e.includes("半截") && e.includes("Then"))).toBe(true);
+    expect(errs.filter((e) => e.includes("missing"))).toHaveLength(3);
   });
 });

@@ -264,14 +264,20 @@ AskUserQuestion now — recognize the pattern.
 
 ## Step 4 — Write findings to plan.md
 
-1. **Read plan.md** in full. Search for a `## REVIEW REPORT` heading anywhere
-   in the file.
+### 4.1 Delete old REVIEW REPORT
 
-2. **Delete the old REPORT** (if present). Use Edit to match from `## REVIEW REPORT`
-   through end of file, and replace with the empty string.
+**Read plan.md** in full. Search for `## REVIEW REPORT`. If found, delete it.
 
-3. **Append the new `## REVIEW REPORT`** at the end of plan.md via Edit. The REPORT
-   is the LAST `##` section in the file. Content:
+### 4.2 Edit plan body sections directly
+
+The plan-review's substance is direction/scope/premise work. Edit the plan body
+sections directly when findings demand a change (e.g. revise a premise, add a
+constraint, narrow the wedge). This is what "plan.md is the living design doc"
+means — reviews edit it in place.
+
+### 4.3 Write `## REVIEW REPORT` (thin status table)
+
+Append at the END of plan.md:
 
 ```markdown
 ## REVIEW REPORT
@@ -282,29 +288,21 @@ AskUserQuestion now — recognize the pattern.
 
 VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
 
-### Premise Gate
-- confirmed N · revised N · rejected N
-
 ### Scope Negotiation
 - proposed N · accepted N · deferred N
-
-### Findings
-| Dimension | plan.md quote | Severity | Confidence | Resolution |
-|-----------|---------------|----------|------------|------------|
-
-### NOT in scope
-- ...
-
-### What already exists
-- ...
 
 NO UNRESOLVED DECISIONS
 ```
 
-The table has ONE row (this review). The Verdict line is top-anchored. Premise
-Gate counts from Step 1. Findings table lists every finding above the confidence
-threshold with dimension name, exact plan.md quote, severity, confidence, and
-resolution. `NO UNRESOLVED DECISIONS` is the final non-whitespace line.
+The `### Scope Negotiation` subsection under REPORT captures the negotiation
+summary (what was proposed/accepted/deferred) — this is thin reference data,
+not deep substance. Deep substance (premises revised, constraints added, wedge
+narrowed) was edited directly into the plan body in step 4.2.
+
+### 4.4 Verify + log
+
+- **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+- **Log the journal record** (see Persist decision below).
 
 4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 

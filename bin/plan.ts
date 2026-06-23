@@ -86,8 +86,10 @@ export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Open Questions",
 ]);
 
-/** 评审追加的可选附录段:出现则放行,但不在必备之列——评审前的 plan.md 还没有它。 */
+/** 评审追加的可选段:评审前的 plan.md 还没有它们;评审后 eng-review 写进正文。 */
 export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
+  "## Failure Modes",
+  "## Implementation Tasks",
   "## REVIEW REPORT",
 ]);
 
