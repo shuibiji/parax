@@ -73,8 +73,10 @@ export function runCodexOutsideVoice(prompt: string, opts: RunOpts = {}): CodexR
   };
 
   // 探活:不可用直接降级,绝不 spawn。认证未配置 → auth_failed,其余 → unavailable。
+  // 已知坏版本(0.120.x 的 stdin 死锁):虽标记 available:true,但 spawn 必卡 600s,
+  // 这里直接降级(不上 spawn,不走超时),以免浪费管线时间。
   const p = probe();
-  if (!p.available) {
+  if (!p.available || p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
     const status: CodexRunStatus = p.exitCode === CHECK_RESULT.AUTH_FAILED ? "auth_failed" : "unavailable";
     return { ...base, status, auth_failed: status === "auth_failed", reason: p.reason ?? "codex unavailable" };
   }

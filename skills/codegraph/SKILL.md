@@ -129,6 +129,8 @@ the plan folder + git, never a separate registry:
 
 1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
+   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
+   `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).

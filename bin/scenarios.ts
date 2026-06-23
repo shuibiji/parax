@@ -55,21 +55,27 @@ function extractScenarios(text: string): ScenarioBlock[] {
   return blocks;
 }
 
-/** 校验单个场景块:Given/When/Then 三件齐全 + Then 必须可验证(非"works/正确/成功/应该/正常/适当")。 */
+/** 校验单个场景块:Given/When/Then 三件齐全(锚行首/忽略大小写) + Then 必须可验证(非黑名单:works/正确/成功/正常/适当等)。 */
 function validateScenario(block: ScenarioBlock): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
-  if (!/\bGiven\b/.test(block.body)) {
+  const lines = block.body.split("\n");
+  // 行首锚定:否则 Given/When 行内引用到 "Then" 一词(如数据列名)会骗过"缺 Then"检查
+  if (!lines.some((l) => /^\s*Given\b/i.test(l))) {
     errors.push(`${block.title}: missing Given`);
   }
-  if (!/\bWhen\b/.test(block.body)) {
+  if (!lines.some((l) => /^\s*When\b/i.test(l))) {
     errors.push(`${block.title}: missing When`);
   }
-  if (!/\bThen\b/.test(block.body)) {
+  const thenIdx = lines.findIndex((l) => /^\s*Then\b/i.test(l));
+  if (thenIdx === -1) {
     errors.push(`${block.title}: missing Then`);
   }
-  // Then 行包含模糊断言 → 不可机械验证,报错
-  const thenLines = block.body.split("\n").filter((l) => /\bThen\b/.test(l));
-  const vague = thenLines.filter((l) => /\b(?:works?\s*(correctly|properly|fine|ok|well)|correct|successful(?:ly)?|as\s+expected|proper(?:ly)?|should\s+work|be\s+ok|no\s+errors?|passes?)\b/i.test(l));
+  const thenClause = thenIdx === -1 ? [] : lines.slice(thenIdx);
+  // 黑名单(非穷举——A1 已诚实说明):只拦常见模糊词,溜过的不等于可验证。
+  // 中文词不用 \b(ES 规范下 \b 在 CJK 字符不匹配),改用行/词边界。
+  const vague = thenClause.filter((l) =>
+    /\b(?:works?(?:\s+(correctly|properly|fine|ok|well))|works|correct|successful(?:ly)?|as\s+expected|proper(?:ly)?|should\s+work|be\s+ok|no\s+errors?|passes?)\b/i.test(l)
+    || /(正确|成功|正常|适当地?)/.test(l));
   for (const v of vague) {
     errors.push(`${block.title}: Then not verifiable — "${v.trim()}" (use a concrete assertion: e.g. "returns HTTP 401", "throws ValidationError", "emits event X")`);
   }
@@ -121,9 +127,13 @@ function countConstraints(text: string): number {
   return count;
 }
 
-/** 全文件场景块总数(不分组,直接数 `### S<n>` 块)。 */
+/** 全文件场景块总数(不分组,直接数 `### S<n>` 块)。
+ *  只排除纯占位块(`S<n>:` 前缀后整段就是 `none`/`(none)`),不能用裸 `/none/i` 子串——
+ *  否则 "handle none of the inputs" 这类合法标题会被误排除,导致覆盖计数偏低。 */
 function countScenarios(text: string): CoverageInfo["scenarios"] {
-  return { total: extractScenarios(text).filter((b) => !/none/i.test(b.title)).length };
+  const isPlaceholder = (title: string): boolean =>
+    /^\(?none\)?$/i.test(title.replace(/^S\d+\s*:?\s*/i, "").trim());
+  return { total: extractScenarios(text).filter((b) => !isPlaceholder(b.title)).length };
 }
 
 /** plan.md 前提/约束 vs scenarios.md 场景计数(参考,不判)。

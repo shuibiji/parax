@@ -130,6 +130,8 @@ the plan folder + git, never a separate registry:
 
 1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
+   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
+   `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -159,6 +161,10 @@ not by global recency (no backlog, no status registry).
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
+  - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
+    locate a plan on. Switch to a branch first (`git checkout <branch>` or
+    `git switch <branch>`). Without a branch the skill cannot tell which plan
+    you are working on."
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-id>".
@@ -351,7 +357,8 @@ Before calling AskUserQuestion, verify every item:
 
 1. **Validate structure.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
-   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
+   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
+   exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
 2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
@@ -409,8 +416,13 @@ unticked — an unticked box means scenarios.md is not yet the acceptance standa
 ```
 Scenarios completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
-  → `scenarios.ts validate` now mechanically rejects fuzzy Then clauses.
-  If validate exited 0, this box is confirmed by script — no LLM guesswork.
+  → `scenarios.ts validate` rejects only a BLOCKLIST of common fuzzy phrases
+  (works correctly / successful / as expected / …), scanned across the whole
+  Then clause. It is a NECESSARY-not-SUFFICIENT filter: exit 0 means "no
+  blocklisted phrase found", NOT "every Then is verifiable" — synonyms slip
+  through ("behaves as intended", "it is fine", "the result is valid"). YOU and
+  the adversarial review own the per-Then verifiability judgment; a green
+  validate is the floor, not that judgment.
 - [ ] The plan's goal (`## Problem Statement`) and every confirmed premise + constraint trace to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
 - [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)

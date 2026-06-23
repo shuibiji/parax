@@ -130,7 +130,8 @@ Then <verifiable outcome>
 
 1. **Validate structure.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
-   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on).
+   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
+   exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
 2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
@@ -176,8 +177,13 @@ unticked — an unticked box means scenarios.md is not yet the acceptance standa
 ```
 Scenarios completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
-  → `scenarios.ts validate` now mechanically rejects fuzzy Then clauses.
-  If validate exited 0, this box is confirmed by script — no LLM guesswork.
+  → `scenarios.ts validate` rejects only a BLOCKLIST of common fuzzy phrases
+  (works correctly / successful / as expected / …), scanned across the whole
+  Then clause. It is a NECESSARY-not-SUFFICIENT filter: exit 0 means "no
+  blocklisted phrase found", NOT "every Then is verifiable" — synonyms slip
+  through ("behaves as intended", "it is fine", "the result is valid"). YOU and
+  the adversarial review own the per-Then verifiability judgment; a green
+  validate is the floor, not that judgment.
 - [ ] The plan's goal (`## Problem Statement`) and every confirmed premise + constraint trace to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
 - [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)

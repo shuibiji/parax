@@ -90,7 +90,9 @@ function dedupKey(t: ImplementationTask): string {
 const PRIORITY_ORDER: Record<TaskPriority, number> = { P1: 0, P2: 1, P3: 2 };
 const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "eng-review": 1 };
 
-/** 读 plan-dir 下所有 tasks-*.jsonl → 去重 → 按优先级+phase 排序 → 渲染 markdown。 */
+/** 读 plan-dir 下所有 tasks-*.jsonl → 去重 → 按优先级+phase 排序 → 渲染 markdown。
+ *  不区分 run——调用方(eng-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
+ *  否则旧任务的记录会复活进新的 ## Implementation Tasks。 */
 function aggregateTasks(planDirPath: string): string {
   const expandedDir = expandTilde(planDirPath);
   if (!existsSync(expandedDir)) {

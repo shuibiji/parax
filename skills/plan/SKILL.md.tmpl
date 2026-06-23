@@ -74,8 +74,13 @@ walks away, delete plan.md + the folder — zero traces.
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
-→ the latest plan id on this branch (empty = none yet).
+→ the latest plan id on this branch. If `git branch --show-current` is empty
+(detached HEAD), the script returns empty — no branch, no plan to resume.
 
+- **Detached HEAD** (`git branch --show-current` empty) → STOP. "You are on a
+  detached HEAD; plans are keyed to the current branch. Without a branch a plan
+  cannot be located by downstream skills (locate hard-stops on empty branch).
+  Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
@@ -115,11 +120,18 @@ if [ ! -d "$plan_dir" ]; then
   echo ""  # first plan ever — nothing to search
   exit 0
 fi
-# rg preferred; degrade to grep. -F = fixed-string, -i = case-insensitive
+# rg preferred; degrade to grep. -F = fixed-string, -i = case-insensitive.
+# Build the -e list dynamically — number of keywords varies (1-5). Hardcoding
+# -e "$kw1" -e "$kw2" -e "$kw3" when fewer than 3 were extracted produces
+# -e "" which matches EVERYTHING (false-positive on every prior plan).
+args=()
+for kw in "$kw1" "$kw2" "$kw3"; do
+  [ -n "$kw" ] && args+=(-e "$kw")
+done
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i -e "$kw1" -e "$kw2" -e "$kw3" "$plan_dir" --glob "*/plan.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*/plan.md" 2>/dev/null
 else
-  grep -Rl -F -i -e "$kw1" -e "$kw2" -e "$kw3" "$plan_dir" --include="plan.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="plan.md" 2>/dev/null
 fi
 ```
 

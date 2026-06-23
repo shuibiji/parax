@@ -255,7 +255,9 @@ suppression.
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
-- [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
+- [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (LLM-enforced:
+    `plan.ts validate` does not inspect optional-section content — see `PLAN_OPTIONAL_SECTIONS`.
+    YOU must check this; no script will catch it for you.)
 - [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
@@ -296,6 +298,8 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
+	Also delete stale task JSONL files so \`bun tasks.ts aggregate\` does not
+	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Failure Modes` into plan body
 

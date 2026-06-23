@@ -130,6 +130,8 @@ the plan folder + git, never a separate registry:
 
 1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
+   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
+   `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -266,6 +268,10 @@ not by global recency (no backlog, no status registry).
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
+  - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
+    locate a plan on. Switch to a branch first (`git checkout <branch>` or
+    `git switch <branch>`). Without a branch the skill cannot tell which plan
+    you are working on."
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-id>".
@@ -280,6 +286,11 @@ skill's own gate below (not here).
    - exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Read plan.md in full.**
+
+3b. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
+   from a prior eng-review pass would be resurrected by \`tasks.ts aggregate\`.
+   Delete them now so only this run's fresh tasks are aggregated:
+   \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
@@ -440,16 +451,17 @@ once the user resolves them at the gate.
 
 ## Pre-Gate Verification
 
-Before the final gate, verify these were actually produced (check the plan.md `## REVIEW REPORT`). Any
-missing → go back and produce it. Max 2 attempts, then proceed noting what's incomplete.
+Before the final gate, verify these were actually produced (check the scratch
+`## Decision Audit Trail` and plan body sections — the final `## REVIEW REPORT`
+is written AFTER A/B in 3.1, not here). Any missing → go back and produce it.
+Max 2 attempts, then proceed noting what's incomplete.
 
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
 - [ ] eng-review: architecture findings + test-gap decisions + consensus table
 - [ ] eng-review: NOT-in-scope + What-already-exists written
-- [ ] Decision Audit Trail has ≥1 row per auto-decision (not empty)
-- [ ] plan.md `## REVIEW REPORT` Verdict line is top-anchored; `NO UNRESOLVED DECISIONS` is the final line
+- [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
 
@@ -563,7 +575,7 @@ Before calling AskUserQuestion, verify every item:
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### Auto-Decided: M decisions  [see Decision Audit Trail in plan.md `## REVIEW REPORT`]
+### Auto-Decided: M decisions  [see scratch `## Decision Audit Trail`]
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
@@ -582,6 +594,13 @@ Options:
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
   direction, so each is resolved on its own, not lumped with taste flips.)
+  ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
+  with updated counts. The user MUST then choose A or B (explicitly) for persistence
+  (REVIEW REPORT + journal records + tasks) to happen. Picking B2 again without reaching
+  A or B means no final `## REVIEW REPORT`, no aggregated implementation tasks,
+       and no journal records are written (failure-mode and body edits
+    from review phases already landed — only the finalisation steps
+    are deferred).
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the plan itself needs changing → fix in plan.md directly.
 - **E) Reject** — design unsound → back to /plan.

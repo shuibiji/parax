@@ -3,8 +3,8 @@
  * 用法: bun plan.ts <cmd> ...
  *   questions <feature|fix|refactor>                  → 打印对应工作类型的诊断问题集
  *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号(branch 取当前 git 分支,内部 sanitize 成小写 kebab)。非法/撞名 → exit 1
- *   current <slug> [branch]                           → stdout=当前计划号(给 branch=该分支最新,不给=全局最新),无→空串
- *   list <slug> [branch]                              → stdout=候选计划号(给 branch 则只列该分支),新→旧、一行一个。多个时供 skill 消歧
+ *   current <slug> [branch]                           → stdout=当前计划号(branch 空=detached HEAD→空),无→空串
+ *   list <slug> [branch]                              → stdout=候选计划号(branch 空=detached HEAD→空),新→旧、一行一个。多个时供 skill 消歧
  *   validate <docPath> [slug]                         → 验 plan.md/草稿结构,JSON {ok,errors}。非法→1,读不了→2
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
@@ -332,29 +332,37 @@ function dispatch(cmd: string): number {
       return errors.length === 0 ? 0 : 1;
     }
     case "current": {
-      // 定位当前计划:给了分支 → 该分支上 datetime 最新;没给 → 全局最新(退回旧行为,e2e 不破)。
+      // 定位当前计划:给了分支 → 该分支上 datetime 最新。
+      // 空分支(detached HEAD)→ 返回空(不跌全局——否则会把别的分支计划当当前计划)。
       const slug = process.argv[3] ?? "";
-      const rawBranch = process.argv[4] ?? "";
+      const rawBranch = (process.argv[4] ?? "").trim();
       if (!slug) {
         process.stderr.write("plan current: usage: plan.ts current <slug> [branch]\n");
         return 1;
       }
+      if (!rawBranch) {
+        process.stdout.write("");
+        return 0;
+      }
       const dirs = readPlanDirNames(slug);
-      const id = rawBranch
-        ? latestPlanForBranch(dirs, sanitizeBranch(rawBranch))
-        : getLatestPlanId(dirs);
+      const id = latestPlanForBranch(dirs, sanitizeBranch(rawBranch));
       process.stdout.write(id ?? "");
       return 0;
     }
     case "list": {
       // 列候选计划号(给了分支 → 只列该分支),datetime 新→旧、一行一个。多个时给 skill 消歧用。
+      // 空分支(detached HEAD)→ 返回空(不列全部——否则会把别的分支计划当当前分支候选)。
       const slug = process.argv[3] ?? "";
-      const rawBranch = process.argv[4] ?? "";
+      const rawBranch = (process.argv[4] ?? "").trim();
       if (!slug) {
         process.stderr.write("plan list: usage: plan.ts list <slug> [branch]\n");
         return 1;
       }
-      const branch = rawBranch ? sanitizeBranch(rawBranch) : "";
+      if (!rawBranch) {
+        process.stdout.write("");
+        return 0;
+      }
+      const branch = sanitizeBranch(rawBranch);
       const ids = readPlanDirNames(slug)
         .filter(isPlanId)
         .filter((n) => branch.length === 0 || planBranch(n) === branch)

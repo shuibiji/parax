@@ -14,6 +14,10 @@ not by global recency (no backlog, no status registry).
   \`bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"\` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
+  - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
+    locate a plan on. Switch to a branch first (\`git checkout <branch>\` or
+    \`git switch <branch>\`). Without a branch the skill cannot tell which plan
+    you are working on."
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-id>".

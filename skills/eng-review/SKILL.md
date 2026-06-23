@@ -131,6 +131,8 @@ the plan folder + git, never a separate registry:
 
 1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
+   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
+   `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -200,6 +202,10 @@ not by global recency (no backlog, no status registry).
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
+  - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
+    locate a plan on. Switch to a branch first (`git checkout <branch>` or
+    `git switch <branch>`). Without a branch the skill cannot tell which plan
+    you are working on."
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-id>".
@@ -523,7 +529,9 @@ suppression.
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
-- [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (forced)
+- [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (LLM-enforced:
+    `plan.ts validate` does not inspect optional-section content — see `PLAN_OPTIONAL_SECTIONS`.
+    YOU must check this; no script will catch it for you.)
 - [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
@@ -564,6 +572,8 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
+	Also delete stale task JSONL files so \`bun tasks.ts aggregate\` does not
+	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Failure Modes` into plan body
 

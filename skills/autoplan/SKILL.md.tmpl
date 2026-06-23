@@ -121,6 +121,11 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 3. **Read plan.md in full.**
 
+3b. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
+   from a prior eng-review pass would be resurrected by \`tasks.ts aggregate\`.
+   Delete them now so only this run's fresh tasks are aggregated:
+   \`rm -f <plan-dir>/tasks-*.jsonl\`
+
 4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
@@ -255,16 +260,17 @@ once the user resolves them at the gate.
 
 ## Pre-Gate Verification
 
-Before the final gate, verify these were actually produced (check the plan.md `## REVIEW REPORT`). Any
-missing → go back and produce it. Max 2 attempts, then proceed noting what's incomplete.
+Before the final gate, verify these were actually produced (check the scratch
+`## Decision Audit Trail` and plan body sections — the final `## REVIEW REPORT`
+is written AFTER A/B in 3.1, not here). Any missing → go back and produce it.
+Max 2 attempts, then proceed noting what's incomplete.
 
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
 - [ ] eng-review: architecture findings + test-gap decisions + consensus table
 - [ ] eng-review: NOT-in-scope + What-already-exists written
-- [ ] Decision Audit Trail has ≥1 row per auto-decision (not empty)
-- [ ] plan.md `## REVIEW REPORT` Verdict line is top-anchored; `NO UNRESOLVED DECISIONS` is the final line
+- [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
 
@@ -288,7 +294,7 @@ missing → go back and produce it. Max 2 attempts, then proceed noting what's i
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### Auto-Decided: M decisions  [see Decision Audit Trail in plan.md `## REVIEW REPORT`]
+### Auto-Decided: M decisions  [see scratch `## Decision Audit Trail`]
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
@@ -307,6 +313,13 @@ Options:
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
   direction, so each is resolved on its own, not lumped with taste flips.)
+  ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
+  with updated counts. The user MUST then choose A or B (explicitly) for persistence
+  (REVIEW REPORT + journal records + tasks) to happen. Picking B2 again without reaching
+  A or B means no final `## REVIEW REPORT`, no aggregated implementation tasks,
+       and no journal records are written (failure-mode and body edits
+    from review phases already landed — only the finalisation steps
+    are deferred).
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the plan itself needs changing → fix in plan.md directly.
 - **E) Reject** — design unsound → back to /plan.
