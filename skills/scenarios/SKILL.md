@@ -207,6 +207,10 @@ skill's own gate below (not here).
 Write `scenarios.md` in the plan folder. **No grouping** — scenarios are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
+**If scenarios.md already exists**: warn the user "scenarios.md already exists —
+overwriting will replace all prior scenarios." Ask for confirmation before
+overwriting. Do NOT silently overwrite prior work.
+
 Write fails (perm/disk) → report and STOP.
 
 ```markdown
@@ -235,14 +239,17 @@ Then <verifiable outcome>
 
 1. **Get counts (script).**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts coverage <plan.md> <scenarios.md>` → JSON:
-   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"happyPath":N,...}}`
+   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
    This is your baseline — confirmed premises + constraints tell you what must be covered.
+   ⚠️ The script provides COUNTS only, not traceability mapping. Matching scenarios to
+   premises is LLM judgment — the completion gate cross-checks this.
 
 2. **Walk through each premise and constraint.** Use the script counts as a checklist
    so you don't skip any:
    - Every confirmed premise → at least one scenario exercises it
    - Every constraint (red line) → at least one scenario asserts it holds
-   - A scenario that maps to NO premise/constraint → superfluous, remove it
+   - A scenario that maps to NO premise/constraint → flag it, ask the user
+    via AskUserQuestion before removing (don't auto-delete)
    - A premise/constraint with NO scenario → gap, add one
    Gap noted at end of file (no `> Traces:` header).
 
@@ -351,7 +358,8 @@ Before calling AskUserQuestion, verify every item:
 
    **Web-verify the standard test scenarios for this kind of feature** (software/mixed only; skipped for document projects).
 
-Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
+findings become ammunition for the challenge:
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
    internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
 2. One targeted search (native WebSearch), at most one: "<feature type> test cases edge cases" / "<feature> scenarios to test".
@@ -368,8 +376,9 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
 3. **Adversarial review** (dual-voice): probe with
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available). If available, pipe the
    scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run challenge` and pair
-   its read with your own Claude read. Codex unavailable (exit != 0) → single-voice, do not
-   block.
+   its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
+   prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
+   from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.
    Check, with both voices:
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
    - Does every scenario faithfully express a requirement from the plan doc?
@@ -383,7 +392,9 @@ Run BEFORE the adversarial review so its findings become ammunition for the chal
      — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,
      and re-run `scenarios.ts validate`. plan.md can be edited by reviews throughout.
-     ≤3 cycles; still unresolved → fix in plan.md directly for a real redesign.
+     ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
+    scenarios does NOT auto-invoke the next skill. Count the cycles explicitly
+    in your response); still unresolved → fix in plan.md directly for a real redesign.
 
 4. **After adversarial review passes**, append a Reviewed-by line to the file:
    `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).

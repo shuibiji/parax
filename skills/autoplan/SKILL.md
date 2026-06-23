@@ -317,6 +317,8 @@ Each phase gets a second, independent read. Probe once:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
+- Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
+  tag `[subagent-unavailable]`. This is a quality bonus, not a gate; never blocks.
 
 The Claude subagent is the OUTSIDE voice (fresh context, no prior-phase findings —
 genuine independence). It does NOT replace the inline primary review; it challenges it.
@@ -350,10 +352,17 @@ missing voice = N/A). When BOTH voices agree the user's stated direction should 
 (merge/split/add/remove a premise/scope/approach) → USER CHALLENGE, never auto-decided.
 If both also flag it as a security/feasibility risk, say so in the challenge framing.
 
-**Phase 1 outputs (into plan.md via Phase 3.1 REPORT):** premise gate result · seven-dimension findings with
-auto-decisions · NOT-in-scope · What-already-exists · consensus table.
+**Phase 1 outputs:** premise gate result · seven-dimension findings (written directly
+into plan body sections, plus scratch ## Decision Audit Trail rows for Phase 3.1 to
+fold into the thin REPORT summary table) · NOT-in-scope · What-already-exists ·
+consensus table.
 
-**Premise gate must pass** (≥1 confirmed premise) before Phase 2.
+**Premise gate must pass** (≥1 confirmed premise) before final approval — the
+Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
+If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
+HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
+plan.md before proceeding." Phase 2 still runs (eng-review can inform what a
+viable premise looks like).
 
 ---
 
@@ -378,7 +387,8 @@ tiebreakers: P5 + P3).
 
 Build the eng consensus table (same rules as Phase 1).
 
-**Phase 2 outputs (into plan.md via Phase 3.1 REPORT):** architecture findings · failure-modes / data-flow ·
+**Phase 2 outputs:** architecture findings (written to plan body + scratch
+## Decision Audit Trail rows) · failure-modes / data-flow ·
 test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ## Codegraph Probe Rules
@@ -629,8 +639,11 @@ On **A** or **B (after applying overrides)**, log one record per review that ran
 reading status from that phase's findings, tagging `via:"autoplan"`:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"plan.md:Premises:scope","action":"skipped|fixed|auto-fixed","file":"plan.md"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped|fixed|auto-fixed","file":"src/app.ts"}]}'
+# Substitute REAL fingerprints and values from the review findings. The strings
+# "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
+# replace them with actual finding fingerprints from this run.
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

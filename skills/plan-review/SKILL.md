@@ -329,11 +329,11 @@ Before calling AskUserQuestion, verify every item:
   MUST cite the specific sentence(s) from plan.md that establish the problem.
   If the problem is inferred rather than observed, flag that explicitly.
 
-- [ ] **② Premises** — Every claim that reads "users need X" or "the system
-  must Y" without evidence is an unexamined assumption. Go claim by claim
-  through the Problem and Approach sections. For each: is there evidence in the
-  plan, or did the author assert it? Score every premise: confirmed / revised /
-  rejected (see Step 1 for classification rules). Unstated assumptions that
+- [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
+  Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
+  every claim in Problem and Approach is accounted for. Catch any premise Step 1
+  missed (unstated assumptions, claims passed without evidence). Use Step 1's
+  classification rules. Unstated assumptions that
   the plan takes for granted ("we already have a database," "the API is fast")
   count too — name them.
 
@@ -423,7 +423,8 @@ Quote: "<exact plan.md sentence>"
 
 **Web-verify the approach's maturity and precedent** (software/mixed only; skipped for document projects).
 
-Run BEFORE the adversarial review so its findings become ammunition for the challenge:
+Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
+findings become ammunition for the challenge:
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
    internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
 2. One targeted search (native WebSearch), at most one: "<generalized approach> best practice 2026" / "<approach> known issues / pitfalls".
@@ -467,42 +468,81 @@ Every finding MUST include a confidence score (1-10):
 ### Pre-emit verification gate
 
 Before any finding is promoted to the report:
-1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
+1. Quote the specific source line that motivates the finding. For code reviews:
+   file:line + verbatim code. For plan reviews: plan.md section + verbatim
+   sentence (e.g. plan.md:Premises L3).
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
    (suppressed from main report, goes to appendix only).
 3. Do not work around this by inventing speculative confidence 7+.
 
 ### Finding format
 
-`[SEVERITY] (confidence: N/10) file:line — description`
+`[SEVERITY] (confidence: N/10) <source:line> — description`
 
-Example:
+Code-review example:
 `[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
-`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
 
-**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into that record —
-without walking the user through them via AskUserQuestion — is the precise failure mode this
-clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
-goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
-unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
-recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
-the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
-doing the work behind it.
+Plan-review example:
+`[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
+
+**Outside Voice runs BEFORE the Verdict Gate in this skill** (the
+text below says "After the review sections" — for plan-review it runs
+between Step 2 and Step 3 so its findings feed the verdict).
+
+## Outside Voice — Independent Challenge
+
+After the review sections are complete, run ONE independent challenge from a different
+context. This is the second pair of eyes on the whole plan — not a re-run of the sections.
+Never block on unavailability.
+
+**Which voice runs (pick ONE):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available.
+- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+  (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
+- Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
+  subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
+  Present under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
+- Both unavailable → "Outside voice unavailable. Continuing." `source = "unavailable"`.
+
+The challenge prompt: find what the review missed — unstated assumptions that survived,
+overcomplexity, feasibility risks taken for granted, missing dependencies, whether this is
+even the right thing to build. Be direct, terse, no compliments.
+
+**User Sovereignty.** Outside-voice findings are INFORMATIONAL until the user approves each.
+For each point of tension with the review, AskUserQuestion (state your recommendation + why):
+- A) Accept the outside voice (apply the change)
+- B) Keep the current approach
+- C) Investigate further
+
+Cross-context agreement is a strong signal, not permission to auto-apply. The user decides.
+No tension → "No tension — the outside voice agrees."
+
+**Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"<short-sha>"}'`
+`status` = clean if the outside voice raised no unresolved finding, else issues_found.
+(Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
+this section is skipped there.)
+
+---
 
 ## Step 3 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
+Outside Voice (above) MUST have run or been marked unavailable. EVERY Outside
+Voice point MUST be resolved: accepted+folded-into-dimension, rejected with
+user risk-acceptance, or investigated to a concrete dimension finding. No
+Outside Voice point may remain in "Investigate further" limbo — that IS an
+unresolved finding.
 
+- [ ] Outside Voice run or marked unavailable; every Outside Voice point resolved (not in limbo)
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
 - [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
 - [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
 - [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
-- [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Findings exist, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
-- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL**
+- [ ] 0 findings across all dimensions (incl. Outside Voice findings folded in) → verdict = **PASS**
+- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL** (check this BEFORE PASS_WITH_CONCERNS)
+- [ ] Findings exist, none meeting FAIL criteria, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
 - [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -562,44 +602,6 @@ narrowed) was edited directly into the plan body in step 4.2.
 
 - **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 - **Log the journal record** (see Persist decision below).
-
-4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
-
----
-
-## Outside Voice — Independent Challenge
-
-After the review sections are complete, run ONE independent challenge from a different
-context. This is the second pair of eyes on the whole plan — not a re-run of the sections.
-Never block on unavailability.
-
-**Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
-  (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
-- Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
-  subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
-  Present under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
-- Both unavailable → "Outside voice unavailable. Continuing." `source = "unavailable"`.
-
-The challenge prompt: find what the review missed — unstated assumptions that survived,
-overcomplexity, feasibility risks taken for granted, missing dependencies, whether this is
-even the right thing to build. Be direct, terse, no compliments.
-
-**User Sovereignty.** Outside-voice findings are INFORMATIONAL until the user approves each.
-For each point of tension with the review, AskUserQuestion (state your recommendation + why):
-- A) Accept the outside voice (apply the change)
-- B) Keep the current approach
-- C) Investigate further
-
-Cross-context agreement is a strong signal, not permission to auto-apply. The user decides.
-No tension → "No tension — the outside voice agrees."
-
-**Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"<short-sha>"}'`
-`status` = clean if the outside voice raised no unresolved finding, else issues_found.
-(Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
-this section is skipped there.)
 
 ---
 

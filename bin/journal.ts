@@ -54,7 +54,7 @@ interface Decision {
   consensus_confirmed?: number;  // autoplan-voices:双声一致的维度数
   consensus_disagree?: number;   // autoplan-voices:双声分歧的维度数
   risk_accepted?: { by: string; reason: string; mitigations: string };  // 带风险放行:谁批/为什么/怎么补救(下游据此区分"放行"与"未决")
-  [key: string]: unknown;   // 宽容读取:新增字段原样保留,加字段只改本接口一处,不必再改解析器
+  [key: string]: unknown;   // 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toDecision 的 spread 天然透传
 }
 
 const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);

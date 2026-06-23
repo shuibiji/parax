@@ -310,17 +310,15 @@ you are on. No backlog.
 → the latest plan id on this branch (empty = none yet).
 
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
-- **A latest exists** → is it done? Ask the ledger, not the files. "Reviewed and closed" is a
-  machine state — read it from the latest `review` entry, not from the presence of a
-  `review-*.md` (that file is the human report, not the state signal). Run
+- **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
-  and look in `decisions` for the entry whose `type` is `review`:
-  - **`review` present with `status:"clean"`** → **Done**. Proceed to Step 1 for the new
-    requirement. Being newer, it automatically becomes "the latest" — that is how a new
-    requirement supersedes an old one: by recency, no marking needed.
-  - **no `review` entry, or its `status` is `issues_found`** (never code-reviewed, or reviewed
-    but blocked), or `journal.ts status` exits non-zero (no ledger yet) → **In-flight**. Ask via
-    AskUserQuestion: "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
+  and check — same definition as Discovery Row 1 (completed):
+  `reviewState: "clean"` AND `hasCleanEngReview: true` AND the latest
+  `type:"review"` record has `status:"clean"` AND no `[plan-id]` commits after
+  that review's timestamp → **Done**. Proceed to Step 1 for the new requirement.
+  - **Anything else** (no final review, final review has issues, reviews not all
+    clean, commits after review) → **In-flight**. Ask via AskUserQuestion:
+    "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
     (the new one becomes the latest)?"
     - **Continue** → EXIT plan; point the user at its next step.
     - **Start new** → Step 1.
@@ -384,7 +382,7 @@ Supplement with filesystem + git for signals the journal doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** latest `type:"review"` is `clean` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** latest `type:"review"` is `clean` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |
@@ -577,7 +575,7 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - One question at a time. Wait for the answer before asking the next.
 - The direction of the next question is determined by the previous answer — NOT a checklist order.
 - Do not repeat questions the user already answered.
-- Do not ask more than 5 dynamic questions (from domain checklist search).
+- Do not ask more questions than the printed question set for the detected work type.
 
 ### Load the question set for the detected work type
 
@@ -613,12 +611,45 @@ no further splitting step exists.
 
 ### 3.1 Interaction Modes
 
-Use AUQ format for every question.
+Use the same interaction modes as Step 2's Question Format (## Question Format
 
-- User vague → push for specificity. "You said X — is it A or B? Any data?"
-- User doesn't know → give 2-3 options, take a stance.
-  Each: fits scenario / doesn't fit / which one recommended + why.
-- User clear → 🟢 advance to next gap.
+Every question follows this structure. Do not skip any section.
+
+### Evidence Standard
+
+Each question must define:
+
+- **🟢 Pass**: what a specific, evidence-backed answer looks like
+- **🔴 Red flag**: what a vague, hand-waving, or unverified answer looks like
+- **🟡 Unverified premise**: user cannot answer → label it, DO NOT block. Write into Open Questions.
+
+### Example (BAD vs GOOD)
+
+Every question must include concrete BAD and GOOD examples showing the difference
+between a weak answer (accepted without challenge) and a strong one (specific,
+evidence-backed, pushed deeper).
+
+```
+[Example]
+BAD: "..."  ← accepting the surface-level answer
+GOOD: "..." ← pushing for evidence, naming specific people/costs/events
+```
+
+### Interaction Modes
+
+1. **User is vague** → push for specificity. "You said X. A or B? Do you have data?"
+2. **User doesn't know** → give 2-3 concrete options with stance.
+   Each option: what scenario it fits / what scenario it doesn't / which one is recommended and why.
+3. **User is clear** → 🟢 advance to next gap.
+
+### Rules
+
+- One question at a time. Wait for the answer before asking the next.
+- The direction of the next question is determined by the previous answer — NOT a checklist order.
+- Do not repeat questions the user already answered.
+- Do not ask more questions than the printed question set for the detected work type. already
+defines them). This step provides only the STOP CONDITIONS (3.2) — the HOW of asking
+already lives in Step 2.
 
 ### 3.2 Stop Conditions
 

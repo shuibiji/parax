@@ -194,9 +194,7 @@ Q6 — Blast radius + red lines
   🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
   🔴 Red flag: "just this one spot, nothing else" / "internal only"
 
-After Q1-Q6: present 2-3 approaches — one "minimal viable" (smallest diff, ships fastest),
-one "ideal architecture" (best long-term), optional one creative. Give a recommendation with a
-one-line reason, then STOP and let the user pick. Fewer than 2 approaches → stop, think of one more.`,
+After Q1-Q6: proceed to Step 4 (How To Do It) for approach generation.`,
 
   fix: `## Fix — Diagnostic Questions
 
@@ -365,7 +363,7 @@ function dispatch(cmd: string): number {
       return 0;
     }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|current)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|current|list)\n`);
       return 1;
     }
   }

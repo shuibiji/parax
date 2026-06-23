@@ -336,8 +336,10 @@ doing the work behind it.
 ### ⑥ Complexity brake
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
   introduces several new abstractions, or cannot be expressed as a small set of scenarios.
-- Too big → this is a **scope error, not an acceptable risk**: do NOT emit a task list, do NOT
-  waive it. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
+- Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
+  tasks for the oversized plan (tasks for the complexity finding itself make no sense —
+  the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
+  Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
   belongs to plan's wedge and to scenarios, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
@@ -362,18 +364,22 @@ Every finding MUST include a confidence score (1-10):
 ### Pre-emit verification gate
 
 Before any finding is promoted to the report:
-1. Quote the specific code line (or plan.md sentence) that motivates the finding — file:line + verbatim text.
+1. Quote the specific source line that motivates the finding. For code reviews:
+   file:line + verbatim code. For plan reviews: plan.md section + verbatim
+   sentence (e.g. plan.md:Premises L3).
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
    (suppressed from main report, goes to appendix only).
 3. Do not work around this by inventing speculative confidence 7+.
 
 ### Finding format
 
-`[SEVERITY] (confidence: N/10) file:line — description`
+`[SEVERITY] (confidence: N/10) <source:line> — description`
 
-Example:
+Code-review example:
 `[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
-`[P2] (confidence: 5/10) src/api/users.ts:18 — Possible N+1 query, verify with production logs`
+
+Plan-review example:
+`[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
 
 ## Outside Voice — Independent Challenge
 
@@ -455,7 +461,13 @@ Every finding MUST cite a specific source location:
 
 ## Step 4 — Finding Format Specifications
 
-and existing template display format.
+These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
+- **Step 2 format** (`[SEVERITY] (confidence) file:line — description`): the human-readable
+  finding in the review narrative.
+- **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
+  checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
+- **Step 6.3 task format** (`T1 (P1, human: ~Xh / CC: ~Ymin)`): the aggregated task list
+  for plan.md `## Implementation Tasks`.
 
 ### JSON finding schema (checklist subagent output)
 
@@ -505,7 +517,8 @@ suppression.
 **BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
 - [ ] ALL 6 dimensions ticked → proceed
-- [ ] Failure Modes table present AND complete → proceed
+- [ ] Failure Modes table composed AND complete → proceed (compose it during
+    Step 2 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
@@ -542,11 +555,15 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-### 6.1 Delete old REVIEW REPORT
+### 6.1 Clean up prior eng-review sections
 
-**Read plan.md** in full. Search for a `## REVIEW REPORT` heading. If found, delete
-it (match from the heading through end of file, replace with empty string). A re-run
-overwrites in place; this must never leave a second copy behind.
+**Read plan.md** in full. On re-run, eng-review-written body sections accumulate.
+Delete these THREE sections if they exist before writing new ones (match each
+heading through to the next `## ` or end of file):
+- `## Failure Modes`
+- `## Implementation Tasks`
+- `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
+A re-run overwrites in place; this must never leave a second copy behind.
 
 ### 6.2 Write `## Failure Modes` into plan body
 
@@ -610,11 +627,11 @@ status table only:
 | Eng Review | <verdict> | <N> |
 
 VERDICT: <plan-review status> + ENG <verdict>
-NO UNRESOLVED DECISIONS
+<N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
 The table includes plan-review status (from journal) plus eng-review. Verdict
-line is top-anchored. `NO UNRESOLVED DECISIONS` is the final non-whitespace
+line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Failure Modes, Implementation Tasks).
 

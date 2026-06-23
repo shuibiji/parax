@@ -108,11 +108,11 @@ A plan with zero premises is a wishlist, not an engineering plan.
   MUST cite the specific sentence(s) from plan.md that establish the problem.
   If the problem is inferred rather than observed, flag that explicitly.
 
-- [ ] **② Premises** — Every claim that reads "users need X" or "the system
-  must Y" without evidence is an unexamined assumption. Go claim by claim
-  through the Problem and Approach sections. For each: is there evidence in the
-  plan, or did the author assert it? Score every premise: confirmed / revised /
-  rejected (see Step 1 for classification rules). Unstated assumptions that
+- [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
+  Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
+  every claim in Problem and Approach is accounted for. Catch any premise Step 1
+  missed (unstated assumptions, claims passed without evidence). Use Step 1's
+  classification rules. Unstated assumptions that
   the plan takes for granted ("we already have a database," "the API is fast")
   count too — name them.
 
@@ -222,20 +222,32 @@ plan chose dated Y without rationale").
 
 {{CONFIDENCE_CALIBRATION}}
 
-{{ANTI_SHORTCUT}}
+**Outside Voice runs BEFORE the Verdict Gate in this skill** (the
+text below says "After the review sections" — for plan-review it runs
+between Step 2 and Step 3 so its findings feed the verdict).
+
+{{OUTSIDE_VOICE}}
+
+---
 
 ## Step 3 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
+Outside Voice (above) MUST have run or been marked unavailable. EVERY Outside
+Voice point MUST be resolved: accepted+folded-into-dimension, rejected with
+user risk-acceptance, or investigated to a concrete dimension finding. No
+Outside Voice point may remain in "Investigate further" limbo — that IS an
+unresolved finding.
 
+- [ ] Outside Voice run or marked unavailable; every Outside Voice point resolved (not in limbo)
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
 - [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
 - [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
 - [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
-- [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Findings exist, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
-- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL**
+- [ ] 0 findings across all dimensions (incl. Outside Voice findings folded in) → verdict = **PASS**
+- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL** (check this BEFORE PASS_WITH_CONCERNS)
+- [ ] Findings exist, none meeting FAIL criteria, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
 - [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -295,12 +307,6 @@ narrowed) was edited directly into the plan body in step 4.2.
 
 - **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 - **Log the journal record** (see Persist decision below).
-
-4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
-
----
-
-{{OUTSIDE_VOICE}}
 
 ---
 
