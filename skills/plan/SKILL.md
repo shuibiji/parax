@@ -360,7 +360,7 @@ fi
 # -e "$kw1" -e "$kw2" -e "$kw3" when fewer than 3 were extracted produces
 # -e "" which matches EVERYTHING (false-positive on every prior plan).
 args=()
-for kw in "$kw1" "$kw2" "$kw3"; do
+for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
 if command -v rg >/dev/null 2>&1; then

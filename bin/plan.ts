@@ -106,8 +106,10 @@ export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
   "## Open Questions",
 ]);
 
-/** 评审追加的可选段:评审前的 plan.md 还没有它们;评审后 eng-review 写进正文。 */
+/** 评审追加的可选段:评审前的 plan.md 还没有它们;评审后 eng-review 写进正文。
+ *  ## Decision Audit Trail 是 autoplan 的中间产物(Phase3.1 写入 REPORT 后删除)。 */
 export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
+  "## Decision Audit Trail",
   "## Failure Modes",
   "## Implementation Tasks",
   "## REVIEW REPORT",
