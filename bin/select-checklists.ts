@@ -6,7 +6,7 @@
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { computeDiffScope } from "./diff-scope.ts";
+import { computeDiffScope, computeFileScope } from "./diff-scope.ts";
 import { projectHitRates } from "./checklist-stats.ts";
 
 /** 某清单何时相关:always=永远;code=任何代码改动;string[]=scope 命中其一。 */
@@ -99,14 +99,15 @@ export function selectChecklists(
     .sort((a, b) => a.checklist.localeCompare(b.checklist));
 }
 
-/** 读 references/ 下实际存在的清单名(去 .md)。 */
+/** 读领域审查清单名(去 .md)。清单住共享标准技能 coding-standards/references/;
+ *  checklist.md 是 implement 的写时通用规则,不是领域审查清单,不入名册(不参与 scope 选择)。 */
 function readRoster(): string[] {
-  const dir = `${import.meta.dir}/../skills/review/references`;
+  const dir = `${import.meta.dir}/../skills/coding-standards/references`;
   if (!existsSync(dir)) {
     return [];
   }
   return readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
+    .filter((f) => f.endsWith(".md") && f !== "checklist.md")
     .map((f) => f.slice(0, -3))
     .sort();
 }
@@ -126,6 +127,21 @@ function parseFlags(args: string[]): Flags {
     }
   }
   return { on, off, all };
+}
+
+/** 解析 `--from-files <f>...`:存在则返回其后所有非旗标参数(文件路径);不存在 → null。 */
+function parseFromFiles(args: string[]): string[] | null {
+  const i = args.indexOf("--from-files");
+  if (i < 0) {
+    return null;
+  }
+  return args.slice(i + 1).filter((a) => !a.startsWith("--"));
+}
+
+/** 审时 base:取第一个位置参(按约定须在旗标之前);为旗标或缺省 → origin/main。 */
+function resolveBase(rest: string[]): string {
+  const first = rest[0];
+  return first && !first.startsWith("--") ? first : "origin/main";
 }
 
 /** 缺规则/缺文件的不一致 → 打 warn 到 stderr(不阻断,绝不静默)。 */
@@ -159,9 +175,14 @@ function main(): void {
     process.stderr.write("select-checklists: <slug> is required\n");
     process.exit(1);
   }
-  const arg3 = process.argv[3];
-  const base = arg3 && !arg3.startsWith("--") ? arg3 : "origin/main";
-  const flags = parseFlags(process.argv.slice(3).filter((a) => a.startsWith("--")));
+  const rest = process.argv.slice(3);
+  const files = parseFromFiles(rest);
+  if (files !== null && files.length === 0) {
+    process.stderr.write("select-checklists: --from-files needs at least one file path\n");
+    process.exit(1);
+  }
+  // --from-files 是模式开关,不是清单旗标,从旗标解析里剔除。
+  const flags = parseFlags(rest.filter((a) => a.startsWith("--") && a !== "--from-files"));
 
   const roster = readRoster();
   if (roster.length === 0) {
@@ -170,10 +191,17 @@ function main(): void {
   }
   warnInconsistencies(roster);
 
-  const { scopes, stacks } = computeDiffScope(base, process.cwd());
+  // 写时(--from-files)从计划声明的文件清单析 scope;审时从 git diff 析。
+  const { scopes, stacks } = files !== null
+    ? computeFileScope(files, process.cwd())
+    : computeDiffScope(resolveBase(rest), process.cwd());
+  // 审时按历史命中率门控省 token;写时(--from-files)不门控:写代码是预防,
+  // scope 命中的领域标准都该加载,不能因"过去审查没在此领域抓到问题"就省掉。
   const tags = new Map<string, string>();
-  for (const a of projectHitRates(slug)) {
-    tags.set(a.checklist, a.tag);
+  if (files === null) {
+    for (const a of projectHitRates(slug)) {
+      tags.set(a.checklist, a.tag);
+    }
   }
 
   printTable(selectChecklists(roster, scopes, stacks, tags, flags));

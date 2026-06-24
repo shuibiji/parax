@@ -122,6 +122,25 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
    - None covered → fresh implementation (the normal first run).
 
 ### 2.3 Build
+
+**Load the coding standards FIRST — before writing any code.** These are the same
+shared-floor rules /review audits against later (one source of truth, read at
+write-time and review-time), so building to them means the review finds less.
+1. **Universal floor (always):** Read
+   `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/checklist.md` — the
+   write-time rules (build only what's specified, plan the routine, handle every
+   failure path, verify before claiming done).
+2. **Domain rules (what this plan touches):** feed the plan's file list (from
+   `## Implementation Tasks` Files fields + `## Narrowest Wedge`) to
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --from-files <file>...`.
+   Read each `coding-standards/references/<name>.md` it returns LOAD for (e.g.
+   touches the DB → `data-migration.md`; touches auth/backend → `security.md`).
+   Selector unavailable or no file list → read ALL domain checklists (correctness,
+   engineering, maintainability, testing, security, performance, data-migration) as
+   the safe default — better to over-read than miss a security/migration rule the
+   plan needed — and say so.
+
+Then build:
 - **scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, by its level (set by /bdd when scenarios wrote it):
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's

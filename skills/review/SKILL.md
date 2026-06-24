@@ -419,7 +419,8 @@ project's journal.jsonl) and decides which checklists apply. Print the table for
 
 ### Run the LOADed checklists
 
-Each lives at `${CLAUDE_PLUGIN_ROOT}/skills/review/references/<name>.md`. The diff size
+Each lives at `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md` (the shared
+standard floor — same files /implement reads at write-time). The diff size
 (`diffLines` from diff-scope) decides HOW you run the SAME LOAD set:
 
 - **diffLines < 50** → sequential: for each LOADed checklist, Read the whole file and walk
@@ -450,7 +451,7 @@ All merged findings flow into the Fix-First loop with every other finding.
 
 Only if diffLines > 200 OR any checklist produced a CRITICAL finding. Run one more subagent
 (foreground): give it the adversarial checklist at
-`${CLAUDE_PLUGIN_ROOT}/skills/review/references/adversarial.md` (if it exists; else run raw),
+`${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/adversarial.md` (if it exists; else run raw),
 the merged findings so far, and the diff. Prompt it to find what the checklists MISSED
 (cross-cutting concerns, integration boundaries, failure modes), output JSON with
 `"checklist":"adversarial"`. Merge its findings. NO FINDINGS → note it. Fails → skip silently.

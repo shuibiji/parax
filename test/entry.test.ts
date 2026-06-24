@@ -6,10 +6,11 @@ import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 describe("routing", () => {
-  test("roster has 14 skills incl scenarios + codegraph; codex/split/reflect/health gone", () => {
-    expect(SKILL_ROSTER).toHaveLength(14);
+  test("roster has 15 skills incl scenarios + codegraph + coding-standards; codex/split/reflect/health gone", () => {
+    expect(SKILL_ROSTER).toHaveLength(15);
     expect(SKILL_ROSTER).toContain("scenarios");
     expect(SKILL_ROSTER).toContain("codegraph");
+    expect(SKILL_ROSTER).toContain("coding-standards");
     expect(SKILL_ROSTER).not.toContain("codex");
     expect(SKILL_ROSTER).not.toContain("split");
     expect(SKILL_ROSTER).not.toContain("reflect");

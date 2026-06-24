@@ -261,6 +261,17 @@ export function computeDiffScope(base: string, root: string): DiffScope {
   return analyzeDiff(diffFileNames(safe), rootFileNames(root), scanFiles(root), diffLines(safe));
 }
 
+/**
+ * 析出一组显式文件路径相对当前树的 DiffScope(不走 git diff)。
+ * 写时(implement)用:计划声明要改的文件此刻还没产生 diff,直接喂文件清单选领域规则;
+ * scope/stack 检测逻辑与 git 路径完全一致,只是 diffLines 恒为 0(无 diff 概念)。
+ * @param files 计划声明要改的文件路径列表
+ * @param root  项目根目录(采集 rootFiles + 全项目文件清单)
+ */
+export function computeFileScope(files: string[], root: string): DiffScope {
+  return analyzeDiff(files, rootFileNames(root), scanFiles(root), 0);
+}
+
 function main(): void {
   const base = process.argv[2] ?? "origin/main";
   const root = process.argv[3] ?? process.cwd();

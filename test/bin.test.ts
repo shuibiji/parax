@@ -124,6 +124,50 @@ describe("diff-scope (扫改动域)", () => {
   });
 });
 
+describe("select-checklists --from-files (写时按计划文件选清单,不走 git diff)", () => {
+  // 断言落在 security/data-migration:二者是 NEVER_GATE 保险清单,scope 命中即 LOAD,
+  // 不受 journal 命中率门控影响 → 与 slug 是否有历史无关,确定性成立。
+  test("计划文件含 auth+db → LOAD security + data-migration", async () => {
+    const { code, out } = await run("select-checklists.ts", [
+      "sf-fromfiles-probe", "--from-files", "src/auth/login.ts", "db/migrate/001_init.sql",
+    ]);
+    expect(code).toBe(0);
+    const loadLine = out.split("\n").find((l) => l.startsWith("LOAD:")) ?? "";
+    expect(loadLine).toContain("security");
+    expect(loadLine).toContain("data-migration");
+  });
+
+  test("--from-files 后无文件 → 非零退出(用法错)", async () => {
+    expect((await run("select-checklists.ts", ["sf-fromfiles-probe", "--from-files"])).code).not.toBe(0);
+  });
+});
+
+describe("select-checklists --from-files 写时不受 review 命中率门控", () => {
+  // 门控是审时省 token 机制;写时是预防,scope 命中的领域标准都该加载。
+  // 用临时 HOME 造 performance 达 GATE_CANDIDATE(10 派发 0 发现),验证写时仍 LOAD。
+  const home = mkdtempSync(join(tmpdir(), "sf-cl-home-"));
+  const SLUG = "gate-proj";
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  test("performance 历史 10 次 0 发现(GATE_CANDIDATE)→ 写时碰 backend 仍 LOAD", async () => {
+    const dir = join(home, ".strictest-father", "projects", SLUG);
+    mkdirSync(dir, { recursive: true });
+    const recs = Array.from({ length: 10 }, () =>
+      JSON.stringify({ checklists: { performance: { dispatched: true, findings: 0 } } }),
+    ).join("\n");
+    writeFileSync(join(dir, "main-journal.jsonl"), `${recs}\n`);
+
+    const proc = Bun.spawn(
+      ["bun", pathTo("select-checklists.ts"), SLUG, "--from-files", "src/server/handler.ts"],
+      { stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home } },
+    );
+    const out = (await new Response(proc.stdout).text()).trim();
+    await proc.exited;
+    const loadLine = out.split("\n").find((l) => l.startsWith("LOAD:")) ?? "";
+    expect(loadLine).toContain("performance");
+  });
+});
+
 describe("bin/sf-scenarios-validate", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");
