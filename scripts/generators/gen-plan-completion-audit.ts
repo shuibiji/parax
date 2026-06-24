@@ -20,7 +20,7 @@ MIGRATION | CONFIG | DOCS). No actionable items → "Plan has no actionable item
 
 ### Classify how each item is verifiable
 
-- **DIFF-VERIFIABLE** — a code change here would show in \`git diff <base>...HEAD\`.
+- **DIFF-VERIFIABLE** — a code change here would show in this plan's commits (\`git log --grep "[<plan-id>]" --fixed-strings -p\`).
 - **CROSS-REPO** — names a path in a sibling repo; the current diff cannot prove it.
 - **EXTERNAL-STATE** — names state in an external system (DNS, env vars, a SaaS allowlist).
 
@@ -31,7 +31,9 @@ repo. "I don't want to check" is not "unreachable."
 
 ### Cross-reference against the diff
 
-Run \`git diff <base>...HEAD\` and \`git log <base>..HEAD --oneline\`. For each item classify:
+Run \`git log --grep "[<plan-id>]" --fixed-strings -p\` and \`... --oneline\` (THIS PLAN's commits only,
+not the whole branch — sibling plans on the same branch must not count as this plan's delivery).
+For each item classify:
 - **DONE** — clear evidence it shipped; cite the file(s) in the diff or the verified path.
 - **PARTIAL** — some work exists but is incomplete (model created, controller missing).
 - **NOT DONE** — verification produced negative evidence (file absent, code absent in diff).

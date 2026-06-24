@@ -7,6 +7,7 @@
  */
 import { execSync } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { isPlanId } from "../lib/paths.ts";
 
 
 /** diff 分析结果:技术栈 + 改动域 + diff行数 + 测试框架。 */
@@ -292,9 +293,53 @@ export function computeFileScope(files: string[], root: string): DiffScope {
   return analyzeDiff(files, rootFileNames(root), scanFiles(root), 0);
 }
 
+/** 某 plan-id 的所有 tag 提交触及的文件(去重)。--fixed-strings 让 [plan-id] 字面匹配。 */
+function planDiffFiles(planId: string): string[] {
+  try {
+    const out = execSync(`git log --grep "[${planId}]" --fixed-strings --name-only --format=`, { encoding: "utf8" });
+    return [...new Set(out.trim().split("\n").filter(Boolean))];
+  } catch { return []; }
+}
+
+/** 某 plan-id 的所有 tag 提交的累计改动行数(各提交 numstat 的 added+deleted 之和)。 */
+function planDiffLines(planId: string): number {
+  try {
+    const out = execSync(`git log --grep "[${planId}]" --fixed-strings --numstat --format=`, { encoding: "utf8" });
+    let total = 0;
+    for (const line of out.trim().split("\n")) {
+      const m = line.match(/^(\d+)\t(\d+)\t/); // 二进制文件是 -\t-\t,不匹配 → 不计行(与 base 模式一致)
+      if (m) { total += parseInt(m[1]!, 10) + parseInt(m[2]!, 10); }
+    }
+    return total;
+  } catch { return 0; }
+}
+
+/** 某 plan-id 的 DiffScope:用 git log --grep 取本计划的 tag 提交,不靠整分支 base...HEAD。
+ *  多计划同分支时只算本计划改动,不把别的计划 diff 算进来;提交离散也行,无需连续。
+ *  baseResolved 恒 true(grep 不依赖 base 解析;0 提交的计划在 review Step 0 已被 STOP)。 */
+export function computePlanScope(planId: string, root: string): DiffScope {
+  if (!isPlanId(planId)) {
+    throw new Error(`diff-scope: --plan requires a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"`);
+  }
+  // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
+  return {
+    ...analyzeDiff(planDiffFiles(planId), rootFileNames(root), scanFiles(root), planDiffLines(planId)),
+    baseResolved: true,
+  };
+}
+
 function main(): void {
-  const base = process.argv[2] ?? "origin/main";
-  const root = process.argv[3] ?? process.cwd();
+  const args = process.argv.slice(2);
+  // --plan <plan-id> [root] → 按计划的 tag 提交析 scope;否则 [base] [root] → 整分支三点 diff。
+  const planIdx = args.indexOf("--plan");
+  if (planIdx >= 0) {
+    const planId = args[planIdx + 1] ?? "";
+    const root = args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
+    process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
+    return;
+  }
+  const base = args[0] && !args[0].startsWith("--") ? args[0] : "origin/main";
+  const root = args[1] ?? process.cwd();
   process.stdout.write(JSON.stringify(computeDiffScope(base, root)));
 }
 

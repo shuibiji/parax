@@ -153,6 +153,35 @@ describe("diff-scope (扫改动域)", () => {
     rmSync(repo, { recursive: true, force: true });
     expect(JSON.parse(out).baseResolved).toBe(false);
   });
+
+  test("--plan 只算本计划的 tag 提交,不含同分支别的计划(多计划隔离)", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "sf-ds-plan-"));
+    const g = (a: string[]) => Bun.spawnSync(["git", ...a], { cwd: repo, stdout: "ignore", stderr: "ignore" });
+    g(["init"]); g(["config", "user.email", "t@t"]); g(["config", "user.name", "t"]);
+    mkdirSync(join(repo, "src")); mkdirSync(join(repo, "db"));
+    writeFileSync(join(repo, "README.md"), "init"); g(["add", "-A"]); g(["commit", "-m", "init"]);
+    writeFileSync(join(repo, "src/auth.ts"), "auth"); g(["add", "-A"]); g(["commit", "-m", "[wjq-aaa-20260101-000000] auth"]);
+    writeFileSync(join(repo, "db/001.sql"), "mig"); g(["add", "-A"]); g(["commit", "-m", "[wjq-aaa-20260101-000000] mig"]);
+    writeFileSync(join(repo, "src/view.tsx"), "view"); g(["add", "-A"]); g(["commit", "-m", "[wjq-bbb-20260202-000000] view"]);
+    const scopeOf = async (planId: string) => {
+      const proc = Bun.spawn(["bun", pathTo("diff-scope.ts"), "--plan", planId, "."], { cwd: repo, stdout: "pipe", stderr: "ignore" });
+      const out = await new Response(proc.stdout).text(); await proc.exited;
+      return JSON.parse(out).scopes as string[];
+    };
+    const a = await scopeOf("wjq-aaa-20260101-000000");
+    const b = await scopeOf("wjq-bbb-20260202-000000");
+    rmSync(repo, { recursive: true, force: true });
+    expect(a).toContain("db");            // A 碰了 db
+    expect(a).not.toContain("frontend");  // A 没碰 frontend(那是 B 的)
+    expect(b).toContain("frontend");      // B 碰了 frontend
+    expect(b).not.toContain("db");        // B 没碰 db(那是 A 的)
+  });
+
+  test("--plan 非合法 plan-id(元字符 / 普通词 / flag)→ 拒", async () => {
+    expect((await run("diff-scope.ts", ["--plan", "a;touch /tmp/sf-x"])).code).not.toBe(0); // 元字符
+    expect((await run("diff-scope.ts", ["--plan", "aaa"])).code).not.toBe(0);                // 非 plan-id 格式
+    expect((await run("diff-scope.ts", ["--plan", "wjq-x-20260101-000000"])).code).toBe(0);  // 合法
+  });
 });
 
 describe("select-checklists --from-files (写时按计划文件选清单,不走 git diff)", () => {
@@ -170,6 +199,17 @@ describe("select-checklists --from-files (写时按计划文件选清单,不走 
 
   test("--from-files 后无文件 → 非零退出(用法错)", async () => {
     expect((await run("select-checklists.ts", ["sf-fromfiles-probe", "--from-files"])).code).not.toBe(0);
+  });
+
+  test("--from-files 不吞下一个模式开关的值(--from-files --plan x → from-files 空,报错)", async () => {
+    // --from-files 后紧跟 --plan,文件列表应为空(不把 plan-id 当文件),触发 needs-file。
+    expect((await run("select-checklists.ts", ["slug", "--from-files", "--plan", "wjq-x-20260101-000000"])).code).not.toBe(0);
+  });
+
+  test("--plan 非合法 plan-id → 干净 CLI 错误(非未捕获异常)", async () => {
+    const { code, out } = await run("select-checklists.ts", ["slug", "--plan", "aaa"]);
+    expect(code).not.toBe(0);
+    expect(out).not.toContain("error:"); // 不是 bun 抛栈;stderr 才是友好消息,stdout 干净
   });
 });
 

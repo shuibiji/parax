@@ -9,7 +9,8 @@ Before reviewing code quality, check: **did they build what plan.md asked — no
 
 1. Read plan.md for the **stated intent**: the Wedge, Approach, and Constraints sections.
    These define what this requirement was supposed to accomplish and what it must not touch.
-2. Assemble the diff of the tagged \`[<plan-id>]\` commits (or the branch against its base).
+2. Assemble THIS PLAN's diff: \`git log --grep "[<plan-id>]" --fixed-strings -p\` (this plan's
+   tagged commits only, not the whole branch — sibling plans on the same branch are out of scope here).
 3. Compare the files changed against the stated intent, with skepticism:
 
    **SCOPE CREEP — changes the plan did not ask for:**

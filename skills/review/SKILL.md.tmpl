@@ -51,9 +51,11 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 1 — Assemble what to review
 
-- **The change**: `git diff` of the `[<plan-id>]` commits. You MUST Read the FULL files the
-  diff touches — not just the hunks, and not a `head`/preview slice. A defect hides in code
-  the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
+- **The change**: this plan's commits only — `git log --grep "[<plan-id>]" --fixed-strings -p`
+  (NOT `git diff <base>...HEAD`, which on a branch carrying several plans would pull in the
+  sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
+  and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
+  branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an

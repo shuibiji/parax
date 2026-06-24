@@ -8,9 +8,10 @@ export function genParallelChecklists(): string {
 
 ### Select (deterministic)
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> <base>\` → a LOAD/SKIP table.
-It reads what the diff touches (diff-scope) + each checklist's hit rate (derived from this
-project's journal.jsonl) and decides which checklists apply. Print the table for the user.
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --plan <plan-id>\` → a LOAD/SKIP table.
+It reads what THIS PLAN's tagged commits touch (diff-scope \`--plan\`, not the whole branch — so on
+a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
+from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
 - The \`LOAD:\` line = the checklists to run this round; \`SKIP:\` = the rest, with reasons.
 - The user may override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
@@ -32,8 +33,9 @@ standard floor — same files /implement reads at write-time). The diff size
 - **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
   tool calls, \`subagent_type: "general-purpose"\`, NOT background). Each subagent prompt:
 
-  "Apply the review checklist below to the diff. Run \`git diff <base>...HEAD\`, then check the
-  diff against every item. For each finding output one JSON object per line:
+  "Apply the review checklist below to the diff. Run \`git log --grep \\"[<plan-id>]\\" --fixed-strings -p\`
+  (THIS PLAN's commits only, not the whole branch), then check the diff against every item.
+  For each finding output one JSON object per line:
   \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\"}\`
   Required: severity, confidence, path, category, summary, checklist. If none, output exactly
   \`NO FINDINGS\`. No preamble, no commentary.

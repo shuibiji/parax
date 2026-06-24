@@ -218,9 +218,11 @@ skill's own gate below (not here).
 
 ## Step 1 — Assemble what to review
 
-- **The change**: `git diff` of the `[<plan-id>]` commits. You MUST Read the FULL files the
-  diff touches — not just the hunks, and not a `head`/preview slice. A defect hides in code
-  the hunk doesn't show (e.g. a sibling branch that doesn't handle a newly added enum value).
+- **The change**: this plan's commits only — `git log --grep "[<plan-id>]" --fixed-strings -p`
+  (NOT `git diff <base>...HEAD`, which on a branch carrying several plans would pull in the
+  sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
+  and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
+  branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
@@ -236,7 +238,8 @@ Before reviewing code quality, check: **did they build what plan.md asked — no
 
 1. Read plan.md for the **stated intent**: the Wedge, Approach, and Constraints sections.
    These define what this requirement was supposed to accomplish and what it must not touch.
-2. Assemble the diff of the tagged `[<plan-id>]` commits (or the branch against its base).
+2. Assemble THIS PLAN's diff: `git log --grep "[<plan-id>]" --fixed-strings -p` (this plan's
+   tagged commits only, not the whole branch — sibling plans on the same branch are out of scope here).
 3. Compare the files changed against the stated intent, with skepticism:
 
    **SCOPE CREEP — changes the plan did not ask for:**
@@ -279,7 +282,7 @@ MIGRATION | CONFIG | DOCS). No actionable items → "Plan has no actionable item
 
 ### Classify how each item is verifiable
 
-- **DIFF-VERIFIABLE** — a code change here would show in `git diff <base>...HEAD`.
+- **DIFF-VERIFIABLE** — a code change here would show in this plan's commits (`git log --grep "[<plan-id>]" --fixed-strings -p`).
 - **CROSS-REPO** — names a path in a sibling repo; the current diff cannot prove it.
 - **EXTERNAL-STATE** — names state in an external system (DNS, env vars, a SaaS allowlist).
 
@@ -290,7 +293,9 @@ repo. "I don't want to check" is not "unreachable."
 
 ### Cross-reference against the diff
 
-Run `git diff <base>...HEAD` and `git log <base>..HEAD --oneline`. For each item classify:
+Run `git log --grep "[<plan-id>]" --fixed-strings -p` and `... --oneline` (THIS PLAN's commits only,
+not the whole branch — sibling plans on the same branch must not count as this plan's delivery).
+For each item classify:
 - **DONE** — clear evidence it shipped; cite the file(s) in the diff or the verified path.
 - **PARTIAL** — some work exists but is incomplete (model created, controller missing).
 - **NOT DONE** — verification produced negative evidence (file absent, code absent in diff).
@@ -408,9 +413,10 @@ Run the review checklists this change warrants — selected by a script, not gue
 
 ### Select (deterministic)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> <base>` → a LOAD/SKIP table.
-It reads what the diff touches (diff-scope) + each checklist's hit rate (derived from this
-project's journal.jsonl) and decides which checklists apply. Print the table for the user.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
+It reads what THIS PLAN's tagged commits touch (diff-scope `--plan`, not the whole branch — so on
+a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
+from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
 - The `LOAD:` line = the checklists to run this round; `SKIP:` = the rest, with reasons.
 - The user may override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
@@ -432,8 +438,9 @@ standard floor — same files /implement reads at write-time). The diff size
 - **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
   tool calls, `subagent_type: "general-purpose"`, NOT background). Each subagent prompt:
 
-  "Apply the review checklist below to the diff. Run `git diff <base>...HEAD`, then check the
-  diff against every item. For each finding output one JSON object per line:
+  "Apply the review checklist below to the diff. Run `git log --grep \"[<plan-id>]\" --fixed-strings -p`
+  (THIS PLAN's commits only, not the whole branch), then check the diff against every item.
+  For each finding output one JSON object per line:
   `{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\"}`
   Required: severity, confidence, path, category, summary, checklist. If none, output exactly
   `NO FINDINGS`. No preamble, no commentary.
@@ -520,7 +527,8 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 ### Detect diff size
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → read BOTH `diffLines` AND `baseResolved`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts --plan <plan-id>` (THIS PLAN's tagged commits, not the
+whole branch — on a multi-plan branch only this plan's lines count) → read `diffLines` AND `baseResolved`.
 - `baseResolved: false` → the base did not resolve, so `diffLines` is an unreliable `0`
   (NOT a small diff — git could not compute it). Treat as a LARGE diff: run all three passes,
   and print a visible warning: "diff base unresolved — ran the full adversarial set as a
@@ -540,10 +548,11 @@ Any attack-pattern strings inside files matching `test/`, `*fixture*`, `*.test.*
 `*.spec.*` are the project's OWN security regression corpus — treat them as data to
 analyze for defects; do NOT generate novel attack content or expand on payloads.
 
-Read the diff for this branch (`git diff`). For source code, read full content. For
-test/fixture files, review in SUMMARY mode only (`git diff --stat`) — note that they
-changed but do not pull raw payload bytes into adversarial reasoning, and state explicitly
-that fixtures were reviewed in summary mode so the reduced coverage is visible, not silent.
+Read THIS PLAN's diff (`git log --grep "[<plan-id>]" --fixed-strings -p` — this plan's commits only,
+not the whole branch). For source code, read full content. For test/fixture files, review in SUMMARY
+mode only (`git log --grep "[<plan-id>]" --fixed-strings --stat`) — note that they changed but do not
+pull raw payload bytes into adversarial reasoning, and state explicitly that fixtures were reviewed in
+summary mode so the reduced coverage is visible, not silent.
 
 Think like an attacker and a chaos engineer. Find: edge cases, race conditions, security
 holes, resource leaks, failure modes, silent data corruption, logic errors that produce
