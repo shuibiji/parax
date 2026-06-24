@@ -4,7 +4,7 @@
  * 然后调此命令落一条机器记录(journal.jsonl 是机器台账,REVIEW REPORT 是人读仪表盘)。
  * plan-review / eng-review 不再产出独立 verdict 文件。
  */
-export function genDecisionsLog(): string {
+export function genJournalLog(): string {
   return `### Persist decision
 
 After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl

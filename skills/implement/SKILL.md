@@ -151,6 +151,13 @@ Discover, never assume:
 - Never guess a runner from habit. Still uncertain after reading → ask the user.
 - Prefer what the project already defines (script entries, CI config, Makefile
   targets) over inventing a new command line.
+<!-- /PREAMBLE -->
+
+Build one reviewed requirement into code (or a deliverable). plan.md is the map
+and can be edited by reviews; the requirement's scenarios.md, when present, is the acceptance
+standard that drives the work. Progress is the tagged commits on the branch — no
+notes file.
+
 ## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership:
@@ -169,12 +176,6 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 3. **Handle:**
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
-<!-- /PREAMBLE -->
-
-Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and can be edited by reviews; the requirement's scenarios.md, when present, is the acceptance
-standard that drives the work. Progress is the tagged commits on the branch — no
-notes file.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -300,7 +301,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - Build on the branch you are already on — implement does NOT create or switch branches
-  (you own the branch; gstack model). Sanity check: compare the BRANCH segment of the
+  — implement does not create or switch branches. Sanity check: compare the BRANCH segment of the
   plan id against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`

@@ -2,7 +2,7 @@
  * @fileoverview preamble 段:测试失败分诊(TIER3 重型工序+)。
  * 三步定式:取分支改动 → 逐条归类 → 按归属处置;不判定归属就不推进。
  */
-export function genPreambleTriage(_tier: number): string {
+export function genPreambleTriage(): string {
   return `## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership:

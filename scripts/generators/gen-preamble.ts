@@ -3,25 +3,22 @@
  * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
  */
 
-import { genPreambleSelfcheck } from "./preamble/gen-selfcheck.ts";
+import { genPreambleBootstrap } from "./preamble/gen-bootstrap.ts";
 import { genSearchBeforeBuilding } from "./preamble/gen-search-before-building.ts";
-import { genPreambleEnv } from "./preamble/gen-env.ts";
 import { genPreambleVoice } from "./preamble/gen-voice.ts";
 import { genPreambleCompletionStatus } from "./preamble/gen-completion-status.ts";
 import { genPreambleRouting } from "./preamble/gen-routing.ts";
 import { genPreambleRoutingSetup } from "./preamble/gen-routing-setup.ts";
 import { genPreambleContextRecovery } from "./preamble/gen-context-recovery.ts";
 import { genPreambleProjectEnv } from "./preamble/gen-project-env.ts";
-import { genPreambleTriage } from "./preamble/gen-triage.ts";
 
-/** 组装 TIER1(全员底座)。 */
-function tier1(tier: number): string {
+/** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
+function tier1(_tier: number): string {
   return [
     "<!-- preamble:env -->",
-    genPreambleSelfcheck(tier),
-    genPreambleEnv(tier),
-    genPreambleVoice(tier),
-    genPreambleCompletionStatus(tier),
+    genPreambleBootstrap(),
+    genPreambleVoice(),
+    genPreambleCompletionStatus(_tier),
     genSearchBeforeBuilding(),
   ].join("\n");
 }
@@ -36,12 +33,11 @@ function tier2(tier: number): string {
   ].join("\n");
 }
 
-/** 组装 TIER3(TIER2 + 重型工序段)。 */
+/** 组装 TIER3(TIER2 + 重型工序段)。triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符,不进 preamble。 */
 function tier3(tier: number): string {
   return [
     tier2(tier),
     genPreambleProjectEnv(tier),
-    genPreambleTriage(tier),
   ].join("\n");
 }
 

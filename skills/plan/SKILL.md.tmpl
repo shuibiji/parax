@@ -293,7 +293,7 @@ Writing down what the user handed you, unexamined, is the failure here.
 One question at a time. Wait for answer.
 Can't answer → 🟡 label "unverified premise", do NOT block. Write into Open Questions.
 
-{{QUESTION_FORMAT}}
+{{PLAN_QUESTION_FORMAT}}
 
 ### Load the question set for the detected work type
 
@@ -329,7 +329,7 @@ no further splitting step exists.
 
 ### 3.1 Interaction Modes
 
-Use the same interaction modes as Step 2's Question Format ({{QUESTION_FORMAT}} already
+Use the same interaction modes as Step 2's Question Format ({{PLAN_QUESTION_FORMAT}} already
 defines them). This step provides only the STOP CONDITIONS (3.2) — the HOW of asking
 already lives in Step 2.
 
@@ -386,7 +386,7 @@ Approach, note the cost of status quo + top risks, and still confirm it with the
 
 ### 6.1 Requirement id + folder
 
-The plan is keyed by the git branch you are on (gstack model — the branch is read,
+The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and pass it through:
 `branch=$(git branch --show-current)`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch"`
@@ -401,7 +401,7 @@ Write `plan.md` directly inside the new folder. There is NO frontmatter — plan
 starts with an optional `> Continues: <OLD-PLAN-ID>` lineage line (only when this
 plan was spawned from Related Plan Discovery's "Build on" choice), then
 `## Problem Statement`. Reviews and /plan itself can edit any section directly
-in place; there is no supersede mechanism (gstack model: one file, edited over time).
+in place; there is no supersede mechanism — one file, edited over time.
 
 Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`

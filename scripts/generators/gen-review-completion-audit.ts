@@ -3,7 +3,7 @@
  * 审代码质量前先核:plan.md 里每条该做的事,实现里到底做了没。
  * 用 git diff + 文件存在判定,代码改动 ≠ 交付物,存疑一律判 UNVERIFIABLE 让用户确认。
  */
-export function genPlanCompletionAudit(): string {
+export function genReviewCompletionAudit(): string {
   return `## Plan Completion Audit
 
 Before judging code quality, confirm every actionable item in plan.md actually shipped. A

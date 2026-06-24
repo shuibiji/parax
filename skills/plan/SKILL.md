@@ -155,24 +155,6 @@ Discover, never assume:
 - Never guess a runner from habit. Still uncertain after reading → ask the user.
 - Prefer what the project already defines (script entries, CI config, Makefile
   targets) over inventing a new command line.
-## Test Failure Ownership Triage
-
-When tests fail, do NOT immediately stop. First, determine ownership:
-
-1. **Get the files changed on this branch:**
-   `git diff origin/<base>...HEAD --name-only`
-
-2. **Classify each failure:**
-   - **In-branch** — the failing test file was modified on this branch, OR the
-     test output references code changed on this branch.
-   - **Likely pre-existing** — neither the test file nor the code it tests was
-     modified on this branch.
-   - **When ambiguous, default to in-branch.** It is safer to stop than to ship
-     a broken test.
-
-3. **Handle:**
-   - In-branch → **STOP.** Show them. Do not proceed.
-   - Pre-existing → ask the user: fix now / file a TODO / skip.
 <!-- /PREAMBLE -->
 
 Turn a fuzzy request into a plan.md in its own plan folder.
@@ -743,7 +725,7 @@ No tension → "No tension — the outside voice agrees."
 
 ## Plan Sections
 
-plan.md is the living design doc (gstack model): /plan writes the initial version,
+plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
@@ -787,7 +769,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### 6.1 Requirement id + folder
 
-The plan is keyed by the git branch you are on (gstack model — the branch is read,
+The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and pass it through:
 `branch=$(git branch --show-current)`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch"`
@@ -802,7 +784,7 @@ Write `plan.md` directly inside the new folder. There is NO frontmatter — plan
 starts with an optional `> Continues: <OLD-PLAN-ID>` lineage line (only when this
 plan was spawned from Related Plan Discovery's "Build on" choice), then
 `## Problem Statement`. Reviews and /plan itself can edit any section directly
-in place; there is no supersede mechanism (gstack model: one file, edited over time).
+in place; there is no supersede mechanism — one file, edited over time.
 
 Validate (script, not by eye):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`

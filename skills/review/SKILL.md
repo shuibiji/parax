@@ -151,6 +151,14 @@ Discover, never assume:
 - Never guess a runner from habit. Still uncertain after reading → ask the user.
 - Prefer what the project already defines (script entries, CI config, Makefile
   targets) over inventing a new command line.
+<!-- /PREAMBLE -->
+
+Review one requirement's implementation against the standard it was built to:
+its plan.md (the boundaries) and its scenarios.md (the acceptance bar).
+The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
+Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
+Every finding cites `file:line` — "looks fine" is not a finding.
+
 ## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership:
@@ -169,13 +177,6 @@ When tests fail, do NOT immediately stop. First, determine ownership:
 3. **Handle:**
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
-<!-- /PREAMBLE -->
-
-Review one requirement's implementation against the standard it was built to:
-its plan.md (the boundaries) and its scenarios.md (the acceptance bar).
-The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
-Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
-Every finding cites `file:line` — "looks fine" is not a finding.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 

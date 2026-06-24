@@ -30,6 +30,8 @@ and can be edited by reviews; the requirement's scenarios.md, when present, is t
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
+{{TEST_FAILURE_TRIAGE}}
+
 {{PRIOR_LEARNINGS}}
 
 ---
@@ -108,7 +110,7 @@ notes file.
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - Build on the branch you are already on — implement does NOT create or switch branches
-  (you own the branch; gstack model). Sanity check: compare the BRANCH segment of the
+  — implement does not create or switch branches. Sanity check: compare the BRANCH segment of the
   plan id against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`

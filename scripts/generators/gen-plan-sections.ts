@@ -5,7 +5,7 @@
 export function genDocSections(): string {
   return `## Plan Sections
 
-plan.md is the living design doc (gstack model): /plan writes the initial version,
+plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section

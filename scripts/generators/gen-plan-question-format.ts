@@ -3,7 +3,7 @@
  * 产出:证据标准 + 🟢🔴🟡 + BAD/GOOD 示例结构。
  */
 
-export function genQuestionFormat(): string {
+export function genPlanQuestionFormat(): string {
   return `## Question Format
 
 Every question follows this structure. Do not skip any section.

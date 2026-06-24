@@ -3,7 +3,7 @@
  * 只放 skill 自己的输出口径(插件行为)。开发期编码纪律住仓库 CLAUDE.md,
  * 目标项目想要什么纪律由它自己的 CLAUDE.md 声明,会话自动加载,preamble 不代办。
  */
-export function genPreambleVoice(_tier: number): string {
+export function genPreambleVoice(): string {
   return `## Voice
 
 Direct product and engineering judgment, compressed for runtime.

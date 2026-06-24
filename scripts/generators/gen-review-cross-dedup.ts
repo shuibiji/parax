@@ -3,7 +3,7 @@
  * 同一分支被反复评审时,用户上次主动跳过的发现、且相关文件没再动过,本次别重复打扰。
  * 真相源 = journal.jsonl 的 findings[] 结构化台账,人读 md 不参与机器去重。
  */
-export function genCrossReviewDedup(): string {
+export function genReviewCrossDedup(): string {
   return `## Cross-Review Dedup
 
 Before classifying this round's findings, check whether the user already skipped any of them

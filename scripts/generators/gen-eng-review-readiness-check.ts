@@ -3,7 +3,7 @@
  * 派一个独立子代理(无对话上下文,只看计划文档)只问两件 plan-review 不管的事:
  * 给实现者够不够清楚、技术上做不做得成。需求质量(完整/一致/范围)归 plan-review,这里不重复审。
  */
-export function genImplementerReadiness(): string {
+export function genEngReviewReadinessCheck(): string {
   return `## Step 1 — Implementer Readiness Check
 
 Dispatch an independent reviewer subagent via the Agent tool. It has fresh context and sees only

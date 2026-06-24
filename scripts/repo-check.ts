@@ -392,6 +392,24 @@ function main(): void {
       }
     }
   }
+  // .tmpl 正文禁外部项目引用 + 历史痕迹(规格编号是合法教学内容,不禁)
+  const TMPL_BANS = COMMENT_BANS.slice(0, 2); // 只取外部引用 + 历史痕迹,不取规格编号
+  if (existsSync(skillsDir)) {
+    for (const f of readdirSync(skillsDir, { recursive: true }) as string[]) {
+      if (!f.endsWith(".tmpl")) {
+        continue;
+      }
+      const raw = readFileSync(join(skillsDir, f), "utf8");
+      // 去 frontmatter(--- 到 ---)和围栏块,剩下的是模板正文
+      const body = raw.replace(/^---[\s\S]*?---\n/m, "").replace(/```[\s\S]*?```/g, "");
+      for (const line of body.split("\n")) {
+        if (TMPL_BANS.some((re) => re.test(line))) {
+          banOffenders.push(`skills/${f}`);
+          break;
+        }
+      }
+    }
+  }
   results.push({
     name: "comment bans (no external refs / history / spec phases)",
     ok: banOffenders.length === 0,

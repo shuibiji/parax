@@ -2,7 +2,7 @@
  * @fileoverview 范围漂移检测 resolver——注入到 review/eng-review。
  * 审代码质量前先问:做的是不是请求的那件事,不多不少。真相源 = plan.md。
  */
-export function genScopeDrift(): string {
+export function genReviewScopeDrift(): string {
   return `## Scope Drift Detection
 
 Before reviewing code quality, check: **did they build what plan.md asked — nothing more, nothing less?**

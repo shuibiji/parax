@@ -550,7 +550,7 @@ describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
   });
 });
 
-describe("tasks emit→aggregate 往返(计划级任务清单,照 gstack task-emission-schema)", () => {
+describe("tasks emit→aggregate 往返(计划级任务清单)", () => {
   const home = mkdtempSync(join(tmpdir(), "sf-tsk-home-"));
   const SLUG = "tsk-proj";
   const PLAN = "wjq-feat-tasks-20260623-000000";

@@ -3,7 +3,7 @@
  * 每个 diff 都过对抗:Claude 独立子代理(永远跑)+ codex 双声 + 大 diff 结构化评审。
  * 行数不是风险代理——5 行的鉴权改动也可能致命。发现喂给裁决,不另立判决。
  */
-export function genAdversarialStep(): string {
+export function genReviewAdversarialStep(): string {
   return `## Adversarial Review (always-on)
 
 Every diff gets an adversarial pass from Claude, plus Codex when available. This runs

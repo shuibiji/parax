@@ -8,22 +8,23 @@
 import { genPreamble } from "./gen-preamble.ts";
 import { genAskUserFormat } from "./gen-ask-user-format.ts";
 import { genCodegraphProbe } from "./gen-codegraph-probe.ts";
-import { genQuestionFormat } from "./gen-question-format.ts";
+import { genPlanQuestionFormat } from "./gen-plan-question-format.ts";
 import { genDocSections } from "./gen-plan-sections.ts";
 import { genNextSteps } from "./gen-next-steps.ts";
 import { genLocatePlan } from "./gen-locate-plan.ts";
 import { genWebVerify } from "./gen-web-verify.ts";
 import { genConfidenceCalibration } from "./gen-confidence.ts";
-import { genDecisionsLog } from "./gen-decisions-log.ts";
-import { genScopeDrift } from "./gen-scope-drift.ts";
+import { genJournalLog } from "./gen-journal-log.ts";
+import { genReviewScopeDrift } from "./gen-review-scope-drift.ts";
 import { genAntiShortcut } from "./gen-anti-shortcut.ts";
-import { genAdversarialStep } from "./gen-adversarial-step.ts";
+import { genReviewAdversarialStep } from "./gen-review-adversarial-step.ts";
 import { genOutsideVoice } from "./gen-outside-voice.ts";
-import { genPlanCompletionAudit } from "./gen-plan-completion-audit.ts";
+import { genReviewCompletionAudit } from "./gen-review-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
-import { genImplementerReadiness } from "./gen-implementer-readiness.ts";
-import { genCrossReviewDedup } from "./gen-cross-review-dedup.ts";
-import { genParallelChecklists } from "./gen-parallel-checklists.ts";
+import { genEngReviewReadinessCheck } from "./gen-eng-review-readiness-check.ts";
+import { genReviewCrossDedup } from "./gen-review-cross-dedup.ts";
+import { genReviewParallelChecklists } from "./gen-review-parallel-checklists.ts";
+import { genPreambleTriage } from "./preamble/gen-triage.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -59,16 +60,17 @@ export const RESOLVERS: Record<string, Resolver> = {
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
-  QUESTION_FORMAT: () => genQuestionFormat(),
+  PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
   PLAN_SECTIONS: () => genDocSections(),
   CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
-  CODE_LOG: () => genDecisionsLog(),
-  SCOPE_DRIFT: () => genScopeDrift(),
+  JOURNAL_LOG: () => genJournalLog(),
+  REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
   ANTI_SHORTCUT: () => genAntiShortcut(),
-  ADVERSARIAL_STEP: () => genAdversarialStep(),
-  PLAN_COMPLETION_AUDIT: () => genPlanCompletionAudit(),
+  REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
+  REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
   REVIEW_DASHBOARD: () => genReviewDashboard(),
-  IMPLEMENTER_READINESS: () => genImplementerReadiness(),
-  CROSS_REVIEW_DEDUP: () => genCrossReviewDedup(),
-  PARALLEL_CHECKLISTS: () => genParallelChecklists(),
+  ENG_REVIEW_READINESS_CHECK: () => genEngReviewReadinessCheck(),
+  TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
+  REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
+  REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
 };

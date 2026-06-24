@@ -3,7 +3,7 @@
  * 先用脚本确定性选清单(scope+命中率),再按 diff 大小顺序/并行跑选中的清单,合并去重,
  * 对抗补漏,最后把本轮各清单命中写进 review 记录的 checklists 字段(派生闭环,无独立存储)。
  */
-export function genParallelChecklists(): string {
+export function genReviewParallelChecklists(): string {
   return `Run the review checklists this change warrants — selected by a script, not guessed.
 
 ### Select (deterministic)
