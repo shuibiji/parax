@@ -168,6 +168,57 @@ describe("select-checklists --from-files 写时不受 review 命中率门控", (
   });
 });
 
+describe("checklist-stats stats 读 plan-dir 子夹的 journal(非顶层平铺)", () => {
+  // 命中率自学习的输入是 <projectDir>/<plan-id>/journal.jsonl;stats 须下探计划夹读取,
+  // 而非在项目夹顶层平铺扫描。本测试锁住这条读取路径。
+  const home = mkdtempSync(join(tmpdir(), "sf-cs-home-"));
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  async function spawnHome(file: string, args: string[]): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(["bun", pathTo(file), ...args], {
+      stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    return { code, out: out.trim() };
+  }
+
+  /** 每条用例独立 slug,自建全部前置,互不依赖(可单独 -t 跑)。 */
+  const planDirOf = (slug: string, planId: string) =>
+    join(home, ".strictest-father", "projects", slug, planId);
+
+  test("journal 写入两个计划夹后 stats 跨计划聚合命中率", async () => {
+    const slug = "cs-agg";
+    const p1 = planDirOf(slug, "wjq-a-20260101-000000");
+    const p2 = planDirOf(slug, "wjq-b-20260202-000000");
+    mkdirSync(p1, { recursive: true });
+    mkdirSync(p2, { recursive: true });
+    await spawnHome("journal.ts", ["log", p1, JSON.stringify({ type: "review", status: "clean", checklists: { testing: { dispatched: true, findings: 2 } } })]);
+    await spawnHome("journal.ts", ["log", p2, JSON.stringify({ type: "review", status: "clean", checklists: { testing: { dispatched: true, findings: 1 } } })]);
+    const { code, out } = await spawnHome("checklist-stats.ts", ["stats", slug]);
+    expect(code).toBe(0);
+    const line = out.split("\n").find((l) => l.startsWith("testing:")) ?? "";
+    expect(line).toContain("dispatches=2");
+    expect(line).toContain("findings=3");
+  });
+
+  test("非计划夹(非 plan-id)的 journal.jsonl 不算进命中率", async () => {
+    const slug = "cs-stray";
+    const good = planDirOf(slug, "wjq-a-20260101-000000");
+    const stray = planDirOf(slug, "archive"); // 非 plan-id 夹名
+    mkdirSync(good, { recursive: true });
+    mkdirSync(stray, { recursive: true });
+    await spawnHome("journal.ts", ["log", good, JSON.stringify({ type: "review", status: "clean", checklists: { testing: { dispatched: true, findings: 3 } } })]);
+    writeFileSync(join(stray, "journal.jsonl"),
+      `${JSON.stringify({ type: "review", status: "clean", checklists: { testing: { dispatched: true, findings: 9 } } })}\n`);
+    const { out } = await spawnHome("checklist-stats.ts", ["stats", slug]);
+    const line = out.split("\n").find((l) => l.startsWith("testing:")) ?? "";
+    // 只算合法夹那一条:dispatches=1 findings=3。杂目录若被算入会变 2/12。
+    expect(line).toContain("dispatches=1");
+    expect(line).toContain("findings=3");
+  });
+});
+
 describe("bin/sf-scenarios-validate", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-scv-"));
   const ok = join(dir, "ok.md");

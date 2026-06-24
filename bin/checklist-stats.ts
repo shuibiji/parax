@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { expandTilde, readJsonl } from "../lib/fs.ts";
-import { projectDir } from "../lib/paths.ts";
+import { isPlanId, projectDir } from "../lib/paths.ts";
 
 /** 某清单的汇总:总派发数、总发现数、门控标签。 */
 export interface ChecklistAgg {
@@ -79,16 +79,23 @@ export function dispatchesFromReviews(records: unknown[]): Dispatch[] {
   return out;
 }
 
-/** 读项目下所有 <branch>-journal.jsonl,摊平成派发列表。文件夹缺失 → 空。 */
+/** 读项目下每个计划夹里的 journal.jsonl,摊平成派发列表。项目夹缺失 → 空。
+ *  台账按计划落在 <projectDir>/<plan-id>/journal.jsonl,故需下探一层,不在顶层平铺。 */
 function readProjectDispatches(slug: string): Dispatch[] {
   const dir = expandTilde(projectDir(slug));
   if (!existsSync(dir)) {
     return [];
   }
   const records: unknown[] = [];
-  for (const name of readdirSync(dir)) {
-    if (name.endsWith("-journal.jsonl")) {
-      for (const raw of readJsonl(`${dir}/${name}`)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // 只读合法计划夹的台账;杂目录(非 plan-id)即便含 journal.jsonl 也不算进命中率,
+    // 否则会污染门控、令相关清单在评审时被错误跳过。
+    if (!entry.isDirectory() || !isPlanId(entry.name)) {
+      continue;
+    }
+    const journal = `${dir}/${entry.name}/journal.jsonl`;
+    if (existsSync(journal)) {
+      for (const raw of readJsonl(journal)) {
         records.push(raw);
       }
     }
