@@ -428,7 +428,7 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect((await runRv(["log", d, JSON.stringify({ type: "plan-review", status: "clean" })])).code).toBe(0);
   });
 
-  test("clean 与未决计数矛盾 → 拒写且不落盘(含数字字符串绕过)", async () => {
+  test("clean 与未决计数矛盾 → 拒写且不落盘(含数字字符串绕过/object绕过)", async () => {
     const d = join(home, ".strictest-father", "projects", SLUG, "wjq-contradict-20260624-100002");
     mkdirSync(d, { recursive: true });
     for (const bad of [
@@ -436,6 +436,9 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
       { type: "review", status: "clean", unresolved: 2 },
       { type: "plan-review", status: "clean", critical_gaps: 1 },
       { type: "review", status: "clean", critical: "1" }, // 字符串数字不得绕过
+      { type: "review", status: "clean", critical: {} as unknown }, // object 不得绕过
+      { type: "review", status: "clean", unresolved: [] as unknown }, // array 不得绕过
+      { type: "review", status: "clean", critical_gaps: "abc" }, // 不可解析字符串
     ]) {
       expect((await runRv(["log", d, JSON.stringify(bad)])).code).not.toBe(0);
     }

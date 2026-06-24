@@ -316,15 +316,19 @@ function planDiffLines(planId: string): number {
 
 /** 某 plan-id 的 DiffScope:用 git log --grep 取本计划的 tag 提交,不靠整分支 base...HEAD。
  *  多计划同分支时只算本计划改动,不把别的计划 diff 算进来;提交离散也行,无需连续。
- *  baseResolved 恒 true(grep 不依赖 base 解析;0 提交的计划在 review Step 0 已被 STOP)。 */
+ *  baseResolved:git grep 不依赖 base 解析,但 0 提交 → diff 数据不可用 → 标 false,
+ *  让下游 fail-safe(全 LOAD)而非把空 scope 当真。 */
 export function computePlanScope(planId: string, root: string): DiffScope {
   if (!isPlanId(planId)) {
     throw new Error(`diff-scope: --plan requires a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"`);
   }
   // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
+  const files = planDiffFiles(planId);
+  const lines = planDiffLines(planId);
   return {
-    ...analyzeDiff(planDiffFiles(planId), rootFileNames(root), scanFiles(root), planDiffLines(planId)),
-    baseResolved: true,
+    ...analyzeDiff(files, rootFileNames(root), scanFiles(root), lines),
+    // 0 提交→diff 算不出→不可信;有提交→数据可用
+    baseResolved: files.length > 0,
   };
 }
 

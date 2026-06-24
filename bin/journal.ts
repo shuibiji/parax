@@ -135,7 +135,8 @@ const CLEAN_ZERO_FIELDS = ["critical", "unresolved", "critical_gaps"] as const;
 /**
  * 记录是否自相矛盾:status=clean 却带可解析为正数的未决计数。读写两侧共用——
  * 写侧拒之,读侧不把这种行当 clean(坏行可能绕过写侧落到磁盘)。数字字符串("1")也算,
- * 防类型绕过;非数字垃圾不解读为未决计数。
+ * 防类型绕过:对象/数组/非数字字符串搁在计数字段里本身就是脏数据,clean 记录不该有。
+ * 遇到不用等 Number() 失败了——直接判矛盾,宁可误拒也不漏掉绕过。
  * @returns 矛盾字段描述(如 "critical=1");无矛盾 → null
  */
 function contradictoryCleanField(record: Record<string, unknown>): string | null {
@@ -147,8 +148,13 @@ function contradictoryCleanField(record: Record<string, unknown>): string | null
     if (v === undefined || v === null) {
       continue;
     }
+    // 非 number/string 的值(object/array/boolean)→ 脏数据,判矛盾(fail-closed)
+    if (typeof v !== "number" && typeof v !== "string") {
+      return `${f}=<${typeof v}>`;
+    }
     const n = typeof v === "number" ? v : Number(v);
-    if (!Number.isNaN(n) && n > 0) {
+    if (Number.isNaN(n) || n > 0) {
+      // NaN(不可解析的非数字字符串)或正数 → 矛盾
       return `${f}=${String(v)}`;
     }
   }
