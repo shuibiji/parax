@@ -379,6 +379,21 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect(state.hasCleanEngReview).toBe(false);    // 也不放行 implement 开工闸
   });
 
+  test("malformedLines:坏行(语法坏 + 缺信封)被计数,门控据此判台账不可信", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-malformed-20260624-100007");
+    mkdirSync(d, { recursive: true });
+    // 合法 clean eng-review
+    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean" })]);
+    expect(JSON.parse((await runRv(["status", d])).out).malformedLines).toBe(0);
+    // 直接追加:一条 JSON 语法坏(缺闭合括号)+ 一条 JSON 合法但缺信封字段(无 ts)
+    const f = join(d, "journal.jsonl");
+    writeFileSync(f, `${readFileSync(f, "utf8")}{"type":"eng-review","status":"issues_found"\n{"type":"review","status":"clean"}\n`);
+    const state = JSON.parse((await runRv(["status", d])).out);
+    expect(state.malformedLines).toBe(2);            // 两类坏行都计入
+    // 坏行被吞后旧 clean 仍在 → hasCleanEngReview 仍 true,正因如此才需 malformedLines 兜底门控
+    expect(state.hasCleanEngReview).toBe(true);
+  });
+
   test("latestReviewClean:正常 review clean → true;矛盾 review clean → false(闭环判据)", async () => {
     const ok = join(home, ".strictest-father", "projects", SLUG, "wjq-revok-20260624-100005");
     const bad = join(home, ".strictest-father", "projects", SLUG, "wjq-revbad-20260624-100006");

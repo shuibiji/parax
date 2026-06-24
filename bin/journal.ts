@@ -14,7 +14,7 @@
  * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)、phase-gate(下游闸门)。
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
+import { appendJsonl, expandTilde, parseJsonlLines, readText } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
 
 /** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
@@ -114,6 +114,7 @@ interface DecisionState {
   reviewState: ReviewState;
   hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
   latestReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
+  malformedLines: number;       // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -194,19 +195,23 @@ function toDecision(raw: unknown): Decision | null {
   return entry;
 }
 
-/** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn。文件不存在 → 空数组。 */
-function readDecisions(path: string): Decision[] {
-  // path 可能是 ~ 形式;统一交 readJsonl(经 fs.ts 展开 + 缺文件返回空),不在此裸用 existsSync。
-  const result: Decision[] = [];
-  for (const raw of readJsonl(path)) {
+/** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn,并计数。文件不存在 → 空。
+ *  坏行计数往上传:一条记录消失(语法坏或缺信封)可能让旧结论顶上,门控据此判台账可信度。 */
+function readDecisions(path: string): { decisions: Decision[]; malformed: number } {
+  // readText 内部展开 ~ 并对缺文件返回空串;parseJsonlLines 逐行解析,坏行进 warnings。
+  const { records, warnings } = parseJsonlLines(readText(path));
+  let malformed = warnings.length; // JSON 语法坏的行
+  const decisions: Decision[] = [];
+  for (const raw of records) {
     const d = toDecision(raw);
     if (d) {
-      result.push(d);
+      decisions.push(d);
     } else {
+      malformed += 1; // JSON 合法但缺必备信封字段(plan_id/type/status/ts)
       console.warn(`[journal] ${path}: skipped record with wrong shape (need plan_id/type/status/ts)`);
     }
   }
-  return result;
+  return { decisions, malformed };
 }
 
 /** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。 */
@@ -216,10 +221,10 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   }
   const planId = extractPlanId(planDirPath);
   const path = journalPath(planDirPath);
-  const all = readDecisions(path);
+  const { decisions: all, malformed: malformedLines } = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, malformedLines, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -256,7 +261,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   // review 那条(需求闭环 done-marker)是否真 clean:展示与闭环判定共用,矛盾 clean 不算闭环。
   const review = byType.get("review");
   const latestReviewClean = review !== undefined && isCleanReview(review);
-  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, decisions, primarySource };
+  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, malformedLines, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */

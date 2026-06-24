@@ -220,6 +220,12 @@ skill's own gate below (not here).
 
 2. **Review gate + findings** (script — no guessing).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
+     "The decision ledger has N malformed line(s) — it cannot be trusted to gate
+     this build (a skipped line may be the review that would have blocked you).
+     Inspect `<plan-dir>/journal.jsonl`, fix or remove the bad line(s), then re-run."
+     A corrupt ledger reads as fewer records than were written, so a stale clean
+     row can silently outrank a newer blocking one — do NOT proceed on it.
    - **`reviewState`** and **`hasCleanEngReview`** (computed in the ledger):
      - `reviewState: "clean"` AND `hasCleanEngReview: true` → proceed.
      - Either false → BLOCK:
