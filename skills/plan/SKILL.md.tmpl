@@ -85,9 +85,9 @@ you are on. No backlog.
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
   and check — same definition as Discovery Row 1 (completed):
-  `reviewState: "clean"` AND `hasCleanEngReview: true` AND the latest
-  `type:"review"` record has `status:"clean"` AND no `[plan-id]` commits after
-  that review's timestamp → **Done**. Proceed to Step 1 for the new requirement.
+  `reviewState: "clean"` AND `hasCleanEngReview: true` AND `latestReviewClean: true`
+  (the derived field — a clean-but-contradictory review row does NOT count) AND no
+  `[plan-id]` commits after that review's timestamp → **Done**. Proceed to Step 1 for the new requirement.
   - **Anything else** (no final review, final review has issues, reviews not all
     clean, commits after review) → **In-flight**. Ask via AskUserQuestion:
     "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
@@ -161,7 +161,7 @@ Supplement with filesystem + git for signals the journal doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** latest `type:"review"` is `clean` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** `latestReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |

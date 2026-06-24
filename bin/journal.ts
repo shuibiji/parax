@@ -46,7 +46,7 @@ interface Decision {
   commit?: string;          // 评审时的 HEAD 短哈希(陈旧检测用)
   findings?: Finding[];     // per-finding 处置记录(cross-review-dedup 读它)
   critical?: number;        // 代码评审:未决 CRITICAL 发现数
-  informational?: number;   // 代码评审:未决 INFORMATIONAL 发现数
+  informational?: number;   // 代码评审:INFORMATIONAL 发现数(非阻塞备注,clean 时可为正)
   quality_score?: number;   // 代码评审:PR 质量评分
   checklists?: Record<string, ChecklistSummary>;  // 代码评审:各审查清单统计
   source?: string;          // autoplan-voices:双声源
@@ -113,6 +113,7 @@ interface DecisionState {
   reviewed: boolean;
   reviewState: ReviewState;
   hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
+  latestReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -124,6 +125,32 @@ const VALID_STATUSES = new Set(["clean", "issues_found"]);
 const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
 // primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
 const TYPE_PRIORITY = ["plan-review"];
+
+// clean 状态下必须为零的"未决/缺口"计数字段。informational 是非阻塞备注,不在此列。
+const CLEAN_ZERO_FIELDS = ["critical", "unresolved", "critical_gaps"] as const;
+
+/**
+ * 记录是否自相矛盾:status=clean 却带可解析为正数的未决计数。读写两侧共用——
+ * 写侧拒之,读侧不把这种行当 clean(坏行可能绕过写侧落到磁盘)。数字字符串("1")也算,
+ * 防类型绕过;非数字垃圾不解读为未决计数。
+ * @returns 矛盾字段描述(如 "critical=1");无矛盾 → null
+ */
+function contradictoryCleanField(record: Record<string, unknown>): string | null {
+  if (record.status !== "clean") {
+    return null;
+  }
+  for (const f of CLEAN_ZERO_FIELDS) {
+    const v = record[f];
+    if (v === undefined || v === null) {
+      continue;
+    }
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isNaN(n) && n > 0) {
+      return `${f}=${String(v)}`;
+    }
+  }
+  return null;
+}
 
 /** plan-id 格式:USER-BRANCH-YYYYMMDD-HHMMSS。从 plan-dir 末段提取。 */
 function extractPlanId(planDirPath: string): string {
@@ -192,7 +219,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   const all = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -203,27 +230,33 @@ function scanDecisions(planDirPath: string): DecisionState | null {
     }
   }
   const decisions = [...byType.values()];
+  // 一条评审是否真 clean:status=clean 且不自相矛盾(矛盾的 clean 行不算通过,纵深防御)。
+  const isCleanReview = (d: Decision): boolean => d.status === "clean" && contradictoryCleanField(d) === null;
   // 按优先级挑 primarySource
   let primarySource: string | null = null;
   for (const type of TYPE_PRIORITY) {
     const d = byType.get(type);
-    if (d && d.status === "clean") {
+    if (d && isCleanReview(d)) {
       primarySource = type;
       break;
     }
   }
-  // 评审三态:必须有评审类记录,且每一类评审的最新一条都是 clean,才算审干净(clean)。
-  // 有评审但任一类未决(含带风险放行)→ issues;一条评审记录都没有 → none。
+  // 评审三态:必须有评审类记录,且每一类评审的最新一条都真 clean,才算审干净(clean)。
+  // 有评审但任一类未决(含带风险放行/矛盾 clean)→ issues;一条评审记录都没有 → none。
   // reviewed 由三态派生(clean=true),保留布尔供既有消费方;下游措辞用三态区分"没审过"与"审了有未决"。
   // plan 记录(及 voices)不算评审,不让它把状态顶上去。
   const reviews = decisions.filter((d) => REVIEW_TYPES.has(d.type));
   const reviewState: ReviewState = reviews.length === 0
     ? "none"
-    : reviews.every((d) => d.status === "clean") ? "clean" : "issues";
+    : reviews.every(isCleanReview) ? "clean" : "issues";
   const reviewed = reviewState === "clean";
-  // eng-review 是否存在且最新状态为 clean(不靠"所有评审都 clean"间接推,直接查)。
-  const hasCleanEngReview = (byType.get("eng-review")?.status) === "clean";
-  return { reviewed, reviewState, hasCleanEngReview, decisions, primarySource };
+  // eng-review 是否存在且最新一条真 clean(不靠"所有评审都 clean"间接推,直接查)。
+  const eng = byType.get("eng-review");
+  const hasCleanEngReview = eng !== undefined && isCleanReview(eng);
+  // review 那条(需求闭环 done-marker)是否真 clean:展示与闭环判定共用,矛盾 clean 不算闭环。
+  const review = byType.get("review");
+  const latestReviewClean = review !== undefined && isCleanReview(review);
+  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
@@ -239,6 +272,11 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   }
   if (typeof record.status !== "string" || !VALID_STATUSES.has(record.status)) {
     throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
+  }
+  // 一致性闸:clean 即"无未决"。矛盾的 clean 记录是假完成标记,拒写;读侧同样不信(纵深防御)。
+  const contradiction = contradictoryCleanField(record);
+  if (contradiction) {
+    throw new Error(`status "clean" contradicts ${contradiction} (unresolved findings); log status "issues_found", or zero the count`);
   }
   const planId = extractPlanId(planDirPath);
   const path = journalPath(planDirPath);

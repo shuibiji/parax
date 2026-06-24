@@ -137,8 +137,9 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - a clean `review` entry in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
-     → reviewed and closed (done); the `review-<dt>.md` written alongside is its human report.
+   - `latestReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+     → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
+     The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
 A soft MCP adapter, not a pipeline phase. Wraps the external codegraph MCP

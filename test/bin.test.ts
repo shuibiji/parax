@@ -342,6 +342,55 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     const state = JSON.parse(out);
     expect(state.hasCleanEngReview).toBe(true);
   });
+
+  test("clean 与未决计数矛盾 → 拒写且不落盘(含数字字符串绕过)", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-contradict-20260624-100002");
+    mkdirSync(d, { recursive: true });
+    for (const bad of [
+      { type: "review", status: "clean", critical: 1 },
+      { type: "review", status: "clean", unresolved: 2 },
+      { type: "plan-review", status: "clean", critical_gaps: 1 },
+      { type: "review", status: "clean", critical: "1" }, // 字符串数字不得绕过
+    ]) {
+      expect((await runRv(["log", d, JSON.stringify(bad)])).code).not.toBe(0);
+    }
+    // 全被拒 → journal 仍空 → status 读到 0 条
+    const state = JSON.parse((await runRv(["status", d])).out);
+    expect(state.decisions).toHaveLength(0);
+  });
+
+  test("合法 clean:issues_found(含已修)/informational(非阻塞备注)/裸记录都放行(防误伤)", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-cleanok-20260624-100003");
+    mkdirSync(d, { recursive: true });
+    expect((await runRv(["log", d, JSON.stringify({ type: "review", status: "clean", issues_found: 5, critical: 0 })])).code).toBe(0);
+    expect((await runRv(["log", d, JSON.stringify({ type: "review", status: "clean", informational: 3 })])).code).toBe(0);
+    // issues_found 状态本就该带未决计数,不受一致性闸影响
+    expect((await runRv(["log", d, JSON.stringify({ type: "review", status: "issues_found", critical: 3 })])).code).toBe(0);
+  });
+
+  test("已落盘的矛盾 clean 行(绕过写侧)→ 读侧不当通过", async () => {
+    const d = join(home, ".strictest-father", "projects", SLUG, "wjq-ondisk-20260624-100004");
+    mkdirSync(d, { recursive: true });
+    // 直接写文件,绕过 logDecision 写侧闸,模拟历史坏数据/手工编辑
+    writeFileSync(join(d, "journal.jsonl"),
+      `${JSON.stringify({ plan_id: "wjq-ondisk-20260624-100004", type: "eng-review", status: "clean", critical: 2, ts: "2026-01-01T00:00:00.000Z" })}\n`);
+    const state = JSON.parse((await runRv(["status", d])).out);
+    expect(state.reviewState).toBe("issues");      // 矛盾 clean 不算审干净
+    expect(state.hasCleanEngReview).toBe(false);    // 也不放行 implement 开工闸
+  });
+
+  test("latestReviewClean:正常 review clean → true;矛盾 review clean → false(闭环判据)", async () => {
+    const ok = join(home, ".strictest-father", "projects", SLUG, "wjq-revok-20260624-100005");
+    const bad = join(home, ".strictest-father", "projects", SLUG, "wjq-revbad-20260624-100006");
+    mkdirSync(ok, { recursive: true });
+    mkdirSync(bad, { recursive: true });
+    await runRv(["log", ok, JSON.stringify({ type: "review", status: "clean", issues_found: 0 })]);
+    expect(JSON.parse((await runRv(["status", ok])).out).latestReviewClean).toBe(true);
+    // 矛盾 review 行直接写盘(绕过写侧),闭环判据须判 false
+    writeFileSync(join(bad, "journal.jsonl"),
+      `${JSON.stringify({ plan_id: "wjq-revbad-20260624-100006", type: "review", status: "clean", critical: 1, ts: "2026-01-01T00:00:00.000Z" })}\n`);
+    expect(JSON.parse((await runRv(["status", bad])).out).latestReviewClean).toBe(false);
+  });
 });
 
 describe("scenarios CLI 接受 ~ 形式路径(经 fs.ts 展开)", () => {
