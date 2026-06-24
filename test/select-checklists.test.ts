@@ -77,6 +77,12 @@ describe("selectChecklists", () => {
     expect(sels.find((s) => s.checklist === "security")!.reason).toContain("fallback");
   });
 
+  test("base 没解析 → 全 LOAD,即便 scope 非空(diff 是假象不可信)", () => {
+    // scope 看似只碰 docs(正常会缩到 always-on),但 baseUnresolved=true 时必须全 LOAD。
+    const sels = selectChecklists(ROSTER, ["docs"], ["node"], new Map(), noFlags, true);
+    expect(sels.every((s) => s.decision === "LOAD")).toBe(true);
+  });
+
   test("兜底下 --no-X 仍生效(旗标优先于兜底)", () => {
     const sels = selectChecklists(ROSTER, [], [], new Map(), { on: new Set(), off: new Set(["testing"]), all: false });
     expect(decisionOf(sels, "testing")).toBe("SKIP");

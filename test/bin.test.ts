@@ -122,6 +122,37 @@ describe("diff-scope (扫改动域)", () => {
     expect(r.stacks).toContain("node");
     expect(r.scopes).toEqual(["docs"]);
   });
+
+  test("base 不存在 → baseResolved:false(消费方据此 fail-safe,不把假性0当小diff)", async () => {
+    const { code, out } = await run("diff-scope.ts", ["origin/does-not-exist-xyz", "."]);
+    expect(code).toBe(0);
+    const r = JSON.parse(out);
+    expect(r.baseResolved).toBe(false);
+    expect(r.diffLines).toBe(0); // 算不出 → 0,但 baseResolved 揭示这是假象
+  });
+
+  test("base 存在(HEAD)→ baseResolved:true", async () => {
+    const r = JSON.parse((await run("diff-scope.ts", ["HEAD", "."])).out);
+    expect(r.baseResolved).toBe(true);
+  });
+
+  test("base 是合法 commit 但与 HEAD 无共同祖先 → baseResolved:false(merge-base 失败)", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "sf-ds-orphan-"));
+    const git = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "pipe", stderr: "ignore" });
+    git(["init"]); git(["config", "user.email", "t@t"]); git(["config", "user.name", "t"]);
+    writeFileSync(join(repo, "a.txt"), "a");
+    git(["add", "a.txt"]); git(["commit", "-m", "a"]);
+    const shaA = new TextDecoder().decode(git(["rev-parse", "HEAD"]).stdout).trim();
+    git(["checkout", "--orphan", "orphan"]);
+    writeFileSync(join(repo, "b.txt"), "b");
+    git(["add", "b.txt"]); git(["commit", "-m", "b"]);
+    // HEAD 现在在 orphan(与 shaA 无共同祖先);shaA 是合法 commit,但 merge-base(shaA,HEAD) 失败。
+    const proc = Bun.spawn(["bun", pathTo("diff-scope.ts"), shaA, "."], { cwd: repo, stdout: "pipe", stderr: "ignore" });
+    const out = await new Response(proc.stdout).text();
+    await proc.exited;
+    rmSync(repo, { recursive: true, force: true });
+    expect(JSON.parse(out).baseResolved).toBe(false);
+  });
 });
 
 describe("select-checklists --from-files (写时按计划文件选清单,不走 git diff)", () => {

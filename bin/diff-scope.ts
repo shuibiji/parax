@@ -15,6 +15,7 @@ export interface DiffScope {
   scopes: string[];    // 改动域(frontend/backend/auth/api/db/tests/docs/config)
   diffLines: number;   // 改动行数(insertions + deletions)
   testFw: string[];    // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
+  baseResolved: boolean; // base 是否解析成功;false=git diff 算不出,diffLines/scopes 不可信,消费方须 fail-safe
 }
 
 // stack 映射:构建文件 → 技术栈名
@@ -190,6 +191,8 @@ export function analyzeDiff(
     scopes: detectScopes(diffPaths),
     diffLines,
     testFw: detectTestFw(rootFiles),
+    // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。git 层算不出时由 computeDiffScope 覆盖。
+    baseResolved: true,
   };
 }
 
@@ -255,10 +258,27 @@ function sanitizeBase(raw: string): string {
   return safe;
 }
 
-/** 析出某 base 相对当前树的 DiffScope(包好 git+fs 采集,供 CLI 与选清单脚本共用)。 */
+/** base 能否用于三点 diff(<base>...HEAD)。两个条件都要:base 是合法 commit,且与 HEAD 有
+ *  共同祖先(否则 merge-base 失败、三点 diff 报 fatal、diffLines 静默归零)。任一不满足 → false,
+ *  让上层 fail-safe,而非把算不出的 0 当小 diff。 */
+function baseResolves(base: string): boolean {
+  try {
+    execSync(`git rev-parse --verify --quiet ${base}^{commit}`, { stdio: ["ignore", "pipe", "ignore"] });
+    execSync(`git merge-base ${base} HEAD`, { stdio: ["ignore", "pipe", "ignore"] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 析出某 base 相对当前树的 DiffScope(包好 git+fs 采集,供 CLI 与选清单脚本共用)。
+ *  base 不解析时 diffFileNames/diffLines 静默归零,故显式探测并把 baseResolved 标进结果。 */
 export function computeDiffScope(base: string, root: string): DiffScope {
   const safe = sanitizeBase(base);
-  return analyzeDiff(diffFileNames(safe), rootFileNames(root), scanFiles(root), diffLines(safe));
+  return {
+    ...analyzeDiff(diffFileNames(safe), rootFileNames(root), scanFiles(root), diffLines(safe)),
+    baseResolved: baseResolves(safe),
+  };
 }
 
 /**

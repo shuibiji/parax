@@ -24,9 +24,12 @@ Each lives at \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>
 standard floor — same files /implement reads at write-time). The diff size
 (\`diffLines\` from diff-scope) decides HOW you run the SAME LOAD set:
 
-- **diffLines < 50** → sequential: for each LOADed checklist, Read the whole file and walk
-  every applicable item against the diff, citing file:line. No subagents.
-- **diffLines >= 50** → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
+- **\`baseResolved: false\`** → the base did not resolve, so \`diffLines\` is an unreliable \`0\`.
+  Selection already LOADs everything in this case (scope is unknowable), so run those checklists
+  in parallel (treat as a large diff) and warn: "diff base unresolved — verify the review base."
+- **diffLines < 50** (base resolved) → sequential: for each LOADed checklist, Read the whole file
+  and walk every applicable item against the diff, citing file:line. No subagents.
+- **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
   tool calls, \`subagent_type: "general-purpose"\`, NOT background). Each subagent prompt:
 
   "Apply the review checklist below to the diff. Run \`git diff <base>...HEAD\`, then check the
@@ -50,7 +53,8 @@ All merged findings flow into the Fix-First loop with every other finding.
 
 ### Adversarial gap pass (conditional)
 
-Only if diffLines > 200 OR any checklist produced a CRITICAL finding. Run one more subagent
+Only if \`baseResolved\` is false (diff size unknowable — run it as a precaution) OR diffLines > 200
+OR any checklist produced a CRITICAL finding. Run one more subagent
 (foreground): give it the adversarial checklist at
 \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/adversarial.md\` (if it exists; else run raw),
 the merged findings so far, and the diff. Prompt it to find what the checklists MISSED

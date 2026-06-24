@@ -424,9 +424,12 @@ Each lives at `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.m
 standard floor — same files /implement reads at write-time). The diff size
 (`diffLines` from diff-scope) decides HOW you run the SAME LOAD set:
 
-- **diffLines < 50** → sequential: for each LOADed checklist, Read the whole file and walk
-  every applicable item against the diff, citing file:line. No subagents.
-- **diffLines >= 50** → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
+- **`baseResolved: false`** → the base did not resolve, so `diffLines` is an unreliable `0`.
+  Selection already LOADs everything in this case (scope is unknowable), so run those checklists
+  in parallel (treat as a large diff) and warn: "diff base unresolved — verify the review base."
+- **diffLines < 50** (base resolved) → sequential: for each LOADed checklist, Read the whole file
+  and walk every applicable item against the diff, citing file:line. No subagents.
+- **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
   tool calls, `subagent_type: "general-purpose"`, NOT background). Each subagent prompt:
 
   "Apply the review checklist below to the diff. Run `git diff <base>...HEAD`, then check the
@@ -450,7 +453,8 @@ All merged findings flow into the Fix-First loop with every other finding.
 
 ### Adversarial gap pass (conditional)
 
-Only if diffLines > 200 OR any checklist produced a CRITICAL finding. Run one more subagent
+Only if `baseResolved` is false (diff size unknowable — run it as a precaution) OR diffLines > 200
+OR any checklist produced a CRITICAL finding. Run one more subagent
 (foreground): give it the adversarial checklist at
 `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/adversarial.md` (if it exists; else run raw),
 the merged findings so far, and the diff. Prompt it to find what the checklists MISSED
@@ -516,9 +520,13 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 ### Detect diff size
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → use `diffLines`.
-- < 200 lines: skip the Codex structured review (Pass 3). The Claude pass still runs.
-- >= 200 lines: run all three passes.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts` → read BOTH `diffLines` AND `baseResolved`.
+- `baseResolved: false` → the base did not resolve, so `diffLines` is an unreliable `0`
+  (NOT a small diff — git could not compute it). Treat as a LARGE diff: run all three passes,
+  and print a visible warning: "diff base unresolved — ran the full adversarial set as a
+  precaution; check that the review base exists." Do NOT skip any pass on an unresolved base.
+- `baseResolved: true` AND `diffLines < 200`: skip the Codex structured review (Pass 3). The Claude pass still runs.
+- `baseResolved: true` AND `diffLines >= 200`: run all three passes.
 
 ### Pass 1 — Claude adversarial subagent (always runs)
 
@@ -564,9 +572,9 @@ Present output under an `EXTERNAL VOICE (codex):` header verbatim. All errors ar
 non-blocking (the probe already classified them): auth failure / timeout / empty response
 → note it and fall back to single-voice.
 
-### Pass 3 — Codex structured review (diff >= 200 lines only)
+### Pass 3 — Codex structured review (large diff, or unresolved base)
 
-If `diffLines >= 200` AND Codex available:
+If (`baseResolved: false` OR `diffLines >= 200`) AND Codex available:
 `<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
 
 Check for `[P1]` markers: found → `GATE: FAIL`, none → `GATE: PASS`.
@@ -574,7 +582,8 @@ If GATE is FAIL, AskUserQuestion:
 > Codex found N critical issues. A) Investigate and fix now (recommended) B) Continue
 
 If A: address the findings, re-run review to verify. If B: carry them into the verdict.
-If `diffLines < 200`: skip this pass silently — Pass 1 + 2 cover smaller diffs.
+Skip this pass silently ONLY when `baseResolved: true` AND `diffLines < 200` — Pass 1 + 2 cover
+genuinely small diffs. An unresolved base (`diffLines` is a fake 0) MUST NOT take the skip branch.
 
 ### Cross-model synthesis
 

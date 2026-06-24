@@ -89,11 +89,13 @@ export function selectChecklists(
   stacks: string[],
   tags: Map<string, string>,
   flags: Flags,
+  baseUnresolved = false,
 ): Selection[] {
   const scopeSet = new Set(scopes);
   const hasCode = scopeSet.has("backend") || scopeSet.has("frontend");
-  // 探测全空(diff-scope 失败或空 diff)→ 兜底:非旗标关掉的都跑,宁多勿漏。
-  const undetermined = scopes.length === 0 && stacks.length === 0;
+  // 兜底全跑(宁多勿漏)的两种情形:探测全空(空 diff),或 base 没解析(diff 根本算不出,
+  // 此时 scopes 为空是假象不是真无改动),都不能据此缩小审查面。
+  const undetermined = baseUnresolved || (scopes.length === 0 && stacks.length === 0);
   return roster
     .map((c) => decide(c, scopeSet, hasCode, undetermined, tags.get(c) ?? "ACTIVE", flags))
     .sort((a, b) => a.checklist.localeCompare(b.checklist));
@@ -192,7 +194,7 @@ function main(): void {
   warnInconsistencies(roster);
 
   // 写时(--from-files)从计划声明的文件清单析 scope;审时从 git diff 析。
-  const { scopes, stacks } = files !== null
+  const { scopes, stacks, baseResolved } = files !== null
     ? computeFileScope(files, process.cwd())
     : computeDiffScope(resolveBase(rest), process.cwd());
   // 审时按历史命中率门控省 token;写时(--from-files)不门控:写代码是预防,
@@ -204,7 +206,8 @@ function main(): void {
     }
   }
 
-  printTable(selectChecklists(roster, scopes, stacks, tags, flags));
+  // base 没解析 → diff 算不出,scope 空是假象 → 全 LOAD 兜底,不据假 scope 缩小审查面。
+  printTable(selectChecklists(roster, scopes, stacks, tags, flags, !baseResolved));
   process.exit(0);
 }
 
