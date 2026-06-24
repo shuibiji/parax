@@ -628,6 +628,11 @@ The JSON record:
     this against plan.md's current HEAD to detect stale reviews.
   - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
+- **eng-review MUST also include `plan_hash`** — the plan's substance fingerprint at review time:
+  `plan_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts bodyhash <plan-dir>/plan.md)`. /implement
+  re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
+  eng-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
+  it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
 - Optional, mirroring the REVIEW REPORT so the jsonl is a full machine counterpart:
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
   - `findings` (array of per-finding action records for cross-review dedup):
@@ -644,7 +649,7 @@ The JSON record:
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_hash":"6dae5c1843b8224f"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The

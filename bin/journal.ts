@@ -43,7 +43,8 @@ interface Decision {
   unresolved?: number;      // 未决发现数
   critical_gaps?: number;   // 关键缺口数(计划评审用)
   issues_found?: number;    // 发现总数
-  commit?: string;          // 评审时的 HEAD 短哈希(陈旧检测用)
+  commit?: string;          // 评审时的 HEAD 短哈希(展示评审后又新增几个提交,git 层陈旧提示)
+  plan_hash?: string;       // 评审审定时的 plan 实质指纹(planBodyHash);plan 内容陈旧检测,与 commit 正交
   findings?: Finding[];     // per-finding 处置记录(cross-review-dedup 读它)
   critical?: number;        // 代码评审:未决 CRITICAL 发现数
   informational?: number;   // 代码评审:INFORMATIONAL 发现数(非阻塞备注,clean 时可为正)
@@ -115,6 +116,7 @@ interface DecisionState {
   hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
   latestReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
   malformedLines: number;       // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
+  engReviewPlanHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -224,7 +226,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   const { decisions: all, malformed: malformedLines } = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, malformedLines, decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, malformedLines, engReviewPlanHash: null, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -258,10 +260,12 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   // eng-review 是否存在且最新一条真 clean(不靠"所有评审都 clean"间接推,直接查)。
   const eng = byType.get("eng-review");
   const hasCleanEngReview = eng !== undefined && isCleanReview(eng);
+  // eng-review 审定时存的 plan 实质指纹(陈旧检测用);旧记录没存 → null,implement 退化为不检测。
+  const engReviewPlanHash = typeof eng?.plan_hash === "string" ? eng.plan_hash : null;
   // review 那条(需求闭环 done-marker)是否真 clean:展示与闭环判定共用,矛盾 clean 不算闭环。
   const review = byType.get("review");
   const latestReviewClean = review !== undefined && isCleanReview(review);
-  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, malformedLines, decisions, primarySource };
+  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, malformedLines, engReviewPlanHash, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
@@ -282,6 +286,14 @@ function logDecision(planDirPath: string, record: Record<string, unknown>): void
   const contradiction = contradictoryCleanField(record);
   if (contradiction) {
     throw new Error(`status "clean" contradicts ${contradiction} (unresolved findings); log status "issues_found", or zero the count`);
+  }
+  // eng-review 必须带合法 plan_hash(planBodyHash 的 16 位十六进制):它是 implement 陈旧检测的依据,
+  // 当场强制 → 新记录绝不缺 hash;读侧 null 只对历史行兼容,不让新记录靠"忘带"绕过检测。
+  if (record.type === "eng-review") {
+    const h = record.plan_hash;
+    if (typeof h !== "string" || !/^[0-9a-f]{16}$/.test(h)) {
+      throw new Error(`eng-review record requires plan_hash (16 hex chars from "plan.ts bodyhash"); got ${JSON.stringify(h)}`);
+    }
   }
   const planId = extractPlanId(planDirPath);
   const path = journalPath(planDirPath);

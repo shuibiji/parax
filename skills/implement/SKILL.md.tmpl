@@ -69,6 +69,20 @@ notes file.
        `reviewState: "clean"` but `hasCleanEngReview: false` → BLOCKED.
      implement writes real code — it does NOT proceed on an unresolved or
      unreviewed plan.
+   - **Stale-plan check** (the eng-review must cover the CURRENT plan, not an old one):
+     compare the plan's substance fingerprint now against what eng-review recorded.
+     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts bodyhash <plan-dir>/plan.md)`
+     - Take `engReviewPlanHash` from the status JSON above.
+     - `engReviewPlanHash` is non-null AND `now` != `engReviewPlanHash` → BLOCK:
+       "The plan's substance changed after its last clean eng-review (fingerprint
+       <engReviewPlanHash> → <now>) — the review no longer covers this plan. Run
+       /eng-review (or /autoplan) to re-review, then re-run implement."
+     - `engReviewPlanHash` is null (an older review logged before stale-detection
+       existed) → skip this check, and say so: "eng-review predates stale-plan
+       detection — proceeding without it; re-run /eng-review to enable it."
+     - Match → the reviewed plan is the current plan; proceed.
+     (REVIEW REPORT edits don't change the fingerprint — only plan substance does,
+     so a normal review-then-build flow passes.)
    - **Read substance from plan body**, not from the thin REPORT table:
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order

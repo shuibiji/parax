@@ -662,8 +662,10 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
+# eng-review's plan_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
+#   plan_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts bodyhash <plan-dir>/plan.md)
 bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_hash":"<from bodyhash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

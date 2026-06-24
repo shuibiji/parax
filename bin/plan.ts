@@ -9,6 +9,7 @@
  * review 们也调 `validate`/`list`(它们在消费 plan 的产物);这些活归 plan 这一处。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { planDir, isPlanId, projectDir, sanitizeBranch, planBranch } from "../lib/paths.ts";
 import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
@@ -29,6 +30,34 @@ function sectionBody(text: string, header: string): string | null {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^##\s/.test(l));
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
+}
+
+/** 围栏感知地取某段正文:段边界只认非围栏区的 `## `(围栏里的 `## ` 不当边界),
+ *  但正文原样保留(含围栏内容)。指纹用——围栏里的代码/schema 也是实质,改了要能察觉。 */
+function rawSectionBody(doc: string, header: string): string | null {
+  const lines = doc.split("\n");
+  let inFence = false;
+  let start = -1;
+  const out: string[] = [];
+  for (const line of lines) {
+    const isFence = /^```/.test(line.trim());
+    if (start < 0) {
+      if (!inFence && line.trim() === header) {
+        start = 0; // 标记已进入目标段;后续行收集为正文
+      } else {
+        if (isFence) { inFence = !inFence; }
+        continue;
+      }
+      if (isFence) { inFence = !inFence; }
+      continue;
+    }
+    if (!inFence && /^##\s/.test(line)) {
+      break; // 段结束:非围栏区的下一个 `## `
+    }
+    out.push(line);
+    if (isFence) { inFence = !inFence; }
+  }
+  return start < 0 ? null : out.join("\n");
 }
 
 export interface PlanIdParts {
@@ -117,6 +146,23 @@ export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
 
 /** 落盘必在的段:十二段全必在,无内容写"无",不许整段缺席。附录段不在此列。 */
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [...PLAN_SECTIONS];
+
+/** plan 的实质内容段:plan 一次产出的十二段 + eng-review 写的 Failure Modes/Implementation Tasks。
+ *  评审审定的就是这些,改它们 = 实质变。附录段(REVIEW REPORT/Decision Audit Trail)不在内,
+ *  故评审追加报告不算实质改动。 */
+const PLAN_SUBSTANCE_SECTIONS: readonly string[] = [
+  ...PLAN_SECTIONS,
+  "## Failure Modes",
+  "## Implementation Tasks",
+];
+
+/** plan 实质内容的指纹(sha256 前 16 位)。只取实质段正文 → 评审追加 REVIEW REPORT 不改指纹,
+ *  唯实质内容变了才变;据此判 eng-review 对当前 plan 是否仍有效(陈旧检测)。
+ *  缺段按空串计,指纹不因"段未写"与"段空"抖动。 */
+export function planBodyHash(doc: string): string {
+  const parts = PLAN_SUBSTANCE_SECTIONS.map((sec) => `${sec}\n${(rawSectionBody(doc, sec) ?? "").trim()}`);
+  return createHash("sha256").update(parts.join("\n\n")).digest("hex").slice(0, 16);
+}
 
 /** 判定某个 `## ` 段标题是否作为整行出现在文本中。 */
 export function hasSection(text: string, header: string): boolean {
@@ -332,6 +378,12 @@ function dispatch(cmd: string): number {
       const errors = validatePlanDoc(doc);
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
+    }
+    case "bodyhash": {
+      const path = process.argv[3] ?? "";
+      const doc = readFileOrExit(path, "plan bodyhash");
+      process.stdout.write(planBodyHash(doc));
+      return 0;
     }
     case "current": {
       // 定位当前计划:给了分支 → 该分支上 datetime 最新。
