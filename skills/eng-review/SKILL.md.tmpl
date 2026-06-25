@@ -159,10 +159,9 @@ not a decision.
   here, and whether the plan reuses them or needlessly rebuilds them.
 - **Diagrams** — the plan should use ASCII diagrams for any non-trivial data flow / state
   machine / pipeline; name the implementation files that should carry inline diagram comments.
-- **Failure modes** — for each new codepath, list one realistic production failure (timeout,
-  nil ref, race, stale data) and whether (1) a test would cover it, (2) error handling exists,
-  (3) the user sees a clear error or a silent failure. No test AND no error handling AND
-  silent → flag as a **critical gap**.
+- **Failure modes** — the per-codepath failure table composed in dimension ④ (one realistic
+  failure each; no-test-AND-no-handling-AND-silent → **critical gap**). Written to plan body
+  as `## Failure Modes` in Step 6.2.
 
 ---
 
@@ -394,8 +393,6 @@ body sections above (Implementation Contract, Failure Modes, Implementation Task
 
 - **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
 - **Log the journal record** (see Persist decision below).
-
----
 
 ---
 

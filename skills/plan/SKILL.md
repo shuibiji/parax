@@ -302,10 +302,9 @@ you are on. No backlog.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
-  and check — same definition as Discovery Row 1 (completed):
-  `reviewState: "clean"` AND `hasCleanEngReview: true` AND `latestCodeReviewClean: true`
-  (the derived field — a clean-but-contradictory review row does NOT count) AND no
-  `[plan-id]` commits after that review's timestamp → **Done**. Proceed to Step 1 for the new requirement.
+  and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
+  the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
+  the new requirement.
   - **Anything else** (no final review, final review has issues, reviews not all
     clean, commits after review) → **In-flight**. Ask via AskUserQuestion:
     "An in-flight requirement exists: <plan-id>. Continue it, or start a new one

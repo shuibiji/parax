@@ -222,7 +222,9 @@ Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
 
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
 
-Present findings to the user via AskUserQuestion.
+Present the verdict and a consolidated findings summary to the user — the findings were
+already classified and actioned per-finding through AskUserQuestion in Step 2.4, so do NOT
+re-ask them here. Surface the verdict (and any user-facing decision it carries) via:
 
 {{ASK_USER_FORMAT}}
 
