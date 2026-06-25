@@ -2,7 +2,7 @@
  * @fileoverview routing(roster/reconcile)+ cli 退出码 + hook 写入守卫 测试。
  */
 import { describe, expect, test } from "bun:test";
-import { SKILL_ROSTER, reconcileRouting } from "../lib/skill-routing.ts";
+import { SKILL_ROSTER, reconcileSkillRoster } from "../lib/skill-routing.ts";
 import { freezeDecision, carefulDecision } from "../lib/hooks.ts";
 
 describe("routing", () => {
@@ -17,8 +17,8 @@ describe("routing", () => {
     expect(SKILL_ROSTER).not.toContain("health");
   });
   test("reconcile: identical → ok; missing/extra reported", () => {
-    expect(reconcileRouting([...SKILL_ROSTER]).ok).toBe(true);
-    const r = reconcileRouting(["plan", "ghost"]);
+    expect(reconcileSkillRoster([...SKILL_ROSTER]).ok).toBe(true);
+    const r = reconcileSkillRoster(["plan", "ghost"]);
     expect(r.ok).toBe(false);
     expect(r.missing).toContain("scenarios");
     expect(r.extra).toContain("ghost");

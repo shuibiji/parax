@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -644,10 +644,10 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
-# eng-review's plan_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
-#   plan_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts bodyhash <plan-dir>/plan.md)
+# eng-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
+#   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts substance-hash <plan-dir>/plan.md)
 bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_hash":"<from bodyhash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

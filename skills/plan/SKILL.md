@@ -141,7 +141,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -303,7 +303,7 @@ you are on. No backlog.
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
   and check — same definition as Discovery Row 1 (completed):
-  `reviewState: "clean"` AND `hasCleanEngReview: true` AND `latestReviewClean: true`
+  `reviewState: "clean"` AND `hasCleanEngReview: true` AND `latestCodeReviewClean: true`
   (the derived field — a clean-but-contradictory review row does NOT count) AND no
   `[plan-id]` commits after that review's timestamp → **Done**. Proceed to Step 1 for the new requirement.
   - **Anything else** (no final review, final review has issues, reviews not all
@@ -379,7 +379,7 @@ Supplement with filesystem + git for signals the journal doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** `latestReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |

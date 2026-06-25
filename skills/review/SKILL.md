@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -886,17 +886,17 @@ than 7 days.
 ```
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship). Read the
-`latestReviewClean` field from the `journal.ts status` output — do NOT eyeball the raw
+`latestCodeReviewClean` field from the `journal.ts status` output — do NOT eyeball the raw
 `review` row's status, since a clean row carrying unresolved counts is not a real pass:
-- **DONE** — `latestReviewClean` is true (latest `review` entry is clean AND not
+- **DONE** — `latestCodeReviewClean` is true (latest `review` entry is clean AND not
   self-contradictory), within 7 days. /review's own verdict lives in its `review-<dt>.md`;
   plan.md's `## REVIEW REPORT` is the human-readable record of the plan-stage reviews
   (plan-review + eng-review), not this `review` entry.
-- **IN PROGRESS** — no clean `review` entry yet (`latestReviewClean` false and the latest
+- **IN PROGRESS** — no clean `review` entry yet (`latestCodeReviewClean` false and the latest
   `review` entry is not "issues_found"). Show what the plan still needs: plan-review and
   eng-review are the required plan-stage reviews; `review` closes the requirement.
 - **OPEN ISSUES** — the latest `review` entry is "issues_found", OR a `review` row is
-  "clean" but self-contradictory (`latestReviewClean` false): unresolved findings remain.
+  "clean" but self-contradictory (`latestCodeReviewClean` false): unresolved findings remain.
 
 **Staleness:** for an entry whose stored `commit` differs from current HEAD, run
 `git rev-list --count <stored-commit>..HEAD` and note "may be stale — N commits since

@@ -8,20 +8,9 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { expandTilde, readFileOrExit } from "../lib/fs.ts";
+import { extractSectionBody } from "../lib/section.ts";
 
 
-
-/** 取某 `## ` 段的正文(到下一个 `## ` 或文末);段不存在 → null。 */
-function sectionBody(text: string, header: string): string | null {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.trim() === header);
-  if (start < 0) {
-    return null;
-  }
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^##\s/.test(l));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
-}
 
 interface ScenarioBlock {
   title: string;
@@ -141,8 +130,8 @@ function countScenarios(text: string): CoverageInfo["scenarios"] {
  *  段缺失(理论上 validate 已挡)→ 当空文本,计 0。 */
 export function computeCoverage(planText: string, scenariosText: string): CoverageInfo {
   return {
-    premises: countPremises(sectionBody(planText, "## Premises") ?? ""),
-    constraints: countConstraints(sectionBody(planText, "## Constraints") ?? ""),
+    premises: countPremises(extractSectionBody(planText, "## Premises") ?? ""),
+    constraints: countConstraints(extractSectionBody(planText, "## Constraints") ?? ""),
     scenarios: countScenarios(scenariosText),
   };
 }

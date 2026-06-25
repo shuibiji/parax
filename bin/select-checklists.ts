@@ -6,9 +6,9 @@
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { computeDiffScope, computeFileScope, computePlanScope } from "./diff-scope.ts";
+import { computeDiffScope, computeFileScope, computePlanScope, baseFromArgs } from "./diff-scope.ts";
 import { isPlanId } from "../lib/paths.ts";
-import { projectHitRates } from "./checklist-stats.ts";
+import { checklistStats, INSURANCE_CHECKLISTS } from "./checklist-stats.ts";
 
 /** 某清单何时相关:always=永远;code=任何代码改动;string[]=scope 命中其一。 */
 type Rule = "always" | "code" | string[];
@@ -37,8 +37,6 @@ const CHECKLIST_RULES: Record<string, Rule> = {
   performance: ["backend", "frontend"],
   "data-migration": ["db"],
 };
-/** 保险类:scope 命中时即便命中率为零也永不被自学习门控跳过。 */
-const NEVER_GATE = new Set(["security", "data-migration"]);
 
 /** scope 规则是否命中。 */
 function ruleHits(rule: Rule, scopeSet: Set<string>, hasCode: boolean): boolean {
@@ -73,10 +71,10 @@ function decide(
   if (!ruleHits(rule, scopeSet, hasCode)) {
     return { checklist, decision: "SKIP", reason: "scope-miss" };
   }
-  if (Array.isArray(rule) && tag === "GATE_CANDIDATE" && !NEVER_GATE.has(checklist)) {
+  if (Array.isArray(rule) && tag === "GATE_CANDIDATE" && !INSURANCE_CHECKLISTS.has(checklist)) {
     return { checklist, decision: "SKIP", reason: "gated (0 findings in 10+ reviews)" };
   }
-  const reason = NEVER_GATE.has(checklist) ? "scope-hit (insurance)"
+  const reason = INSURANCE_CHECKLISTS.has(checklist) ? "scope-hit (insurance)"
     : rule === "always" ? "always-on"
     : rule === "code" ? "code change"
     : "scope-hit";
@@ -155,12 +153,6 @@ function parsePlan(args: string[]): string | null {
   return i >= 0 ? (args[i + 1] ?? "") : null;
 }
 
-/** 审时 base:取第一个位置参(按约定须在旗标之前);为旗标或缺省 → origin/main。 */
-function resolveBase(rest: string[]): string {
-  const first = rest[0];
-  return first && !first.startsWith("--") ? first : "origin/main";
-}
-
 /** 缺规则/缺文件的不一致 → 打 warn 到 stderr(不阻断,绝不静默)。 */
 function warnInconsistencies(roster: string[]): void {
   for (const name of Object.keys(CHECKLIST_RULES)) {
@@ -219,12 +211,12 @@ function main(): void {
     ? computeFileScope(files, process.cwd())
     : planId !== null
       ? computePlanScope(planId, process.cwd())
-      : computeDiffScope(resolveBase(rest), process.cwd());
+      : computeDiffScope(baseFromArgs(rest), process.cwd());
   // 审时按历史命中率门控省 token;写时(--from-files)不门控:写代码是预防,
   // scope 命中的领域标准都该加载,不能因"过去审查没在此领域抓到问题"就省掉。
   const tags = new Map<string, string>();
   if (files === null) {
-    for (const a of projectHitRates(slug)) {
+    for (const a of checklistStats(slug)) {
       tags.set(a.checklist, a.tag);
     }
   }

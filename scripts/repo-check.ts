@@ -49,7 +49,7 @@ export function missingRequiredCalls(
 // 注释 = 业务逻辑本身怎样就写怎样,不带任何追加/变更记录。规格编号(I数字/SC-N/CN-N/S步骤/P档)
 // 只准出现在代码的字符串字面量(契约示例数据),不准进注释——本扫描只看注释,故能安全硬禁。
 const COMMENT_BANS: RegExp[] = [
-  /gstack|garrytan|对标|Terraform|porcelain|\btailor\b/i, // 外部项目引用
+  /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|porcelain|\btailor\b/i, // 外部项目引用
   /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
   /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
   /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号:I数字 / SC-N / CN-N / S步骤号

@@ -13,51 +13,12 @@ import { createHash } from "node:crypto";
 import { planDir, isPlanId, projectDir, sanitizeBranch, planBranch } from "../lib/paths.ts";
 import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
+import { extractSectionBody, fenceAwareSectionBody } from "../lib/section.ts";
 
 
 /** 剥掉 ``` 围栏代码块:围栏里的内容是引文,不进结构/判据。 */
 function stripFences(text: string): string {
   return text.replace(/```[\s\S]*?```/g, "");
-}
-
-/** 取某 `## ` 段的正文(到下一个 `## ` 或文末);段不存在 → null。 */
-function sectionBody(text: string, header: string): string | null {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.trim() === header);
-  if (start < 0) {
-    return null;
-  }
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^##\s/.test(l));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
-}
-
-/** 围栏感知地取某段正文:段边界只认非围栏区的 `## `(围栏里的 `## ` 不当边界),
- *  但正文原样保留(含围栏内容)。指纹用——围栏里的代码/schema 也是实质,改了要能察觉。 */
-function rawSectionBody(doc: string, header: string): string | null {
-  const lines = doc.split("\n");
-  let inFence = false;
-  let start = -1;
-  const out: string[] = [];
-  for (const line of lines) {
-    const isFence = /^```/.test(line.trim());
-    if (start < 0) {
-      if (!inFence && line.trim() === header) {
-        start = 0; // 标记已进入目标段;后续行收集为正文
-      } else {
-        if (isFence) { inFence = !inFence; }
-        continue;
-      }
-      if (isFence) { inFence = !inFence; }
-      continue;
-    }
-    if (!inFence && /^##\s/.test(line)) {
-      break; // 段结束:非围栏区的下一个 `## `
-    }
-    out.push(line);
-    if (isFence) { inFence = !inFence; }
-  }
-  return start < 0 ? null : out.join("\n");
 }
 
 export interface PlanIdParts {
@@ -159,8 +120,8 @@ const PLAN_SUBSTANCE_SECTIONS: readonly string[] = [
 /** plan 实质内容的指纹(sha256 前 16 位)。只取实质段正文 → 评审追加 REVIEW REPORT 不改指纹,
  *  唯实质内容变了才变;据此判 eng-review 对当前 plan 是否仍有效(陈旧检测)。
  *  缺段按空串计,指纹不因"段未写"与"段空"抖动。 */
-export function planBodyHash(doc: string): string {
-  const parts = PLAN_SUBSTANCE_SECTIONS.map((sec) => `${sec}\n${(rawSectionBody(doc, sec) ?? "").trim()}`);
+export function planSubstanceHash(doc: string): string {
+  const parts = PLAN_SUBSTANCE_SECTIONS.map((sec) => `${sec}\n${(fenceAwareSectionBody(doc, sec) ?? "").trim()}`);
   return createHash("sha256").update(parts.join("\n\n")).digest("hex").slice(0, 16);
 }
 
@@ -190,7 +151,7 @@ export function validatePlanDoc(doc: string): string[] {
       errors.push(`missing required section: "${sec}"`);
       continue;
     }
-    const content = sectionBody(body, sec);
+    const content = extractSectionBody(body, sec);
     if (content === null || content.trim().length === 0) {
       errors.push(`required section is empty: "${sec}"`);
     }
@@ -379,10 +340,10 @@ function dispatch(cmd: string): number {
       process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors }));
       return errors.length === 0 ? 0 : 1;
     }
-    case "bodyhash": {
+    case "substance-hash": {
       const path = process.argv[3] ?? "";
-      const doc = readFileOrExit(path, "plan bodyhash");
-      process.stdout.write(planBodyHash(doc));
+      const doc = readFileOrExit(path, "plan substance-hash");
+      process.stdout.write(planSubstanceHash(doc));
       return 0;
     }
     case "current": {

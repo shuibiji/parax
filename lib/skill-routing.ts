@@ -1,5 +1,5 @@
 /**
- * @fileoverview 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileRouting)。
+ * @fileoverview 用户面可触发的 skill 清单(渲染全局路由块)+ 名册对账(reconcileSkillRoster)。
  */
 
 /**
@@ -23,7 +23,7 @@ export const SKILL_ROSTER = [
  * @param diskSkills 磁盘上发现的 skill 名(来自 frontmatter)
  * @returns ok = 完全一致;missing = 名册有磁盘缺;extra = 磁盘有名册缺
  */
-export function reconcileRouting(diskSkills: string[]): { ok: boolean; missing: string[]; extra: string[] } {
+export function reconcileSkillRoster(diskSkills: string[]): { ok: boolean; missing: string[]; extra: string[] } {
   const roster = new Set<string>(SKILL_ROSTER);
   const disk = new Set(diskSkills);
   const missing = [...roster].filter((s) => !disk.has(s)); // roster 有、磁盘缺

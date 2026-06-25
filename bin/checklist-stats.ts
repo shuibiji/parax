@@ -10,7 +10,7 @@ import { expandTilde, readJsonl } from "../lib/fs.ts";
 import { isPlanId, projectDir } from "../lib/paths.ts";
 
 /** 某清单的汇总:总派发数、总发现数、门控标签。 */
-export interface ChecklistAgg {
+export interface ChecklistAggregate {
   checklist: string;
   dispatches: number;
   findings: number;
@@ -23,14 +23,14 @@ interface Dispatch {
   findings: number;
 }
 
-/** 保险类清单:即便长期 0 发现也永不门控(security/data-migration 是兜底)。 */
-const NEVER_GATE = new Set(["security", "data-migration"]);
+/** 保险类清单:即便长期 0 发现也永不门控(兜底检查,跳过风险大于运行成本)。 */
+export const INSURANCE_CHECKLISTS = new Set(["security", "data-migration"]);
 /** 门控阈值:派发够多次却一个发现都没有 → 候选跳过。 */
 const GATE_MIN_DISPATCHES = 10;
 
 /** 门控判定:保险类永不门控;派发够多且零发现 → 候选跳过;否则照常。 */
-function gateTag(checklist: string, dispatches: number, findings: number): ChecklistAgg["tag"] {
-  if (NEVER_GATE.has(checklist)) {
+function gateTag(checklist: string, dispatches: number, findings: number): ChecklistAggregate["tag"] {
+  if (INSURANCE_CHECKLISTS.has(checklist)) {
     return "NEVER_GATE";
   }
   if (dispatches >= GATE_MIN_DISPATCHES && findings === 0) {
@@ -40,7 +40,7 @@ function gateTag(checklist: string, dispatches: number, findings: number): Check
 }
 
 /** 纯汇总:派发列表 → 每清单 dispatches/findings + 门控标签。可注入供测试。 */
-export function aggregateStats(dispatches: Dispatch[]): ChecklistAgg[] {
+export function aggregateStats(dispatches: Dispatch[]): ChecklistAggregate[] {
   const byName = new Map<string, { dispatches: number; findings: number }>();
   for (const d of dispatches) {
     const prev = byName.get(d.checklist) ?? { dispatches: 0, findings: 0 };
@@ -48,7 +48,7 @@ export function aggregateStats(dispatches: Dispatch[]): ChecklistAgg[] {
     prev.findings += d.findings;
     byName.set(d.checklist, prev);
   }
-  const out: ChecklistAgg[] = [];
+  const out: ChecklistAggregate[] = [];
   for (const [checklist, agg] of byName) {
     out.push({ checklist, dispatches: agg.dispatches, findings: agg.findings, tag: gateTag(checklist, agg.dispatches, agg.findings) });
   }
@@ -104,7 +104,7 @@ function readProjectDispatches(slug: string): Dispatch[] {
 }
 
 /** 某项目当前命中率(派生入口):读 journal.jsonl → 摊平 → 汇总。选清单脚本与本 CLI 共用。 */
-export function projectHitRates(slug: string): ChecklistAgg[] {
+export function checklistStats(slug: string): ChecklistAggregate[] {
   return aggregateStats(readProjectDispatches(slug));
 }
 
@@ -117,7 +117,7 @@ function dispatch(cmd: string): number {
         process.stderr.write("checklist-stats stats: <slug> is required\n");
         return 1;
       }
-      const agg = projectHitRates(slug);
+      const agg = checklistStats(slug);
       for (const a of agg) {
         process.stdout.write(`${a.checklist}: dispatches=${a.dispatches} findings=${a.findings} [${a.tag}]\n`);
       }

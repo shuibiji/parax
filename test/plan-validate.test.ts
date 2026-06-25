@@ -2,7 +2,7 @@
  * @fileoverview plan-validate 纯逻辑测试:无头正文 12 必备段 + 可选 supersedes 头 + 段名闭集。
  */
 import { describe, expect, test } from "bun:test";
-import { validatePlanDoc, planBodyHash, PLAN_SECTIONS, PLAN_OPTIONAL_SECTIONS } from "../bin/plan.ts";
+import { validatePlanDoc, planSubstanceHash, PLAN_SECTIONS, PLAN_OPTIONAL_SECTIONS } from "../bin/plan.ts";
 
 /** 合法正文(12 段全必在;无内容的段写"none")。 */
 const BODY = `# Design: x
@@ -111,36 +111,36 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
   });
 });
 
-describe("planBodyHash(plan 实质指纹,陈旧检测用)", () => {
+describe("planSubstanceHash(plan 实质指纹,陈旧检测用)", () => {
   test("同输入 → 同指纹(确定性)", () => {
-    expect(planBodyHash(BODY)).toBe(planBodyHash(BODY));
+    expect(planSubstanceHash(BODY)).toBe(planSubstanceHash(BODY));
   });
 
   test("追加 REVIEW REPORT 附录 → 指纹不变(评审报告不算实质改)", () => {
     const withReport = BODY + "\n## REVIEW REPORT\n\n| Review | Status |\n|--------|--------|\n| Eng Review | clean |\n\nVERDICT: ENG clean\n0 UNRESOLVED DECISIONS\n";
-    expect(planBodyHash(withReport)).toBe(planBodyHash(BODY));
+    expect(planSubstanceHash(withReport)).toBe(planSubstanceHash(BODY));
   });
 
   test("追加 Decision Audit Trail 附录 → 指纹不变(autoplan 中间产物不算实质)", () => {
     const withTrail = BODY + "\n## Decision Audit Trail\n\nsome autoplan notes\n";
-    expect(planBodyHash(withTrail)).toBe(planBodyHash(BODY));
+    expect(planSubstanceHash(withTrail)).toBe(planSubstanceHash(BODY));
   });
 
   test("改实质段(Constraints)→ 指纹变(实质改被捕获)", () => {
     const changed = BODY.replace("- c", "- totally different constraint");
-    expect(planBodyHash(changed)).not.toBe(planBodyHash(BODY));
+    expect(planSubstanceHash(changed)).not.toBe(planSubstanceHash(BODY));
   });
 
   test("改 Failure Modes(eng-review 写的实质段)→ 指纹变", () => {
     const base = BODY + "\n## Failure Modes\n\n| path | rescue |\n| a | b |\n";
     const changed = BODY + "\n## Failure Modes\n\n| path | rescue |\n| a | DIFFERENT |\n";
-    expect(planBodyHash(changed)).not.toBe(planBodyHash(base));
+    expect(planSubstanceHash(changed)).not.toBe(planSubstanceHash(base));
   });
 
   test("围栏内的实质改动 → 指纹变(围栏里的代码/schema 也是实质,不被剥掉漏检)", () => {
     const base = BODY.replace("chosen", "chosen\n```\nconst x = 1;\n```");
     const changed = BODY.replace("chosen", "chosen\n```\nconst x = 999;\n```");
-    expect(planBodyHash(changed)).not.toBe(planBodyHash(base));
+    expect(planSubstanceHash(changed)).not.toBe(planSubstanceHash(base));
   });
 
   test("围栏里的假 ## 标题不割断真段(段边界围栏感知,内容不被错切)", () => {
@@ -148,7 +148,7 @@ describe("planBodyHash(plan 实质指纹,陈旧检测用)", () => {
     const withFence = BODY.replace("## Problem Statement\np", "## Problem Statement\np\n```\n## Constraints\nfake inner\n```");
     // 改真 Constraints → 仍应变(证明真段被正确识别,没被围栏假标题顶替)。
     const changedReal = withFence.replace("- c", "- c REAL CHANGE");
-    expect(planBodyHash(changedReal)).not.toBe(planBodyHash(withFence));
+    expect(planSubstanceHash(changedReal)).not.toBe(planSubstanceHash(withFence));
   });
 });
 

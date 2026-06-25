@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -239,13 +239,13 @@ skill's own gate below (not here).
      unreviewed plan.
    - **Stale-plan check** (the eng-review must cover the CURRENT plan, not an old one):
      compare the plan's substance fingerprint now against what eng-review recorded.
-     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts bodyhash <plan-dir>/plan.md)`
-     - Take `engReviewPlanHash` from the status JSON above.
-     - `engReviewPlanHash` is non-null AND `now` != `engReviewPlanHash` → BLOCK:
+     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts substance-hash <plan-dir>/plan.md)`
+     - Take `engReviewSubstanceHash` from the status JSON above.
+     - `engReviewSubstanceHash` is non-null AND `now` != `engReviewSubstanceHash` → BLOCK:
        "The plan's substance changed after its last clean eng-review (fingerprint
-       <engReviewPlanHash> → <now>) — the review no longer covers this plan. Run
+       <engReviewSubstanceHash> → <now>) — the review no longer covers this plan. Run
        /eng-review (or /autoplan) to re-review, then re-run implement."
-     - `engReviewPlanHash` is null (an older review logged before stale-detection
+     - `engReviewSubstanceHash` is null (an older review logged before stale-detection
        existed) → skip this check, and say so: "eng-review predates stale-plan
        detection — proceeding without it; re-run /eng-review to enable it."
      - Match → the reviewed plan is the current plan; proceed.

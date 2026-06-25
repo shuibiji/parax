@@ -49,7 +49,7 @@ export interface Learning {
 }
 
 /** 写入校验:type/key/confidence/insight/source 合规,且 insight 不含指令样注入片段。 */
-function validate(rec: Omit<Learning, "ts">): void {
+function validateLearning(rec: Omit<Learning, "ts">): void {
   if (!LEARNING_TYPES.includes(rec.type)) {
     throw new RangeError(`learning: illegal type "${rec.type}"`);
   }
@@ -73,7 +73,7 @@ function validate(rec: Omit<Learning, "ts">): void {
 
 /** 校验后盖当日 ISO 日期,追加进 jsonl(只增)。 */
 function logLearning(file: string, rec: Omit<Learning, "ts">): void {
-  validate(rec);
+  validateLearning(rec);
   const ts = new Date().toISOString().slice(0, 10);
   appendJsonl(file, { ...rec, ts });
 }

@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, parseJsonlLines, readText } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
+import { planIdFromDir, assertAbsolutePlanDir } from "../lib/paths.ts";
 
 /** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
 interface Finding {
@@ -44,7 +45,7 @@ interface Decision {
   critical_gaps?: number;   // 关键缺口数(计划评审用)
   issues_found?: number;    // 发现总数
   commit?: string;          // 评审时的 HEAD 短哈希(展示评审后又新增几个提交,git 层陈旧提示)
-  plan_hash?: string;       // 评审审定时的 plan 实质指纹(planBodyHash);plan 内容陈旧检测,与 commit 正交
+  substance_hash?: string;  // 评审审定时的 plan 实质指纹(planSubstanceHash);plan 内容陈旧检测,与 commit 正交
   findings?: Finding[];     // per-finding 处置记录(cross-review-dedup 读它)
   critical?: number;        // 代码评审:未决 CRITICAL 发现数
   informational?: number;   // 代码评审:INFORMATIONAL 发现数(非阻塞备注,clean 时可为正)
@@ -114,14 +115,14 @@ interface DecisionState {
   reviewed: boolean;
   reviewState: ReviewState;
   hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
-  latestReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
+  latestCodeReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
   malformedLines: number;       // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
-  engReviewPlanHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
+  engReviewSubstanceHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
   decisions: Decision[];
   primarySource: string | null;
 }
 
-const VALID_LOG_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
+const VALID_JOURNAL_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
 const VALID_NAME_TYPES = new Set(["review"]);
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
 // 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。
@@ -139,7 +140,7 @@ const CLEAN_ZERO_FIELDS = ["critical", "unresolved", "critical_gaps"] as const;
  * 遇到不用等 Number() 失败了——直接判矛盾,宁可误拒也不漏掉绕过。
  * @returns 矛盾字段描述(如 "critical=1");无矛盾 → null
  */
-function contradictoryCleanField(record: Record<string, unknown>): string | null {
+function isSelfContradictory(record: Record<string, unknown>): string | null {
   if (record.status !== "clean") {
     return null;
   }
@@ -159,13 +160,6 @@ function contradictoryCleanField(record: Record<string, unknown>): string | null
     }
   }
   return null;
-}
-
-/** plan-id 格式:USER-BRANCH-YYYYMMDD-HHMMSS。从 plan-dir 末段提取。 */
-function extractPlanId(planDirPath: string): string {
-  const trimmed = planDirPath.replace(/\/+$/, "");
-  const last = trimmed.lastIndexOf("/");
-  return last === -1 ? trimmed : trimmed.slice(last + 1);
 }
 
 /** journal.jsonl 文件路径:plan-dir 内,与 plan.md 同级。 */
@@ -227,12 +221,12 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   if (!planDirPath || !existsSync(expandTilde(planDirPath))) {
     return null;
   }
-  const planId = extractPlanId(planDirPath);
+  const planId = planIdFromDir(planDirPath);
   const path = journalPath(planDirPath);
   const { decisions: all, malformed: malformedLines } = readDecisions(path);
   // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
   if (all.length === 0) {
-    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestReviewClean: false, malformedLines, engReviewPlanHash: null, decisions: [], primarySource: null };
+    return { reviewed: false, reviewState: "none", hasCleanEngReview: false, latestCodeReviewClean: false, malformedLines, engReviewSubstanceHash: null, decisions: [], primarySource: null };
   }
   // 每个 type 取 ts 最新的那条
   const byType = new Map<string, Decision>();
@@ -244,7 +238,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   }
   const decisions = [...byType.values()];
   // 一条评审是否真 clean:status=clean 且不自相矛盾(矛盾的 clean 行不算通过,纵深防御)。
-  const isCleanReview = (d: Decision): boolean => d.status === "clean" && contradictoryCleanField(d) === null;
+  const isCleanReview = (d: Decision): boolean => d.status === "clean" && isSelfContradictory(d) === null;
   // 按优先级挑 primarySource
   let primarySource: string | null = null;
   for (const type of TYPE_PRIORITY) {
@@ -267,41 +261,36 @@ function scanDecisions(planDirPath: string): DecisionState | null {
   const eng = byType.get("eng-review");
   const hasCleanEngReview = eng !== undefined && isCleanReview(eng);
   // eng-review 审定时存的 plan 实质指纹(陈旧检测用);旧记录没存 → null,implement 退化为不检测。
-  const engReviewPlanHash = typeof eng?.plan_hash === "string" ? eng.plan_hash : null;
+  const engReviewSubstanceHash = typeof eng?.substance_hash === "string" ? eng.substance_hash : null;
   // review 那条(需求闭环 done-marker)是否真 clean:展示与闭环判定共用,矛盾 clean 不算闭环。
   const review = byType.get("review");
-  const latestReviewClean = review !== undefined && isCleanReview(review);
-  return { reviewed, reviewState, hasCleanEngReview, latestReviewClean, malformedLines, engReviewPlanHash, decisions, primarySource };
+  const latestCodeReviewClean = review !== undefined && isCleanReview(review);
+  return { reviewed, reviewState, hasCleanEngReview, latestCodeReviewClean, malformedLines, engReviewSubstanceHash, decisions, primarySource };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
 function logDecision(planDirPath: string, record: Record<string, unknown>): void {
-  if (!planDirPath || planDirPath.trim().length === 0) {
-    throw new Error("plan-dir is required (empty path would write journal.jsonl to wrong location)");
-  }
-  if (!planDirPath.startsWith("/") && !planDirPath.startsWith("~")) {
-    throw new Error(`plan-dir "${planDirPath}" is not an absolute path (must start with / or ~)`);
-  }
-  if (typeof record.type !== "string" || !VALID_LOG_TYPES.has(record.type)) {
-    throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_LOG_TYPES].join("|")}; autoplan logs child reviews via="autoplan")`);
+  assertAbsolutePlanDir(planDirPath);
+  if (typeof record.type !== "string" || !VALID_JOURNAL_TYPES.has(record.type)) {
+    throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_JOURNAL_TYPES].join("|")}; autoplan logs child reviews via="autoplan")`);
   }
   if (typeof record.status !== "string" || !VALID_STATUSES.has(record.status)) {
     throw new Error(`illegal status "${String(record.status)}" (allowed: ${[...VALID_STATUSES].join("|")})`);
   }
   // 一致性闸:clean 即"无未决"。矛盾的 clean 记录是假完成标记,拒写;读侧同样不信(纵深防御)。
-  const contradiction = contradictoryCleanField(record);
+  const contradiction = isSelfContradictory(record);
   if (contradiction) {
     throw new Error(`status "clean" contradicts ${contradiction} (unresolved findings); log status "issues_found", or zero the count`);
   }
-  // eng-review 必须带合法 plan_hash(planBodyHash 的 16 位十六进制):它是 implement 陈旧检测的依据,
+  // eng-review 必须带合法 substance_hash(planSubstanceHash 的 16 位十六进制):它是 implement 陈旧检测的依据,
   // 当场强制 → 新记录绝不缺 hash;读侧 null 只对历史行兼容,不让新记录靠"忘带"绕过检测。
   if (record.type === "eng-review") {
-    const h = record.plan_hash;
+    const h = record.substance_hash;
     if (typeof h !== "string" || !/^[0-9a-f]{16}$/.test(h)) {
-      throw new Error(`eng-review record requires plan_hash (16 hex chars from "plan.ts bodyhash"); got ${JSON.stringify(h)}`);
+      throw new Error(`eng-review record requires substance_hash (16 hex chars from "plan.ts substance-hash"); got ${JSON.stringify(h)}`);
     }
   }
-  const planId = extractPlanId(planDirPath);
+  const planId = planIdFromDir(planDirPath);
   const path = journalPath(planDirPath);
   // 确保 plan-dir 存在
   const expandedDir = expandTilde(planDirPath);

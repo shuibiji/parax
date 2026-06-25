@@ -61,3 +61,21 @@ export function planBranch(planId: string): string | null {
   const firstDash = withoutDate.indexOf("-");
   return firstDash === -1 ? null : withoutDate.slice(firstDash + 1);
 }
+
+/** 从 plan-dir 路径末段取计划号。只切末段,不校验格式(格式判定交给 isPlanId)。 */
+export function planIdFromDir(dirPath: string): string {
+  const trimmed = dirPath.replace(/\/+$/, "");
+  const last = trimmed.lastIndexOf("/");
+  return last === -1 ? trimmed : trimmed.slice(last + 1);
+}
+
+/** 校验 plan-dir 为非空绝对路径(/ 或 ~ 开头),否则 throw。
+ *  写操作前必挡:空路径会把数据写到错位置。 */
+export function assertAbsolutePlanDir(dirPath: string): void {
+  if (!dirPath || dirPath.trim().length === 0) {
+    throw new Error("plan-dir is required (empty path would write to the wrong location)");
+  }
+  if (!dirPath.startsWith("/") && !dirPath.startsWith("~")) {
+    throw new Error(`plan-dir "${dirPath}" is not an absolute path (must start with / or ~)`);
+  }
+}

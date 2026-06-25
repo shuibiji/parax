@@ -8,7 +8,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reconcileRouting } from "../lib/skill-routing.ts";
+import { reconcileSkillRoster } from "../lib/skill-routing.ts";
 import { getHostConfig, type HostConfig } from "./host-config.ts";
 import { RESOLVERS, type BuildContext } from "./generators/index.ts";
 
@@ -73,7 +73,7 @@ function main(): void {
   const host = getHostConfig(process.env.SF_HOST ?? "claude");
   const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
   // 名册对账
-  const recon = reconcileRouting(dirs.map((d) => d.name));
+  const recon = reconcileSkillRoster(dirs.map((d) => d.name));
   if (!recon.ok) {
     console.error(`SC-6 FAIL: missing=${recon.missing} extra=${recon.extra}`);
     process.exit(1);

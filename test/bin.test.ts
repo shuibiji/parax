@@ -98,14 +98,14 @@ describe("plan questions (按 type 分三套主线)", () => {
 });
 
 describe("diff-scope (扫改动域)", () => {
-  test("对本项目跑 → 退出0,返回 stacks/scopes/diffLines/testFw", async () => {
+  test("对本项目跑 → 退出0,返回 stacks/scopes/diffLines/testFrameworks", async () => {
     const { code, out } = await run("diff-scope.ts", ["origin/main", "."]);
     expect(code).toBe(0);
     const r = JSON.parse(out);
     expect(r).toHaveProperty("stacks");
     expect(r).toHaveProperty("scopes");
     expect(r).toHaveProperty("diffLines");
-    expect(r).toHaveProperty("testFw");
+    expect(r).toHaveProperty("testFrameworks");
     expect(Array.isArray(r.stacks)).toBe(true);
     expect(Array.isArray(r.scopes)).toBe(true);
     expect(typeof r.diffLines).toBe("number");
@@ -375,7 +375,7 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     const mixDir = join(home, ".strictest-father", "projects", SLUG, "wjq-feat-mix-20260620-170000");
     mkdirSync(mixDir, { recursive: true });
     await runRv(["log", mixDir, JSON.stringify({ type: "plan-review", status: "clean", via: "standalone" })]);
-    await runRv(["log", mixDir, JSON.stringify({ type: "eng-review", status: "issues_found", via: "standalone", plan_hash: "0123456789abcdef" })]);
+    await runRv(["log", mixDir, JSON.stringify({ type: "eng-review", status: "issues_found", via: "standalone", substance_hash: "0123456789abcdef" })]);
     const { out } = await runRv(["status", mixDir]);
     const state = JSON.parse(out);
     expect(state.reviewed).toBe(false);
@@ -408,23 +408,23 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     const d = join(home, ".strictest-father", "projects", SLUG, "wjq-engok-20260624-100001");
     mkdirSync(d, { recursive: true });
     await runRv(["log", d, JSON.stringify({ type: "plan-review", status: "clean", via: "autoplan" })]);
-    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", via: "autoplan", plan_hash: "0123456789abcdef" })]);
+    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", via: "autoplan", substance_hash: "0123456789abcdef" })]);
     const { out } = await runRv(["status", d]);
     const state = JSON.parse(out);
     expect(state.hasCleanEngReview).toBe(true);
-    expect(state.engReviewPlanHash).toBe("0123456789abcdef");
+    expect(state.engReviewSubstanceHash).toBe("0123456789abcdef");
   });
 
-  test("eng-review 缺 plan_hash / 非法 hash → 写侧拒(陈旧检测依据不得缺失)", async () => {
+  test("eng-review 缺 substance_hash / 非法 hash → 写侧拒(陈旧检测依据不得缺失)", async () => {
     const d = join(home, ".strictest-father", "projects", SLUG, "wjq-nohash-20260624-100008");
     mkdirSync(d, { recursive: true });
-    // 缺 plan_hash
+    // 缺 substance_hash
     expect((await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean" })])).code).not.toBe(0);
     // 非法 hash(非 16 hex)
-    expect((await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", plan_hash: "xyz" })])).code).not.toBe(0);
+    expect((await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", substance_hash: "xyz" })])).code).not.toBe(0);
     // 合法 → 放行
-    expect((await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", plan_hash: "abcdef0123456789" })])).code).toBe(0);
-    // plan-review 不强制 plan_hash(只 eng-review 是 implement 陈旧依据)
+    expect((await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", substance_hash: "abcdef0123456789" })])).code).toBe(0);
+    // plan-review 不强制 substance_hash(只 eng-review 是 implement 陈旧依据)
     expect((await runRv(["log", d, JSON.stringify({ type: "plan-review", status: "clean" })])).code).toBe(0);
   });
 
@@ -471,7 +471,7 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     const d = join(home, ".strictest-father", "projects", SLUG, "wjq-malformed-20260624-100007");
     mkdirSync(d, { recursive: true });
     // 合法 clean eng-review
-    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", plan_hash: "0123456789abcdef" })]);
+    await runRv(["log", d, JSON.stringify({ type: "eng-review", status: "clean", substance_hash: "0123456789abcdef" })]);
     expect(JSON.parse((await runRv(["status", d])).out).malformedLines).toBe(0);
     // 直接追加:一条 JSON 语法坏(缺闭合括号)+ 一条 JSON 合法但缺信封字段(无 ts)
     const f = join(d, "journal.jsonl");
@@ -482,17 +482,17 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
     expect(state.hasCleanEngReview).toBe(true);
   });
 
-  test("latestReviewClean:正常 review clean → true;矛盾 review clean → false(闭环判据)", async () => {
+  test("latestCodeReviewClean:正常 review clean → true;矛盾 review clean → false(闭环判据)", async () => {
     const ok = join(home, ".strictest-father", "projects", SLUG, "wjq-revok-20260624-100005");
     const bad = join(home, ".strictest-father", "projects", SLUG, "wjq-revbad-20260624-100006");
     mkdirSync(ok, { recursive: true });
     mkdirSync(bad, { recursive: true });
     await runRv(["log", ok, JSON.stringify({ type: "review", status: "clean", issues_found: 0 })]);
-    expect(JSON.parse((await runRv(["status", ok])).out).latestReviewClean).toBe(true);
+    expect(JSON.parse((await runRv(["status", ok])).out).latestCodeReviewClean).toBe(true);
     // 矛盾 review 行直接写盘(绕过写侧),闭环判据须判 false
     writeFileSync(join(bad, "journal.jsonl"),
       `${JSON.stringify({ plan_id: "wjq-revbad-20260624-100006", type: "review", status: "clean", critical: 1, ts: "2026-01-01T00:00:00.000Z" })}\n`);
-    expect(JSON.parse((await runRv(["status", bad])).out).latestReviewClean).toBe(false);
+    expect(JSON.parse((await runRv(["status", bad])).out).latestCodeReviewClean).toBe(false);
   });
 });
 

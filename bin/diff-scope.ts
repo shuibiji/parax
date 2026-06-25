@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 从 git diff + 本地项目目录析出 stack/scope/diffLines/testFw。
+ * @fileoverview 从 git diff + 本地项目目录析出 stack/scope/diffLines/testFrameworks。
  * 各 skill(以 review 为主)按结果决策审查维度,不靠 LLM 猜。
  * 用法: bun diff-scope.ts [base] [root]   (base 默认 origin/main, root 默认当前目录)
  * stdout: DiffScope JSON
@@ -15,7 +15,7 @@ export interface DiffScope {
   stacks: string[];    // 项目技术栈(go/node/python/…)
   scopes: string[];    // 改动域(frontend/backend/auth/api/db/tests/docs/config)
   diffLines: number;   // 改动行数(insertions + deletions)
-  testFw: string[];    // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
+  testFrameworks: string[];    // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
   baseResolved: boolean; // base 是否解析成功;false=git diff 算不出,diffLines/scopes 不可信,消费方须 fail-safe
 }
 
@@ -56,7 +56,7 @@ const SRC_EXT_TO_STACK: Record<string, string> = {
 };
 
 /** 取文件名的小写后缀(含点);无后缀 → "". */
-function extOf(name: string): string {
+function extensionOf(name: string): string {
   const i = name.lastIndexOf(".");
   return i <= 0 ? "" : name.slice(i).toLowerCase();
 }
@@ -90,7 +90,7 @@ function detectScopes(diffPaths: string[]): string[] {
   const s = new Set<string>();
 
   for (const path of diffPaths) {
-    const ext = extOf(path);
+    const ext = extensionOf(path);
     const base = path.split("/").pop() ?? path;
     let fileIsFrontend = false;
 
@@ -145,20 +145,20 @@ function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: st
   }
   if (stacks.size === 0) {
     for (const name of projectFiles) {
-      const s = SRC_EXT_TO_STACK[extOf(name)];
+      const s = SRC_EXT_TO_STACK[extensionOf(name)];
       if (s) { stacks.add(s); }
     }
   }
   if (stacks.size === 0) {
     for (const p of diffPaths) {
-      const s = SRC_EXT_TO_STACK[extOf(p)];
+      const s = SRC_EXT_TO_STACK[extensionOf(p)];
       if (s) { stacks.add(s); }
     }
   }
   return [...stacks].sort();
 }
 
-const TEST_FW_CONFIGS: Array<{ fw: string; files: string[] }> = [
+const TEST_FRAMEWORK_CONFIGS: Array<{ fw: string; files: string[] }> = [
   { fw: "jest",     files: ["jest.config.ts","jest.config.js","jest.config.mjs"] },
   { fw: "vitest",   files: ["vitest.config.ts","vitest.config.js","vitest.config.mts"] },
   { fw: "rspec",    files: [".rspec","spec/spec_helper.rb"] },
@@ -166,16 +166,16 @@ const TEST_FW_CONFIGS: Array<{ fw: string; files: string[] }> = [
   { fw: "go-test",  files: ["go.mod"] },
 ];
 
-function detectTestFw(rootFiles: string[]): string[] {
+function detectTestFrameworks(rootFiles: string[]): string[] {
   const fws = new Set<string>();
-  for (const { fw, files } of TEST_FW_CONFIGS) {
+  for (const { fw, files } of TEST_FRAMEWORK_CONFIGS) {
     if (files.some((f) => rootFiles.includes(f))) { fws.add(fw); }
   }
   return fws.size ? [...fws].sort() : [];
 }
 
 /**
- * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFw。
+ * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFrameworks。
  * @param diffPaths  git diff --name-only 产生的文件路径列表
  * @param rootFiles  项目根目录的文件名列表
  * @param projectFiles 全项目文件清单(递归扫,用于 stack 检测的强兜底)
@@ -191,7 +191,7 @@ export function analyzeDiff(
     stacks: detectStacks(rootFiles, diffPaths, projectFiles),
     scopes: detectScopes(diffPaths),
     diffLines,
-    testFw: detectTestFw(rootFiles),
+    testFrameworks: detectTestFrameworks(rootFiles),
     // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。git 层算不出时由 computeDiffScope 覆盖。
     baseResolved: true,
   };
@@ -332,6 +332,12 @@ export function computePlanScope(planId: string, root: string): DiffScope {
   };
 }
 
+/** 从 CLI 参数取 base:第一个位置参(须在旗标之前);为旗标或缺省 → origin/main。 */
+export function baseFromArgs(args: string[]): string {
+  const first = args[0];
+  return first && !first.startsWith("--") ? first : "origin/main";
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   // --plan <plan-id> [root] → 按计划的 tag 提交析 scope;否则 [base] [root] → 整分支三点 diff。
@@ -342,7 +348,7 @@ function main(): void {
     process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
     return;
   }
-  const base = args[0] && !args[0].startsWith("--") ? args[0] : "origin/main";
+  const base = baseFromArgs(args);
   const root = args[1] ?? process.cwd();
   process.stdout.write(JSON.stringify(computeDiffScope(base, root)));
 }

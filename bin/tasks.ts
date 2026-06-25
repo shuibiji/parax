@@ -10,8 +10,9 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
 import { getTimestamp } from "../lib/timestamp.ts";
+import { planIdFromDir, assertAbsolutePlanDir } from "../lib/paths.ts";
 
-/** 评审阶段(对应上游参考的 TaskPhase:我们的 plan-review/eng-review 替代 ceo/design/devex)。 */
+/** 评审阶段:一条任务来自哪一道评审。 */
 const VALID_PHASES = new Set(["plan-review", "eng-review"] as const);
 type TaskPhase = "plan-review" | "eng-review";
 
@@ -19,7 +20,7 @@ type TaskPhase = "plan-review" | "eng-review";
 const VALID_PRIORITIES = new Set(["P1", "P2", "P3"] as const);
 type TaskPriority = "P1" | "P2" | "P3";
 
-/** 一条实现任务(上游参考 schema 同构)。 */
+/** 一条实现任务的结构。 */
 interface ImplementationTask {
   phase: TaskPhase;
   run_id: string;          // 本轮评审的唯一标识(时间戳 + pid)
@@ -36,13 +37,6 @@ interface ImplementationTask {
   verify: string;          // 验证命令/手动检查(→ scenarios Happy Path / Invalid Input)
 }
 
-/** 从 plan-dir 末段提取 plan-id。 */
-function extractPlanId(planDirPath: string): string {
-  const trimmed = planDirPath.replace(/\/+$/, "");
-  const last = trimmed.lastIndexOf("/");
-  return last === -1 ? trimmed : trimmed.slice(last + 1);
-}
-
 /** tasks 文件路径:plan-dir 内,与 journal.jsonl 同级。 */
 function taskFilePath(planDirPath: string, phase: string): string {
   const trimmed = planDirPath.replace(/\/+$/, "");
@@ -51,12 +45,7 @@ function taskFilePath(planDirPath: string, phase: string): string {
 
 /** 校验并追加一条任务 JSONL。非法字段 → throw,调用方包 try。 */
 function emitTask(planDirPath: string, phase: string, raw: Record<string, unknown>): void {
-  if (!planDirPath || planDirPath.trim().length === 0) {
-    throw new Error("plan-dir is required");
-  }
-  if (!planDirPath.startsWith("/") && !planDirPath.startsWith("~")) {
-    throw new Error(`plan-dir "${planDirPath}" is not an absolute path`);
-  }
+  assertAbsolutePlanDir(planDirPath);
   if (!VALID_PHASES.has(phase as TaskPhase)) {
     throw new Error(`illegal phase "${phase}" (allowed: ${[...VALID_PHASES].join("|")})`);
   }
@@ -73,11 +62,11 @@ function emitTask(planDirPath: string, phase: string, raw: Record<string, unknow
   const expandedDir = expandTilde(planDirPath);
   mkdirSync(expandedDir, { recursive: true });
   const path = taskFilePath(planDirPath, phase);
-  const planId = extractPlanId(planDirPath);
+  const planId = planIdFromDir(planDirPath);
   appendJsonl(path, { ...raw, phase, plan_id: planId, ts: new Date().toISOString() });
 }
 
-/** 去重键(上游 dedupKey 同构):component + 排序后的 files + title。 */
+/** 去重键:component + 排序后的 files + title 三者相同即同一任务。 */
 function dedupKey(t: ImplementationTask): string {
   return JSON.stringify({
     component: t.component,
@@ -89,6 +78,16 @@ function dedupKey(t: ImplementationTask): string {
 /** 优先级排序权重。 */
 const PRIORITY_ORDER: Record<TaskPriority, number> = { P1: 0, P2: 1, P3: 2 };
 const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "eng-review": 1 };
+
+/** 从不可信 JSONL 记录取字符串字段:不是字符串就给默认值。 */
+function asString(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+/** 取字符串数组字段:非数组 → 空;数组里只留字符串元素。 */
+function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
 
 /** 读 plan-dir 下所有 tasks-*.jsonl → 去重 → 按优先级+phase 排序 → 渲染 markdown。
  *  不区分 run——调用方(eng-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
@@ -116,20 +115,20 @@ function aggregateTasks(planDirPath: string): string {
           && typeof t.id === "string" && typeof t.title === "string") {
           tasks.push({
             phase: t.phase as TaskPhase,
-            run_id: typeof t.run_id === "string" ? t.run_id : "",
-            branch: typeof t.branch === "string" ? t.branch : "",
-            commit: typeof t.commit === "string" ? t.commit : "",
-            id: typeof t.id === "string" ? t.id : "",
+            run_id: asString(t.run_id),
+            branch: asString(t.branch),
+            commit: asString(t.commit),
+            id: asString(t.id),
             priority: (typeof t.priority === "string" && VALID_PRIORITIES.has(t.priority as TaskPriority))
               ? t.priority as TaskPriority : "P2",
-            component: typeof t.component === "string" ? t.component : "",
-            files: Array.isArray(t.files) ? t.files.filter((x: unknown) => typeof x === "string") : [],
-            effort_human: typeof t.effort_human === "string" ? t.effort_human : "?",
-            effort_cc: typeof t.effort_cc === "string" ? t.effort_cc : "?",
-            title: typeof t.title === "string" ? t.title : "",
-            source_finding: typeof t.source_finding === "string" ? t.source_finding : "",
-            verify: typeof t.verify === "string" ? t.verify : "",
-          } as ImplementationTask);
+            component: asString(t.component),
+            files: asStringArray(t.files),
+            effort_human: asString(t.effort_human, "?"),
+            effort_cc: asString(t.effort_cc, "?"),
+            title: asString(t.title),
+            source_finding: asString(t.source_finding),
+            verify: asString(t.verify),
+          });
         }
       }
     }
@@ -138,7 +137,7 @@ function aggregateTasks(planDirPath: string): string {
     return "_No tasks emitted from any review phase._";
   }
 
-  // 去重(上游参考同逻辑:exact-match dedup by component + sorted(files) + title)
+  // 去重:component + sorted(files) + title 完全相同即视为重复,只留首条
   const seen = new Set<string>();
   const deduped: ImplementationTask[] = [];
   for (const t of tasks) {

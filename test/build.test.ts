@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderTemplate } from "../scripts/build-skills.ts";
 import { RESOLVERS } from "../scripts/generators/index.ts";
-import { reconcileRouting } from "../lib/skill-routing.ts";
+import { reconcileSkillRoster } from "../lib/skill-routing.ts";
 
 const SKILLS = join(import.meta.dir, "..", "skills");
 
@@ -28,7 +28,7 @@ describe("build", () => {
 
   test("on-disk skills reconcile with routing roster", () => {
     const disk = readdirSync(SKILLS, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-    expect(reconcileRouting(disk).ok).toBe(true);
+    expect(reconcileSkillRoster(disk).ok).toBe(true);
   });
 });
 

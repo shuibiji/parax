@@ -159,8 +159,8 @@ function git(cmd: string): string {
   }
 }
 
-/** base 分支名:origin 默认分支 → main → master → 兜底 main。 */
-function resolveBase(): string {
+/** 探测仓库默认分支名:origin 默认分支 → main → master → 兜底 main。 */
+function detectDefaultBranch(): string {
   const ref = git("git symbolic-ref refs/remotes/origin/HEAD"); // refs/remotes/origin/<name>
   const m = ref.match(/([^/]+)$/);
   if (m) {
@@ -179,7 +179,7 @@ function resolveBase(): string {
  * 两点 `git diff <base>` = base 提交 vs 当前工作树(未跟踪文件不算待审)。
  */
 function defaultDiff(): string {
-  const base = resolveBase();
+  const base = detectDefaultBranch();
   return git(`git diff origin/${base} --stat`) || git(`git diff ${base} --stat`);
 }
 

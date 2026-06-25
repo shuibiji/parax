@@ -157,9 +157,9 @@ describe("analyzeDiff", () => {
     const r = analyzeDiff(["api/hello.proto"], ["go.mod"], [], 10);
     expect(r.scopes).toContain("api");
   });
-  test("testFw:根有 jest.config → 检测到 jest", () => {
+  test("testFrameworks:根有 jest.config → 检测到 jest", () => {
     const r = analyzeDiff(["src/app.ts"], ["package.json","jest.config.ts"], [], 5);
-    expect(r.testFw).toContain("jest");
+    expect(r.testFrameworks).toContain("jest");
   });
 });
 
