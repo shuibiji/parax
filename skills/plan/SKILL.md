@@ -504,21 +504,23 @@ Degrade: Grep keywords + Read key files. Mark source.
 Priority: codegraph callers → list all callers
 Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispatch."
 
-### 1.5 Deepen by type
+### 1.5 Deepen as the work demands
 
-- **feature** → sufficient; proceed to Step 2
+How deep you read depends on what THIS work touches — not on a pre-judged label:
 
-- **fix** → trace the bug chain:
+- **Fixing a bug** → trace the bug chain:
   codegraph explore from symptom to root cause (file:line)
   Output: "Bug at file:line → triggered by X → affects Y"
 
-- **refactor** → deep-read all modules:
+- **Restructuring or broadly changing existing code** → deep-read the modules:
   codegraph callers → dependency matrix (per module, how many external callers)
   codegraph impact → blast radius of each core entry point
   codegraph explore → source (branches/exceptions/closed loops)
   Output: full module map + call graph + blast radius
   Reverse-engineered requirements from code: each branch → business rule /
     each exception → closed loop or swallowed / dead code → tagged
+
+- **Adding a fresh capability** → the surrounding hook-up points are enough; proceed to Step 2.
 
 ---
 
@@ -527,7 +529,8 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 **Even when the user hands you a fully-formed plan, this step is not optional.** A complete,
 confident-looking proposal is the case that most needs premise-challenging — not the one that
 earns a skip. You may move faster through questions the user already answered in their proposal,
-but you still challenge every premise (and, for a feature, still force ≥2 approaches in Step 4).
+but you still challenge every premise (and, when the work has real alternatives, still force ≥2
+approaches in Step 4).
 Writing down what the user handed you, unexamined, is the failure here.
 
 **Use the AUQ format (see AskUserQuestion Format above) for every question.**
@@ -570,22 +573,17 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - One question at a time. Wait for the answer before asking the next.
 - The direction of the next question is determined by the previous answer — NOT a checklist order.
 - Do not repeat questions the user already answered.
-- Do not ask more questions than the printed question set for the detected work type.
+- Do not ask more questions than the printed diagnostic questions that apply to this work.
 
-### Load the question set for the detected work type
+### Load the diagnostic questions
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions <type>`, where `<type>` is the work type
-detected from code evidence in Step 1.5 (`feature` | `fix` | `refactor`). It prints that type's
-mainline questions, in order, each with 🟢 pass / 🔴 red-flag criteria:
-- **feature** → should-it-be-built → what + what's-out → has-anyone-done-it (web) → adopt-or-build
-  → why-yours-is-better (web) → blast radius. Then Step 4 produces the approaches.
-- **fix** → is-the-bug-real + reproduce (web) → root cause → cost of not fixing → what the fix affects.
-- **refactor** → what pain forces it → test coverage to protect it → target structure + steps
-  → structure-only guarantee → blast radius.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions`. It prints ONE pool of angles, each with
+🟢 pass / 🔴 red-flag criteria and a bracket tag for WHEN it applies (always / fixing a bug /
+opening a new capability / changing existing code / restructuring).
 
-Ask the questions one at a time, in the printed order. Skip any the user already answered;
-never recite as a checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR
-work, not the script's.
+Ask only the angles that fit THIS work — the bracket tag is the trigger; drop the ones that
+don't apply. One question at a time. Skip any the user already answered; never recite as a
+checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not the script's.
 
 ### Common Exit
 
@@ -600,7 +598,7 @@ work, not the script's.
 ## Step 3 — Drive the Conversation
 
 NOT a checklist. One question at a time. Direction determined by the previous answer.
-The work-type question set from Step 2 is the spine; this step is the rules for HOW you ask.
+The diagnostic questions from Step 2 are the spine; this step is the rules for HOW you ask.
 Narrowest Wedge is defined in the plan doc; the rest goes into the backlog conversationally —
 no further splitting step exists.
 
@@ -642,13 +640,13 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - One question at a time. Wait for the answer before asking the next.
 - The direction of the next question is determined by the previous answer — NOT a checklist order.
 - Do not repeat questions the user already answered.
-- Do not ask more questions than the printed question set for the detected work type. already
+- Do not ask more questions than the printed diagnostic questions that apply to this work. already
 defines them). This step provides only the STOP CONDITIONS (3.2) — the HOW of asking
 already lives in Step 2.
 
 ### 3.2 Stop Conditions
 
-- Every question in the work-type set is covered (or 🟡-labelled)
+- Every relevant angle is covered (or 🟡-labelled)
 - User says "that's enough, let's make a plan"
 - Proactively: "We still haven't covered X and Y. Discuss now or proceed to solutions?"
 
@@ -656,9 +654,11 @@ already lives in Step 2.
 
 ## Step 4 — How To Do It
 
-How this step runs depends on the work type from Step 1.5:
+How this step runs depends on whether this work has genuine design alternatives — judge that
+from the work itself, not from a pre-judged label:
 
-**feature** — produce real alternatives (this is where the decision is made):
+**The work has real alternatives** (typically a new capability where the shape is still open and
+several defensible directions exist) — produce them; this is where the decision is made:
 B1. Cost of status quo
 B2. Smallest independently verifiable unit
 B3. Top risks
@@ -669,14 +669,15 @@ B5. State a **recommendation** with a one-line reason, then let the user pick (d
     implementation alternatives live in the autoplan Concerns). A clear winner is still a choice
     the user makes, not one you make for them.
 
-**Machine gate (feature only):** fewer than 2 approaches → stop.
+**Machine gate (alternatives case):** fewer than 2 approaches → stop.
   "I only thought of 1 approach. Think of at least one more: the opposite direction,
   or the simplified version. Two side by side lets you see the difference."
   0 approaches → return to B4.
 
-**fix / refactor** — usually ONE sensible path (a bug has one root-cause fix; a refactor has one
-target structure). Do NOT force 2-3 alternatives. State the single path as the Recommended
-Approach, note the cost of status quo + top risks, and still confirm it with the user in Step 5.
+**There is genuinely one sound path** (a bug has one root-cause fix; a refactor has one target
+structure) — do NOT force 2-3 alternatives. State the single path as the Recommended Approach,
+SAY WHY it is the only sound one, note the cost of status quo + top risks, and still confirm it
+with the user in Step 5.
 
 ---
 
@@ -727,8 +728,7 @@ plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
-(delete-old-write-new). Work type is captured in the Problem Statement and Existing
-Architecture prose sections.
+(delete-old-write-new).
 
 ### Section Order (all 12 ALWAYS present — empty ones say "none", never omit a heading)
 
@@ -736,12 +736,12 @@ Architecture prose sections.
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/scenarios/implement) |
 | 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/eng-review) |
-| 3 | Existing Architecture | Step 1.5 — refactor/fix: deep read; feature: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
+| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
 | 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
 | 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (scenarios) |
-| 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues. feature: ≥2 (minimal-viable + ideal-architecture poles); fix/refactor: usually 1, say why | LLM (implement) |
+| 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues. ≥2 when the work has real alternatives (minimal-viable + ideal-architecture poles); 1 when there is one sound path, say why | LLM (implement) |
 | 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
 | 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
@@ -800,13 +800,11 @@ or validate reads the wrong cwd file and exits 2):
 ### 6.3 Log the plan record to the journal
 
 Once plan.md is validated, append one record to the project journal so downstream skills can
-detect the plan's existence and work type:
+detect the plan's existence:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","plan_type":"<feature|fix|refactor>","commit":"<short-sha>","discovery_ran":true}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
-- `plan_type` is the work type detected in Step 1 — the one machine-readable copy, so a
-  downstream skill reads it via `journal.ts status` instead of re-judging the type.
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).
 - If this plan continues a prior one (user chose "Build on" in Related Plan Discovery),
   add `"continues":"<old-plan-id>"` to the record. Omit the field when this is a fresh

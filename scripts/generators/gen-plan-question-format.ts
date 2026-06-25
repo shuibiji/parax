@@ -40,5 +40,5 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - One question at a time. Wait for the answer before asking the next.
 - The direction of the next question is determined by the previous answer — NOT a checklist order.
 - Do not repeat questions the user already answered.
-- Do not ask more questions than the printed question set for the detected work type.`;
+- Do not ask more questions than the printed diagnostic questions that apply to this work.`;
 }

@@ -39,7 +39,6 @@ interface Decision {
   type: string;             // plan | plan-review | eng-review | review | autoplan-voices | outside-voice
   status: string;           // clean | issues_found
   ts: string;               // ISO 8601
-  plan_type?: string;       // 仅 type=plan:工作类型 feature|fix|refactor(下游按它分流,不再重判)
   via?: string;             // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
   unresolved?: number;      // 未决发现数
   critical_gaps?: number;   // 关键缺口数(计划评审用)

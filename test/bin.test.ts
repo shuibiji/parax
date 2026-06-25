@@ -67,33 +67,23 @@ describe("plan init (需求号生成 + 建夹)", () => {
   });
 });
 
-describe("plan questions (按 type 分三套主线)", () => {
-  test("feature → 决策链问题集", async () => {
-    const { code, out } = await run("plan.ts", ["questions", "feature"]);
+describe("plan questions (一个池子,挑相关的问)", () => {
+  test("无参数 → 打印诊断问题池子", async () => {
+    const { code, out } = await run("plan.ts", ["questions"]);
     expect(code).toBe(0);
-    expect(out).toContain("Feature — Diagnostic Questions");
-    expect(out).toContain("Should this be built at all?");
-    expect(out).toContain("why is it better?");
+    expect(out).toContain("Diagnostic Questions");
+    // 池子里来自不同活儿的代表角度都在,证明三套已合并
+    expect(out).toContain("Should this be done at all?");
+    expect(out).toContain("Where is the root cause?");
+    expect(out).toContain("test coverage protecting what you will touch");
+    expect(out).toContain("Blast radius + red lines");
   });
 
-  test("fix → 根因诊断问题集", async () => {
-    const { code, out } = await run("plan.ts", ["questions", "fix"]);
-    expect(code).toBe(0);
-    expect(out).toContain("Fix — Diagnostic Questions");
-    expect(out).toContain("Is the bug real");
-    expect(out).toContain("root cause");
-  });
-
-  test("refactor → 重构纪律问题集(测试保护是前提)", async () => {
-    const { code, out } = await run("plan.ts", ["questions", "refactor"]);
-    expect(code).toBe(0);
-    expect(out).toContain("Refactor — Diagnostic Questions");
-    expect(out).toContain("test coverage to protect it");
-  });
-
-  test("缺/非法 type → 非零退出", async () => {
-    expect((await run("plan.ts", ["questions"])).code).not.toBe(0);
-    expect((await run("plan.ts", ["questions", "bogus"])).code).not.toBe(0);
+  test("多余参数被忽略,输出与无参数完全相同", async () => {
+    const bare = await run("plan.ts", ["questions"]);
+    const withArg = await run("plan.ts", ["questions", "anything"]);
+    expect(withArg.code).toBe(0);
+    expect(withArg.out).toBe(bare.out);
   });
 });
 
@@ -386,7 +376,7 @@ describe("journal log→status 往返(~ 路径必经 fs.ts 展开)", () => {
   test("只有 plan 记录、无任何评审 → reviewState=none(区别于'审了有未决')", async () => {
     const noneDir = join(home, ".strictest-father", "projects", SLUG, "wjq-feat-none-20260620-180000");
     mkdirSync(noneDir, { recursive: true });
-    await runRv(["log", noneDir, JSON.stringify({ type: "plan", status: "clean", plan_type: "feature" })]);
+    await runRv(["log", noneDir, JSON.stringify({ type: "plan", status: "clean" })]);
     const { out } = await runRv(["status", noneDir]);
     const state = JSON.parse(out);
     expect(state.reviewed).toBe(false);

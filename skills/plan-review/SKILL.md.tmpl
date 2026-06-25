@@ -56,12 +56,6 @@ the authority; autoplan reads it to build the summary table.
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 
-6. **Read the work type.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
-   → find the `type:"plan"` decision and read its `plan_type` (feature | fix |
-   refactor) — the type /plan already detected. Do NOT re-judge it. If the record
-   or field is absent (older plan), infer from the plan body and mark the inference
-   🟡. The type changes how ④ Alternatives is judged (below); nothing else.
-
 ---
 
 ## Step 1 — Premise Gate
@@ -137,10 +131,13 @@ A plan with zero premises is a wishlist, not an engineering plan.
   Scope creep detection: any file or work item described in the plan that is
   unrelated to the stated problem → flag under this dimension.
 
-- [ ] **④ Alternatives** — judged by the work type from Step 0.6.
+- [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
+  read from the plan body (the problem + the `## Approaches Considered` section), not
+  from a stored label.
 
-  **feature** — require ≥2 genuine alternatives. Are they real, or is one a
-  strawman? Did the plan consider: (a) doing nothing, (b) using an existing
+  **Work with real alternatives** (a new capability where the shape is open — several
+  defensible directions exist) — require ≥2 genuine alternatives. Are they real, or is
+  one a strawman? Did the plan consider: (a) doing nothing, (b) using an existing
   library/tool, (c) a fundamentally different architecture? MUST name each
   alternative considered and why it was rejected or deferred. If every alternative
   looks like a weaker version of the chosen approach, the plan hasn't done real
@@ -151,12 +148,12 @@ A plan with zero premises is a wishlist, not an engineering plan.
   plan defaulted to the smaller one just because it's smaller, with no case made on
   the goal.
 
-  **fix / refactor** — a single path is correct BY DESIGN (a bug has one root-cause
-  fix; a refactor has one target structure). Do NOT flag the absence of a second
-  alternative, a missing "ideal architecture" pole, or a single-entry `## Approaches
-  Considered` — that is what /plan prescribes, not a defect. Judge instead that the
-  ONE path is the right one: is it the root-cause fix and not a symptom patch (fix),
-  or a structure-only target with behaviour preserved (refactor)? Flag ONLY if a
+  **Work with one sound path** (a bug has one root-cause fix; a refactor has one
+  target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
+  second alternative, a missing "ideal architecture" pole, or a single-entry
+  `## Approaches Considered` — that is what /plan prescribes, not a defect. Judge
+  instead that the ONE path is the right one: the root-cause fix and not a symptom
+  patch, or a structure-only target with behaviour preserved. Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
 - [ ] **⑤ Consistency** — Do the 12 plan sections describe one coherent plan?

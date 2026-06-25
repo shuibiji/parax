@@ -42,33 +42,18 @@ for deterministic code structure facts. Present output verbatim; do not summariz
   byte-for-byte). Do NOT Read files codegraph already showed.
 
 ## Usage Scope
-Applies by type (depth varies, not presence):
+Which skills call codegraph, and how deep. Depth tracks what the work touches, not a label:
+go deeper when it touches existing code broadly (a restructure or a wide change), stay shallow
+when adding a fresh capability that only hooks onto existing points.
 
-  new:
-    plan Step 2 — check for existing implementations to reuse (shallow)
-    plan-review D0 — confirm no reinvention (shallow)
-    eng-review S1/S2 — architecture review of new code (medium)
-
-  change:
-    plan Step 2 — find what to change and who depends on it (medium)
-    plan-review D0 — direction-vs-existing conflicts (medium)
-    eng-review S1/S2 — impact on existing architecture (medium)
-    scenarios Step 2 — current behavior baseline for scenarios (medium)
-    implement Step 2/3 — code entry points and structure (medium)
-    review — changed-code structure review (medium)
-
-  refactor:
-    All of the above, deeper:
-    scenarios — characterization/invariant scenarios (deep)
-    implement — baseline + refactor sequencing (deep)
-    eng-review — before/after coupling comparison (deep)
-
-  audit (no plan doc):
-    callers/callees/impact + explore over the target area — map structure, coupling,
-    and blast radius of existing code directly (deep).
-
-  user-direct:
-    /codegraph for free exploration (explore|search|callers|callees|impact|node|files)
+  plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
+  plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
+  eng-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
+  scenarios Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant scenarios)
+  implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
+  review             — changed-code structure review
+  audit (no plan doc)— callers/callees/impact + explore over the target area: map structure, coupling, blast radius directly
+  user-direct        — /codegraph for free exploration (explore|search|callers|callees|impact|node|files)
 
 Not applicable:
   - Requirements documents (codegraph reads code, not requirements)
@@ -76,9 +61,8 @@ Not applicable:
   - Code just written and not yet indexed (codegraph file watcher has ~2s debounce)
 
 ## Task Routing
-Called by: plan (Step 2), plan-review (D0), eng-review (S1/S2),
-  scenarios (Step 2, type=change|refactor), implement (Step 2/3,
-  type=change|refactor), review (audit mode).
+Called by: plan (Step 1), plan-review (①), eng-review (S1/S2),
+  scenarios (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.
 Decoupled from /codex — both are independent external-tool adapters

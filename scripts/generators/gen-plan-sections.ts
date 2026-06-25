@@ -9,8 +9,7 @@ plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section
-(delete-old-write-new). Work type is captured in the Problem Statement and Existing
-Architecture prose sections.
+(delete-old-write-new).
 
 ### Section Order (all 12 ALWAYS present — empty ones say "none", never omit a heading)
 
@@ -18,12 +17,12 @@ Architecture prose sections.
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/scenarios/implement) |
 | 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/eng-review) |
-| 3 | Existing Architecture | Step 1.5 — refactor/fix: deep read; feature: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
+| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
 | 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
 | 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (scenarios) |
-| 8 | Approaches Considered | Step 4 — \`### Approach A/B\`, each with source/precedent/known-issues. feature: ≥2 (minimal-viable + ideal-architecture poles); fix/refactor: usually 1, say why | LLM (implement) |
+| 8 | Approaches Considered | Step 4 — \`### Approach A/B\`, each with source/precedent/known-issues. ≥2 when the work has real alternatives (minimal-viable + ideal-architecture poles); 1 when there is one sound path, say why | LLM (implement) |
 | 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
 | 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |

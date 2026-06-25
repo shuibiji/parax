@@ -270,17 +270,12 @@ skill's own gate below (not here).
 
 3. **Read plan.md in full.**
 
-3a. **Read the work type.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
-   → the `type:"plan"` record's `plan_type` (feature | fix | refactor). Phase 1's
-   ④ Alternatives is judged by this type (feature requires ≥2; fix/refactor a single
-   sound path is correct) — autoplan skips plan-review's Step 0, so source it here.
-
-3b. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
+3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
    from a prior eng-review pass would be resurrected by \`tasks.ts aggregate\`.
    Delete them now so only this run's fresh tasks are aggregated:
    \`rm -f <plan-dir>/tasks-*.jsonl\`
 
-3c. **Probe codegraph once for both inline review phases.** autoplan skips each review
+3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
    Phase 2 (eng-review) both need codegraph for direction/scope and blast-radius.
 

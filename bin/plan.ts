@@ -1,7 +1,7 @@
 /**
  * @fileoverview plan skill 的入口:搞 plan.md + 计划夹的全部操作(多命令分发)。
  * 用法: bun plan.ts <cmd> ...
- *   questions <feature|fix|refactor>                  → 打印对应工作类型的诊断问题集
+ *   questions                                         → 打印诊断问题池子(挑相关的问)
  *   init <slug> <branch> [user] [datetime]            → 建计划夹 + 发号,stdout=计划号(branch 取当前 git 分支,内部 sanitize 成小写 kebab)。非法/撞名 → exit 1
  *   current <slug> [branch]                           → stdout=当前计划号(branch 空=detached HEAD→空),无→空串
  *   list <slug> [branch]                              → stdout=候选计划号(branch 空=detached HEAD→空),新→旧、一行一个。多个时供 skill 消歧
@@ -173,88 +173,54 @@ export function validatePlanDoc(doc: string): string[] {
   return errors;
 }
 
-/** 三种工作类型各自的诊断问题集;提问按 type 分流,进来即定向。
- *  feature 走"该不该做→方案对比"决策链;fix 走"复现→根因→影响"诊断;
- *  refactor 走"痛点→测试保护→目标结构"纪律。一次一问、按顺序、只问没说清的。 */
-const QUESTIONS_BY_TYPE: Record<string, string> = {
-  feature: `## Feature — Diagnostic Questions
+/** 一个诊断问题池子:挑跟这次活儿相关的角度问,不沾边的跳过。每个角度的方括号
+ *  标注就是它的触发条件(总是 / 改 bug / 开新能力 / 动现存代码 / 重构),不靠预先
+ *  判工作类型来分流。一次一问、顺序合理、判答(🟢 过 / 🔴 顶回去 / 🟡 存疑入 Open Questions)。 */
+const DIAGNOSTIC_QUESTIONS = `## Diagnostic Questions
 
-Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
+A pool of angles — ask the ones that matter for THIS work, drop the rest. One question at a
+time, in a sensible order; never recite as a checklist. Each angle's bracket tag is its
+trigger: if it doesn't apply to this work, skip it.
 
-Q1 — Should this be built at all?
-  🟢 Pass: points to a concrete source — issue / user feedback / log line / data; can name the cost of NOT doing it
-  🔴 Red flag: "feels like we should" / "other products have it" / "someone mentioned it"
+Q — Should this be done at all? What is the concrete pain? [always]
+  🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
+  🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
 
-Q2 — What exactly, and what is explicitly OUT?
+Q — What exactly, and what is explicitly OUT? [always]
   🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
   🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
 
-Q3 — Has anyone solved this already? [web search]
-  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
-  🔴 Red flag: jumps to "I'll write my own" without looking
-
-Q4 — Adopt an existing solution, or build your own?
-  🟢 Pass: picks one explicitly, with a reason
-  🔴 Red flag: defaults to building without comparing
-
-Q5 — If building your own, why is it better? [web verify]
-  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
-  🔴 Red flag: "simpler" / "fits us better" with no evidence
-
-Q6 — Blast radius + red lines
-  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
-  🔴 Red flag: "just this one spot, nothing else" / "internal only"
-
-After Q1-Q6: proceed to Step 4 (How To Do It) for approach generation.`,
-
-  fix: `## Fix — Diagnostic Questions
-
-Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
-
-Q1 — Is the bug real, and can you reproduce it? [web search for known issues]
+Q — Is the bug real, and can you reproduce it? [fixing a bug — web search for known issues]
   🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
   🔴 Red flag: "a user said it's broken" with no reproduction
 
-Q2 — Where is the root cause?
+Q — Where is the root cause? [fixing a bug]
   🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
   🔴 Red flag: "let me just add a null check and see"
 
-Q3 — What does NOT fixing it cost?
-  🟢 Pass: names the scope / frequency / severity of the harm happening now
-  🔴 Red flag: "happens occasionally, probably fine"
+Q — Has anyone solved this already? [opening a new capability — web search]
+  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
+  🔴 Red flag: jumps to "I'll write my own" without looking
 
-Q4 — What will the fix affect? Any collateral risk?
-  🟢 Pass: lists the change points AND the affected callers
-  🔴 Red flag: "just this one spot, won't touch anything else"
+Q — Adopt an existing solution, or build your own? [when a real alternative exists]
+  🟢 Pass: picks one explicitly, with a reason
+  🔴 Red flag: defaults to building without comparing
 
-A bug fix usually has ONE sensible fix — do NOT force 2-3 alternatives. State the fix in Recommended Approach.`,
+Q — If building your own, why is it better? [choosing to build — web verify]
+  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
+  🔴 Red flag: "simpler" / "fits us better" with no evidence
 
-  refactor: `## Refactor — Diagnostic Questions
-
-Ask one at a time, in order. Skip what the user already answered; never recite as a checklist.
-
-Q1 — What concrete pain forces this refactor? What happens if you don't?
-  🟢 Pass: a concrete smell — duplication / coupling / "change one spot, three break" / measured perf
-  🔴 Red flag: "the code is messy" / "it bothers me"
-
-Q2 — Is there test coverage to protect it?
+Q — Is there test coverage protecting what you will touch? [changing existing code]
   🟢 Pass: tests cover this area, runnable and green — a real safety net exists
-  🔴 Red flag: wants to refactor with no tests (solid tests are the essential precondition for refactoring)
+  🔴 Red flag: wants to change battle-tested code with no tests (solid tests are the precondition for safe change)
 
-Q3 — What is the target structure, and in what steps?
-  🟢 Pass: a clear target shape AND an incremental step plan
-  🔴 Red flag: "I'll restructure as I go"
+Q — Target structure + steps, and how do you keep it behaviour-preserving? [restructuring]
+  🟢 Pass: a clear target shape AND an incremental step plan AND leans on tests, adding no new functionality mid-way
+  🔴 Red flag: "I'll restructure as I go" / sneaks in logic changes along the way
 
-Q4 — How do you guarantee structure-only, behaviour-unchanged?
-  🟢 Pass: leans on the tests AND adds no new functionality mid-refactor
-  🔴 Red flag: sneaks in logic changes along the way
-
-Q5 — Blast radius + red lines
-  🟢 Pass: lists affected callers AND names what must NOT change
-  🔴 Red flag: "internal change, doesn't matter"
-
-A refactor usually has ONE target structure — do NOT force 2-3 alternatives. State it in Recommended Approach.`,
-};
+Q — Blast radius + red lines. [always]
+  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
+  🔴 Red flag: "just this one spot, nothing else" / "internal only"`;
 
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
 function makePlanDir(slug: string, planId: string): boolean {
@@ -312,13 +278,7 @@ function createPlan(
 function dispatch(cmd: string): number {
   switch (cmd) {
     case "questions": {
-      const type = process.argv[3] ?? "";
-      const set = QUESTIONS_BY_TYPE[type];
-      if (!set) {
-        process.stderr.write("plan questions: usage: plan.ts questions <feature|fix|refactor>\n");
-        return 1;
-      }
-      process.stdout.write(`${set}\n`);
+      process.stdout.write(`${DIAGNOSTIC_QUESTIONS}\n`);
       return 0;
     }
     case "init": {
