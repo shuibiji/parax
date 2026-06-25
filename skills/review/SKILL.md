@@ -389,7 +389,7 @@ Audit — <plan-id>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Quality checklists: ran select-checklists, then read & walked every LOADed checklist (cite file:line)
+- [ ] 2.3 Quality checklists: ran checklist-select, then read & walked every LOADed checklist (cite file:line)
 - [ ] 2.4 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.5 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.6 TODOs cross-reference (or skipped — no TODOS.md)
@@ -419,7 +419,7 @@ Run the review checklists this change warrants — selected by a script, not gue
 
 ### Select (deterministic)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-select.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
 It reads what THIS PLAN's tagged commits touch (diff-scope `--plan`, not the whole branch — so on
 a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
 from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.

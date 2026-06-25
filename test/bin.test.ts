@@ -184,11 +184,11 @@ describe("diff-scope (扫改动域)", () => {
   });
 });
 
-describe("select-checklists --from-files (写时按计划文件选清单,不走 git diff)", () => {
+describe("checklist-select --from-files (写时按计划文件选清单,不走 git diff)", () => {
   // 断言落在 security/data-migration:二者是 NEVER_GATE 保险清单,scope 命中即 LOAD,
   // 不受 journal 命中率门控影响 → 与 slug 是否有历史无关,确定性成立。
   test("计划文件含 auth+db → LOAD security + data-migration", async () => {
-    const { code, out } = await run("select-checklists.ts", [
+    const { code, out } = await run("checklist-select.ts", [
       "sf-fromfiles-probe", "--from-files", "src/auth/login.ts", "db/migrate/001_init.sql",
     ]);
     expect(code).toBe(0);
@@ -198,22 +198,22 @@ describe("select-checklists --from-files (写时按计划文件选清单,不走 
   });
 
   test("--from-files 后无文件 → 非零退出(用法错)", async () => {
-    expect((await run("select-checklists.ts", ["sf-fromfiles-probe", "--from-files"])).code).not.toBe(0);
+    expect((await run("checklist-select.ts", ["sf-fromfiles-probe", "--from-files"])).code).not.toBe(0);
   });
 
   test("--from-files 不吞下一个模式开关的值(--from-files --plan x → from-files 空,报错)", async () => {
     // --from-files 后紧跟 --plan,文件列表应为空(不把 plan-id 当文件),触发 needs-file。
-    expect((await run("select-checklists.ts", ["slug", "--from-files", "--plan", "wjq-x-20260101-000000"])).code).not.toBe(0);
+    expect((await run("checklist-select.ts", ["slug", "--from-files", "--plan", "wjq-x-20260101-000000"])).code).not.toBe(0);
   });
 
   test("--plan 非合法 plan-id → 干净 CLI 错误(非未捕获异常)", async () => {
-    const { code, out } = await run("select-checklists.ts", ["slug", "--plan", "aaa"]);
+    const { code, out } = await run("checklist-select.ts", ["slug", "--plan", "aaa"]);
     expect(code).not.toBe(0);
     expect(out).not.toContain("error:"); // 不是 bun 抛栈;stderr 才是友好消息,stdout 干净
   });
 });
 
-describe("select-checklists --from-files 写时不受 review 命中率门控", () => {
+describe("checklist-select --from-files 写时不受 review 命中率门控", () => {
   // 门控是审时省 token 机制;写时是预防,scope 命中的领域标准都该加载。
   // 用临时 HOME 造 performance 达 GATE_CANDIDATE(10 派发 0 发现),验证写时仍 LOAD。
   const home = mkdtempSync(join(tmpdir(), "sf-cl-home-"));
@@ -229,7 +229,7 @@ describe("select-checklists --from-files 写时不受 review 命中率门控", (
     writeFileSync(join(dir, "main-journal.jsonl"), `${recs}\n`);
 
     const proc = Bun.spawn(
-      ["bun", pathTo("select-checklists.ts"), SLUG, "--from-files", "src/server/handler.ts"],
+      ["bun", pathTo("checklist-select.ts"), SLUG, "--from-files", "src/server/handler.ts"],
       { stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: home } },
     );
     const out = (await new Response(proc.stdout).text()).trim();

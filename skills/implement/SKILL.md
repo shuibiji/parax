@@ -347,7 +347,7 @@ write-time and review-time), so building to them means the review finds less.
    failure path, verify before claiming done).
 2. **Domain rules (what this plan touches):** feed the plan's file list (from
    `## Implementation Tasks` Files fields + `## Narrowest Wedge`) to
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --from-files <file>...`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-select.ts <slug> --from-files <file>...`.
    Read each `coding-standards/references/<name>.md` it returns LOAD for (e.g.
    touches the DB → `data-migration.md`; touches auth/backend → `security.md`).
    Selector unavailable or no file list → read ALL domain checklists (correctness,

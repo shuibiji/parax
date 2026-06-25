@@ -8,7 +8,7 @@ export function genReviewParallelChecklists(): string {
 
 ### Select (deterministic)
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/select-checklists.ts <slug> --plan <plan-id>\` → a LOAD/SKIP table.
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/checklist-select.ts <slug> --plan <plan-id>\` → a LOAD/SKIP table.
 It reads what THIS PLAN's tagged commits touch (diff-scope \`--plan\`, not the whole branch — so on
 a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
 from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.

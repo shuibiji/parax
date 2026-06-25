@@ -1,6 +1,6 @@
 /**
  * @fileoverview 选清单:按 diff 碰了什么 + 历史命中率,确定性地决定 review 派哪些审查清单。
- * 用法: bun select-checklists.ts <slug> [base] [--<name>|--no-<name>|--all-checklists ...]
+ * 用法: bun checklist-select.ts <slug> [base] [--<name>|--no-<name>|--all-checklists ...]
  *   读 references/ 实际清单 + diff-scope(scope) + checklist-stats(命中率,派生自 journal.jsonl),
  *   逐清单判 LOAD/SKIP + 原因,打印一张表。决策是纯函数,同输入同输出(无歧义)。
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
@@ -181,18 +181,18 @@ function printTable(selections: Selection[]): void {
 function main(): void {
   const slug = process.argv[2] ?? "";
   if (slug.trim().length === 0) {
-    process.stderr.write("select-checklists: <slug> is required\n");
+    process.stderr.write("checklist-select: <slug> is required\n");
     process.exit(1);
   }
   const rest = process.argv.slice(3);
   const files = parseFromFiles(rest);
   if (files !== null && files.length === 0) {
-    process.stderr.write("select-checklists: --from-files needs at least one file path\n");
+    process.stderr.write("checklist-select: --from-files needs at least one file path\n");
     process.exit(1);
   }
   const planId = parsePlan(rest);
   if (planId !== null && !isPlanId(planId)) {
-    process.stderr.write(`select-checklists: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`);
+    process.stderr.write(`checklist-select: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`);
     process.exit(1);
   }
   // --from-files / --plan 是模式开关,不是清单旗标,从旗标解析里剔除。
@@ -200,7 +200,7 @@ function main(): void {
 
   const roster = readRoster();
   if (roster.length === 0) {
-    process.stderr.write("select-checklists: no checklists found in references/\n");
+    process.stderr.write("checklist-select: no checklists found in references/\n");
     process.exit(2);
   }
   warnInconsistencies(roster);

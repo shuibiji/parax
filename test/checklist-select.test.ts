@@ -3,7 +3,7 @@
  * 同输入同输出(确定性),这是"无歧义"的机器保证。每个分支 + 兜底各一例。
  */
 import { describe, expect, test } from "bun:test";
-import { selectChecklists } from "../bin/select-checklists.ts";
+import { selectChecklists } from "../bin/checklist-select.ts";
 
 const ROSTER = ["correctness", "data-migration", "engineering", "maintainability", "performance", "security", "testing"];
 const noFlags = { on: new Set<string>(), off: new Set<string>(), all: false };
