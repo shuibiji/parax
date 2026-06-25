@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 从 git diff + 本地项目目录析出 stack/scope/diffLines/testFrameworks。
+ * @fileoverview 从某计划的 tag 提交 + 本地项目目录析出 stack/scope/diffLines/testFrameworks。
  * 各 skill(以 review 为主)按结果决策审查维度,不靠 LLM 猜。
- * 用法: bun diff-scope.ts [base] [root]   (base 默认 origin/main, root 默认当前目录)
+ * CLI 用法: bun diff-scope.ts --plan <plan-id> [root]   (root 默认当前目录)
+ * 写时按文件清单选清单走 computeFileScope(由 checklist-select 直接 import,不经 CLI)。
  * stdout: DiffScope JSON
  */
 import { execSync } from "node:child_process";
@@ -192,7 +193,8 @@ export function analyzeDiff(
     scopes: detectScopes(diffPaths),
     diffLines,
     testFrameworks: detectTestFrameworks(rootFiles),
-    // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。git 层算不出时由 computeDiffScope 覆盖。
+    // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。
+    // 取计划 tag 提交那条路(computePlanScope)0 提交时会把它覆盖成 false。
     baseResolved: true,
   };
 }
@@ -222,64 +224,11 @@ function scanFiles(root: string, depth = 0): string[] {
   return out;
 }
 
-// git 层
-
-function diffFileNames(base: string): string[] {
-  try {
-    return execSync(`git diff ${base}...HEAD --name-only`, { encoding: "utf8" })
-      .trim().split("\n").filter(Boolean);
-  } catch { return []; }
-}
-
-function diffLines(base: string): number {
-  try {
-    const stat = execSync(`git diff ${base}...HEAD --stat`, { encoding: "utf8" })
-      .trim().split("\n").pop() ?? "";
-    const ins  = parseInt(stat.match(/(\d+) insertion/)?.at(1) ?? "0", 10);
-    const del  = parseInt(stat.match(/(\d+) deletion/)?.at(1) ?? "0", 10);
-    return ins + del;
-  } catch { return 0; }
-}
-
-// 本地层
-
 function rootFileNames(root: string): string[] {
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((e) => e.isFile()).map((e) => e.name);
   } catch { return []; }
-}
-
-/** 与 git 交互前做 base 参数消毒:只允许 git ref 安全字符,拒 shell 元字符。 */
-function sanitizeBase(raw: string): string {
-  const safe = raw.replace(/[^a-zA-Z0-9._\-\/]/g, "");
-  if (safe !== raw) {
-    throw new Error(`diff-scope: unsafe base "${raw}" — contains shell metacharacters`);
-  }
-  return safe;
-}
-
-/** base 能否用于三点 diff(<base>...HEAD)。两个条件都要:base 是合法 commit,且与 HEAD 有
- *  共同祖先(否则 merge-base 失败、三点 diff 报 fatal、diffLines 静默归零)。任一不满足 → false,
- *  让上层 fail-safe,而非把算不出的 0 当小 diff。 */
-function baseResolves(base: string): boolean {
-  try {
-    execSync(`git rev-parse --verify --quiet ${base}^{commit}`, { stdio: ["ignore", "pipe", "ignore"] });
-    execSync(`git merge-base ${base} HEAD`, { stdio: ["ignore", "pipe", "ignore"] });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** 析出某 base 相对当前树的 DiffScope(包好 git+fs 采集,供 CLI 与选清单脚本共用)。
- *  base 不解析时 diffFileNames/diffLines 静默归零,故显式探测并把 baseResolved 标进结果。 */
-export function computeDiffScope(base: string, root: string): DiffScope {
-  const safe = sanitizeBase(base);
-  return {
-    ...analyzeDiff(diffFileNames(safe), rootFileNames(root), scanFiles(root), diffLines(safe)),
-    baseResolved: baseResolves(safe),
-  };
 }
 
 /**
@@ -307,7 +256,7 @@ function planDiffLines(planId: string): number {
     const out = execSync(`git log --grep "[${planId}]" --fixed-strings --numstat --format=`, { encoding: "utf8" });
     let total = 0;
     for (const line of out.trim().split("\n")) {
-      const m = line.match(/^(\d+)\t(\d+)\t/); // 二进制文件是 -\t-\t,不匹配 → 不计行(与 base 模式一致)
+      const m = line.match(/^(\d+)\t(\d+)\t/); // 二进制文件是 -\t-\t,不匹配 → 不计行
       if (m) { total += parseInt(m[1]!, 10) + parseInt(m[2]!, 10); }
     }
     return total;
@@ -332,25 +281,22 @@ export function computePlanScope(planId: string, root: string): DiffScope {
   };
 }
 
-/** 从 CLI 参数取 base:第一个位置参(须在旗标之前);为旗标或缺省 → origin/main。 */
-export function baseFromArgs(args: string[]): string {
-  const first = args[0];
-  return first && !first.startsWith("--") ? first : "origin/main";
-}
-
 function main(): void {
   const args = process.argv.slice(2);
-  // --plan <plan-id> [root] → 按计划的 tag 提交析 scope;否则 [base] [root] → 整分支三点 diff。
+  // CLI 只支持 --plan <plan-id> [root]:按本计划的 tag 提交析 scope。
   const planIdx = args.indexOf("--plan");
-  if (planIdx >= 0) {
-    const planId = args[planIdx + 1] ?? "";
-    const root = args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
-    process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
-    return;
+  if (planIdx < 0) {
+    process.stderr.write("diff-scope: usage: diff-scope.ts --plan <plan-id> [root]\n");
+    process.exit(1);
   }
-  const base = baseFromArgs(args);
-  const root = args[1] ?? process.cwd();
-  process.stdout.write(JSON.stringify(computeDiffScope(base, root)));
+  const planId = args[planIdx + 1] ?? "";
+  // 先验 plan-id 形态:非法时给一行干净报错,而非让 computePlanScope 抛栈。
+  if (!isPlanId(planId)) {
+    process.stderr.write(`diff-scope: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`);
+    process.exit(1);
+  }
+  const root = args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
+  process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
 }
 
 if (import.meta.main) {

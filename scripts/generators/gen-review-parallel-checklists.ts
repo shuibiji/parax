@@ -25,9 +25,10 @@ Each lives at \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>
 standard floor — same files /implement reads at write-time). The diff size
 (\`diffLines\` from diff-scope) decides HOW you run the SAME LOAD set:
 
-- **\`baseResolved: false\`** → the base did not resolve, so \`diffLines\` is an unreliable \`0\`.
-  Selection already LOADs everything in this case (scope is unknowable), so run those checklists
-  in parallel (treat as a large diff) and warn: "diff base unresolved — verify the review base."
+- **\`baseResolved: false\`** → this plan's diff could not be determined (no tagged commits for
+  it), so \`diffLines\` is an unreliable \`0\`. Selection already LOADs everything in this case
+  (scope is unknowable), so run those checklists in parallel (treat as a large diff) and warn:
+  "plan diff unresolved — verify the plan id and that it has tagged commits."
 - **diffLines < 50** (base resolved) → sequential: for each LOADed checklist, Read the whole file
   and walk every applicable item against the diff, citing file:line. No subagents.
 - **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent

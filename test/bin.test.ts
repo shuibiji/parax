@@ -88,19 +88,6 @@ describe("plan questions (一个池子,挑相关的问)", () => {
 });
 
 describe("diff-scope (扫改动域)", () => {
-  test("对本项目跑 → 退出0,返回 stacks/scopes/diffLines/testFrameworks", async () => {
-    const { code, out } = await run("diff-scope.ts", ["origin/main", "."]);
-    expect(code).toBe(0);
-    const r = JSON.parse(out);
-    expect(r).toHaveProperty("stacks");
-    expect(r).toHaveProperty("scopes");
-    expect(r).toHaveProperty("diffLines");
-    expect(r).toHaveProperty("testFrameworks");
-    expect(Array.isArray(r.stacks)).toBe(true);
-    expect(Array.isArray(r.scopes)).toBe(true);
-    expect(typeof r.diffLines).toBe("number");
-  });
-
   test("frontend 文件不遮蔽同一 diff 里的 backend 文件", () => {
     const r = analyzeDiff(["src/view.tsx", "bin/task.ts"], ["package.json"], [], 12);
     expect(r.scopes).toContain("frontend");
@@ -111,37 +98,6 @@ describe("diff-scope (扫改动域)", () => {
     const r = analyzeDiff(["README.md"], ["package.json"], [], 2);
     expect(r.stacks).toContain("node");
     expect(r.scopes).toEqual(["docs"]);
-  });
-
-  test("base 不存在 → baseResolved:false(消费方据此 fail-safe,不把假性0当小diff)", async () => {
-    const { code, out } = await run("diff-scope.ts", ["origin/does-not-exist-xyz", "."]);
-    expect(code).toBe(0);
-    const r = JSON.parse(out);
-    expect(r.baseResolved).toBe(false);
-    expect(r.diffLines).toBe(0); // 算不出 → 0,但 baseResolved 揭示这是假象
-  });
-
-  test("base 存在(HEAD)→ baseResolved:true", async () => {
-    const r = JSON.parse((await run("diff-scope.ts", ["HEAD", "."])).out);
-    expect(r.baseResolved).toBe(true);
-  });
-
-  test("base 是合法 commit 但与 HEAD 无共同祖先 → baseResolved:false(merge-base 失败)", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "sf-ds-orphan-"));
-    const git = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "pipe", stderr: "ignore" });
-    git(["init"]); git(["config", "user.email", "t@t"]); git(["config", "user.name", "t"]);
-    writeFileSync(join(repo, "a.txt"), "a");
-    git(["add", "a.txt"]); git(["commit", "-m", "a"]);
-    const shaA = new TextDecoder().decode(git(["rev-parse", "HEAD"]).stdout).trim();
-    git(["checkout", "--orphan", "orphan"]);
-    writeFileSync(join(repo, "b.txt"), "b");
-    git(["add", "b.txt"]); git(["commit", "-m", "b"]);
-    // HEAD 现在在 orphan(与 shaA 无共同祖先);shaA 是合法 commit,但 merge-base(shaA,HEAD) 失败。
-    const proc = Bun.spawn(["bun", pathTo("diff-scope.ts"), shaA, "."], { cwd: repo, stdout: "pipe", stderr: "ignore" });
-    const out = await new Response(proc.stdout).text();
-    await proc.exited;
-    rmSync(repo, { recursive: true, force: true });
-    expect(JSON.parse(out).baseResolved).toBe(false);
   });
 
   test("--plan 只算本计划的 tag 提交,不含同分支别的计划(多计划隔离)", async () => {
@@ -170,7 +126,13 @@ describe("diff-scope (扫改动域)", () => {
   test("--plan 非合法 plan-id(元字符 / 普通词 / flag)→ 拒", async () => {
     expect((await run("diff-scope.ts", ["--plan", "a;touch /tmp/sf-x"])).code).not.toBe(0); // 元字符
     expect((await run("diff-scope.ts", ["--plan", "aaa"])).code).not.toBe(0);                // 非 plan-id 格式
-    expect((await run("diff-scope.ts", ["--plan", "wjq-x-20260101-000000"])).code).toBe(0);  // 合法
+  });
+
+  test("--plan 合法但本计划 0 提交 → 退出0,baseResolved:false(消费方据此 fail-safe 全 LOAD)", async () => {
+    // 该 plan-id 形态合法,但当前仓库无任何提交带 [wjq-x-20260101-000000] tag → 算不出 diff。
+    const { code, out } = await run("diff-scope.ts", ["--plan", "wjq-x-20260101-000000"]);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).baseResolved).toBe(false);
   });
 });
 

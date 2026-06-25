@@ -436,9 +436,10 @@ Each lives at `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.m
 standard floor — same files /implement reads at write-time). The diff size
 (`diffLines` from diff-scope) decides HOW you run the SAME LOAD set:
 
-- **`baseResolved: false`** → the base did not resolve, so `diffLines` is an unreliable `0`.
-  Selection already LOADs everything in this case (scope is unknowable), so run those checklists
-  in parallel (treat as a large diff) and warn: "diff base unresolved — verify the review base."
+- **`baseResolved: false`** → this plan's diff could not be determined (no tagged commits for
+  it), so `diffLines` is an unreliable `0`. Selection already LOADs everything in this case
+  (scope is unknowable), so run those checklists in parallel (treat as a large diff) and warn:
+  "plan diff unresolved — verify the plan id and that it has tagged commits."
 - **diffLines < 50** (base resolved) → sequential: for each LOADed checklist, Read the whole file
   and walk every applicable item against the diff, citing file:line. No subagents.
 - **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
@@ -535,10 +536,10 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts --plan <plan-id>` (THIS PLAN's tagged commits, not the
 whole branch — on a multi-plan branch only this plan's lines count) → read `diffLines` AND `baseResolved`.
-- `baseResolved: false` → the base did not resolve, so `diffLines` is an unreliable `0`
-  (NOT a small diff — git could not compute it). Treat as a LARGE diff: run all three passes,
-  and print a visible warning: "diff base unresolved — ran the full adversarial set as a
-  precaution; check that the review base exists." Do NOT skip any pass on an unresolved base.
+- `baseResolved: false` → this plan's diff could not be computed (no tagged commits for it),
+  so `diffLines` is an unreliable `0` (NOT a small diff). Treat as a LARGE diff: run all three
+  passes, and print a visible warning: "plan diff unresolved — ran the full adversarial set as a
+  precaution; check the plan id and that it has tagged commits." Do NOT skip any pass in this case.
 - `baseResolved: true` AND `diffLines < 200`: skip the Codex structured review (Pass 3). The Claude pass still runs.
 - `baseResolved: true` AND `diffLines >= 200`: run all three passes.
 

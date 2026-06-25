@@ -1,12 +1,12 @@
 /**
  * @fileoverview 选清单:按 diff 碰了什么 + 历史命中率,确定性地决定 review 派哪些审查清单。
- * 用法: bun checklist-select.ts <slug> [base] [--<name>|--no-<name>|--all-checklists ...]
+ * 用法: bun checklist-select.ts <slug> (--from-files <file>... | --plan <plan-id>) [--<name>|--no-<name>|--all-checklists ...]
  *   读 references/ 实际清单 + diff-scope(scope) + checklist-stats(命中率,派生自 journal.jsonl),
  *   逐清单判 LOAD/SKIP + 原因,打印一张表。决策是纯函数,同输入同输出(无歧义)。
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { computeDiffScope, computeFileScope, computePlanScope, baseFromArgs } from "./diff-scope.ts";
+import { computeFileScope, computePlanScope } from "./diff-scope.ts";
 import { isPlanId } from "../lib/paths.ts";
 import { checklistStats, INSURANCE_CHECKLISTS } from "./checklist-stats.ts";
 
@@ -205,13 +205,15 @@ function main(): void {
   }
   warnInconsistencies(roster);
 
-  // 三种取 scope 的方式:写时从计划声明文件(--from-files);审时按本计划 tag 提交(--plan,
-  // 多计划同分支时只算本计划);否则整分支三点 diff(base 兜底)。
+  // 必须指明取 scope 的方式:写时从计划声明文件(--from-files);审时按本计划 tag 提交
+  // (--plan,多计划同分支时只算本计划)。两者都没给 → 无从确定改动范围,拒。
+  if (files === null && planId === null) {
+    process.stderr.write("checklist-select: pass --from-files <file>... or --plan <plan-id>\n");
+    process.exit(1);
+  }
   const { scopes, stacks, baseResolved } = files !== null
     ? computeFileScope(files, process.cwd())
-    : planId !== null
-      ? computePlanScope(planId, process.cwd())
-      : computeDiffScope(baseFromArgs(rest), process.cwd());
+    : computePlanScope(planId as string, process.cwd());
   // 审时按历史命中率门控省 token;写时(--from-files)不门控:写代码是预防,
   // scope 命中的领域标准都该加载,不能因"过去审查没在此领域抓到问题"就省掉。
   const tags = new Map<string, string>();

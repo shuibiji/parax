@@ -13,10 +13,10 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts --plan <plan-id>\` (THIS PLAN's tagged commits, not the
 whole branch — on a multi-plan branch only this plan's lines count) → read \`diffLines\` AND \`baseResolved\`.
-- \`baseResolved: false\` → the base did not resolve, so \`diffLines\` is an unreliable \`0\`
-  (NOT a small diff — git could not compute it). Treat as a LARGE diff: run all three passes,
-  and print a visible warning: "diff base unresolved — ran the full adversarial set as a
-  precaution; check that the review base exists." Do NOT skip any pass on an unresolved base.
+- \`baseResolved: false\` → this plan's diff could not be computed (no tagged commits for it),
+  so \`diffLines\` is an unreliable \`0\` (NOT a small diff). Treat as a LARGE diff: run all three
+  passes, and print a visible warning: "plan diff unresolved — ran the full adversarial set as a
+  precaution; check the plan id and that it has tagged commits." Do NOT skip any pass in this case.
 - \`baseResolved: true\` AND \`diffLines < 200\`: skip the Codex structured review (Pass 3). The Claude pass still runs.
 - \`baseResolved: true\` AND \`diffLines >= 200\`: run all three passes.
 
