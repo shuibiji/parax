@@ -131,6 +131,12 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
    Delete them now so only this run's fresh tasks are aggregated:
    \`rm -f <plan-dir>/tasks-*.jsonl\`
 
+3c. **Probe codegraph once for both inline review phases.** autoplan skips each review
+   skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
+   Phase 2 (eng-review) both need codegraph for direction/scope and blast-radius.
+
+{{CODEGRAPH_PROBE}}
+
 4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
@@ -248,8 +254,6 @@ Build the eng consensus table (same rules as Phase 1).
 **Phase 2 outputs:** architecture findings (written to plan body + scratch
 ## Decision Audit Trail rows) · failure-modes / data-flow ·
 test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
-
-{{CODEGRAPH_PROBE}}
 
 ---
 

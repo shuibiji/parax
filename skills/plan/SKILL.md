@@ -258,7 +258,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 ## Iron contract — a plan.md on disk is always a validated one
 
 Write `plan.md` directly, then validate it (Step 6.2,
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`). It is "done"
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate "$plan_dir/plan.md"`). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, eng-review, autoplan) can edit any section directly when they find
@@ -509,10 +509,9 @@ Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispat
 
 - **feature** → sufficient; proceed to Step 2
 
-- **fix** → deep-read the target chain:
-  - **fix** → trace the bug chain:
-    codegraph explore from symptom to root cause (file:line)
-    Output: "Bug at file:line → triggered by X → affects Y"
+- **fix** → trace the bug chain:
+  codegraph explore from symptom to root cause (file:line)
+  Output: "Bug at file:line → triggered by X → affects Y"
 
 - **refactor** → deep-read all modules:
   codegraph callers → dependency matrix (per module, how many external callers)
@@ -758,8 +757,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### Write Rules (write → validate; fail ⇒ delete)
 
 - The plan folder + id come from `plan.ts init <slug> <branch>` (Step 6.1)
-- Write `plan.md` directly INSIDE the plan folder, then validate it
-  (`plan.ts validate plan.md`). Once validated and the user approves, plan.md
+- Write `plan.md` directly INSIDE the plan folder, then validate it with the full
+  folder path (`plan.ts validate "$plan_dir/plan.md"`, never a bare `plan.md` — that
+  reads the wrong cwd file and exits 2). Once validated and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
   needed AND append a single `## REVIEW REPORT` section at the end of the file
@@ -770,24 +770,27 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### 6.1 Requirement id + folder
 
 The plan is keyed by the git branch you are on — the branch is read,
-never invented). Read it and pass it through:
+never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch"`
-(the script sanitizes the branch to lowercase-kebab, prints
-`{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}`, and creates the folder).
+`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch")`
+`plan_dir="$HOME/.strictest-father/projects/<slug>/$plan_id"`
+(init sanitizes the branch to lowercase-kebab, prints
+`{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
 ### 6.2 Write plan.md → validate
 
-Write `plan.md` directly inside the new folder. There is NO frontmatter — plan.md
-starts with an optional `> Continues: <OLD-PLAN-ID>` lineage line (only when this
-plan was spawned from Related Plan Discovery's "Build on" choice), then
-`## Problem Statement`. Reviews and /plan itself can edit any section directly
-in place; there is no supersede mechanism — one file, edited over time.
+Write `plan.md` directly at `$plan_dir/plan.md` (the folder Step 6.1 created — NOT a
+bare `plan.md` in the cwd). There is NO frontmatter — plan.md starts with an optional
+`> Continues: <OLD-PLAN-ID>` lineage line (only when this plan was spawned from Related
+Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
+itself can edit any section directly in place; there is no supersede mechanism — one
+file, edited over time.
 
-Validate (script, not by eye):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate plan.md`
+Validate (script, not by eye — pass the full folder path, never a bare `plan.md`,
+or validate reads the wrong cwd file and exits 2):
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate "$plan_dir/plan.md"`
 - **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
   reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**

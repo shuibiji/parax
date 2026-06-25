@@ -10,7 +10,9 @@ allowed-tools:
   - Bash
   - Read
   - Write
+  - Edit
   - AskUserQuestion
+  - Agent
 triggers:
   - review the approach
   - plan review
@@ -157,13 +159,15 @@ A plan with zero premises is a wishlist, not an engineering plan.
   or a structure-only target with behaviour preserved (refactor)? Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
-- [ ] **⑤ Consistency** — Do the problem statement and the chosen approach
-  describe the same thing? Are there contradictions between sections?
-  Quote both sides of any contradiction. Check: Problem says X is the root
-  cause, but Approach solves Y. Check: the goal stated in Problem Statement
-  describes behavior not produced by the Approach. Check: Implementation Tasks
-  mention files or steps not described in Approach. Check: File list contradicts
-  task list (file says "modify X" but no task touches X).
+- [ ] **⑤ Consistency** — Do the 12 plan sections describe one coherent plan?
+  Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
+  Failure Modes are written later by eng-review — not yet present here, do not chase
+  them). Quote both sides of any contradiction. Check: Problem says X is the root
+  cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
+  describes behaviour the Approach does not produce. Check: Recommended Approach
+  reaches past a stated Constraint or the Narrowest Wedge (silent scope broadening).
+  Check: a dependency the Approach relies on is missing from `## Dependencies`, or a
+  listed dependency no approach uses.
 
 - [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not
   verifiable. "From 2 hours to 5 minutes" is (IEEE 29148 standard).

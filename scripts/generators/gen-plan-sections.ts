@@ -38,8 +38,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### Write Rules (write → validate; fail ⇒ delete)
 
 - The plan folder + id come from \`plan.ts init <slug> <branch>\` (Step 6.1)
-- Write \`plan.md\` directly INSIDE the plan folder, then validate it
-  (\`plan.ts validate plan.md\`). Once validated and the user approves, plan.md
+- Write \`plan.md\` directly INSIDE the plan folder, then validate it with the full
+  folder path (\`plan.ts validate "$plan_dir/plan.md"\`, never a bare \`plan.md\` — that
+  reads the wrong cwd file and exits 2). Once validated and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
   needed AND append a single \`## REVIEW REPORT\` section at the end of the file
