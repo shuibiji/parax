@@ -388,7 +388,7 @@ function dispatch(cmd: string): number {
       return 0;
     }
     default: {
-      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|current|list)\n`);
+      process.stderr.write(`plan: unknown subcommand "${cmd}" (questions|init|validate|substance-hash|current|list)\n`);
       return 1;
     }
   }

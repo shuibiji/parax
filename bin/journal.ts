@@ -2,7 +2,7 @@
  * @fileoverview 计划流水台账(journal.jsonl)管理入口:报状态 + 记一条 + 取新文件名(多命令分发)。
  * 一次计划从 plan 到 review 的全程事件按时间追加在这里,不止评审。
  * 用法: bun journal.ts <cmd> ...
- *   status <plan-dir>  → 读 <plan-dir>/journal.jsonl,返回 JSON {reviewed,decisions,primarySource}。夹不存在 → exit 1
+ *   status <plan-dir>  → 读 <plan-dir>/journal.jsonl,返回 JSON {reviewed,reviewState,hasCleanEngReview,latestCodeReviewClean,malformedLines,engReviewSubstanceHash,decisions,primarySource}。夹不存在 → exit 1
  *   log <plan-dir> <json> → 向 <plan-dir>/journal.jsonl 追加一条。json 必含 {type,status},自动注入 plan_id + ts。
  *      建议带 commit(via git rev-parse --short HEAD)和 via("standalone"|"autoplan"),用于陈旧检测和来源区分。
  *      非法 → exit 1

@@ -2,7 +2,8 @@
 name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
-  the plan.md and its `## REVIEW REPORT`. One requirement = one
+  the plan.md body sections (incl the eng-review substance: `## Implementation
+  Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
   scenarios.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test scenarios", "case design", "BDD scenarios".
@@ -143,9 +144,10 @@ the plan folder + git, never a separate registry:
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
-Consume plan.md (incl its `## REVIEW REPORT`) and write scenarios.md — a single file
+Consume plan.md (its body sections, incl the eng-review substance — Implementation
+Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a single file
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
-this requirement.
+this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -249,17 +251,28 @@ Then <verifiable outcome>
 1. **Get counts (script).**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts coverage <plan.md> <scenarios.md>` → JSON:
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
-   This is your baseline — confirmed premises + constraints tell you what must be covered.
+   This is the baseline for premise/constraint counts only. The contract error returns and
+   failure-mode rows are NOT counted by the script — read them from the plan body directly.
    ⚠️ The script provides COUNTS only, not traceability mapping. Matching scenarios to
-   premises is LLM judgment — the completion gate cross-checks this.
+   plan substance is LLM judgment — the completion gate cross-checks this.
 
-2. **Walk through each premise and constraint.** Use the script counts as a checklist
-   so you don't skip any:
+2. **Walk through every coverage source.** Acceptance scenarios must cover the error and
+   failure behaviour eng-review specified, not just the happy-path premises. Use the script
+   counts plus the plan body sections as a checklist so you don't skip any:
+   - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise → at least one scenario exercises it
    - Every constraint (red line) → at least one scenario asserts it holds
-   - A scenario that maps to NO premise/constraint → flag it, ask the user
-    via AskUserQuestion before removing (don't auto-delete)
-   - A premise/constraint with NO scenario → gap, add one
+   - Every `## Implementation Contract` error return → at least one scenario asserts that
+     error path (the Gherkin Then is written against the contract's return)
+   - Every `## Failure Modes` row → at least one scenario exercises that failure and asserts
+     its rescue action / user-visible outcome
+   - Every `## Implementation Tasks` Verify field → maps to at least one scenario (unless it
+     is a pure build command already covered by another scenario)
+   - A scenario that maps to NO premise, constraint, contract error return, failure-mode row,
+     OR task Verify field → only THEN is it unmapped; flag it, ask the user via AskUserQuestion
+     before removing (don't auto-delete). A scenario covering a contract error return or a
+     failure-mode row IS mapped — never a removal candidate.
+   - Any required source item with NO scenario → gap, add one
    Gap noted at end of file (no `> Traces:` header).
 
 ---
@@ -359,7 +372,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <req-dir>/scenarios.md`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <plan-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
    exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
@@ -426,9 +439,13 @@ Scenarios completion — <plan-id>
   through ("behaves as intended", "it is fine", "the result is valid"). YOU and
   the adversarial review own the per-Then verifiability judgment; a green
   validate is the floor, not that judgment.
-- [ ] The plan's goal (`## Problem Statement`) and every confirmed premise + constraint trace to at least one scenario
 - [ ] `scenarios.ts validate` exited 0
-- [ ] Coverage walk-through done: every confirmed premise + constraint traced to at least one scenario (LLM judge, `scenarios.ts coverage` provides the counts as baseline)
+- [ ] Coverage walk-through done: the plan's goal (`## Problem Statement`), every confirmed
+  premise + constraint, every `## Implementation Contract` error return, every
+  `## Failure Modes` row, and every `## Implementation Tasks` Verify field trace to at least
+  one scenario (LLM judge; `scenarios.ts coverage` provides only premise/constraint/scenario
+  counts as baseline — the contract error returns, failure-mode rows, and task Verify fields
+  are LLM-read from the plan body, not counted by the script)
 - [ ] Adversarial review passed; Reviewed-by line appended
 ```
 

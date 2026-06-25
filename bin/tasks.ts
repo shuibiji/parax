@@ -1,10 +1,11 @@
 /**
  * @fileoverview 实现任务清单:评审 emit → autoplan aggregate → scenarios/implement 消费。
  * 实现任务清单 schema(TaskPhase/TaskPriority/dedupKey)。
- * 每条任务一行 JSONL,存 plan-dir 内的 tasks-{phase}-{时间}.jsonl;零任务也 touch 空文件
- * (ran-with-no-findings ≠ didn't-run)。aggregate 渲染 plan 正文的 ## Implementation Tasks 段。
+ * 每条任务一行 JSONL,存 plan-dir 内的 tasks-{phase}-{时间}.jsonl;零任务不写文件,
+ * 没有 tasks-*.jsonl 时 aggregate 输出 "_No tasks emitted from any review phase._"。
+ * aggregate 渲染 plan 正文的 ## Implementation Tasks 段。
  * 用法: bun tasks.ts <cmd> ...
- *   emit <plan-dir> <phase> <json>   → 追加一行任务 JSONL(json 含 13 字段)
+ *   emit <plan-dir> <phase> <json>   → 追加一行任务 JSONL(phase/plan_id/ts 由 emit 自动注入)
  *   aggregate <plan-dir>              → stdout 聚合后的 markdown 任务段
  */
 import { existsSync, mkdirSync, readdirSync } from "node:fs";

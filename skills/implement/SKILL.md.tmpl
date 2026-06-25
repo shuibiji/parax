@@ -111,8 +111,8 @@ notes file.
 ### 2.1 Branch
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
-- Build on the branch you are already on — implement does NOT create or switch branches
-  — implement does not create or switch branches. Sanity check: compare the BRANCH segment of the
+- Build on the branch you are already on — implement does NOT create or switch branches.
+  Sanity check: compare the BRANCH segment of the
   plan id against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
@@ -166,7 +166,8 @@ write-time and review-time), so building to them means the review finds less.
 
 Then build:
 - **scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
-  RED→GREEN→REFACTOR discipline. Per scenario, by its level (set by /bdd when scenarios wrote it):
+  RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
+  /bdd's abstraction rules — scenarios.md carries no stored level, so infer it from the scenario:
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
