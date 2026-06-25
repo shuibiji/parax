@@ -191,6 +191,8 @@ skill's own gate below (not here).
    - `## Constraints` → red lines that must hold (denial / boundary scenarios)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
+   - `## Implementation Contract` (written by eng-review) → inputs/outputs + each error
+     return → one acceptance scenario per error return (the Gherkin is written against it)
    - `## Failure Modes` (written by eng-review) → systematic failure and boundary scenarios
    - `## Implementation Tasks` (written by eng-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario

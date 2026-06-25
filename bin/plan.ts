@@ -100,6 +100,7 @@ export const PLAN_SECTIONS: ReadonlySet<string> = new Set([
  *  ## Decision Audit Trail 是 autoplan 的中间产物(汇总进 REVIEW REPORT 后删除)。 */
 export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
   "## Decision Audit Trail",
+  "## Implementation Contract",
   "## Failure Modes",
   "## Implementation Tasks",
   "## REVIEW REPORT",
@@ -108,11 +109,12 @@ export const PLAN_OPTIONAL_SECTIONS: ReadonlySet<string> = new Set([
 /** 落盘必在的段:十二段全必在,无内容写"无",不许整段缺席。附录段不在此列。 */
 const PLAN_REQUIRED_SECTIONS: readonly string[] = [...PLAN_SECTIONS];
 
-/** plan 的实质内容段:plan 一次产出的十二段 + eng-review 写的 Failure Modes/Implementation Tasks。
- *  评审审定的就是这些,改它们 = 实质变。附录段(REVIEW REPORT/Decision Audit Trail)不在内,
- *  故评审追加报告不算实质改动。 */
+/** plan 的实质内容段:plan 一次产出的十二段 + eng-review 写的 Implementation Contract/Failure Modes/
+ *  Implementation Tasks。评审审定的就是这些,改它们 = 实质变。附录段(REVIEW REPORT/Decision Audit Trail)
+ *  不在内,故评审追加报告不算实质改动。 */
 const PLAN_SUBSTANCE_SECTIONS: readonly string[] = [
   ...PLAN_SECTIONS,
+  "## Implementation Contract",
   "## Failure Modes",
   "## Implementation Tasks",
 ];

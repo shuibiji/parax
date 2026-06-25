@@ -3,8 +3,9 @@ name: implement
 description: |
   Implementation phase. Build one reviewed requirement against its
   plan.md (and its scenarios.md when present), using TDD. Consumes the
-  upstream review findings from the plan.md \`## REVIEW REPORT\` — it builds
-  a planned, reviewed requirement, not free-form code from a bare prompt.
+  upstream review substance from the plan.md body sections (\`## Implementation
+  Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the journal
+  gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -86,6 +87,7 @@ notes file.
      (REVIEW REPORT edits don't change the fingerprint — only plan substance does,
      so a normal review-then-build flow passes.)
    - **Read substance from plan body**, not from the thin REPORT table:
+     - `## Implementation Contract` → inputs/outputs, error returns, data shape to code against
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary

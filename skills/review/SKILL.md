@@ -227,9 +227,11 @@ skill's own gate below (not here).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
-  eng-review record exists, read its reuse / failure-mode / security points from the
-  plan.md `## REVIEW REPORT` section and confirm they were honoured. (If no review records
-  exist, warn — the implementation was built without prior review.)
+  eng-review record exists, read its substance from the plan.md BODY sections —
+  `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
+  (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
+  The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
+  records exist, warn — the implementation was built without prior review.)
 
 ---
 

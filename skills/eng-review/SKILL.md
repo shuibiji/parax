@@ -289,8 +289,10 @@ doing the work behind it.
 - [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as the `### Implementation Contract` block in the plan.md `## REVIEW REPORT` (prose, not
-  a journal field — scenarios writes Gherkin against it, implement codes the error returns from it).
+- Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
+  before `## Failure Modes`). It is reviewed substance — scenarios writes Gherkin against it, implement
+  codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
+  the thin `## REVIEW REPORT`. A post-review edit to the contract must stale the review.
 
 ### ② How to build it + reuse
 - [ ] Which modules/layers the change lives in, and the implementation path through them.
@@ -549,8 +551,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ### 6.1 Clean up prior eng-review sections
 
 **Read plan.md** in full. On re-run, eng-review-written body sections accumulate.
-Delete these THREE sections if they exist before writing new ones (match each
+Delete these FOUR sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file):
+- `## Implementation Contract`
 - `## Failure Modes`
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
@@ -558,9 +561,25 @@ A re-run overwrites in place; this must never leave a second copy behind.
 	Also delete stale task JSONL files so \`bun tasks.ts aggregate\` does not
 	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
-### 6.2 Write `## Failure Modes` into plan body
+### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
-Write (or update) a `## Failure Modes` section in the plan body — this is engineering
+First write (or update) a `## Implementation Contract` body section from dimension ① —
+the executable contract scenarios writes Gherkin against and implement codes error returns
+from. Place it before `## Failure Modes`:
+
+```markdown
+## Implementation Contract
+- Inputs / outputs:
+- State read / changed:
+- Error returns (per error path):
+- Data shape produced / consumed:
+- API / interface contract honoured:
+```
+
+It is reviewed substance (in the plan's substance fingerprint), so a post-review edit
+stales the review — that is intended.
+
+Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
 substance that downstream (scenarios, implement) reads directly:
 
 ```markdown
@@ -626,7 +645,7 @@ VERDICT: <plan-review status> + ENG <verdict>
 The table includes plan-review status (from journal) plus eng-review. Verdict
 line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
-body sections above (Failure Modes, Implementation Tasks).
+body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
 
 ### 6.5 Verify + log
 

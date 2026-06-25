@@ -79,11 +79,16 @@ describe("validatePlanDoc(plan.md 模板,正常无头)", () => {
   test("REVIEW REPORT 是可选的:评审前(无 REPORT)的 plan.md 不因缺它报错", () => {
     expect(validatePlanDoc(BODY).some((e) => e.includes("REVIEW REPORT"))).toBe(false);
   });
-  test("PLAN_OPTIONAL_SECTIONS 含评审正文段(Failure Modes/Implementation Tasks)+附录(REVIEW REPORT)", () => {
+  test("PLAN_OPTIONAL_SECTIONS 含评审正文段(Implementation Contract/Failure Modes/Implementation Tasks)+附录(REVIEW REPORT)", () => {
+    expect(PLAN_OPTIONAL_SECTIONS.has("## Implementation Contract")).toBe(true);
     expect(PLAN_OPTIONAL_SECTIONS.has("## Failure Modes")).toBe(true);
     expect(PLAN_OPTIONAL_SECTIONS.has("## Implementation Tasks")).toBe(true);
     expect(PLAN_OPTIONAL_SECTIONS.has("## REVIEW REPORT")).toBe(true);
     expect(PLAN_SECTIONS.has("## REVIEW REPORT")).toBe(false);
+  });
+  test("eng-review 写的 ## Implementation Contract 正文段 → 放行(可选段,不报非法)", () => {
+    const withContract = BODY + "\n## Implementation Contract\n\ninputs: x; outputs: y; errors: E\n";
+    expect(validatePlanDoc(withContract)).toEqual([]);
   });
   test("评审正文段(Failure Modes/Implementation Tasks)可位于任意位置,不在末尾不报错", () => {
     const ok = BODY + "\n## Failure Modes\n\n| path | what |\n\n## Constraints\nextra\n";
@@ -135,6 +140,20 @@ describe("planSubstanceHash(plan 实质指纹,陈旧检测用)", () => {
     const base = BODY + "\n## Failure Modes\n\n| path | rescue |\n| a | b |\n";
     const changed = BODY + "\n## Failure Modes\n\n| path | rescue |\n| a | DIFFERENT |\n";
     expect(planSubstanceHash(changed)).not.toBe(planSubstanceHash(base));
+  });
+
+  test("改 Implementation Contract(eng-review 写的实质段)→ 指纹变(评审后改契约必让评审陈旧)", () => {
+    const base = BODY + "\n## Implementation Contract\n\ninputs: x; errors: returns 400 on empty\n";
+    const changed = BODY + "\n## Implementation Contract\n\ninputs: x; errors: returns 500 on empty\n";
+    expect(planSubstanceHash(changed)).not.toBe(planSubstanceHash(base));
+  });
+
+  test("Implementation Contract 在 REVIEW REPORT 之外:契约入哈希,REPORT 不入(二者正交)", () => {
+    const withContract = BODY + "\n## Implementation Contract\n\nerrors: E1\n";
+    const plusReport = withContract + "\n## REVIEW REPORT\n\n| Review | Status |\n|--------|--------|\n| Eng Review | clean |\n\n0 UNRESOLVED DECISIONS\n";
+    // 追加 REPORT 不动指纹,但契约段在指纹内
+    expect(planSubstanceHash(plusReport)).toBe(planSubstanceHash(withContract));
+    expect(planSubstanceHash(withContract)).not.toBe(planSubstanceHash(BODY));
   });
 
   test("围栏内的实质改动 → 指纹变(围栏里的代码/schema 也是实质,不被剥掉漏检)", () => {
