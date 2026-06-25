@@ -101,11 +101,11 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>
 
 | Command | What it does |
 |---------|-------------|
-| `/learn search <query>` | Search by keyword (token-OR over type+key+insight+files); returns JSON with effective-confidence decay |
+| `/learn search <query>` | Search by keyword (token-OR over key + insight + files; filter a type with `--type <T>`). Returns the matching records as JSON, sorted by effective confidence (decay affects ordering only; each record still carries its stored `confidence`) |
 | `/learn stats` | Show entry count + by-type distribution + confidence overview |
 | `/learn export` | Render full store as a markdown digest |
 | `/learn prune` | Drop stale or low effective-confidence entries; returns `{kept, removed}` |
-| `/learn browse` | List recent entries (default, no subcommand) |
+| Browse recent | No `browse` subcommand exists — run `search` with an empty query (returns all, sorted), or `export` for a readable digest. |
 
 Present results in a readable table. When a matching entry informs a step
 elsewhere, note "Prior learning applied: [key] (conf N, date)".

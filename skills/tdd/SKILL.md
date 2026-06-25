@@ -34,8 +34,12 @@ Write the test first. Watch it fail. Write minimal code to pass.
 **Always:**
 - New features
 - Bug fixes
-- Refactoring
 - Behavior changes
+- Refactoring — but a PURE refactor (behaviour-preserving) does NOT write a new failing
+  test. Its safety net is the EXISTING tests staying green: confirm green before, refactor,
+  confirm green after. The Iron Law (new failing test first) binds when you ADD or CHANGE
+  behaviour, not when you only restructure it. If a refactor needs a new behaviour test,
+  it isn't a pure refactor — treat that part as a behaviour change.
 
 **Exceptions (ask your human partner):**
 - Throwaway prototypes

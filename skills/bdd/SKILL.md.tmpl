@@ -40,19 +40,19 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 Scenarios live in one `scenarios.md` artifact in the plan folder. The scenarios file IS the
 acceptance standard — there is no separate numbered criteria list it points back to. The
-file has exactly four top-level behaviour groups, always present:
+file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
+boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
+goal you self-check (see /scenarios' coverage walk), not a set of mandatory `##` headings.
 
-- `## Happy Path`
-- `## Boundary`
-- `## Failure`
-- `## Invalid Input`
+Each scenario is:
 
-A group with no scenarios contains exactly `none`. Otherwise, each scenario is:
-
-- a `### S<n>: <title>` block inside one of the four `##` groups,
+- a `### S<n>: <title>` block (recommended title form; the validator accepts any `### `
+  heading followed by Given/When/Then),
 - containing `Given` / `When` / `Then` in strict order.
 
-The validator enforces the four `##` groups and validates each `### S<n>` block inside them.
+The validator (`scenarios.ts validate`) checks the title line, that at least one `### `
+block exists (any `### ` heading counts; the `S<n>:` form is a convention, not enforced),
+and Given/When/Then per block — it does NOT enforce `##` groups.
 
 ## Guiding principles (universal)
 
@@ -94,7 +94,9 @@ The validator enforces the four `##` groups and validates each `### S<n>` block 
 - **Then is a verifiable terminal state**, observable from the scenario text: "returns X" /
   "throws Y" / "state = Z" / what the user sees / what the system reports.
 - **Never** vague: "it works" / "it succeeds" / "calls the service" without stating how that is known.
-- **Error paths**: `Then throws {ExceptionType}` + `And error message contains "{fragment}"`.
+- **Error paths**: at contract/function level, `Then throws {ExceptionType}` +
+  `And error message contains "{fragment}"`. At acceptance level, assert the user-visible
+  outcome instead (the error the user sees / the rejected result), not the exception type.
 - **Activation** (when a scenario states how a behavior turns on): `config.key=value` or
   `Always active` only.
 
@@ -131,7 +133,7 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 - [ ] Concrete, realistic data (no `foo`/`bar`)
 - [ ] Third-person present tense; no conjunction-stuffed steps
 - [ ] Strict Given → When → Then; `Then` is an observable terminal state
-- [ ] Error path has exception type + message fragment (when applicable)
+- [ ] Error path asserted by level: exception type + message fragment (contract level) OR user-visible outcome (acceptance level)
 - [ ] Short (ideally < 10 steps); any table fits one screen
 
 ---
@@ -140,4 +142,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's four-group `scenarios.md` artifact contract (`scenarios.ts validate`).
+Reconciled to this project's flat `scenarios.md` artifact contract (`scenarios.ts validate`).

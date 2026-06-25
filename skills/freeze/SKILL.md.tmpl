@@ -50,13 +50,18 @@ Ask the user which directory to restrict edits to:
 
 Once the user provides a directory path:
 
-1. Resolve it to an absolute path:
+1. Resolve it to an absolute path — STOP if the path is invalid (an empty result here
+   would otherwise be written as `/` and freeze the entire tree):
 ```bash
 FREEZE_DIR=$(cd "<user-provided-path>" 2>/dev/null && pwd)
+if [ -z "$FREEZE_DIR" ]; then
+  echo "Path not found — freeze NOT set. Check the directory and re-run." >&2
+  exit 1
+fi
 echo "$FREEZE_DIR"
 ```
 
-2. Ensure trailing slash (prevents `/src` from matching `/src-old`) and save:
+2. Ensure trailing slash and save:
 ```bash
 FREEZE_DIR="${FREEZE_DIR%/}/"
 mkdir -p ~/.strictest-father
@@ -86,6 +91,6 @@ Enforcement rules (checkFreeze, lib/hooks.ts):
 ## Notes
 
 - Freeze applies to Write and Edit tools only — Read, Bash, Glob, Grep are unaffected
-- The trailing `/` prevents `/src` from matching `/src-old`
+- Containment is path-relative (resolve + relative), so `/src` never matches `/src-old`
 - Bash writes (echo >, cp, sed -i) are NOT caught — this is an edit guard, not a security boundary
 - To deactivate, run `/unfreeze`

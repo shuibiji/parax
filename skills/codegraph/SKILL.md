@@ -181,7 +181,8 @@ Applies by type (depth varies, not presence):
     eng-review — before/after coupling comparison (deep)
 
   audit (no plan doc):
-    to A/B/C classification.
+    callers/callees/impact + explore over the target area — map structure, coupling,
+    and blast radius of existing code directly (deep).
 
   user-direct:
     /codegraph for free exploration (explore|search|callers|callees|impact|node|files)
