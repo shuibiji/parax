@@ -3,13 +3,6 @@
  * 被 diff-scope(CLI 入口)和 checklist-select(清单选择)共享。
  * 不含 CLI 入口——CLI 胶水在 bin/diff-scope.ts。
  */
-/**
- * @fileoverview 从某计划的 tag 提交 + 本地项目目录析出 stack/scope/diffLines/testFrameworks。
- * 各 skill(以 review 为主)按结果决策审查维度,不靠 LLM 猜。
- * CLI 用法: bun diff-scope.ts --plan <plan-id> [root]   (root 默认当前目录)
- * 写时按文件清单选清单走 computeFileScope(由 checklist-select 直接 import,不经 CLI)。
- * stdout: DiffScope JSON
- */
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { isPlanId } from "./project-paths.ts";

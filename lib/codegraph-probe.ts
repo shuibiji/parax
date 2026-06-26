@@ -1,6 +1,6 @@
 /**
  * @fileoverview codegraph 可用性探测核心(db/新鲜度/语言)。
- * 被 codegraph-check(CLI)和 diff-engine(语言检测)共享。
+ * 被 codegraph CLI 消费。
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

@@ -1,6 +1,6 @@
 /**
  * @fileoverview 台账核心逻辑:读写 journal.jsonl + 状态判定 + 陈旧检测。
- * 被 journal-status / journal-log / journal-name 三个命令共享。
+ * 被 journal-status / journal-log 共享(journal-name 只用 plan-timestamp)。
  * 不含 CLI 入口——CLI 胶水在 bin/journal-status/log/name.ts。
  */
 import { existsSync, mkdirSync } from "node:fs";
