@@ -578,11 +578,11 @@ Subagent fails or times out → "Claude adversarial subagent unavailable. Contin
 
 ### Pass 2 — External voice (codex)
 
-Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = available, proceed;
+Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` → exit 0 = available, proceed;
 exit != 0 = skip, single-voice.
 
 If available, pipe the diff summary + Pass 1 findings as the prompt:
-`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run challenge`
+`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge`
 
 Present output under an `EXTERNAL VOICE (codex):` header verbatim. All errors are
 non-blocking (the probe already classified them): auth failure / timeout / empty response
@@ -591,7 +591,7 @@ non-blocking (the probe already classified them): auth failure / timeout / empty
 ### Pass 3 — Codex structured review (large diff, or unresolved base)
 
 If (`baseResolved: false` OR `diffLines >= 200`) AND Codex available:
-`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts review`
 
 Check for `[P1]` markers: found → `GATE: FAIL`, none → `GATE: PASS`.
 If GATE is FAIL, AskUserQuestion:

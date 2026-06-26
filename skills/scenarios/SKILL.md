@@ -397,8 +397,8 @@ findings become ammunition for the challenge:
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available). If available, pipe the
-   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run challenge` and pair
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available). If available, pipe the
+   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.

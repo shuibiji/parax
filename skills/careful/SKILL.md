@@ -129,3 +129,4 @@ is a thin wrapper that handles JSON I/O and delegates to the shared library.
 - `--force-with-lease` is intentionally NOT flagged (safe git pattern).
 - Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
 - To disable: remove the `PreToolUse` entry from the `hooks` field in this skill's frontmatter.
+<!-- tools: bin/codex-detect.ts bin/codex-parse.ts -->

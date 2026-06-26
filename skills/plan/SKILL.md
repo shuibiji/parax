@@ -697,8 +697,8 @@ context. This is the second pair of eyes on the whole plan — not a re-run of t
 Never block on unavailability.
 
 **Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run review`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` → exit 0 = Codex available.
+- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts review`
   (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
 - Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
   subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.

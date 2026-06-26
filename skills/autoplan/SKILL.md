@@ -347,7 +347,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 ## Phase 0.5 — Codex preflight (dual voice)
 
 Each phase gets a second, independent read. Probe once:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts probe` (exit 0 = available).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
@@ -378,7 +378,7 @@ tiebreakers: P1 + P2).
   reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
   Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult`.
+- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -416,7 +416,7 @@ tiebreakers: P5 + P3).
 - **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
   review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
   Hidden complexity? For each finding: what's wrong, severity, fix."
-- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex.ts run consult`.
+- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
