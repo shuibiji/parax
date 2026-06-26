@@ -10,7 +10,6 @@ import { execSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { isPlanId } from "../lib/paths.ts";
 
-
 /** diff 分析结果:技术栈 + 改动域 + diff行数 + 测试框架。 */
 export interface DiffScope {
   stacks: string[];    // 项目技术栈(go/node/python/…)
@@ -20,7 +19,7 @@ export interface DiffScope {
   baseResolved: boolean; // base 是否解析成功;false=git diff 算不出,diffLines/scopes 不可信,消费方须 fail-safe
 }
 
-// stack 映射:构建文件 → 技术栈名
+/** stack 映射:构建文件 → 技术栈名。 */
 const BUILD_FILE_TO_STACK: Record<string, string> = {
   "package.json":        "node",
   "tsconfig.json":       "node",
@@ -38,7 +37,7 @@ const BUILD_FILE_TO_STACK: Record<string, string> = {
   "makefile":            "c",
 };
 
-// 源码后缀 → stack 兜底(无构建文件时从 diff 文件后缀推断)。
+/** 源码后缀 → stack 兜底(无构建文件时从 diff 文件后缀推断)。 */
 const SRC_EXT_TO_STACK: Record<string, string> = {
   ".ts": "node", ".tsx": "node", ".js": "node", ".jsx": "node",
   ".mjs": "node", ".cjs": "node", ".mts": "node", ".cts": "node",
@@ -55,6 +54,77 @@ const SRC_EXT_TO_STACK: Record<string, string> = {
   ".ex": "elixir", ".exs": "elixir",
   ".vue": "node", ".svelte": "node", ".astro": "node",
 };
+
+/** 测试框架 → 判定它在场的根目录配置文件。命中任一文件即认为该框架存在。 */
+const TEST_FRAMEWORK_CONFIGS: Array<{ fw: string; files: string[] }> = [
+  { fw: "jest",     files: ["jest.config.ts","jest.config.js","jest.config.mjs"] },
+  { fw: "vitest",   files: ["vitest.config.ts","vitest.config.js","vitest.config.mts"] },
+  { fw: "rspec",    files: [".rspec","spec/spec_helper.rb"] },
+  { fw: "pytest",   files: ["pytest.ini","conftest.py","pyproject.toml"] },
+  { fw: "go-test",  files: ["go.mod"] },
+];
+
+/** 递归扫描时跳过的目录:依赖/版本库/构建产物,不算源码。 */
+const IGNORE_DIRS = new Set([
+  "node_modules", ".git", "dist", "build", "vendor", "coverage",
+  ".next", ".turbo", "target", "__pycache__",
+]);
+
+/** 递归扫描最大深度(防超深目录树拖慢)。 */
+const MAX_SCAN_DEPTH = 4;
+
+/**
+ * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFrameworks。
+ * @param diffPaths  git diff --name-only 产生的文件路径列表
+ * @param rootFiles  项目根目录的文件名列表
+ * @param projectFiles 全项目文件清单(递归扫,用于 stack 检测的强兜底)
+ * @param diffLines  git diff --stat 解析出的改动行数(insertions+deletions,bin 层传入)
+ */
+export function analyzeDiff(
+  diffPaths: string[],
+  rootFiles: string[],
+  projectFiles: string[],
+  diffLines: number,
+): DiffScope {
+  return {
+    stacks: detectStacks(rootFiles, diffPaths, projectFiles),
+    scopes: detectScopes(diffPaths),
+    diffLines,
+    testFrameworks: detectTestFrameworks(rootFiles),
+    // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。
+    // 取计划 tag 提交那条路(computePlanScope)0 提交时会把它覆盖成 false。
+    baseResolved: true,
+  };
+}
+
+/**
+ * 析出一组显式文件路径相对当前树的 DiffScope(不走 git diff)。
+ * 写时(implement)用:计划声明要改的文件此刻还没产生 diff,直接喂文件清单选领域规则;
+ * scope/stack 检测逻辑与 git 路径完全一致,只是 diffLines 恒为 0(无 diff 概念)。
+ * @param files 计划声明要改的文件路径列表
+ * @param root  项目根目录(采集 rootFiles + 全项目文件清单)
+ */
+export function computeFileScope(files: string[], root: string): DiffScope {
+  return analyzeDiff(files, rootFileNames(root), scanFiles(root), 0);
+}
+
+/** 某 plan-id 的 DiffScope:用 git log --grep 取本计划的 tag 提交,不靠整分支 base...HEAD。
+ *  多计划同分支时只算本计划改动,不把别的计划 diff 算进来;提交离散也行,无需连续。
+ *  baseResolved:git grep 不依赖 base 解析,但 0 提交 → diff 数据不可用 → 标 false,
+ *  让下游 fail-safe(全 LOAD)而非把空 scope 当真。 */
+export function computePlanScope(planId: string, root: string): DiffScope {
+  if (!isPlanId(planId)) {
+    throw new Error(`diff-scope: --plan requires a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"`);
+  }
+  // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
+  const files = planDiffFiles(planId);
+  const lines = planDiffLines(planId);
+  return {
+    ...analyzeDiff(files, rootFileNames(root), scanFiles(root), lines),
+    // 0 提交→diff 算不出→不可信;有提交→数据可用
+    baseResolved: files.length > 0,
+  };
+}
 
 /** 取文件名的小写后缀(含点);无后缀 → "". */
 function extensionOf(name: string): string {
@@ -138,6 +208,7 @@ function detectScopes(diffPaths: string[]): string[] {
   return [...s].sort();
 }
 
+/** 项目技术栈:先看根目录构建文件,空了用全项目文件后缀兜底,再空了用 diff 文件后缀兜底。 */
 function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: string[]): string[] {
   const stacks = new Set<string>();
   for (const name of rootFiles) {
@@ -159,14 +230,7 @@ function detectStacks(rootFiles: string[], diffPaths: string[], projectFiles: st
   return [...stacks].sort();
 }
 
-const TEST_FRAMEWORK_CONFIGS: Array<{ fw: string; files: string[] }> = [
-  { fw: "jest",     files: ["jest.config.ts","jest.config.js","jest.config.mjs"] },
-  { fw: "vitest",   files: ["vitest.config.ts","vitest.config.js","vitest.config.mts"] },
-  { fw: "rspec",    files: [".rspec","spec/spec_helper.rb"] },
-  { fw: "pytest",   files: ["pytest.ini","conftest.py","pyproject.toml"] },
-  { fw: "go-test",  files: ["go.mod"] },
-];
-
+/** 检测根目录在场的测试框架(命中配置文件即算)。 */
 function detectTestFrameworks(rootFiles: string[]): string[] {
   const fws = new Set<string>();
   for (const { fw, files } of TEST_FRAMEWORK_CONFIGS) {
@@ -175,37 +239,7 @@ function detectTestFrameworks(rootFiles: string[]): string[] {
   return fws.size ? [...fws].sort() : [];
 }
 
-/**
- * 从 diff + 全项目文件清单析出 scope/stack/diffLines/testFrameworks。
- * @param diffPaths  git diff --name-only 产生的文件路径列表
- * @param rootFiles  项目根目录的文件名列表
- * @param projectFiles 全项目文件清单(递归扫,用于 stack 检测的强兜底)
- * @param diffLines  git diff --stat 解析出的改动行数(insertions+deletions,bin 层传入)
- */
-export function analyzeDiff(
-  diffPaths: string[],
-  rootFiles: string[],
-  projectFiles: string[],
-  diffLines: number,
-): DiffScope {
-  return {
-    stacks: detectStacks(rootFiles, diffPaths, projectFiles),
-    scopes: detectScopes(diffPaths),
-    diffLines,
-    testFrameworks: detectTestFrameworks(rootFiles),
-    // 纯函数视角:输入已是解析好的文件清单,无 base 可言 → 视为已解析。
-    // 取计划 tag 提交那条路(computePlanScope)0 提交时会把它覆盖成 false。
-    baseResolved: true,
-  };
-}
-
-// 递归扫项目目录(递归扫项目目录:4 层深,剔除忽略目录)
-const IGNORE_DIRS = new Set([
-  "node_modules", ".git", "dist", "build", "vendor", "coverage",
-  ".next", ".turbo", "target", "__pycache__",
-]);
-const MAX_SCAN_DEPTH = 4;
-
+/** 递归扫项目目录:最多 MAX_SCAN_DEPTH 层深,剔除忽略目录与隐藏目录。 */
 function scanFiles(root: string, depth = 0): string[] {
   if (depth > MAX_SCAN_DEPTH) {
     return [];
@@ -224,22 +258,12 @@ function scanFiles(root: string, depth = 0): string[] {
   return out;
 }
 
+/** 项目根目录的文件名列表(只取文件,不含子目录)。 */
 function rootFileNames(root: string): string[] {
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((e) => e.isFile()).map((e) => e.name);
   } catch { return []; }
-}
-
-/**
- * 析出一组显式文件路径相对当前树的 DiffScope(不走 git diff)。
- * 写时(implement)用:计划声明要改的文件此刻还没产生 diff,直接喂文件清单选领域规则;
- * scope/stack 检测逻辑与 git 路径完全一致,只是 diffLines 恒为 0(无 diff 概念)。
- * @param files 计划声明要改的文件路径列表
- * @param root  项目根目录(采集 rootFiles + 全项目文件清单)
- */
-export function computeFileScope(files: string[], root: string): DiffScope {
-  return analyzeDiff(files, rootFileNames(root), scanFiles(root), 0);
 }
 
 /** 某 plan-id 的所有 tag 提交触及的文件(去重)。--fixed-strings 让 [plan-id] 字面匹配。 */
@@ -261,24 +285,6 @@ function planDiffLines(planId: string): number {
     }
     return total;
   } catch { return 0; }
-}
-
-/** 某 plan-id 的 DiffScope:用 git log --grep 取本计划的 tag 提交,不靠整分支 base...HEAD。
- *  多计划同分支时只算本计划改动,不把别的计划 diff 算进来;提交离散也行,无需连续。
- *  baseResolved:git grep 不依赖 base 解析,但 0 提交 → diff 数据不可用 → 标 false,
- *  让下游 fail-safe(全 LOAD)而非把空 scope 当真。 */
-export function computePlanScope(planId: string, root: string): DiffScope {
-  if (!isPlanId(planId)) {
-    throw new Error(`diff-scope: --plan requires a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"`);
-  }
-  // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
-  const files = planDiffFiles(planId);
-  const lines = planDiffLines(planId);
-  return {
-    ...analyzeDiff(files, rootFileNames(root), scanFiles(root), lines),
-    // 0 提交→diff 算不出→不可信;有提交→数据可用
-    baseResolved: files.length > 0,
-  };
 }
 
 function main(): void {

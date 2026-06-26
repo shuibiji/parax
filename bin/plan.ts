@@ -15,69 +15,11 @@ import { getTimestamp, isValidTimestamp } from "../lib/timestamp.ts";
 import { readFileOrExit, expandTilde } from "../lib/fs.ts";
 import { extractSectionBody, fenceAwareSectionBody } from "../lib/section.ts";
 
-
-/** 剥掉 ``` 围栏代码块:围栏里的内容是引文,不进结构/判据。 */
-function stripFences(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, "");
-}
-
+/** 计划号的三段构成(USER / BRANCH / 秒级 datetime)。 */
 export interface PlanIdParts {
   user: string;     // 系统用户名(消毒后入 USER 槽)
   branch: string;   // 分支名(必填;小写字母数字横线)
   datetime: string; // YYYYMMDD-HHMMSS(plan 落盘那一刻,秒级防撞)
-}
-
-/** USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除 [A-Za-z0-9_] 之外的字符。 */
-function sanitizeUser(value: string): string {
-  const cleaned = value
-    .replace(/[-/\s]+/g, "_")
-    .replace(/[^A-Za-z0-9_]/g, "");
-  return cleaned.length ? cleaned : "anon";
-}
-
-/**
- * 构造计划号:{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}。
- * @throws RangeError branch 缺或格式非法 / datetime 不符合全局时间规约
- */
-export function buildPlanId(parts: PlanIdParts): string {
-  if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
-    throw new RangeError(`buildPlanId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
-  }
-  if (!isValidTimestamp(parts.datetime)) {
-    throw new RangeError(`buildPlanId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
-  }
-  const user = sanitizeUser(parts.user).toLowerCase();
-  return `${user}-${parts.branch}-${parts.datetime}`;
-}
-
-/**
- * 从一组夹名里取"当前计划" = datetime 最新的那个合法计划号;无合法项 → null。
- * 无状态:不关心计划走到哪一步——阶段由各 skill 看产物/git 自判。
- */
-export function getLatestPlanId(names: string[]): string | null {
-  const valid = names
-    .filter(isPlanId)
-    .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
-  return valid.length ? valid[valid.length - 1]! : null;
-}
-
-/**
- * 某分支上的"当前计划" = BRANCH 段匹配该分支的计划里 datetime 最新的;无 → null。
- * 分支过滤只在这一层,getLatestPlanId 保持纯全局工具不变。
- */
-export function latestPlanForBranch(names: string[], branch: string): string | null {
-  return getLatestPlanId(names.filter((n) => planBranch(n) === branch));
-}
-
-/** 读项目夹下所有子夹名(候选计划号);夹不存在 → 空数组。 */
-function readPlanDirNames(slug: string): string[] {
-  try {
-    return readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name);
-  } catch {
-    return [];
-  }
 }
 
 /** plan.md 由 plan 一次产出的必备段名(下游评审只追加 REVIEW REPORT 附录,不动这些)。 */
@@ -118,6 +60,89 @@ const PLAN_SUBSTANCE_SECTIONS: readonly string[] = [
   "## Failure Modes",
   "## Implementation Tasks",
 ];
+
+/** 一个诊断问题池子:挑跟这次活儿相关的角度问,不沾边的跳过。每个角度的方括号
+ *  标注就是它的触发条件(总是 / 改 bug / 开新能力 / 动现存代码 / 重构),不靠预先
+ *  判工作类型来分流。一次一问、顺序合理、判答(🟢 过 / 🔴 顶回去 / 🟡 存疑入 Open Questions)。 */
+const DIAGNOSTIC_QUESTIONS = `## Diagnostic Questions
+
+A pool of angles — ask the ones that matter for THIS work, drop the rest. One question at a
+time, in a sensible order; never recite as a checklist. Each angle's bracket tag is its
+trigger: if it doesn't apply to this work, skip it.
+
+Q — Should this be done at all? What is the concrete pain? [always]
+  🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
+  🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
+
+Q — What exactly, and what is explicitly OUT? [always]
+  🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
+  🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
+
+Q — Is the bug real, and can you reproduce it? [fixing a bug — web search for known issues]
+  🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
+  🔴 Red flag: "a user said it's broken" with no reproduction
+
+Q — Where is the root cause? [fixing a bug]
+  🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
+  🔴 Red flag: "let me just add a null check and see"
+
+Q — Has anyone solved this already? [opening a new capability — web search]
+  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
+  🔴 Red flag: jumps to "I'll write my own" without looking
+
+Q — Adopt an existing solution, or build your own? [when a real alternative exists]
+  🟢 Pass: picks one explicitly, with a reason
+  🔴 Red flag: defaults to building without comparing
+
+Q — If building your own, why is it better? [choosing to build — web verify]
+  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
+  🔴 Red flag: "simpler" / "fits us better" with no evidence
+
+Q — Is there test coverage protecting what you will touch? [changing existing code]
+  🟢 Pass: tests cover this area, runnable and green — a real safety net exists
+  🔴 Red flag: wants to change battle-tested code with no tests (solid tests are the precondition for safe change)
+
+Q — Target structure + steps, and how do you keep it behaviour-preserving? [restructuring]
+  🟢 Pass: a clear target shape AND an incremental step plan AND leans on tests, adding no new functionality mid-way
+  🔴 Red flag: "I'll restructure as I go" / sneaks in logic changes along the way
+
+Q — Blast radius + red lines. [always]
+  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
+  🔴 Red flag: "just this one spot, nothing else" / "internal only"`;
+
+/**
+ * 构造计划号:{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}。
+ * @throws RangeError branch 缺或格式非法 / datetime 不符合全局时间规约
+ */
+export function buildPlanId(parts: PlanIdParts): string {
+  if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
+    throw new RangeError(`buildPlanId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
+  }
+  if (!isValidTimestamp(parts.datetime)) {
+    throw new RangeError(`buildPlanId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
+  }
+  const user = sanitizeUser(parts.user).toLowerCase();
+  return `${user}-${parts.branch}-${parts.datetime}`;
+}
+
+/**
+ * 从一组夹名里取"当前计划" = datetime 最新的那个合法计划号;无合法项 → null。
+ * 无状态:不关心计划走到哪一步——阶段由各 skill 看产物/git 自判。
+ */
+export function getLatestPlanId(names: string[]): string | null {
+  const valid = names
+    .filter(isPlanId)
+    .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
+  return valid.length ? valid[valid.length - 1]! : null;
+}
+
+/**
+ * 某分支上的"当前计划" = BRANCH 段匹配该分支的计划里 datetime 最新的;无 → null。
+ * 分支过滤只在这一层,getLatestPlanId 保持纯全局工具不变。
+ */
+export function latestPlanForBranch(names: string[], branch: string): string | null {
+  return getLatestPlanId(names.filter((n) => planBranch(n) === branch));
+}
 
 /** plan 实质内容的指纹(sha256 前 16 位)。只取实质段正文 → 评审追加 REVIEW REPORT 不改指纹,
  *  唯实质内容变了才变;据此判 eng-review 对当前 plan 是否仍有效(陈旧检测)。
@@ -173,54 +198,29 @@ export function validatePlanDoc(doc: string): string[] {
   return errors;
 }
 
-/** 一个诊断问题池子:挑跟这次活儿相关的角度问,不沾边的跳过。每个角度的方括号
- *  标注就是它的触发条件(总是 / 改 bug / 开新能力 / 动现存代码 / 重构),不靠预先
- *  判工作类型来分流。一次一问、顺序合理、判答(🟢 过 / 🔴 顶回去 / 🟡 存疑入 Open Questions)。 */
-const DIAGNOSTIC_QUESTIONS = `## Diagnostic Questions
+/** 剥掉 ``` 围栏代码块:围栏里的内容是引文,不进结构/判据。 */
+function stripFences(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "");
+}
 
-A pool of angles — ask the ones that matter for THIS work, drop the rest. One question at a
-time, in a sensible order; never recite as a checklist. Each angle's bracket tag is its
-trigger: if it doesn't apply to this work, skip it.
+/** USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除 [A-Za-z0-9_] 之外的字符。 */
+function sanitizeUser(value: string): string {
+  const cleaned = value
+    .replace(/[-/\s]+/g, "_")
+    .replace(/[^A-Za-z0-9_]/g, "");
+  return cleaned.length ? cleaned : "anon";
+}
 
-Q — Should this be done at all? What is the concrete pain? [always]
-  🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
-  🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
-
-Q — What exactly, and what is explicitly OUT? [always]
-  🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
-  🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
-
-Q — Is the bug real, and can you reproduce it? [fixing a bug — web search for known issues]
-  🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
-  🔴 Red flag: "a user said it's broken" with no reproduction
-
-Q — Where is the root cause? [fixing a bug]
-  🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
-  🔴 Red flag: "let me just add a null check and see"
-
-Q — Has anyone solved this already? [opening a new capability — web search]
-  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
-  🔴 Red flag: jumps to "I'll write my own" without looking
-
-Q — Adopt an existing solution, or build your own? [when a real alternative exists]
-  🟢 Pass: picks one explicitly, with a reason
-  🔴 Red flag: defaults to building without comparing
-
-Q — If building your own, why is it better? [choosing to build — web verify]
-  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
-  🔴 Red flag: "simpler" / "fits us better" with no evidence
-
-Q — Is there test coverage protecting what you will touch? [changing existing code]
-  🟢 Pass: tests cover this area, runnable and green — a real safety net exists
-  🔴 Red flag: wants to change battle-tested code with no tests (solid tests are the precondition for safe change)
-
-Q — Target structure + steps, and how do you keep it behaviour-preserving? [restructuring]
-  🟢 Pass: a clear target shape AND an incremental step plan AND leans on tests, adding no new functionality mid-way
-  🔴 Red flag: "I'll restructure as I go" / sneaks in logic changes along the way
-
-Q — Blast radius + red lines. [always]
-  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
-  🔴 Red flag: "just this one spot, nothing else" / "internal only"`;
+/** 读项目夹下所有子夹名(候选计划号);夹不存在 → 空数组。 */
+function readPlanDirNames(slug: string): string[] {
+  try {
+    return readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
 
 /** 非递归建夹:父目录可 recursive 先备好,计划夹本身必须独占新建(同秒撞名绝不静默合并进旧夹)。 */
 function makePlanDir(slug: string, planId: string): boolean {

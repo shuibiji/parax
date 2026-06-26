@@ -58,7 +58,37 @@ interface Decision {
   [key: string]: unknown;   // 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toDecision 的 spread 天然透传
 }
 
+/** 评审三态:none=一条评审记录都没有;issues=有评审但至少一类带未决;clean=有评审且每类最新都干净。
+ *  确定性派生,供下游(如 scenarios)精确措辞,不必从 decisions 里自己猜。 */
+type ReviewState = "none" | "issues" | "clean";
+
+/** 判决状态汇总 */
+interface DecisionState {
+  reviewed: boolean;
+  reviewState: ReviewState;
+  hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
+  latestCodeReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
+  malformedLines: number;       // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
+  engReviewSubstanceHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
+  decisions: Decision[];
+  primarySource: string | null;
+}
+
+/** 合法的发现处置动作:跳过 / 已修 / 自动修。 */
 const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
+
+/** log 允许写入的记录类型(信封 type 字段闭集)。 */
+const VALID_JOURNAL_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
+/** name 命令允许的落盘类型(实现后评审仍独立成文件)。 */
+const VALID_NAME_TYPES = new Set(["review"]);
+/** 记录状态闭集:干净 / 有未决。 */
+const VALID_STATUSES = new Set(["clean", "issues_found"]);
+/** 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。 */
+const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
+/** primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。 */
+const TYPE_PRIORITY = ["plan-review"];
+/** clean 状态下必须为零的"未决/缺口"计数字段。informational 是非阻塞备注,不在此列。 */
+const CLEAN_ZERO_FIELDS = ["critical", "unresolved", "critical_gaps"] as const;
 
 /** 纯函数:把原始 findings 收成合法 Finding[]。非数组/坏元素丢弃。可注入供测试。 */
 export function normalizeFindings(raw: unknown): Finding[] {
@@ -104,33 +134,6 @@ export function normalizeChecklists(raw: unknown): Record<string, ChecklistSumma
   }
   return hasValid ? out : undefined;
 }
-
-/** 评审三态:none=一条评审记录都没有;issues=有评审但至少一类带未决;clean=有评审且每类最新都干净。
- *  确定性派生,供下游(如 scenarios)精确措辞,不必从 decisions 里自己猜。 */
-type ReviewState = "none" | "issues" | "clean";
-
-/** 判决状态汇总 */
-interface DecisionState {
-  reviewed: boolean;
-  reviewState: ReviewState;
-  hasCleanEngReview: boolean;   // latest type:"eng-review" 存在且 status:"clean"
-  latestCodeReviewClean: boolean;   // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
-  malformedLines: number;       // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
-  engReviewSubstanceHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
-  decisions: Decision[];
-  primarySource: string | null;
-}
-
-const VALID_JOURNAL_TYPES = new Set(["plan", "plan-review", "eng-review", "review", "autoplan-voices", "outside-voice"]);
-const VALID_NAME_TYPES = new Set(["review"]);
-const VALID_STATUSES = new Set(["clean", "issues_found"]);
-// 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。
-const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
-// primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。
-const TYPE_PRIORITY = ["plan-review"];
-
-// clean 状态下必须为零的"未决/缺口"计数字段。informational 是非阻塞备注,不在此列。
-const CLEAN_ZERO_FIELDS = ["critical", "unresolved", "critical_gaps"] as const;
 
 /**
  * 记录是否自相矛盾:status=clean 却带可解析为正数的未决计数。读写两侧共用——

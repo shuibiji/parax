@@ -80,6 +80,35 @@ export function commentBanHits(text: string): string[] {
   return hits;
 }
 
+// 顶层声明顺序:类型/常量必须全在函数之前。判据 = "第一个顶层 function 之后不得再出现
+// 顶层 interface/type/const"。这堵的是"常量/类型散落在函数之间或之后"这类可读性漂移。
+// 扫描前先剥块注释/行注释/模板字符串,避免其中的词被误当成顶层声明。
+export function declarationOrderOffenders(files: { path: string; content: string }[]): string[] {
+  const offenders: string[] = [];
+  for (const { path, content } of files) {
+    const stripped = content
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/`[\s\S]*?`/g, "``")
+      .replace(/\/\/.*$/gm, "");
+    let seenFn = false;
+    let bad = "";
+    for (const line of stripped.split("\n")) {
+      if (/^(export\s+)?function\s/.test(line)) {
+        seenFn = true;
+        continue;
+      }
+      if (seenFn && /^(export\s+)?(interface|type|const)\s/.test(line)) {
+        bad = line.trim();
+        break;
+      }
+    }
+    if (bad) {
+      offenders.push(`${path}("${bad}" after a function)`);
+    }
+  }
+  return offenders;
+}
+
 // 导出符号 vs 生产引用扫描:防"测试在测但实际没人用"的假活跃函数(孤儿方法)。
 // 只扫 lib/(共享库最容易被测试骗),不扫 bin/(main() 就是消费方)。
 export function orphanExports(): string[] {
@@ -430,6 +459,22 @@ function main(): void {
     name: "generators wired (every gen-*.ts reachable from index.ts or gen-preamble.ts)",
     ok: dangling.length === 0,
     note: dangling.length ? dangling.join(", ") : undefined,
+  });
+
+  // ⑩ 顶层声明顺序:bin/lib 每个 .ts 的类型/常量都必须在函数之前。
+  const declFiles: { path: string; content: string }[] = [];
+  for (const d of ["bin", "lib"]) {
+    for (const f of readdirSync(join(ROOT, d)) as string[]) {
+      if (f.endsWith(".ts")) {
+        declFiles.push({ path: `${d}/${f}`, content: readFileSync(join(ROOT, d, f), "utf8") });
+      }
+    }
+  }
+  const declOffenders = declarationOrderOffenders(declFiles);
+  results.push({
+    name: "declaration order (types & consts before functions)",
+    ok: declOffenders.length === 0,
+    note: declOffenders.length ? declOffenders.join(", ") : undefined,
   });
 
   // 汇总

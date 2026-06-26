@@ -25,8 +25,12 @@ test-based traceability. No `track` header — each skill detects its own scope.
   history/fix/review traces ("修复/review/已退役/codex 回弹/原方案"), or spec IDs
   (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
 - All control statements use braces (`curly: all`, enforced by ESLint).
-- Functions ordered top-down: types → module consts → high-level fn → its helpers →
-  `main()` last. `bin/learnings.ts` is the reference file.
+- File layout, fixed order: `@fileoverview` → imports → types → module consts →
+  functions → `dispatch` → `main()` last. ALL types and consts come before ANY
+  function (machine-enforced by `repo-check.ts` "declaration order"). Within the
+  function block, public/exported first, then helpers, in call order. Exception: a
+  type derived from a const (`type T = typeof C[number]`) stays paired with that
+  const. `bin/learnings.ts` is the reference file.
 
 
 ---

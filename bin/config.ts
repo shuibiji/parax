@@ -4,18 +4,12 @@
  *   get <key>          → 当前值(未设则默认)。未知 key → exit 1
  *   set <key> <value>  → 闭集校验:合法写,非法拒绝 exit 1(打错不静默翻开关)
  *   list               → 全部 key 的值 + 来源(set/default)
- * 文件:~/.strictest-father/config.json,只记用户改过的 key;其余读时回落 DEFAULTS。
+ * 文件:~/.strictest-father/config.json,只记用户改过的 key;其余读时回落默认。
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expandTilde } from "../lib/fs.ts";
 import { DATA_ROOT } from "../lib/paths.ts";
-
-
-/** 全局偏好文件(一份,所有项目通用)。 */
-function configPath(): string {
-  return `${DATA_ROOT}/config.json`;
-}
 
 /** 一个偏好 key 的元数据:默认值 + 合法值闭集。 */
 interface KeySpec {
@@ -65,6 +59,11 @@ export function resolveList(stored: Record<string, string>): { key: string; valu
     const isSet = Object.prototype.hasOwnProperty.call(stored, key);
     return { key, value: isSet ? stored[key]! : CONFIG_KEYS[key]!.default, source: isSet ? "set" : "default" };
   });
+}
+
+/** 全局偏好文件路径(一份,所有项目通用)。 */
+function configPath(): string {
+  return `${DATA_ROOT}/config.json`;
 }
 
 /** 读已落盘的偏好(缺文件/坏 JSON → 空,全走默认)。 */

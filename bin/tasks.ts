@@ -38,6 +38,10 @@ interface ImplementationTask {
   verify: string;          // 验证命令/手动检查(→ scenarios Happy Path / Invalid Input)
 }
 
+/** 排序权重:优先级从高到低、阶段 plan-review 在前。 */
+const PRIORITY_ORDER: Record<TaskPriority, number> = { P1: 0, P2: 1, P3: 2 };
+const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "eng-review": 1 };
+
 /** tasks 文件路径:plan-dir 内,与 journal.jsonl 同级。 */
 function taskFilePath(planDirPath: string, phase: string): string {
   const trimmed = planDirPath.replace(/\/+$/, "");
@@ -75,10 +79,6 @@ function dedupKey(t: ImplementationTask): string {
     title: t.title,
   });
 }
-
-/** 优先级排序权重。 */
-const PRIORITY_ORDER: Record<TaskPriority, number> = { P1: 0, P2: 1, P3: 2 };
-const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "eng-review": 1 };
 
 /** 从不可信 JSONL 记录取字符串字段:不是字符串就给默认值。 */
 function asString(v: unknown, fallback = ""): string {

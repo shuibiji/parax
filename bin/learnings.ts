@@ -13,11 +13,6 @@ import { existsSync } from "node:fs";
 import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/fs.ts";
 import { projectDir } from "../lib/paths.ts";
 
-/** 每项目 learnings.jsonl(经验存档,一项目一份)。 */
-export function learningsPath(slug: string): string {
-  return `${projectDir(slug)}/learnings.jsonl`;
-}
-
 export const LEARNING_TYPES = [
   "pattern",
   "pitfall",
@@ -46,6 +41,11 @@ export interface Learning {
   source?: LearningSource;
   files?: string[];
   ts: string;
+}
+
+/** 每项目 learnings.jsonl(经验存档,一项目一份)。 */
+export function learningsPath(slug: string): string {
+  return `${projectDir(slug)}/learnings.jsonl`;
 }
 
 /** 写入校验:type/key/confidence/insight/source 合规,且 insight 不含指令样注入片段。 */

@@ -7,6 +7,9 @@
 /** 规范数据根。波浪号形式;I/O 边界负责展开为 $HOME。 */
 export const DATA_ROOT = "~/.strictest-father";
 
+/** 计划号格式:USER-BRANCH-YYYYMMDD-HHMMSS。BRANCH 为 lowercase-kebab。 */
+const PLAN_ID_RE = /^[a-z0-9_]+-[a-z0-9]([a-z0-9-]*[a-z0-9])?-\d{8}-\d{6}$/;
+
 /** 某项目目录。slug 先 sanitize:剔除非安全字符 + 去首尾点/横线,防 `../`、`.`、`...` 逃到 projects 根。 */
 export function projectDir(slug: string): string {
   const cleaned = slug
@@ -16,9 +19,6 @@ export function projectDir(slug: string): string {
   const safe = cleaned.length ? cleaned : "unknown";
   return `${DATA_ROOT}/projects/${safe}`;
 }
-
-/** 计划号格式:USER-BRANCH-YYYYMMDD-HHMMSS。BRANCH 为 lowercase-kebab。 */
-const PLAN_ID_RE = /^[a-z0-9_]+-[a-z0-9]([a-z0-9-]*[a-z0-9])?-\d{8}-\d{6}$/;
 
 /** 是否合法计划号(夹名/CLI 参数格式校验都走这一个真相)。 */
 export function isPlanId(s: string): boolean {

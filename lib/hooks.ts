@@ -8,6 +8,9 @@ import { isAbsolute, resolve, relative } from "node:path";
 /** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
+/** 构建产物目录白名单:rm -rf 这些不拦。 */
+const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
+
 /**
  * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
  * @param boundary 冻结边界绝对路径;null = 未冻结
@@ -66,9 +69,6 @@ function checkFreeze(
   const inside = rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
   return inside ? "PASS" : "DENY";
 }
-
-/** 构建产物目录白名单:rm -rf 这些不拦。 */
-const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
 
 /** Bash 命令破坏性判定:命中 → ASK(软拦,用户可继续);否则 PASS。 */
 function checkCareful(command: string | null): "PASS" | "ASK" {
