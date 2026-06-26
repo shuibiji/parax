@@ -16,8 +16,8 @@ triggers:
   - explore code
 preamble-tier: 2
 metadata:
-  sf-type: adapter
-  sf-module: codegraph
+  tenet-type: adapter
+  tenet-module: codegraph
   version: "1.0.0"
 compatibility:
   requires: codegraph MCP (npx @colbymchenry/codegraph), .codegraph/ index

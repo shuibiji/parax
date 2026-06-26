@@ -12,8 +12,8 @@ triggers:
   - 解冻 / 取消冻结
 preamble-tier: 1
 metadata:
-  sf-type: auxiliary
-  sf-module: unfreeze
+  tenet-type: auxiliary
+  tenet-module: unfreeze
   version: "1.0.0"
 ---
 

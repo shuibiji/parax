@@ -15,8 +15,8 @@ triggers:
   - code quality rules
   - 编码规范 / 审查清单
 metadata:
-  sf-type: auxiliary
-  sf-module: coding-standards
+  tenet-type: auxiliary
+  tenet-module: coding-standards
   version: "1.0.0"
 ---
 

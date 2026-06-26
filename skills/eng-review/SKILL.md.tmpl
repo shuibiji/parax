@@ -20,8 +20,8 @@ triggers:
   - 技术评审
 preamble-tier: 3
 metadata:
-  sf-type: pipeline
-  sf-module: eng-review
+  tenet-type: pipeline
+  tenet-module: eng-review
   version: "4.0.0"
 ---
 

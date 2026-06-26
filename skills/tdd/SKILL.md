@@ -14,8 +14,8 @@ triggers:
   - TDD
   - 测试驱动
 metadata:
-  sf-type: auxiliary
-  sf-module: tdd
+  tenet-type: auxiliary
+  tenet-module: tdd
   version: "1.0.0"
 ---
 

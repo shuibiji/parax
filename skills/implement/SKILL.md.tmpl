@@ -19,8 +19,8 @@ triggers:
   - 编码 / 实现
 preamble-tier: 3
 metadata:
-  sf-type: pipeline
-  sf-module: implement
+  tenet-type: pipeline
+  tenet-module: implement
   version: "2.0.0"
 ---
 

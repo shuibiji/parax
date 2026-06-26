@@ -20,8 +20,8 @@ hooks:
         - type: command
           command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-freeze.ts"
 metadata:
-  sf-type: auxiliary
-  sf-module: freeze
+  tenet-type: auxiliary
+  tenet-module: freeze
   version: "1.0.0"
 ---
 

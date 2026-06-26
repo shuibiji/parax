@@ -20,8 +20,8 @@ triggers:
   - 用例设计 / 场景生成
 preamble-tier: 2
 metadata:
-  sf-type: pipeline
-  sf-module: scenarios
+  tenet-type: pipeline
+  tenet-module: scenarios
   version: "3.0.0"
 ---
 

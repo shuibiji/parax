@@ -144,7 +144,7 @@ export function danglingGenerators(): string[] {
   return dangling;
 }
 
-// adapter 名册:硬编码,不靠 skill 自我声明 sf-type 标记。
+// adapter 名册:硬编码,不靠 skill 自我声明 tenet-type 标记。
 // 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
 export const ADAPTER_ROSTER: readonly string[] = ["codegraph"];
 
@@ -166,7 +166,7 @@ function stripFences(text: string): string {
   return text.replace(/```[\s\S]*?```/g, "");
 }
 
-/** adapter 段落检查:名册内每个 skill 必须有 sf-type:adapter 标记 + 9 段且都在首个 Step 之前。
+/** adapter 段落检查:名册内每个 skill 必须有 tenet-type:adapter 标记 + 9 段且都在首个 Step 之前。
  *  入参带 skill 名,便于报告"哪个 skill 缺哪段"。返回每个有缺口的 skill 及其缺失项。 */
 export function adapterSectionGaps(
   skills: { skill: string; content: string }[],
@@ -180,8 +180,8 @@ export function adapterSectionGaps(
     }
     const missing: string[] = [];
     // frontmatter 必须声明 adapter 标记(名册已定身份,这里查标记是否随之落到文件里)
-    if (!/sf-type:\s*adapter/.test(entry.content)) {
-      missing.push("sf-type:adapter");
+    if (!/tenet-type:\s*adapter/.test(entry.content)) {
+      missing.push("tenet-type:adapter");
     }
     // 段落判定:剥代码块 → 取首个 "## Step " 之前的区段 → 逐段精确匹配(trim 尾空格)
     const body = stripFences(entry.content);

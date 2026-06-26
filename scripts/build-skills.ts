@@ -69,8 +69,8 @@ export function renderTemplate(
 }
 
 function main(): void {
-  // 目标 host:默认 claude;SF_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
-  const host = getHostConfig(process.env.SF_HOST ?? "claude");
+  // 目标 host:默认 claude;TENET_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
+  const host = getHostConfig(process.env.TENET_HOST ?? "claude");
   const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
   // 名册对账
   const recon = reconcileSkillRoster(dirs.map((d) => d.name));

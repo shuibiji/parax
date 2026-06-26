@@ -14,8 +14,8 @@ triggers:
   - 查经验 / 清理经验
 preamble-tier: 1
 metadata:
-  sf-type: auxiliary
-  sf-module: learn
+  tenet-type: auxiliary
+  tenet-module: learn
   version: "1.0.0"
 ---
 

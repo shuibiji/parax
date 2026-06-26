@@ -19,8 +19,8 @@ hooks:
         - type: command
           command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-careful.ts"
 metadata:
-  sf-type: auxiliary
-  sf-module: careful
+  tenet-type: auxiliary
+  tenet-module: careful
   version: "1.0.0"
 ---
 

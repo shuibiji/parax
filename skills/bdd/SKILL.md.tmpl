@@ -12,8 +12,8 @@ triggers:
   - Gherkin quality
   - 场景规则 / BDD 规范
 metadata:
-  sf-type: auxiliary
-  sf-module: bdd
+  tenet-type: auxiliary
+  tenet-module: bdd
   version: "1.0.0"
 ---
 

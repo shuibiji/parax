@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const HOME = mkdtempSync(join(tmpdir(), "sf-e2e-home-"));
+const HOME = mkdtempSync(join(tmpdir(), "tenet-e2e-home-"));
 const SLUG = "e2e-proj";
 
 let step = 0;
