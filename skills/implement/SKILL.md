@@ -240,7 +240,7 @@ skill's own gate below (not here).
      unreviewed plan.
    - **Stale-plan check** (the eng-review must cover the CURRENT plan, not an old one):
      compare the plan's substance fingerprint now against what eng-review recorded.
-     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts substance-hash <plan-dir>/plan.md)`
+     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-hash.ts <plan-dir>/plan.md)`
      - Take `engReviewSubstanceHash` from the status JSON above.
      - `engReviewSubstanceHash` is non-null AND `now` != `engReviewSubstanceHash` → BLOCK:
        "The plan's substance changed after its last clean eng-review (fingerprint

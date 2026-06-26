@@ -22,7 +22,7 @@ metadata:
 {{PREAMBLE}}
 
 Query and maintain the project's learnings store. Each skill's capture
-step writes it via `bin/learnings.ts`; this reads/maintains it.
+step writes it via `bin/learning-search.ts (read) + bin/learning-log.ts (write)`; this reads/maintains it.
 
 ## When to invoke this skill
 
@@ -39,7 +39,7 @@ The learnings store is at `~/.strictest-father/projects/<slug>/learnings.jsonl`
 search script; write operations use the log script:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts <sub> <slug> [arg]
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts (read) + bin/learning-log.ts (write) <sub> <slug> [arg]
 bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>
 ```
 
@@ -70,18 +70,18 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> '<json>'
 
 ## Script details
 
-`bin/learnings.ts` — read side (search/stats/export/prune):
+`bin/learning-search.ts (read) + bin/learning-log.ts (write)` — read side (search/stats/export/prune):
 - exit 0 → results on stdout
 - invalid subcommand → exit 1
 - missing learnings file → search/stats/export return empty (not an error);
   prune returns `{kept:0, removed:0}`
 
-`bin/learnings.ts` — write side (schema-validated append, shared by every skill):
+`bin/learning-search.ts (read) + bin/learning-log.ts (write)` — write side (schema-validated append, shared by every skill):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 
 Shared libs: `lib/file-io.ts` (JSONL I/O + injection sanitization),
-`bin/learnings.ts` (types).
+`bin/learning-search.ts (read) + bin/learning-log.ts (write)` (types).
 bin/config-list.ts
 bin/config-set.ts
 bin/learning-export.ts
