@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -166,7 +166,7 @@ records are logged with `via:"autoplan"`.
 plan.md `## REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -306,7 +306,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> autoplan`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> autoplan`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
@@ -659,8 +659,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # replace them with actual finding fingerprints from this run.
 # eng-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
 #   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts substance-hash <plan-dir>/plan.md)
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -674,8 +674,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -704,7 +704,7 @@ counts from the consensus tables.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -716,4 +716,4 @@ By the summary Verdict:
   2) /implement — build it directly
   3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

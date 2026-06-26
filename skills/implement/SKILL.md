@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -178,7 +178,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -211,7 +211,7 @@ skill's own gate below (not here).
    — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> implement`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> implement`
 
 ---
 
@@ -221,7 +221,7 @@ skill's own gate below (not here).
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The decision ledger has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
@@ -416,7 +416,7 @@ via the git-log progress detection (Step 2.2). Ready for /review.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -427,4 +427,4 @@ The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

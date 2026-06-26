@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -178,7 +178,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -226,7 +226,7 @@ skill's own gate below (not here).
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <reqDir>` → if an
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <reqDir>` → if an
   eng-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -341,7 +341,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`
 
 2. From every decision's optional `findings` array, collect entries where:
    - `action` is exactly `skipped`
@@ -804,7 +804,7 @@ Before calling AskUserQuestion, verify every item:
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts name review` → e.g. `review-20260101-120000.md`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-name.ts review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the plan folder (Write — plan.md is never touched):
@@ -834,7 +834,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -874,7 +874,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 After the verdict is written, read the decision ledger and print the status table:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.
@@ -912,4 +912,4 @@ review". All entries at HEAD → no staleness note.
 
 
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

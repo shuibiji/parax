@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
@@ -147,7 +147,7 @@ Review the plan doc's approach and write findings directly to plan.md.
 Every finding MUST cite a specific sentence from the plan doc. The file is
 the authority; autoplan reads it to build the summary table.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -191,7 +191,7 @@ skill's own gate below (not here).
    from degraded sources as 🟡. Degradation does NOT block.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> plan-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> plan-review`
    └─ Match found → "Prior learning applied: [key] (conf N, date)."
 
 ---
@@ -541,7 +541,7 @@ Cross-context agreement is a strong signal, not permission to auto-apply. The us
 No tension → "No tension — the outside voice agrees."
 
 **Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"<short-sha>"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"<short-sha>"}'`
 `status` = clean if the outside voice raised no unresolved finding, else issues_found.
 (Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
 this section is skipped there.)
@@ -631,7 +631,7 @@ directly into the plan body in step 4.2.
 After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
 counterpart; downstream gates read this, not the human-readable REPORT):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '<json>'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '<json>'`
 
 The JSON record:
 - `type` = plan-review | eng-review | review
@@ -662,9 +662,9 @@ The JSON record:
     - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
 REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
@@ -683,7 +683,7 @@ review never happened. The REPORT alone does not close it; surface the failure l
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -699,4 +699,4 @@ Standalone, by latest Verdict:
   3) /scenarios — write the behaviour spec
   4) Re-review if still unsure.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -11,7 +11,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   \`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>\`
+   \`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>\`
 
 2. From every decision's optional \`findings\` array, collect entries where:
    - \`action\` is exactly \`skipped\`

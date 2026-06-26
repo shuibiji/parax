@@ -19,14 +19,14 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["plan-init.ts", "plan-questions.ts", "plan-current.ts", "journal.ts log"],
-  "plan-review": ["plan-current.ts", "journal.ts log"],
-  "eng-review": ["plan-current.ts", "journal.ts log"],
-  autoplan: ["plan-current.ts", "journal.ts log"],
-  "scenarios": ["plan-current.ts", "scenarios.ts validate", "journal.ts status", "scenarios.ts coverage"],
-  implement: ["plan-current.ts", "journal.ts status"],
-  review: ["plan-current.ts", "diff-scope.ts", "journal.ts status", "journal.ts name"],
-  learn: ["bin/learnings.ts"],
+  plan: ["plan-init.ts", "plan-questions.ts", "plan-current.ts", "journal-log.ts"],
+  "plan-review": ["plan-current.ts", "journal-log.ts"],
+  "eng-review": ["plan-current.ts", "journal-log.ts"],
+  autoplan: ["plan-current.ts", "journal-log.ts"],
+  "scenarios": ["plan-current.ts", "scenario-validate.ts", "journal-status.ts", "scenario-coverage.ts"],
+  implement: ["plan-current.ts", "journal-status.ts"],
+  review: ["plan-current.ts", "diff-scope.ts", "journal-status.ts", "journal-name.ts"],
+  learn: ["learning-search.ts"],
 };
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。

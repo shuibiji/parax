@@ -45,7 +45,7 @@ notes file.
    — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> implement`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> implement`
 
 ---
 
@@ -55,7 +55,7 @@ notes file.
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The decision ledger has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).

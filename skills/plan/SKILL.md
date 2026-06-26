@@ -141,7 +141,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -253,7 +253,7 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — a plan.md on disk is always a validated one
 
@@ -283,7 +283,7 @@ walks away, delete plan.md + the folder — zero traces.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -301,7 +301,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status ~/.strictest-father/projects/<slug>/<plan-id>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts ~/.strictest-father/projects/<slug>/<plan-id>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -370,7 +370,7 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>` → read
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>` → read
 `reviewState` directly (the script already selects latest-per-type internally).
 Supplement with filesystem + git for signals the journal doesn't carry
 (scenarios.md presence, tagged commits). **Check strongest signal first**
@@ -803,7 +803,7 @@ or validate reads the wrong cwd file and exits 2):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).
@@ -831,7 +831,7 @@ plan.md is validated and the plan record is logged.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -843,4 +843,4 @@ plan.md is ready for review. Offer:
 - 3) /eng-review — standalone technical review
 - 4) Not now — plan.md waits until you're ready.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

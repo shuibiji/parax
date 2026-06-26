@@ -10,7 +10,7 @@ export function genJournalLog(): string {
 After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
 counterpart; downstream gates read this, not the human-readable REPORT):
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '<json>'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '<json>'\`
 
 The JSON record:
 - \`type\` = plan-review | eng-review | review
@@ -41,9 +41,9 @@ The JSON record:
     - \`checklists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 Examples:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal.ts log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
 
 Decide \`status\` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
 REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl \`status\` is the machine truth.

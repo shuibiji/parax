@@ -139,7 +139,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
@@ -149,7 +149,7 @@ Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a sing
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -183,7 +183,7 @@ skill's own gate below (not here).
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> scenarios`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> scenarios`
 
 ## Step 1 — Read inputs
 
@@ -200,7 +200,7 @@ skill's own gate below (not here).
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal.ts status <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
    It returns a machine-computed `reviewState`:
    - `"clean"` (reviewed=true) → reviews passed; proceed.
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
@@ -249,7 +249,7 @@ Then <verifiable outcome>
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts coverage <plan.md> <scenarios.md>` → JSON:
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
    This is the baseline for premise/constraint counts only. The contract error returns and
    failure-mode rows are NOT counted by the script — read them from the plan body directly.
@@ -372,7 +372,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenarios.ts validate <plan-dir>/scenarios.md`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-validate.ts <plan-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
    exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
@@ -414,7 +414,7 @@ findings become ammunition for the challenge:
      (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
      — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,
-     and re-run `scenarios.ts validate`. plan.md can be edited by reviews throughout.
+     and re-run `scenario-validate.ts`. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
     scenarios does NOT auto-invoke the next skill. Count the cycles explicitly
     in your response); still unresolved → fix in plan.md directly for a real redesign.
@@ -432,18 +432,18 @@ unticked — an unticked box means scenarios.md is not yet the acceptance standa
 ```
 Scenarios completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
-  → `scenarios.ts validate` rejects only a BLOCKLIST of common fuzzy phrases
+  → `scenario-validate.ts` rejects only a BLOCKLIST of common fuzzy phrases
   (works correctly / successful / as expected / …), scanned across the whole
   Then clause. It is a NECESSARY-not-SUFFICIENT filter: exit 0 means "no
   blocklisted phrase found", NOT "every Then is verifiable" — synonyms slip
   through ("behaves as intended", "it is fine", "the result is valid"). YOU and
   the adversarial review own the per-Then verifiability judgment; a green
   validate is the floor, not that judgment.
-- [ ] `scenarios.ts validate` exited 0
+- [ ] `scenario-validate.ts` exited 0
 - [ ] Coverage walk-through done: the plan's goal (`## Problem Statement`), every confirmed
   premise + constraint, every `## Implementation Contract` error return, every
   `## Failure Modes` row, and every `## Implementation Tasks` Verify field trace to at least
-  one scenario (LLM judge; `scenarios.ts coverage` provides only premise/constraint/scenario
+  one scenario (LLM judge; `scenario-coverage.ts` provides only premise/constraint/scenario
   counts as baseline — the contract error returns, failure-mode rows, and task Verify fields
   are LLM-read from the plan body, not counted by the script)
 - [ ] Adversarial review passed; Reviewed-by line appended
@@ -461,7 +461,7 @@ for this requirement. Ready for implementation.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config.ts get explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -472,4 +472,4 @@ scenarios.md is the acceptance standard. Offer:
 - 2) Revise scenarios — re-run /scenarios to regenerate
 - 3) Not now — leave it; the plan + scenarios.md wait.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

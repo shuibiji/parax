@@ -40,7 +40,7 @@ search script; write operations use the log script:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>
 ```
 
 ## Operations
@@ -65,7 +65,7 @@ and optional related files. Then log it via the log script (schema-validated
 append):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> '<json>'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> '<json>'
 ```
 
 ## Script details
@@ -82,3 +82,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> '<json>'
 
 Shared libs: `lib/file-io.ts` (JSONL I/O + injection sanitization),
 `bin/learnings.ts` (types).
+bin/config-list.ts
+bin/config-set.ts
+bin/learning-export.ts
+bin/learning-stats.ts
+bin/learning-prune.ts

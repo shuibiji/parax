@@ -86,7 +86,7 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 The learnings store is at `~/.strictest-father/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence fields). Read operations go through the
@@ -94,7 +94,7 @@ search script; write operations use the log script:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>
 ```
 
 ## Operations
@@ -119,7 +119,7 @@ and optional related files. Then log it via the log script (schema-validated
 append):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> '<json>'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> '<json>'
 ```
 
 ## Script details
@@ -136,3 +136,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/learnings.ts log <slug> '<json>'
 
 Shared libs: `lib/file-io.ts` (JSONL I/O + injection sanitization),
 `bin/learnings.ts` (types).
+bin/config-list.ts
+bin/config-set.ts
+bin/learning-export.ts
+bin/learning-stats.ts
+bin/learning-prune.ts
