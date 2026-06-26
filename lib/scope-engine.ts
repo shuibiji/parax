@@ -139,8 +139,20 @@ export function computePlanScope(planId: string, root: string): DiffScope {
     );
   }
   // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
-  const files = planDiffFiles(planId, root);
-  const lines = planDiffLines(planId, root);
+  let files: string[], lines: number;
+  try {
+    files = planDiffFiles(planId, root);
+    lines = planDiffLines(planId, root);
+  } catch {
+    // git 不可用(未安装/不在 PATH)→ 无法取 diff → baseResolved=false,让下游全 LOAD 兜底
+    return {
+      stacks: [],
+      scopes: [],
+      diffLines: 0,
+      testFrameworks: [],
+      baseResolved: false,
+    };
+  }
   return {
     ...analyzeDiff(files, rootFileNames(root), scanFiles(root), lines),
     // 0 提交→diff 算不出→不可信;有提交→数据可用

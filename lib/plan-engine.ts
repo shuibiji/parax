@@ -148,7 +148,10 @@ export function makePlanDir(slug: string, planId: string): boolean {
 
 /** 秒级时间戳 +n 秒(撞名重取用)。 */
 export function bumpSeconds(datetime: string, n: number): string {
-  const m = datetime.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/)!;
+  const m = datetime.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
+  if (!m) {
+    throw new RangeError(`bumpSeconds: datetime must be YYYYMMDD-HHMMSS, got "${datetime}"`);
+  }
   const d = new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]! + n);
   return getTimestamp(d);
 }

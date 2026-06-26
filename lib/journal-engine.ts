@@ -238,15 +238,27 @@ function readDecisions(path: string): { decisions: Decision[]; malformed: number
   return { decisions, malformed };
 }
 
-/** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。 */
+/** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。
+ *  与 logDecision 对等:写侧校验 plan-dir 绝对 + plan-id 合法,读侧也应该校验,否则打错字/漏前缀
+ *  会在错位置读到假数据(exit 0)而非 fail-loud。 */
 export function scanDecisions(planDirPath: string): DecisionState | null {
-  if (!planDirPath || !existsSync(expandTilde(planDirPath))) {
+  // 路径防呆:拒绝空/相对路径(与 logDecision 对等),防静默读到错误位置的台账
+  assertAbsolutePlanDir(planDirPath);
+  if (!existsSync(expandTilde(planDirPath))) {
     return null;
   }
   const planId = planIdFromDir(planDirPath);
+  if (!isPlanId(planId)) {
+    // plan-dir 末段不合法 → 不是计划夹,拒读(与写侧 isPlanId 闸对等)
+    return null;
+  }
   const path = journalPath(planDirPath);
-  const { decisions: all, malformed: malformedLines } = readDecisions(path);
-  // journal.jsonl 在 plan-dir 内,所有记录都属于此 plan
+  const { decisions: rawAll, malformed: malformedLines } = readDecisions(path);
+  // 台账完整性闸:有坏行 → 记录不可信(坏行被跳过可能导致旧 clean 顶掉新 blocker)。
+  // 下游(implement gate)强制读 malformedLines 并先判——这里把数据原样上交,不加额外标记;
+  // implement/scenarios 的 SKILL.md 已写死"malformedLines>0 → BLOCK",此处不做重复闸。
+  // 但需要剔除 plan_id 不匹配的行(防跨计划污染:某条记录错放进别的计划夹)。
+  const all = rawAll.filter((d) => d.plan_id === planId);
   if (all.length === 0) {
     return {
       reviewed: false,

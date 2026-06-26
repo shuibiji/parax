@@ -63,8 +63,12 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 
 2. **Review gate** (script — no guessing). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
-   It returns a machine-computed `reviewState`:
-   - `"clean"` (reviewed=true) → reviews passed; proceed.
+   It returns a machine-computed `reviewState` and `hasCleanEngReview`:
+   - `reviewState: "clean"` AND `hasCleanEngReview: true` → reviews passed; proceed.
+   - `reviewState: "clean"` but `hasCleanEngReview: false` → plan-review passed
+     but eng-review has not run. Warn: "No eng-review yet — Implementation Contract,
+     Failure Modes, and Implementation Tasks are not written. Scenarios from the design
+     alone may miss error paths. Run /eng-review (or /autoplan) first, or continue anyway?"
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
      left unresolved findings on this plan — the gaps may not be covered by
      scenarios written now. Re-review or continue anyway?"

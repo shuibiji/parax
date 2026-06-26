@@ -22,4 +22,9 @@ if (!isPlanId(planId)) {
 }
 const root =
   args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
-process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
+try {
+  process.stdout.write(JSON.stringify(computePlanScope(planId, root)));
+} catch (err: unknown) {
+  process.stderr.write(`diff-scope: ${(err as Error).message}\n`);
+  process.exit(1);
+}

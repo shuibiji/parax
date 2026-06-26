@@ -105,12 +105,20 @@ function asStringArray(v: unknown): string[] {
  *  不区分 run——调用方(eng-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
  *  否则旧任务的记录会复活进新的 ## Implementation Tasks。 */
 export function aggregateTasks(planDirPath: string): string {
+  // 路径防呆:拒绝空/相对路径(与 emitTask 对等),防静默读到错误位置的任务
+  assertAbsolutePlanDir(planDirPath);
   const expandedDir = expandTilde(planDirPath);
   if (!existsSync(expandedDir)) {
     return "_No plan directory found._";
   }
 
-  const files = readdirSync(expandedDir).filter(
+  let entries: string[];
+  try {
+    entries = readdirSync(expandedDir);
+  } catch {
+    return "_Cannot read plan directory — permission denied or filesystem error._";
+  }
+  const files = entries.filter(
     (f: string) => f.startsWith("tasks-") && f.endsWith(".jsonl"),
   );
   if (files.length === 0) {
