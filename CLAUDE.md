@@ -30,7 +30,7 @@ following gstack's pattern. No `track` header — each skill detects its own sco
   function (machine-enforced by `repo-check.ts` "declaration order"). Within the
   function block, public/exported first, then helpers, in call order. Exception: a
   type derived from a const (`type T = typeof C[number]`) stays paired with that
-  const. `bin/learnings.ts` is the reference file.
+  const. Declaration order is machine-enforced by `scripts/repo-check.ts`.
 
 
 ---

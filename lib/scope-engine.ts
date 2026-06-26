@@ -187,7 +187,8 @@ function detectScopes(diffPaths: string[]): string[] {
     const base = path.split("/").pop() ?? path;
     let fileIsFrontend = false;
 
-    if ([".css", ".scss", ".less", ".sass", ".pcss", ".module.css", ".module.scss"].includes(ext)) {
+    // extensionOf 只返回末段后缀(".css"),故 ".module.css" 永不匹配,不入此表
+    if ([".css", ".scss", ".less", ".sass", ".pcss"].includes(ext)) {
       s.add("frontend");
       fileIsFrontend = true;
     }

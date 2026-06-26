@@ -556,7 +556,7 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale task JSONL files so \`bun tasks.ts aggregate\` does not
+	Also delete stale task JSONL files so \`bun tenet-impl-task-list.ts <plan-dir>\` does not
 	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
