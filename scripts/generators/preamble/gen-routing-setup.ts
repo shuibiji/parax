@@ -5,7 +5,9 @@
 import { ROUTING_PHASES } from "../../../lib/skill-roster.ts";
 
 export function genPreambleRoutingSetup(_tier: number): string {
-  const routingRules = ROUTING_PHASES.map((skill) => `- ${skill} → invoke /strictest-father:${skill}`).join("\n");
+  const routingRules = ROUTING_PHASES.map(
+    (skill) => `- ${skill} → invoke /strictest-father:${skill}`,
+  ).join("\n");
   return `## Routing Setup
 
 First run, once per project: if the project root CLAUDE.md has no

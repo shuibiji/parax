@@ -3,7 +3,7 @@
  * 排除 REVIEW REPORT 等附录段,评审追加不改变指纹。
  * 用法: bun plan-hash.ts <plan.md 路径>
  */
-import { readFileOrExit } from "../lib/file-io.ts";
+import { readFileOrExit } from "../lib/files.ts";
 import { planSubstanceHash } from "../lib/plan-core.ts";
 
 const path = process.argv[2] ?? "";

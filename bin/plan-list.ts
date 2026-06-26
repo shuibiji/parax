@@ -7,7 +7,19 @@ import { isPlanId, sanitizeBranch, planBranch } from "../lib/project-paths.ts";
 
 const slug = process.argv[2] ?? "";
 const rawBranch = (process.argv[3] ?? "").trim();
-if (!slug) { process.stderr.write("plan-list: usage: plan-list.ts <slug> <branch>\n"); process.exit(1); }
-if (!rawBranch) { process.stdout.write(""); process.exit(0); }
+if (!slug) {
+  process.stderr.write("plan-list: usage: plan-list.ts <slug> <branch>\n");
+  process.exit(1);
+}
+if (!rawBranch) {
+  process.stdout.write("");
+  process.exit(0);
+}
 const branch = sanitizeBranch(rawBranch);
-process.stdout.write(readPlanDirNames(slug).filter(isPlanId).filter((n) => planBranch(n) === branch).sort((a, b) => b.slice(-15).localeCompare(a.slice(-15))).join("\n"));
+process.stdout.write(
+  readPlanDirNames(slug)
+    .filter(isPlanId)
+    .filter((n) => planBranch(n) === branch)
+    .sort((a, b) => b.slice(-15).localeCompare(a.slice(-15)))
+    .join("\n"),
+);

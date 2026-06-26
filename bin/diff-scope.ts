@@ -15,8 +15,11 @@ if (planIdx < 0) {
 }
 const planId = args[planIdx + 1] ?? "";
 if (!isPlanId(planId)) {
-  process.stderr.write(`diff-scope: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`);
+  process.stderr.write(
+    `diff-scope: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`,
+  );
   process.exit(1);
 }
-const root = args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
+const root =
+  args.find((a, i) => i !== planIdx && i !== planIdx + 1 && !a.startsWith("--")) ?? process.cwd();
 process.stdout.write(JSON.stringify(computePlanScope(planId, root)));

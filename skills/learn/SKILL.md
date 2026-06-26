@@ -134,7 +134,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> '<json>'
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 
-Shared libs: `lib/file-io.ts` (JSONL I/O + injection sanitization),
+Shared libs: `lib/files.ts` (JSONL I/O + injection sanitization),
 `bin/learning-search.ts (read) + bin/learning-log.ts (write)` (types).
 bin/config-list.ts
 bin/config-set.ts

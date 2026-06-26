@@ -6,5 +6,8 @@ import { scanDecisions } from "../lib/journal-core.ts";
 
 const planDirPath = process.argv[2] ?? "";
 const state = scanDecisions(planDirPath);
-if (state === null) { process.stderr.write(`journal-status: not a directory: "${planDirPath}"\n`); process.exit(1); }
+if (state === null) {
+  process.stderr.write(`journal-status: not a directory: "${planDirPath}"\n`);
+  process.exit(1);
+}
 process.stdout.write(JSON.stringify(state));

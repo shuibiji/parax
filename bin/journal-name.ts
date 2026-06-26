@@ -5,5 +5,8 @@
 import { getTimestamp } from "../lib/plan-timestamp.ts";
 
 const type = process.argv[2] ?? "";
-if (type !== "review") { process.stderr.write(`journal-name: illegal type "${type}" (allowed: review)\n`); process.exit(1); }
+if (type !== "review") {
+  process.stderr.write(`journal-name: illegal type "${type}" (allowed: review)\n`);
+  process.exit(1);
+}
 process.stdout.write(`review-${getTimestamp()}.md`);

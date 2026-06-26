@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 /** codegraph 探活结果:是否可用、退出码、原因说明。 */
 interface CodegraphResult {
   available: boolean;
@@ -34,8 +34,8 @@ export function probeCodegraphDb(root: string): CodegraphResult & { dbExists: bo
  *  单个文件在列出后被删 → 跳过该文件,不抛。 */
 function defaultNewestSrcMtime(root: string): bigint | null {
   // git -C <root> 确保探测目标仓库,而非当前进程目录。-z 用 NUL 分隔。
-  const listTracked = execSync(`git -C "${root}" ls-files -z`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  const listUntracked = execSync(`git -C "${root}" ls-files --others --exclude-standard -z`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const listTracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const listUntracked = execFileSync("git", ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const files = (listTracked + listUntracked).split("\0").filter((f) => f !== "");
   if (files.length === 0) {
     return null;
@@ -106,4 +106,3 @@ export function probeCodegraphLanguages(root: string): CodegraphResult & { langu
   }
 }
 
-/** CLI 入口:链式探测 → stdout JSON → exit advisory code。 */

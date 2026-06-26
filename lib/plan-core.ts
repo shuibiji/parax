@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { planDir, isPlanId, projectDir, sanitizeBranch, planBranch } from "./project-paths.ts";
 import { getTimestamp, isValidTimestamp } from "./plan-timestamp.ts";
-import { expandTilde } from "./file-io.ts";
+import { expandTilde } from "./files.ts";
 
 /** 计划号的三段构成(USER / BRANCH / 秒级 datetime)。 */
 export interface PlanIdParts {
@@ -46,10 +46,14 @@ const PLAN_SUBSTANCE_SECTIONS: readonly string[] = [
  */
 export function buildPlanId(parts: PlanIdParts): string {
   if (!parts.branch || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(parts.branch)) {
-    throw new RangeError(`buildPlanId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`);
+    throw new RangeError(
+      `buildPlanId: branch required (lowercase kebab), got "${parts.branch ?? "missing"}"`,
+    );
   }
   if (!isValidTimestamp(parts.datetime)) {
-    throw new RangeError(`buildPlanId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`);
+    throw new RangeError(
+      `buildPlanId: datetime must be a real calendar time YYYYMMDD-HHMMSS, got "${parts.datetime}"`,
+    );
   }
   const user = sanitizeUser(parts.user).toLowerCase();
   return `${user}-${parts.branch}-${parts.datetime}`;
@@ -57,9 +61,7 @@ export function buildPlanId(parts: PlanIdParts): string {
 
 /** 从一组夹名里取 datetime 最新的合法计划号;无合法项 → null。 */
 export function getLatestPlanId(names: string[]): string | null {
-  const valid = names
-    .filter(isPlanId)
-    .sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
+  const valid = names.filter(isPlanId).sort((a, b) => a.slice(-15).localeCompare(b.slice(-15)));
   return valid.length ? valid[valid.length - 1]! : null;
 }
 
@@ -80,32 +82,38 @@ export function fenceAwareSectionBody(doc: string, header: string): string | nul
       if (!inFence && line.trim() === header) {
         start = 0;
       } else {
-        if (isFence) { inFence = !inFence; }
+        if (isFence) {
+          inFence = !inFence;
+        }
         continue;
       }
-      if (isFence) { inFence = !inFence; }
+      if (isFence) {
+        inFence = !inFence;
+      }
       continue;
     }
     if (!inFence && /^##\s/.test(line)) {
       break;
     }
     out.push(line);
-    if (isFence) { inFence = !inFence; }
+    if (isFence) {
+      inFence = !inFence;
+    }
   }
   return start < 0 ? null : out.join("\n");
 }
 
 /** plan 实质内容的指纹(sha256 前 16 位),排除 REVIEW REPORT 等附录。 */
 export function planSubstanceHash(doc: string): string {
-  const parts = PLAN_SUBSTANCE_SECTIONS.map((sec) => `${sec}\n${(fenceAwareSectionBody(doc, sec) ?? "").trim()}`);
+  const parts = PLAN_SUBSTANCE_SECTIONS.map(
+    (sec) => `${sec}\n${(fenceAwareSectionBody(doc, sec) ?? "").trim()}`,
+  );
   return createHash("sha256").update(parts.join("\n\n")).digest("hex").slice(0, 16);
 }
 
 /** USER 槽消毒:内部 `-`/空白/斜杠 → `_`,再剔除非安全字符。 */
 function sanitizeUser(value: string): string {
-  const cleaned = value
-    .replace(/[-/\s]+/g, "_")
-    .replace(/[^A-Za-z0-9_]/g, "");
+  const cleaned = value.replace(/[-/\s]+/g, "_").replace(/[^A-Za-z0-9_]/g, "");
   return cleaned.length ? cleaned : "anon";
 }
 
@@ -143,7 +151,10 @@ export function bumpSeconds(datetime: string, n: number): string {
 
 /** 生成计划号并建夹。成功 → {id};失败 → {error}。 */
 export function createPlan(
-  slug: string, branch: string, user: string, givenDt: string | undefined,
+  slug: string,
+  branch: string,
+  user: string,
+  givenDt: string | undefined,
 ): { id: string } | { error: string } {
   if (slug.trim().length === 0) {
     return { error: "slug must be non-empty" };
@@ -162,7 +173,11 @@ export function createPlan(
     return { error: `plan dir already exists: ${planId}` };
   }
   for (let i = 1; i <= 3; i++) {
-    const retry = buildPlanId({ user, branch: safeBranch, datetime: bumpSeconds(planId.slice(-15), i) });
+    const retry = buildPlanId({
+      user,
+      branch: safeBranch,
+      datetime: bumpSeconds(planId.slice(-15), i),
+    });
     if (makePlanDir(slug, retry)) {
       return { id: retry };
     }

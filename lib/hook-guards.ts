@@ -9,7 +9,17 @@ import { isAbsolute, resolve, relative } from "node:path";
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
 /** 构建产物目录白名单:rm -rf 这些不拦。 */
-const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "coverage", "__pycache__", ".cache", ".turbo"];
+const RM_WHITELIST = [
+  "node_modules",
+  "dist",
+  ".next",
+  "build",
+  "target",
+  "coverage",
+  "__pycache__",
+  ".cache",
+  ".turbo",
+];
 
 /**
  * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
@@ -17,7 +27,11 @@ const RM_WHITELIST = ["node_modules", "dist", ".next", "build", "target", "cover
  * @param filePath 本次写入的目标文件;null = 非文件操作
  * @param stateFile 状态文件自身路径(始终放行,否则无法解冻)
  */
-export function freezeDecision(boundary: string | null, filePath: string | null, stateFile?: string): HookDecision {
+export function freezeDecision(
+  boundary: string | null,
+  filePath: string | null,
+  stateFile?: string,
+): HookDecision {
   if (checkFreeze(boundary, filePath, stateFile) !== "DENY") {
     return {};
   }
@@ -30,7 +44,10 @@ export function freezeDecision(boundary: string | null, filePath: string | null,
 /** careful hook(Bash):破坏性命令弹确认(软,可继续),否则放行。 */
 export function carefulDecision(command: string | null): HookDecision {
   return checkCareful(command) === "ASK"
-    ? { permissionDecision: "ask", message: `[careful] potentially destructive command: ${command}. Confirm to proceed.` }
+    ? {
+        permissionDecision: "ask",
+        message: `[careful] potentially destructive command: ${command}. Confirm to proceed.`,
+      }
     : {};
 }
 
@@ -78,8 +95,10 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
   const cmd = command;
 
   // rm:非白名单目标 → 拦。plain rm 只在行首/管道分隔/sudo 后拦截,不误伤 git rm/npm rm。
-  if (/\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd) ||
-      /(?:^|[|&;]\s*|\bsudo\s+)rm\s+[^-]/i.test(cmd)) {
+  if (
+    /\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd) ||
+    /(?:^|[|&;]\s*|\bsudo\s+)rm\s+[^-]/i.test(cmd)
+  ) {
     if (/(&&|\|\||;)/.test(cmd)) {
       return "ASK"; // 含 shell 操作符,无法可靠拆目标,保守拦
     }
@@ -123,7 +142,11 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
     return "ASK";
   }
   // docker 强制删除/清理
-  if (/\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(cmd)) {
+  if (
+    /\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(
+      cmd,
+    )
+  ) {
     return "ASK";
   }
 

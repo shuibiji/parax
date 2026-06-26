@@ -4,7 +4,7 @@
  * 无独立存储——派生视图,journal.jsonl 是唯一真相源。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { expandTilde, readJsonl } from "./file-io.ts";
+import { expandTilde, readJsonl } from "./files.ts";
 import { isPlanId, projectDir } from "./project-paths.ts";
 
 /** 某清单的汇总:总派发数、总发现数、门控标签。 */
@@ -27,7 +27,11 @@ export const INSURANCE_CHECKLISTS = new Set(["security", "data-migration"]);
 const GATE_MIN_DISPATCHES = 10;
 
 /** 门控判定:保险类永不门控;派发够多且零发现 → 候选跳过;否则照常。 */
-function gateTag(checklist: string, dispatches: number, findings: number): ChecklistAggregate["tag"] {
+function gateTag(
+  checklist: string,
+  dispatches: number,
+  findings: number,
+): ChecklistAggregate["tag"] {
   if (INSURANCE_CHECKLISTS.has(checklist)) {
     return "NEVER_GATE";
   }
@@ -48,7 +52,12 @@ export function aggregateStats(dispatches: Dispatch[]): ChecklistAggregate[] {
   }
   const out: ChecklistAggregate[] = [];
   for (const [checklist, agg] of byName) {
-    out.push({ checklist, dispatches: agg.dispatches, findings: agg.findings, tag: gateTag(checklist, agg.dispatches, agg.findings) });
+    out.push({
+      checklist,
+      dispatches: agg.dispatches,
+      findings: agg.findings,
+      tag: gateTag(checklist, agg.dispatches, agg.findings),
+    });
   }
   return out.sort((a, b) => a.checklist.localeCompare(b.checklist));
 }
@@ -106,4 +115,3 @@ export function checklistStats(slug: string): ChecklistAggregate[] {
   return aggregateStats(readProjectDispatches(slug));
 }
 
-/** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */

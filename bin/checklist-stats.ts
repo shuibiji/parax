@@ -9,12 +9,28 @@ function dispatch(cmd: string): number {
   switch (cmd) {
     case "stats": {
       const slug = process.argv[3] ?? "";
-      if (slug.trim().length === 0) { process.stderr.write("checklist-stats stats: <slug> is required\n"); return 1; }
-      for (const a of checklistStats(slug)) { process.stdout.write(`${a.checklist}: dispatches=${a.dispatches} findings=${a.findings} [${a.tag}]\n`); }
+      if (slug.trim().length === 0) {
+        process.stderr.write("checklist-stats stats: <slug> is required\n");
+        return 1;
+      }
+      for (const a of checklistStats(slug)) {
+        process.stdout.write(
+          `${a.checklist}: dispatches=${a.dispatches} findings=${a.findings} [${a.tag}]\n`,
+        );
+      }
       return 0;
     }
-    default: { process.stderr.write(`checklist-stats: unknown subcommand "${cmd}" (stats)\n`); return 1; }
+    default: {
+      process.stderr.write(`checklist-stats: unknown subcommand "${cmd}" (stats)\n`);
+      return 1;
+    }
   }
 }
-function main(): void { process.exit(dispatch(process.argv[2] ?? "")); }
-if (import.meta.main) { main(); }
+
+function main(): void {
+  process.exit(dispatch(process.argv[2] ?? ""));
+}
+
+if (import.meta.main) {
+  main();
+}

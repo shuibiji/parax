@@ -12,7 +12,7 @@ export function genConfidenceCalibration(): string {
     "|-------|-------------|",
     "| 9-10  | Show normally — verified by reading specific code |",
     "| 7-8   | Show normally — high confidence pattern match |",
-    "| 5-6   | Show with caveat: \"Medium confidence, verify this is actually an issue\" |",
+    '| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |',
     "| 3-4   | Suppress from main report. Include in appendix only. |",
     "| 1-2   | Only report if severity would be P0. |",
     "",

@@ -26,6 +26,12 @@ export function isValidTimestamp(s: string): boolean {
   const mm = parseInt(s.slice(11, 13), 10);
   const ss = parseInt(s.slice(13, 15), 10);
   const dt = new Date(y, mo, d, hh, mm, ss);
-  return dt.getFullYear() === y && dt.getMonth() === mo && dt.getDate() === d
-    && dt.getHours() === hh && dt.getMinutes() === mm && dt.getSeconds() === ss;
+  return (
+    dt.getFullYear() === y &&
+    dt.getMonth() === mo &&
+    dt.getDate() === d &&
+    dt.getHours() === hh &&
+    dt.getMinutes() === mm &&
+    dt.getSeconds() === ss
+  );
 }

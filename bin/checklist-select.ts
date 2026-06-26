@@ -74,10 +74,13 @@ function decide(
   if (Array.isArray(rule) && tag === "GATE_CANDIDATE" && !INSURANCE_CHECKLISTS.has(checklist)) {
     return { checklist, decision: "SKIP", reason: "gated (0 findings in 10+ reviews)" };
   }
-  const reason = INSURANCE_CHECKLISTS.has(checklist) ? "scope-hit (insurance)"
-    : rule === "always" ? "always-on"
-    : rule === "code" ? "code change"
-    : "scope-hit";
+  const reason = INSURANCE_CHECKLISTS.has(checklist)
+    ? "scope-hit (insurance)"
+    : rule === "always"
+      ? "always-on"
+      : rule === "code"
+        ? "code change"
+        : "scope-hit";
   return { checklist, decision: "LOAD", reason };
 }
 
@@ -157,7 +160,9 @@ function parsePlan(args: string[]): string | null {
 function warnInconsistencies(roster: string[]): void {
   for (const name of Object.keys(CHECKLIST_RULES)) {
     if (!roster.includes(name)) {
-      process.stderr.write(`[warn] rule names "${name}" but references/${name}.md is missing — skipped\n`);
+      process.stderr.write(
+        `[warn] rule names "${name}" but references/${name}.md is missing — skipped\n`,
+      );
     }
   }
   for (const name of roster) {
@@ -175,7 +180,9 @@ function printTable(selections: Selection[]): void {
   }
   const load = selections.filter((s) => s.decision === "LOAD").map((s) => s.checklist);
   const skip = selections.filter((s) => s.decision === "SKIP").map((s) => s.checklist);
-  process.stdout.write(`\nLOAD: ${load.join(", ") || "(none)"}\nSKIP: ${skip.join(", ") || "(none)"}\n`);
+  process.stdout.write(
+    `\nLOAD: ${load.join(", ") || "(none)"}\nSKIP: ${skip.join(", ") || "(none)"}\n`,
+  );
 }
 
 function main(): void {
@@ -192,11 +199,15 @@ function main(): void {
   }
   const planId = parsePlan(rest);
   if (planId !== null && !isPlanId(planId)) {
-    process.stderr.write(`checklist-select: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`);
+    process.stderr.write(
+      `checklist-select: --plan needs a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS), got "${planId}"\n`,
+    );
     process.exit(1);
   }
   // --from-files / --plan 是模式开关,不是清单旗标,从旗标解析里剔除。
-  const flags = parseFlags(rest.filter((a) => a.startsWith("--") && a !== "--from-files" && a !== "--plan"));
+  const flags = parseFlags(
+    rest.filter((a) => a.startsWith("--") && a !== "--from-files" && a !== "--plan"),
+  );
 
   const roster = readRoster();
   if (roster.length === 0) {
@@ -211,9 +222,10 @@ function main(): void {
     process.stderr.write("checklist-select: pass --from-files <file>... or --plan <plan-id>\n");
     process.exit(1);
   }
-  const { scopes, stacks, baseResolved } = files !== null
-    ? computeFileScope(files, process.cwd())
-    : computePlanScope(planId as string, process.cwd());
+  const { scopes, stacks, baseResolved } =
+    files !== null
+      ? computeFileScope(files, process.cwd())
+      : computePlanScope(planId as string, process.cwd());
   // 审时按历史命中率门控省 token;写时(--from-files)不门控:写代码是预防,
   // scope 命中的领域标准都该加载,不能因"过去审查没在此领域抓到问题"就省掉。
   const tags = new Map<string, string>();

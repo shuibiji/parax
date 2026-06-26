@@ -35,10 +35,7 @@ function tier2(tier: number): string {
 
 /** 组装 TIER3(TIER2 + 重型工序段)。triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符,不进 preamble。 */
 function tier3(tier: number): string {
-  return [
-    tier2(tier),
-    genPreambleProjectEnv(tier),
-  ].join("\n");
+  return [tier2(tier), genPreambleProjectEnv(tier)].join("\n");
 }
 
 /**

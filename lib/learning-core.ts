@@ -4,7 +4,7 @@
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "./file-io.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "./files.ts";
 import { projectDir } from "./project-paths.ts";
 
 export const LEARNING_TYPES = [
@@ -18,12 +18,7 @@ export const LEARNING_TYPES = [
 ] as const;
 export type LearningType = (typeof LEARNING_TYPES)[number];
 
-export const LEARNING_SOURCES = [
-  "observed",
-  "user-stated",
-  "inferred",
-  "cross-model",
-] as const;
+export const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
 export type LearningSource = (typeof LEARNING_SOURCES)[number];
 
 export interface Learning {
@@ -78,9 +73,13 @@ function isWellFormedLearning(r: unknown): r is Learning {
     return false;
   }
   const x = r as Record<string, unknown>;
-  return typeof x["type"] === "string" && typeof x["key"] === "string"
-    && typeof x["insight"] === "string" && typeof x["ts"] === "string"
-    && typeof x["confidence"] === "number";
+  return (
+    typeof x["type"] === "string" &&
+    typeof x["key"] === "string" &&
+    typeof x["insight"] === "string" &&
+    typeof x["ts"] === "string" &&
+    typeof x["confidence"] === "number"
+  );
 }
 
 /** 读经验库:坏 JSON 行已由 readJsonl 跳过,这里再跳缺字段的坏记录;同 key+type 留 ts 最新一条。 */
@@ -154,7 +153,11 @@ export function searchLearnings(
 }
 
 /** 条数 + 按 type 分布 + 平均置信度(去重后)。 */
-export function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
+export function statsLearnings(file: string): {
+  total: number;
+  byType: Record<string, number>;
+  avgConfidence: number;
+} {
   const list = loadLearnings(file);
   const byType: Record<string, number> = {};
   let sum = 0;
@@ -170,7 +173,9 @@ export function exportMarkdown(file: string): string {
   const list = loadLearnings(file).sort((a, b) => b.confidence - a.confidence);
   const lines = ["# Learnings", ""];
   for (const r of list) {
-    lines.push(`- **[${r.type}] ${r.key}** (conf ${r.confidence}${r.source ? `, ${r.source}` : ""}): ${r.insight}`);
+    lines.push(
+      `- **[${r.type}] ${r.key}** (conf ${r.confidence}${r.source ? `, ${r.source}` : ""}): ${r.insight}`,
+    );
   }
   return lines.join("\n") + "\n";
 }
@@ -208,7 +213,9 @@ export function pruneLearnings(
     }
     return true;
   });
-  writeText(expandTilde(file), kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""));
+  writeText(
+    expandTilde(file),
+    kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""),
+  );
   return { kept: kept.length, removed: all.length - kept.length };
 }
-

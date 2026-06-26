@@ -3,7 +3,7 @@
  * 被 impl-task-emit/impl-task-list 两个命令共享。
  */
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { appendJsonl, expandTilde, readJsonl } from "./file-io.ts";
+import { appendJsonl, expandTilde, readJsonl } from "./files.ts";
 import { getTimestamp } from "./plan-timestamp.ts";
 import { planIdFromDir, assertAbsolutePlanDir } from "./project-paths.ts";
 
@@ -18,18 +18,18 @@ type TaskPriority = "P1" | "P2" | "P3";
 /** 一条实现任务的结构。 */
 interface ImplementationTask {
   phase: TaskPhase;
-  run_id: string;          // 本轮评审的唯一标识(时间戳 + pid)
-  branch: string;          // 评审时的 git 分支
-  commit: string;          // 评审时的 HEAD
-  id: string;              // T1, T2, ...(同一 run_id 内唯一)
+  run_id: string; // 本轮评审的唯一标识(时间戳 + pid)
+  branch: string; // 评审时的 git 分支
+  commit: string; // 评审时的 HEAD
+  id: string; // T1, T2, ...(同一 run_id 内唯一)
   priority: TaskPriority;
-  component: string;       // 模块名(如 "server/router")
-  files: string[];         // 涉及文件
-  effort_human: string;    // 人工工时估计(如 "2h")
-  effort_cc: string;       // AI 工时估计(如 "15min")
-  title: string;           // 祈使标题(如 "Add DELETE /cache/:key route")
-  source_finding: string;  // 来源发现(评审维度 + 原文引用)
-  verify: string;          // 验证命令/手动检查(→ scenarios Happy Path / Invalid Input)
+  component: string; // 模块名(如 "server/router")
+  files: string[]; // 涉及文件
+  effort_human: string; // 人工工时估计(如 "2h")
+  effort_cc: string; // AI 工时估计(如 "15min")
+  title: string; // 祈使标题(如 "Add DELETE /cache/:key route")
+  source_finding: string; // 来源发现(评审维度 + 原文引用)
+  verify: string; // 验证命令/手动检查(→ scenarios Happy Path / Invalid Input)
 }
 
 /** 排序权重:优先级从高到低、阶段 plan-review 在前。 */
@@ -48,15 +48,27 @@ export function emitTask(planDirPath: string, phase: string, raw: Record<string,
   if (!VALID_PHASES.has(phase as TaskPhase)) {
     throw new Error(`illegal phase "${phase}" (allowed: ${[...VALID_PHASES].join("|")})`);
   }
-  if (typeof raw.id !== "string" || !raw.id) {throw new Error("task.id required (string, e.g. T1)");}
+  if (typeof raw.id !== "string" || !raw.id) {
+    throw new Error("task.id required (string, e.g. T1)");
+  }
   if (typeof raw.priority !== "string" || !VALID_PRIORITIES.has(raw.priority as TaskPriority)) {
     throw new Error(`task.priority must be P1|P2|P3, got "${String(raw.priority)}"`);
   }
-  if (typeof raw.component !== "string" || !raw.component) {throw new Error("task.component required");}
-  if (!Array.isArray(raw.files)) {throw new Error("task.files must be an array");}
-  if (typeof raw.title !== "string" || !raw.title) {throw new Error("task.title required");}
-  if (typeof raw.source_finding !== "string" || !raw.source_finding) {throw new Error("task.source_finding required");}
-  if (typeof raw.verify !== "string" || !raw.verify) {throw new Error("task.verify required");}
+  if (typeof raw.component !== "string" || !raw.component) {
+    throw new Error("task.component required");
+  }
+  if (!Array.isArray(raw.files)) {
+    throw new Error("task.files must be an array");
+  }
+  if (typeof raw.title !== "string" || !raw.title) {
+    throw new Error("task.title required");
+  }
+  if (typeof raw.source_finding !== "string" || !raw.source_finding) {
+    throw new Error("task.source_finding required");
+  }
+  if (typeof raw.verify !== "string" || !raw.verify) {
+    throw new Error("task.verify required");
+  }
 
   const expandedDir = expandTilde(planDirPath);
   mkdirSync(expandedDir, { recursive: true });
@@ -106,16 +118,22 @@ export function aggregateTasks(planDirPath: string): string {
     for (const r of raw) {
       if (r && typeof r === "object") {
         const t = r as Record<string, unknown>;
-        if (typeof t.phase === "string" && VALID_PHASES.has(t.phase as TaskPhase)
-          && typeof t.id === "string" && typeof t.title === "string") {
+        if (
+          typeof t.phase === "string" &&
+          VALID_PHASES.has(t.phase as TaskPhase) &&
+          typeof t.id === "string" &&
+          typeof t.title === "string"
+        ) {
           tasks.push({
             phase: t.phase as TaskPhase,
             run_id: asString(t.run_id),
             branch: asString(t.branch),
             commit: asString(t.commit),
             id: asString(t.id),
-            priority: (typeof t.priority === "string" && VALID_PRIORITIES.has(t.priority as TaskPriority))
-              ? t.priority as TaskPriority : "P2",
+            priority:
+              typeof t.priority === "string" && VALID_PRIORITIES.has(t.priority as TaskPriority)
+                ? (t.priority as TaskPriority)
+                : "P2",
             component: asString(t.component),
             files: asStringArray(t.files),
             effort_human: asString(t.effort_human, "?"),
@@ -147,7 +165,9 @@ export function aggregateTasks(planDirPath: string): string {
   deduped.sort((a, b) => {
     const pa = PRIORITY_ORDER[a.priority] ?? 9;
     const pb = PRIORITY_ORDER[b.priority] ?? 9;
-    if (pa !== pb) {return pa - pb;}
+    if (pa !== pb) {
+      return pa - pb;
+    }
     return (PHASE_ORDER[a.phase] ?? 9) - (PHASE_ORDER[b.phase] ?? 9);
   });
 
@@ -170,4 +190,3 @@ export function aggregateTasks(planDirPath: string): string {
   return lines.join("\n");
 }
 
-/** 跑一个子命令,写结果到 stdout/stderr,返回退出码。 */

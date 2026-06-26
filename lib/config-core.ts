@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { expandTilde } from "./file-io.ts";
+import { expandTilde } from "./files.ts";
 import { DATA_ROOT } from "./project-paths.ts";
 
 interface KeySpec {
@@ -45,14 +45,22 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
   if (!isKnownKey(key)) {
     return null;
   }
-  return Object.prototype.hasOwnProperty.call(stored, key) ? stored[key]! : CONFIG_KEYS[key]!.default;
+  return Object.prototype.hasOwnProperty.call(stored, key)
+    ? stored[key]!
+    : CONFIG_KEYS[key]!.default;
 }
 
 /** 列全部 key 的当前值 + 来源(set = 用户改过 / default = 走默认)。 */
-export function resolveList(stored: Record<string, string>): { key: string; value: string; source: "set" | "default" }[] {
+export function resolveList(
+  stored: Record<string, string>,
+): { key: string; value: string; source: "set" | "default" }[] {
   return Object.keys(CONFIG_KEYS).map((key) => {
     const isSet = Object.prototype.hasOwnProperty.call(stored, key);
-    return { key, value: isSet ? stored[key]! : CONFIG_KEYS[key]!.default, source: isSet ? "set" : "default" };
+    return {
+      key,
+      value: isSet ? stored[key]! : CONFIG_KEYS[key]!.default,
+      source: isSet ? "set" : "default",
+    };
   });
 }
 
@@ -81,4 +89,3 @@ export function saveStored(stored: Record<string, string>): void {
   mkdirSync(dirname(real), { recursive: true });
   writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
 }
-

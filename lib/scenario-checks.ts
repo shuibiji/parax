@@ -3,7 +3,6 @@
  * 消费方:bin/scenario-validate/coverage.ts。
  */
 
-
 export interface ScenarioBlock {
   title: string;
   body: string;
@@ -54,11 +53,16 @@ export function validateScenario(block: ScenarioBlock): { ok: boolean; errors: s
   const thenClause = thenIdx === -1 ? [] : lines.slice(thenIdx);
   // 黑名单(非穷举——A1 已诚实说明):只拦常见模糊词,溜过的不等于可验证。
   // 中文词不用 \b(ES 规范下 \b 在 CJK 字符不匹配),改用行/词边界。
-  const vague = thenClause.filter((l) =>
-    /\b(?:works?(?:\s+(correctly|properly|fine|ok|well))|works|correct|successful(?:ly)?|as\s+expected|proper(?:ly)?|should\s+work|be\s+ok|no\s+errors?|passes?)\b/i.test(l)
-    || /(正确|成功|正常|适当地?)/.test(l));
+  const vague = thenClause.filter(
+    (l) =>
+      /\b(?:works?(?:\s+(correctly|properly|fine|ok|well))|works|correct|successful(?:ly)?|as\s+expected|proper(?:ly)?|should\s+work|be\s+ok|no\s+errors?|passes?)\b/i.test(
+        l,
+      ) || /(正确|成功|正常|适当地?)/.test(l),
+  );
   for (const v of vague) {
-    errors.push(`${block.title}: Then not verifiable — "${v.trim()}" (use a concrete assertion: e.g. "returns HTTP 401", "throws ValidationError", "emits event X")`);
+    errors.push(
+      `${block.title}: Then not verifiable — "${v.trim()}" (use a concrete assertion: e.g. "returns HTTP 401", "throws ValidationError", "emits event X")`,
+    );
   }
   return { ok: errors.length === 0, errors };
 }
@@ -71,7 +75,7 @@ export function validateScenarioFile(text: string): string[] {
   }
   const blocks = extractScenarios(text);
   if (blocks.length === 0) {
-    errors.push("no scenario blocks found — write at least one \"### S<n>\" with Given/When/Then");
+    errors.push('no scenario blocks found — write at least one "### S<n>" with Given/When/Then');
   }
   for (const block of blocks) {
     const r = validateScenario(block);
@@ -97,7 +101,9 @@ function extractSectionBody(text: string, header: string): string | null {
 
 /** 数给定文本里 confirmed / revised / rejected 的行数(调用方已限定到 ## Premises 段)。 */
 function countPremises(text: string): CoverageInfo["premises"] {
-  let confirmed = 0, revised = 0, rejected = 0;
+  let confirmed = 0,
+    revised = 0,
+    rejected = 0;
   for (const line of text.split("\n")) {
     if (/\bconfirmed\b/i.test(line)) {
       confirmed++;

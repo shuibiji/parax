@@ -30,10 +30,13 @@ async function main(): Promise<void> {
     input = JSON.parse(await Bun.stdin.text());
   } catch {
     // payload 损坏 → 硬拦(fail-closed)
-    process.stdout.write(JSON.stringify({
-      permissionDecision: "deny",
-      message: "[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift.",
-    }));
+    process.stdout.write(
+      JSON.stringify({
+        permissionDecision: "deny",
+        message:
+          "[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift.",
+      }),
+    );
     return;
   }
 
@@ -44,10 +47,13 @@ async function main(): Promise<void> {
   }
   if (boundary === null) {
     // 冻结过但状态文件内容为空(截断/损坏)→ 硬拦,不当"未冻结"放行
-    process.stdout.write(JSON.stringify({
-      permissionDecision: "deny",
-      message: "[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift.",
-    }));
+    process.stdout.write(
+      JSON.stringify({
+        permissionDecision: "deny",
+        message:
+          "[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift.",
+      }),
+    );
     return;
   }
   const filePath = input.tool_input?.file_path ?? null;
@@ -56,8 +62,10 @@ async function main(): Promise<void> {
 
 main().catch((e) => {
   process.stderr.write(`[freeze] ${(e as Error).message}\n`);
-  process.stdout.write(JSON.stringify({
-    permissionDecision: "deny",
-    message: "[freeze] unexpected error — denying write (fail-closed).",
-  }));
+  process.stdout.write(
+    JSON.stringify({
+      permissionDecision: "deny",
+      message: "[freeze] unexpected error — denying write (fail-closed).",
+    }),
+  );
 });
