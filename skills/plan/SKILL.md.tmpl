@@ -431,7 +431,7 @@ detect the plan's existence:
   This includes "first plan ever" (the `[ ! -d "$plan_dir" ]` check IS the discovery
   attempt — it found nothing because there is nothing yet). Omit only if discovery
   was genuinely skipped (e.g. rg AND grep both unavailable, search aborted).
-  Downstream skills can read this from `journal.ts status` → `decisions[]` array,
+  Downstream skills can read this from `journal.ts status` → `entries[]` array,
   find the `type:"plan"` entry, and check `discovery_ran`.
 - Log fails after one retry → note it and continue; the plan.md still stands, the record
   can be re-logged. Do NOT delete the plan over a journal-write failure.

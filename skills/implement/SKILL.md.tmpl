@@ -57,7 +57,7 @@ notes file.
 2. **Review gate + findings** (script — no guessing).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
-     "The decision ledger has N malformed line(s) — it cannot be trusted to gate
+     "The journal has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
      Inspect `<plan-dir>/journal.jsonl`, fix or remove the bad line(s), then re-run."
      A corrupt ledger reads as fewer records than were written, so a stale clean
