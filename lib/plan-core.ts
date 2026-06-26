@@ -123,7 +123,7 @@ export function readPlanDirNames(slug: string): string[] {
     return readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
-  } catch {
+  } catch (e) { process.stderr.write(`[warn] readPlanDirNames: ${(e as Error).message}\n`);
     return [];
   }
 }

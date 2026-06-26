@@ -10,7 +10,7 @@
  * 写时按文件清单选清单走 computeFileScope(由 checklist-select 直接 import,不经 CLI)。
  * stdout: DiffScope JSON
  */
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { isPlanId } from "./project-paths.ts";
 
@@ -146,8 +146,8 @@ export function computePlanScope(planId: string, root: string): DiffScope {
     );
   }
   // isPlanId 保证只含 [a-z0-9_-] 与数字,无 shell 元字符,可直接进 git log --grep。
-  const files = planDiffFiles(planId);
-  const lines = planDiffLines(planId);
+  const files = planDiffFiles(planId, root);
+  const lines = planDiffLines(planId, root);
   return {
     ...analyzeDiff(files, rootFileNames(root), scanFiles(root), lines),
     // 0 提交→diff 算不出→不可信;有提交→数据可用
@@ -414,11 +414,9 @@ function rootFileNames(root: string): string[] {
 }
 
 /** 某 plan-id 的所有 tag 提交触及的文件(去重)。--fixed-strings 让 [plan-id] 字面匹配。 */
-function planDiffFiles(planId: string): string[] {
+function planDiffFiles(planId: string, root: string): string[] {
   try {
-    const out = execSync(`git log --grep "[${planId}]" --fixed-strings --name-only --format=`, {
-      encoding: "utf8",
-    });
+    const out = execFileSync("git", ["-C", root, "log", "--grep", `[${planId}]`, "--fixed-strings", "--name-only", "--format="], { encoding: "utf8" });
     return [...new Set(out.trim().split("\n").filter(Boolean))];
   } catch {
     return [];
@@ -426,11 +424,9 @@ function planDiffFiles(planId: string): string[] {
 }
 
 /** 某 plan-id 的所有 tag 提交的累计改动行数(各提交 numstat 的 added+deleted 之和)。 */
-function planDiffLines(planId: string): number {
+function planDiffLines(planId: string, root: string): number {
   try {
-    const out = execSync(`git log --grep "[${planId}]" --fixed-strings --numstat --format=`, {
-      encoding: "utf8",
-    });
+    const out = execFileSync("git", ["-C", root, "log", "--grep", `[${planId}]`, "--fixed-strings", "--numstat", "--format="], { encoding: "utf8" });
     let total = 0;
     for (const line of out.trim().split("\n")) {
       const m = line.match(/^(\d+)\t(\d+)\t/); // 二进制文件是 -\t-\t,不匹配 → 不计行

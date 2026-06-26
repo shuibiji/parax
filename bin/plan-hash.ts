@@ -8,3 +8,4 @@ import { planSubstanceHash } from "../lib/plan-core.ts";
 
 const path = process.argv[2] ?? "";
 process.stdout.write(planSubstanceHash(readFileOrExit(path, "plan-hash")));
+// 缺段按空串计入指纹,但hash本身仍产出(不阻断,由下游判断)

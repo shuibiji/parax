@@ -78,7 +78,7 @@ const VALID_JOURNAL_TYPES = new Set([
 const VALID_NAME_TYPES = new Set(["review"]);
 /** 记录状态闭集:干净 / 有未决。 */
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
-/** 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。 */
+/** 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。注意:type:"review"是代码评审,混在此处会影响reviewState——plan/implement流程的闸门应只看plan-review和eng-review。 */
 const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
 /** primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。 */
 const TYPE_PRIORITY = ["plan-review"];
