@@ -18,18 +18,29 @@ type TaskPriority = "P1" | "P2" | "P3";
 /** 一条实现任务的结构。 */
 interface ImplementationTask {
   phase: TaskPhase;
-  run_id: string; // 本轮评审的唯一标识(时间戳 + pid)
-  branch: string; // 评审时的 git 分支
-  commit: string; // 评审时的 HEAD
-  id: string; // T1, T2, ...(同一 run_id 内唯一)
+  /** 本轮评审的唯一标识(时间戳 + pid) */
+  run_id: string;
+  /** 评审时的 git 分支 */
+  branch: string;
+  /** 评审时的 HEAD */
+  commit: string;
+  /** T1, T2, ...(同一 run_id 内唯一) */
+  id: string;
   priority: TaskPriority;
-  component: string; // 模块名(如 "server/router")
-  files: string[]; // 涉及文件
-  effort_human: string; // 人工工时估计(如 "2h")
-  effort_cc: string; // AI 工时估计(如 "15min")
-  title: string; // 祈使标题(如 "Add DELETE /cache/:key route")
-  source_finding: string; // 来源发现(评审维度 + 原文引用)
-  verify: string; // 验证命令/手动检查(→ scenarios Happy Path / Invalid Input)
+  /** 模块名(如 "server/router") */
+  component: string;
+  /** 涉及文件 */
+  files: string[];
+  /** 人工工时估计(如 "2h") */
+  effort_human: string;
+  /** AI 工时估计(如 "15min") */
+  effort_cc: string;
+  /** 祈使标题(如 "Add DELETE /cache/:key route") */
+  title: string;
+  /** 来源发现(评审维度 + 原文引用) */
+  source_finding: string;
+  /** 验证命令/手动检查(→ scenarios Happy Path / Invalid Input) */
+  verify: string;
 }
 
 /** 排序权重:优先级从高到低、阶段 plan-review 在前。 */

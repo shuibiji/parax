@@ -8,42 +8,70 @@ import { appendJsonl, expandTilde, parseJsonlLines, readText } from "./files.ts"
 import { planIdFromDir, assertAbsolutePlanDir, isPlanId } from "./project-paths.ts";
 
 interface Finding {
-  fingerprint: string; // 稳定指纹,如 "file:line:category"
-  action: string; // skipped | fixed | auto-fixed
-  file: string; // 发现所在文件(去重时比对"该文件是否动过")
+  /** 稳定指纹,如 "file:line:category" */
+  fingerprint: string;
+  /** skipped | fixed | auto-fixed */
+  action: string;
+  /** 发现所在文件(去重时比对"该文件是否动过") */
+  file: string;
 }
 
 /** 单个审查清单的 dispatch 小结:是否派遣、发现数、严重度拆账。并行清单审查写入,落进 review 记录备查。 */
 interface ChecklistSummary {
-  dispatched: boolean; // 本轮是否执行
-  findings?: number; // 总发现数(含 0 代表无发现)
-  critical?: number; // CRITICAL 发现数
-  informational?: number; // INFORMATIONAL 发现数
+  /** 本轮是否执行 */
+  dispatched: boolean;
+  /** 总发现数(含 0 代表无发现) */
+  findings?: number;
+  /** CRITICAL 发现数 */
+  critical?: number;
+  /** INFORMATIONAL 发现数 */
+  informational?: number;
 }
 
 /** 评审记录:机器可读。plan_id/type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
 interface Decision {
-  plan_id: string; // 属于哪次 plan(plan-dir 末段,即 plan-id)
-  type: string; // plan | plan-review | eng-review | review | autoplan-voices | outside-voice
-  status: string; // clean | issues_found
-  ts: string; // ISO 8601
-  via?: string; // 谁触发的(如 autoplan 替子评审落盘时记 "autoplan")
-  unresolved?: number; // 未决发现数
-  critical_gaps?: number; // 关键缺口数(计划评审用)
-  issues_found?: number; // 发现总数
-  commit?: string; // 评审时的 HEAD 短哈希(展示评审后又新增几个提交,git 层陈旧提示)
-  substance_hash?: string; // 评审审定时的 plan 实质指纹(planSubstanceHash);plan 内容陈旧检测,与 commit 正交
-  findings?: Finding[]; // per-finding 处置记录(cross-review-dedup 读它)
-  critical?: number; // 代码评审:未决 CRITICAL 发现数
-  informational?: number; // 代码评审:INFORMATIONAL 发现数(非阻塞备注,clean 时可为正)
-  quality_score?: number; // 代码评审:PR 质量评分
-  checklists?: Record<string, ChecklistSummary>; // 代码评审:各审查清单统计
-  source?: string; // autoplan-voices:双声源
-  phase?: string; // autoplan-voices:所属 review phase
-  consensus_confirmed?: number; // autoplan-voices:双声一致的维度数
-  consensus_disagree?: number; // autoplan-voices:双声分歧的维度数
-  risk_accepted?: { by: string; reason: string; mitigations: string }; // 带风险放行:谁批/为什么/怎么补救(下游据此区分"放行"与"未决")
-  [key: string]: unknown; // 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toDecision 的 spread 天然透传
+  /** 属于哪次 plan(plan-dir 末段,即 plan-id) */
+  plan_id: string;
+  /** plan | plan-review | eng-review | review | autoplan-voices | outside-voice */
+  type: string;
+  /** clean | issues_found */
+  status: string;
+  /** ISO 8601 */
+  ts: string;
+  /** 谁触发的(如 autoplan 替子评审落盘时记 "autoplan") */
+  via?: string;
+  /** 未决发现数 */
+  unresolved?: number;
+  /** 关键缺口数(计划评审用) */
+  critical_gaps?: number;
+  /** 发现总数 */
+  issues_found?: number;
+  /** 评审时的 HEAD 短哈希(展示评审后又新增几个提交,git 层陈旧提示) */
+  commit?: string;
+  /** 评审审定时的 plan 实质指纹(planSubstanceHash);plan 内容陈旧检测,与 commit 正交 */
+  substance_hash?: string;
+  /** per-finding 处置记录(cross-review-dedup 读它) */
+  findings?: Finding[];
+  /** 代码评审:未决 CRITICAL 发现数 */
+  critical?: number;
+  /** 代码评审:INFORMATIONAL 发现数(非阻塞备注,clean 时可为正) */
+  informational?: number;
+  /** 代码评审:PR 质量评分 */
+  quality_score?: number;
+  /** 代码评审:各审查清单统计 */
+  checklists?: Record<string, ChecklistSummary>;
+  /** autoplan-voices:双声源 */
+  source?: string;
+  /** autoplan-voices:所属 review phase */
+  phase?: string;
+  /** autoplan-voices:双声一致的维度数 */
+  consensus_confirmed?: number;
+  /** autoplan-voices:双声分歧的维度数 */
+  consensus_disagree?: number;
+  /** 带风险放行:谁批/为什么/怎么补救(下游据此区分"放行"与"未决") */
+  risk_accepted?: { by: string; reason: string; mitigations: string };
+  /** 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toDecision 的 spread 天然透传 */
+  [key: string]: unknown;
 }
 
 /** 评审三态:none=一条评审记录都没有;issues=有评审但至少一类带未决;clean=有评审且每类最新都干净。
@@ -54,10 +82,14 @@ type ReviewState = "none" | "issues" | "clean";
 interface DecisionState {
   reviewed: boolean;
   reviewState: ReviewState;
-  hasCleanEngReview: boolean; // latest type:"eng-review" 存在且 status:"clean"
-  latestCodeReviewClean: boolean; // latest type:"review" 存在且真 clean(非矛盾);需求闭环判据
-  malformedLines: number; // 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信
-  engReviewSubstanceHash: string | null; // 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧
+  /** latest type:"eng-review" 存在且 status:"clean" */
+  hasCleanEngReview: boolean;
+  /** latest type:"review" 存在且真 clean(非矛盾);需求闭环判据 */
+  latestCodeReviewClean: boolean;
+  /** 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信 */
+  malformedLines: number;
+  /** 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧 */
+  engReviewSubstanceHash: string | null;
   decisions: Decision[];
   primarySource: string | null;
 }
@@ -222,14 +254,16 @@ function toDecision(raw: unknown): Decision | null {
 function readDecisions(path: string): { decisions: Decision[]; malformed: number } {
   // readText 内部展开 ~ 并对缺文件返回空串;parseJsonlLines 逐行解析,坏行进 warnings。
   const { records, warnings } = parseJsonlLines(readText(path));
-  let malformed = warnings.length; // JSON 语法坏的行
+  // JSON 语法坏的行
+  let malformed = warnings.length;
   const decisions: Decision[] = [];
   for (const raw of records) {
     const d = toDecision(raw);
     if (d) {
       decisions.push(d);
     } else {
-      malformed += 1; // JSON 合法但缺必备信封字段(plan_id/type/status/ts)
+      // JSON 合法但缺必备信封字段(plan_id/type/status/ts)
+      malformed += 1;
       console.warn(
         `[journal] ${path}: skipped record with wrong shape (need plan_id/type/status/ts)`,
       );

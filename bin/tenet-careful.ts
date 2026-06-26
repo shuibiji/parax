@@ -20,5 +20,6 @@ async function main(): Promise<void> {
 
 main().catch((e) => {
   process.stderr.write(`[careful] ${(e as Error).message}\n`);
-  process.stdout.write(JSON.stringify({})); // 异常 → 放行(careful 是软闸)
+  // 异常 → 放行(careful 是软闸:拦错正常命令的代价高于漏问一次)
+  process.stdout.write(JSON.stringify({}));
 });

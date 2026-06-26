@@ -18,8 +18,10 @@ export function slugify(input: string): string {
   let s = input.trim().replace(/\.git$/, "");
 
   // Tier 1: git remote URL → 抽 owner/repo
-  const scp = s.match(/^[^/@]+@[^:]+:(.+)$/);                  // user@host:owner/repo
-  const url = s.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i); // https://host/owner/repo
+  // user@host:owner/repo 形式(SCP-style)
+  const scp = s.match(/^[^/@]+@[^:]+:(.+)$/);
+  // https://host/owner/repo 形式
+  const url = s.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i);
   if (scp) {
     s = scp[1]!;
   } else if (url) {

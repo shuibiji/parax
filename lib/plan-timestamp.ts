@@ -20,7 +20,8 @@ export function isValidTimestamp(s: string): boolean {
     return false;
   }
   const y = parseInt(s.slice(0, 4), 10);
-  const mo = parseInt(s.slice(4, 6), 10) - 1; // JS 月份 0 起算
+  // JS 月份 0 起算
+  const mo = parseInt(s.slice(4, 6), 10) - 1;
   const d = parseInt(s.slice(6, 8), 10);
   const hh = parseInt(s.slice(9, 11), 10);
   const mm = parseInt(s.slice(11, 13), 10);

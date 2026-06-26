@@ -63,16 +63,20 @@ function checkFreeze(
   stateFile?: string,
 ): "PASS" | "DENY" {
   if (!boundary) {
-    return "PASS"; // 未冻结,零开销
+    // 未冻结,零开销
+    return "PASS";
   }
   if (boundary === "/" || !isAbsolute(boundary)) {
-    return "DENY"; // 边界非法 → 硬拦,不静默放行
+    // 边界非法 → 硬拦,不静默放行
+    return "DENY";
   }
   if (!filePath) {
-    return "PASS"; // 非文件操作工具(如 Bash),不拦
+    // 非文件操作工具(如 Bash),不拦
+    return "PASS";
   }
   if (stateFile && filePath === stateFile) {
-    return "PASS"; // 状态文件自身,始终可写
+    // 状态文件自身,始终可写
+    return "PASS";
   }
   // 归一化路径后用 relative 判定包含关系:
   // resolve 消灭 ../ 逃逸;relative 用 .. 起头的相对路径 = 在边界外。
@@ -100,7 +104,8 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
     /(?:^|[|&;]\s*|\bsudo\s+)rm\s+[^-]/i.test(cmd)
   ) {
     if (/(&&|\|\||;)/.test(cmd)) {
-      return "ASK"; // 含 shell 操作符,无法可靠拆目标,保守拦
+      // 含 shell 操作符,无法可靠拆目标,保守拦
+      return "ASK";
     }
     const targets = cmd
       .replace(/.*\brm\s+(?:-[a-z]*\s+|--recursive\s+)*/i, "")
@@ -108,17 +113,21 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
       .filter((t) => t.length > 0 && !t.startsWith("-"));
     for (const t of targets) {
       if (t.includes("..")) {
-        return "ASK"; // 含 .. 路径遍历,不安全
+        // 含 .. 路径遍历,不安全
+        return "ASK";
       }
       if (/[$`{}*?~]/.test(t)) {
-        return "ASK"; // shell 展开符,无法静态判定
+        // shell 展开符,无法静态判定
+        return "ASK";
       }
       const head = t.replace(/^\.?\//, "").split("/")[0]!;
       if (!RM_WHITELIST.includes(head)) {
-        return "ASK"; // 非白名单目标
+        // 非白名单目标
+        return "ASK";
       }
     }
-    return "PASS"; // 全是构建产物白名单
+    // 全是构建产物白名单
+    return "PASS";
   }
 
   // 数据库破坏

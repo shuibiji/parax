@@ -15,7 +15,8 @@ export function projectDir(slug: string): string {
   const cleaned = slug
     .replace(/[^a-zA-Z0-9._-]/g, "-") // 非安全字符 → -
     .replace(/\.\./g, "--") // 连续点 → --
-    .replace(/^[-.]+|[-.]+$/g, ""); // 去首尾点/横线(纯点号 → 空)
+    // 去首尾点/横线(纯点号 → 空)
+    .replace(/^[-.]+|[-.]+$/g, "");
   const safe = cleaned.length ? cleaned : "unknown";
   return `${DATA_ROOT}/projects/${safe}`;
 }

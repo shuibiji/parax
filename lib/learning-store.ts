@@ -110,9 +110,11 @@ function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
   }
   const tsMs = new Date(rec.ts).getTime();
   if (Number.isNaN(tsMs)) {
-    return rec.confidence; // 非法 ts → 不衰减(不污染排序)
+    // 非法 ts → 不衰减(不污染排序)
+    return rec.confidence;
   }
-  const days = Math.max(0, Math.floor((now.getTime() - tsMs) / 86_400_000)); // 未来 ts → 不增益
+  // 未来 ts → 不增益
+  const days = Math.max(0, Math.floor((now.getTime() - tsMs) / 86_400_000));
   return Math.max(0, rec.confidence - Math.floor(days / 30));
 }
 
@@ -147,7 +149,8 @@ export function searchLearnings(
     if (diff !== 0) {
       return diff;
     }
-    return new Date(b.ts).getTime() - new Date(a.ts).getTime(); // 同置信度 → recency 降序
+    // 同置信度 → recency 降序
+    return new Date(b.ts).getTime() - new Date(a.ts).getTime();
   });
   return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
 }
@@ -192,7 +195,8 @@ export function pruneLearnings(
 ): { kept: number; removed: number } {
   const min = opts.minConfidence ?? 1;
   const now = opts.now ?? new Date();
-  const root = opts.root; // 不默认 cwd:相对 files[] 对错目录解析会假阴性,会把有效经验静默删掉
+  // 不默认 cwd:相对 files[] 对错目录解析会假阴性,会把有效经验静默删掉
+  const root = opts.root;
   const all = loadLearnings(file);
   const kept = all.filter((r) => {
     if (effectiveConfidence(r, now) < min) {
@@ -203,12 +207,14 @@ export function pruneLearnings(
     if (r.files && r.files.length > 0) {
       const allAbsent = r.files.every((f) => {
         if (!isAbsolute(f) && root === undefined) {
-          return false; // 相对路径 + 无 root → 不可判定 → 不算缺失
+          // 相对路径 + 无 root → 不可判定 → 不算缺失
+          return false;
         }
         try {
           return !existsSync(isAbsolute(f) ? f : join(root!, f));
         } catch {
-          return false; // 解析失败 → 保守保留
+          // 解析失败 → 保守保留
+          return false;
         }
       });
       if (allAbsent) {

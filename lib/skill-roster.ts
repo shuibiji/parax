@@ -48,7 +48,9 @@ export function reconcileSkillRoster(diskSkills: string[]): {
 } {
   const roster = new Set<string>(SKILL_ROSTER);
   const disk = new Set(diskSkills);
-  const missing = [...roster].filter((s) => !disk.has(s)); // roster 有、磁盘缺
-  const extra = [...disk].filter((s) => !roster.has(s)); // 磁盘有、roster 缺
+  // roster 有、磁盘缺
+  const missing = [...roster].filter((s) => !disk.has(s));
+  // 磁盘有、roster 缺
+  const extra = [...disk].filter((s) => !roster.has(s));
   return { ok: missing.length === 0 && extra.length === 0, missing, extra };
 }

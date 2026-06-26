@@ -9,11 +9,16 @@ import { isPlanId } from "./project-paths.ts";
 
 /** diff 分析结果:技术栈 + 改动域 + diff行数 + 测试框架。 */
 export interface DiffScope {
-  stacks: string[]; // 项目技术栈(go/node/python/…)
-  scopes: string[]; // 改动域(frontend/backend/auth/api/db/tests/docs/config)
-  diffLines: number; // 改动行数(insertions + deletions)
-  testFrameworks: string[]; // 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown)
-  baseResolved: boolean; // base 是否解析成功;false=git diff 算不出,diffLines/scopes 不可信,消费方须 fail-safe
+  /** 项目技术栈(go/node/python/…) */
+  stacks: string[];
+  /** 改动域(frontend/backend/auth/api/db/tests/docs/config) */
+  scopes: string[];
+  /** 改动行数(insertions + deletions) */
+  diffLines: number;
+  /** 检测到的测试框架(jest/vitest/rspec/pytest/go-test/unknown) */
+  testFrameworks: string[];
+  /** base 是否解析成功;false=git diff 算不出,diffLines/scopes 不可信,消费方须 fail-safe */
+  baseResolved: boolean;
 }
 
 /** stack 映射:构建文件 → 技术栈名。 */
@@ -435,7 +440,8 @@ function planDiffLines(planId: string, root: string): number {
     const out = execFileSync("git", ["-C", root, "log", "--grep", `[${planId}]`, "--fixed-strings", "--numstat", "--format="], { encoding: "utf8" });
     let total = 0;
     for (const line of out.trim().split("\n")) {
-      const m = line.match(/^(\d+)\t(\d+)\t/); // 二进制文件是 -\t-\t,不匹配 → 不计行
+      // 二进制文件是 -\t-\t,不匹配 → 不计行
+      const m = line.match(/^(\d+)\t(\d+)\t/);
       if (m) {
         total += parseInt(m[1]!, 10) + parseInt(m[2]!, 10);
       }

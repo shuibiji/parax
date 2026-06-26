@@ -42,7 +42,8 @@ async function main(): Promise<void> {
 
   const { frozen, boundary } = readFreezeState();
   if (!frozen) {
-    process.stdout.write(JSON.stringify({})); // 未冻结 = 零开销放行
+    // 未冻结 = 零开销放行(不输出 permissionDecision,宿主依约放行)
+    process.stdout.write(JSON.stringify({}));
     return;
   }
   if (boundary === null) {

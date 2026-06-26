@@ -98,7 +98,8 @@ function readProjectDispatches(slug: string): Dispatch[] {
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
-    return []; // 目录存在却读不了(权限/类型错)→ 空命中率,选清单侧退化为全 ACTIVE(多审不漏)
+    // 目录存在却读不了(权限/类型错)→ 空命中率,选清单侧退化为全 ACTIVE(多审不漏)
+    return [];
   }
   for (const entry of entries) {
     // 只读合法计划夹的台账;杂目录(非 plan-id)即便含 journal.jsonl 也不算进命中率,
