@@ -66,7 +66,7 @@ function validateLearning(rec: Omit<Learning, "ts">): void {
 }
 
 /** 校验后盖当日 ISO 日期,追加进 jsonl(只增)。 */
-function logLearning(file: string, rec: Omit<Learning, "ts">): void {
+export function logLearning(file: string, rec: Omit<Learning, "ts">): void {
   validateLearning(rec);
   const ts = new Date().toISOString().slice(0, 10);
   appendJsonl(file, { ...rec, ts });
@@ -121,7 +121,7 @@ function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
  * 检索:token-OR 匹配 key + insight + files[];按有效置信度→recency 排序;截断到 limit。
  * @param opts query 关键词(空格切 token)、type 过滤、limit 上限、now 当前时间(可注入)
  */
-function searchLearnings(
+export function searchLearnings(
   file: string,
   opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
 ): Learning[] {
@@ -154,7 +154,7 @@ function searchLearnings(
 }
 
 /** 条数 + 按 type 分布 + 平均置信度(去重后)。 */
-function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
+export function statsLearnings(file: string): { total: number; byType: Record<string, number>; avgConfidence: number } {
   const list = loadLearnings(file);
   const byType: Record<string, number> = {};
   let sum = 0;
@@ -166,7 +166,7 @@ function statsLearnings(file: string): { total: number; byType: Record<string, n
 }
 
 /** 渲染 markdown 汇总(人读)。 */
-function exportMarkdown(file: string): string {
+export function exportMarkdown(file: string): string {
   const list = loadLearnings(file).sort((a, b) => b.confidence - a.confidence);
   const lines = ["# Learnings", ""];
   for (const r of list) {
@@ -181,7 +181,7 @@ function exportMarkdown(file: string): string {
  * 条件2(保守):files[] 非空 且 每个路径都能对 root 解析 且 全部不存在 → 删。
  * @param opts minConfidence 阈值(默认 1)、now 当前时间(可注入)、root 仓库根(解析相对路径)
  */
-function pruneLearnings(
+export function pruneLearnings(
   file: string,
   opts: { minConfidence?: number; now?: Date; root?: string } = {},
 ): { kept: number; removed: number } {
@@ -212,4 +212,3 @@ function pruneLearnings(
   return { kept: kept.length, removed: all.length - kept.length };
 }
 
-/** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */

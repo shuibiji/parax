@@ -62,7 +62,7 @@ function configPath(): string {
 }
 
 /** 读已落盘的偏好(缺文件/坏 JSON → 空,全走默认)。 */
-function loadStored(): Record<string, string> {
+export function loadStored(): Record<string, string> {
   const real = expandTilde(configPath());
   if (!existsSync(real)) {
     return {};
@@ -76,7 +76,7 @@ function loadStored(): Record<string, string> {
 }
 
 /** 写回偏好(自动 mkdir -p)。 */
-function saveStored(stored: Record<string, string>): void {
+export function saveStored(stored: Record<string, string>): void {
   const real = expandTilde(configPath());
   mkdirSync(dirname(real), { recursive: true });
   writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");

@@ -43,7 +43,7 @@ function taskFilePath(planDirPath: string, phase: string): string {
 }
 
 /** 校验并追加一条任务 JSONL。非法字段 → throw,调用方包 try。 */
-function emitTask(planDirPath: string, phase: string, raw: Record<string, unknown>): void {
+export function emitTask(planDirPath: string, phase: string, raw: Record<string, unknown>): void {
   assertAbsolutePlanDir(planDirPath);
   if (!VALID_PHASES.has(phase as TaskPhase)) {
     throw new Error(`illegal phase "${phase}" (allowed: ${[...VALID_PHASES].join("|")})`);
@@ -87,7 +87,7 @@ function asStringArray(v: unknown): string[] {
 /** 读 plan-dir 下所有 tasks-*.jsonl → 去重 → 按优先级+phase 排序 → 渲染 markdown。
  *  不区分 run——调用方(eng-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
  *  否则旧任务的记录会复活进新的 ## Implementation Tasks。 */
-function aggregateTasks(planDirPath: string): string {
+export function aggregateTasks(planDirPath: string): string {
   const expandedDir = expandTilde(planDirPath);
   if (!existsSync(expandedDir)) {
     return "_No plan directory found._";

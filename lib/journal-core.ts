@@ -207,7 +207,7 @@ function readDecisions(path: string): { decisions: Decision[]; malformed: number
 }
 
 /** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。 */
-function scanDecisions(planDirPath: string): DecisionState | null {
+export function scanDecisions(planDirPath: string): DecisionState | null {
   if (!planDirPath || !existsSync(expandTilde(planDirPath))) {
     return null;
   }
@@ -259,7 +259,7 @@ function scanDecisions(planDirPath: string): DecisionState | null {
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
-function logDecision(planDirPath: string, record: Record<string, unknown>): void {
+export function logDecision(planDirPath: string, record: Record<string, unknown>): void {
   assertAbsolutePlanDir(planDirPath);
   if (typeof record.type !== "string" || !VALID_JOURNAL_TYPES.has(record.type)) {
     throw new Error(`illegal type "${String(record.type)}" (allowed for log: ${[...VALID_JOURNAL_TYPES].join("|")}; autoplan logs child reviews via="autoplan")`);
