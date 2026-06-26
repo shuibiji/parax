@@ -6,7 +6,7 @@
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { computeFileScope, computePlanScope } from "../lib/diff-engine.ts";
+import { computeFileScope, computePlanScope } from "../lib/scope-engine.ts";
 import { isPlanId } from "../lib/project-paths.ts";
 import { checklistStats, INSURANCE_CHECKLISTS } from "../lib/checklist-engine.ts";
 

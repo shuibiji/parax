@@ -1,7 +1,7 @@
 /**
  * @fileoverview 发一条实现任务 JSONL。 用法: bun impl-task-emit.ts <plan-dir> <phase> <json>
  */
-import { emitTask } from "../lib/task-core.ts";
+import { emitTask } from "../lib/task-store.ts";
 
 const planDirPath = process.argv[2] ?? "";
 const phase = process.argv[3] ?? "";

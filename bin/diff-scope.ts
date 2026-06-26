@@ -2,10 +2,10 @@
 /**
  * @fileoverview diff-scope CLI 入口:从本计划的 tag 提交析出改动域。
  * 用法: bun diff-scope.ts --plan <plan-id> [root]
- * 核心逻辑在 lib/diff-engine.ts。
+ * 核心逻辑在 lib/scope-engine.ts。
  */
 import { isPlanId } from "../lib/project-paths.ts";
-import { computePlanScope } from "../lib/diff-engine.ts";
+import { computePlanScope } from "../lib/scope-engine.ts";
 
 const args = process.argv.slice(2);
 const planIdx = args.indexOf("--plan");

@@ -4,7 +4,7 @@ import {
   searchLearnings,
   LEARNING_TYPES,
   type LearningType,
-} from "../lib/learning-core.ts";
+} from "../lib/learning-store.ts";
 const slug = process.argv[2] ?? "";
 const file = learningsPath(slug);
 let limit = 10;

@@ -2,7 +2,7 @@
  * @fileoverview 建计划夹 + 发号。stdout=计划号。非法/撞名 → exit 1。
  * 用法: bun plan-init.ts <slug> <branch> [user] [datetime]
  */
-import { createPlan } from "../lib/plan-core.ts";
+import { createPlan } from "../lib/plan-engine.ts";
 
 function main(): void {
   const r = createPlan(

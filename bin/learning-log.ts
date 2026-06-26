@@ -1,5 +1,5 @@
 /** 追加一条经验。 用法: bun learning-log.ts <slug> <json> */
-import { learningsPath, logLearning } from "../lib/learning-core.ts";
+import { learningsPath, logLearning } from "../lib/learning-store.ts";
 const slug = process.argv[2] ?? "";
 const file = learningsPath(slug);
 let rec: Record<string, unknown>;

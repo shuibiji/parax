@@ -4,7 +4,7 @@
  * 用法: bun plan-hash.ts <plan.md 路径>
  */
 import { readFileOrExit } from "../lib/files.ts";
-import { planSubstanceHash } from "../lib/plan-core.ts";
+import { planSubstanceHash } from "../lib/plan-engine.ts";
 
 const path = process.argv[2] ?? "";
 process.stdout.write(planSubstanceHash(readFileOrExit(path, "plan-hash")));

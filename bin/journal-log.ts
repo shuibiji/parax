@@ -2,7 +2,7 @@
  * @fileoverview 追加一条台账记录。stdout=无,成功 exit 0。
  * 用法: bun journal-log.ts <plan-dir> <json>
  */
-import { logDecision } from "../lib/journal-core.ts";
+import { logDecision } from "../lib/journal-engine.ts";
 
 const planDirPath = process.argv[2] ?? "";
 const raw = process.argv[3] ?? "";

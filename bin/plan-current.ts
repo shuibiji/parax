@@ -2,7 +2,7 @@
  * @fileoverview 查当前分支的最新计划号。stdout=计划号;无→空串。
  * 用法: bun plan-current.ts <slug> <branch>
  */
-import { latestPlanForBranch, readPlanDirNames } from "../lib/plan-core.ts";
+import { latestPlanForBranch, readPlanDirNames } from "../lib/plan-engine.ts";
 import { sanitizeBranch } from "../lib/project-paths.ts";
 
 const slug = process.argv[2] ?? "";

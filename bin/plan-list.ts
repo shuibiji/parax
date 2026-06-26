@@ -2,7 +2,7 @@
  * @fileoverview 列候选计划号(新→旧),供 skill 消歧。stdout=一行一个。
  * 用法: bun plan-list.ts <slug> <branch>
  */
-import { readPlanDirNames } from "../lib/plan-core.ts";
+import { readPlanDirNames } from "../lib/plan-engine.ts";
 import { isPlanId, sanitizeBranch, planBranch } from "../lib/project-paths.ts";
 
 const slug = process.argv[2] ?? "";
