@@ -30,7 +30,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -129,7 +129,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -139,7 +139,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
@@ -149,7 +149,7 @@ Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a sing
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -161,7 +161,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-list.ts <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -183,7 +183,7 @@ skill's own gate below (not here).
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> scenarios`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> scenarios`
 
 ## Step 1 — Read inputs
 
@@ -200,7 +200,7 @@ skill's own gate below (not here).
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
    It returns a machine-computed `reviewState`:
    - `"clean"` (reviewed=true) → reviews passed; proceed.
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
@@ -249,7 +249,7 @@ Then <verifiable outcome>
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
    This is the baseline for premise/constraint counts only. The contract error returns and
    failure-mode rows are NOT counted by the script — read them from the plan body directly.
@@ -372,7 +372,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-validate.ts <plan-dir>/scenarios.md`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-scenario-validate.ts <plan-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
    exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
@@ -397,8 +397,8 @@ findings become ammunition for the challenge:
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available). If available, pipe the
-   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge` and pair
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` (exit 0 = available). If available, pipe the
+   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.
@@ -461,7 +461,7 @@ for this requirement. Ready for implementation.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -472,4 +472,4 @@ scenarios.md is the acceptance standard. Offer:
 - 2) Revise scenarios — re-run /scenarios to regenerate
 - 3) Not now — leave it; the plan + scenarios.md wait.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

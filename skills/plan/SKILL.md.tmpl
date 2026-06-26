@@ -65,7 +65,7 @@ walks away, delete plan.md + the folder — zero traces.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -73,7 +73,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -83,7 +83,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -112,7 +112,7 @@ Build the `-e` list only from non-empty keywords — never pass `-e ""`
 keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
 `-F` avoids false matches or syntax errors; `-i` catches case variants.
 ```bash
-# <slug> is the sanitized project slug from the preamble (bun bin/slug.ts output).
+# <slug> is the sanitized project slug from the preamble (bun bin/tenet-slug.ts output).
 # It is already clean; use it directly — do NOT re-sanitize.
 plan_dir=~/.tenet/projects/<slug>
 if [ ! -d "$plan_dir" ]; then
@@ -152,7 +152,7 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>` → read
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>` → read
 `reviewState` directly (the script already selects latest-per-type internally).
 Supplement with filesystem + git for signals the journal doesn't carry
 (scenarios.md presence, tagged commits). **Check strongest signal first**
@@ -298,7 +298,7 @@ Can't answer → 🟡 label "unverified premise", do NOT block. Write into Open 
 
 ### Load the diagnostic questions
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-questions.ts`. It prints ONE pool of angles, each with
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-questions.ts`. It prints ONE pool of angles, each with
 🟢 pass / 🔴 red-flag criteria and a bracket tag for WHEN it applies (always / fixing a bug /
 opening a new capability / changing existing code / restructuring).
 
@@ -388,7 +388,7 @@ with the user in Step 5.
 The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
-`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-init.ts <slug> "$branch")`
+`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-init.ts <slug> "$branch")`
 `plan_dir="$HOME/.tenet/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
@@ -419,7 +419,7 @@ or validate reads the wrong cwd file and exits 2):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).

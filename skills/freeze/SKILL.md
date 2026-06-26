@@ -18,7 +18,7 @@ hooks:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-freeze.ts"
 metadata:
   sf-type: auxiliary
   sf-module: freeze
@@ -30,7 +30,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -128,7 +128,7 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 ## How it works
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
-`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts` →
+`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-freeze.ts` →
 `lib/hook-guards.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.tenet/freeze-dir.txt`, then

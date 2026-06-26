@@ -18,7 +18,7 @@ hooks:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-freeze.ts"
 metadata:
   sf-type: auxiliary
   sf-module: freeze
@@ -74,7 +74,7 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 ## How it works
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
-`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts` →
+`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-freeze.ts` →
 `lib/hook-guards.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.tenet/freeze-dir.txt`, then

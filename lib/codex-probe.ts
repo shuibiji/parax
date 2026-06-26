@@ -1,6 +1,6 @@
 /**
  * @fileoverview codex CLI 的适配层:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
- * 消费方:bin/codex-check/detect/parse/run.ts。
+ * 消费方:bin/tenet-codex-check/detect/parse/run.ts。
  * 探活契约(CHECK_RESULT/CheckResult)就地定义——不再走共享文件,各工具探活自已管自已的退出码。
  */
 

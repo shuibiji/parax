@@ -28,7 +28,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -127,7 +127,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -178,7 +178,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -190,7 +190,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-list.ts <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -226,7 +226,7 @@ skill's own gate below (not here).
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <reqDir>` → if an
+- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <reqDir>` → if an
   eng-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -341,7 +341,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`
 
 2. From every decision's optional `findings` array, collect entries where:
    - `action` is exactly `skipped`
@@ -419,7 +419,7 @@ Run the review checklists this change warrants — selected by a script, not gue
 
 ### Select (deterministic)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-select.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-checklist-select.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
 It reads what THIS PLAN's tagged commits touch (diff-scope `--plan`, not the whole branch — so on
 a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
 from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
@@ -427,7 +427,7 @@ from this project's journal.jsonl) and decides which checklists apply. Print the
 - The user may override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
   → nothing gated; a referenced checklist file missing → warned and skipped.
-- Optional inspection: `bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-stats.ts stats <slug>` shows
+- Optional inspection: `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-checklist-stats.ts stats <slug>` shows
   the derived hit-rate view that selection consumes; do not write a separate stats file.
 
 ### Run the LOADed checklists
@@ -534,7 +534,7 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 ### Detect diff size
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts --plan <plan-id>` (THIS PLAN's tagged commits, not the
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-diff-scope.ts --plan <plan-id>` (THIS PLAN's tagged commits, not the
 whole branch — on a multi-plan branch only this plan's lines count) → read `diffLines` AND `baseResolved`.
 - `baseResolved: false` → this plan's diff could not be computed (no tagged commits for it),
   so `diffLines` is an unreliable `0` (NOT a small diff). Treat as a LARGE diff: run all three
@@ -578,11 +578,11 @@ Subagent fails or times out → "Claude adversarial subagent unavailable. Contin
 
 ### Pass 2 — External voice (codex)
 
-Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` → exit 0 = available, proceed;
+Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` → exit 0 = available, proceed;
 exit != 0 = skip, single-voice.
 
 If available, pipe the diff summary + Pass 1 findings as the prompt:
-`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge`
+`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts challenge`
 
 Present output under an `EXTERNAL VOICE (codex):` header verbatim. All errors are
 non-blocking (the probe already classified them): auth failure / timeout / empty response
@@ -591,7 +591,7 @@ non-blocking (the probe already classified them): auth failure / timeout / empty
 ### Pass 3 — Codex structured review (large diff, or unresolved base)
 
 If (`baseResolved: false` OR `diffLines >= 200`) AND Codex available:
-`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts review`
+`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts review`
 
 Check for `[P1]` markers: found → `GATE: FAIL`, none → `GATE: PASS`.
 If GATE is FAIL, AskUserQuestion:
@@ -804,7 +804,7 @@ Before calling AskUserQuestion, verify every item:
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-name.ts review` → e.g. `review-20260101-120000.md`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-name.ts review` → e.g. `review-20260101-120000.md`.
 - name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the plan folder (Write — plan.md is never touched):
@@ -834,7 +834,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -874,7 +874,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 After the verdict is written, read the decision ledger and print the status table:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.
@@ -912,4 +912,4 @@ review". All entries at HEAD → no staleness note.
 
 
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

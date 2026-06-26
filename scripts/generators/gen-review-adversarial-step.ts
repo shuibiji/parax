@@ -11,7 +11,7 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 ### Detect diff size
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/diff-scope.ts --plan <plan-id>\` (THIS PLAN's tagged commits, not the
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-diff-scope.ts --plan <plan-id>\` (THIS PLAN's tagged commits, not the
 whole branch — on a multi-plan branch only this plan's lines count) → read \`diffLines\` AND \`baseResolved\`.
 - \`baseResolved: false\` → this plan's diff could not be computed (no tagged commits for it),
   so \`diffLines\` is an unreliable \`0\` (NOT a small diff). Treat as a LARGE diff: run all three
@@ -55,11 +55,11 @@ Subagent fails or times out → "Claude adversarial subagent unavailable. Contin
 
 ### Pass 2 — External voice (codex)
 
-Probe: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts\` → exit 0 = available, proceed;
+Probe: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts\` → exit 0 = available, proceed;
 exit != 0 = skip, single-voice.
 
 If available, pipe the diff summary + Pass 1 findings as the prompt:
-\`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge\`
+\`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts challenge\`
 
 Present output under an \`EXTERNAL VOICE (codex):\` header verbatim. All errors are
 non-blocking (the probe already classified them): auth failure / timeout / empty response
@@ -68,7 +68,7 @@ non-blocking (the probe already classified them): auth failure / timeout / empty
 ### Pass 3 — Codex structured review (large diff, or unresolved base)
 
 If (\`baseResolved: false\` OR \`diffLines >= 200\`) AND Codex available:
-\`<full diff context> | bun \${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts review\`
+\`<full diff context> | bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts review\`
 
 Check for \`[P1]\` markers: found → \`GATE: FAIL\`, none → \`GATE: PASS\`.
 If GATE is FAIL, AskUserQuestion:
@@ -89,5 +89,5 @@ After the passes complete, synthesize:
 Every FIXABLE / CONFIRMED finding carries into the Verdict Gate below. Unresolved
 adversarial findings block APPROVE the same as any other ASK finding.`;
 }
-// ref: bin/codex-detect.ts bin/codex-parse.ts
+// ref: bin/tenet-codex-detect.ts bin/tenet-codex-parse.ts
 // ref: codex-detect.ts codex-parse.ts

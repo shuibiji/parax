@@ -29,7 +29,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -128,7 +128,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -138,7 +138,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -166,7 +166,7 @@ records are logged with `via:"autoplan"`.
 plan.md `## REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -248,7 +248,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-list.ts <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -306,7 +306,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> autoplan`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> autoplan`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
@@ -347,7 +347,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 ## Phase 0.5 — Codex preflight (dual voice)
 
 Each phase gets a second, independent read. Probe once:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
@@ -378,7 +378,7 @@ tiebreakers: P1 + P2).
   reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
   Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
+- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -416,7 +416,7 @@ tiebreakers: P5 + P3).
 - **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
   review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
   Hidden complexity? For each finding: what's wrong, severity, fix."
-- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
+- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
@@ -611,7 +611,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/impl-task-list.ts <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-impl-task-list.ts <plan-dir>`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
@@ -658,9 +658,9 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
 # eng-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
-#   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-hash.ts <plan-dir>/plan.md)
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+#   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -674,8 +674,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -704,7 +704,7 @@ counts from the consensus tables.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -716,4 +716,4 @@ By the summary Verdict:
   2) /implement — build it directly
   3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -45,7 +45,7 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> scenarios`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> scenarios`
 
 ## Step 1 — Read inputs
 
@@ -62,7 +62,7 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
    It returns a machine-computed `reviewState`:
    - `"clean"` (reviewed=true) → reviews passed; proceed.
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
@@ -111,7 +111,7 @@ Then <verifiable outcome>
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
    This is the baseline for premise/constraint counts only. The contract error returns and
    failure-mode rows are NOT counted by the script — read them from the plan body directly.
@@ -144,7 +144,7 @@ Then <verifiable outcome>
 {{ASK_USER_FORMAT}}
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/scenario-validate.ts <plan-dir>/scenarios.md`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-scenario-validate.ts <plan-dir>/scenarios.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
    exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
 
@@ -157,8 +157,8 @@ Then <verifiable outcome>
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available). If available, pipe the
-   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts challenge` and pair
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` (exit 0 = available). If available, pipe the
+   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.

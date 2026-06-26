@@ -45,7 +45,7 @@ notes file.
    — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> implement`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> implement`
 
 ---
 
@@ -55,7 +55,7 @@ notes file.
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The decision ledger has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
@@ -74,7 +74,7 @@ notes file.
      unreviewed plan.
    - **Stale-plan check** (the eng-review must cover the CURRENT plan, not an old one):
      compare the plan's substance fingerprint now against what eng-review recorded.
-     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-hash.ts <plan-dir>/plan.md)`
+     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)`
      - Take `engReviewSubstanceHash` from the status JSON above.
      - `engReviewSubstanceHash` is non-null AND `now` != `engReviewSubstanceHash` → BLOCK:
        "The plan's substance changed after its last clean eng-review (fingerprint
@@ -156,7 +156,7 @@ write-time and review-time), so building to them means the review finds less.
    failure path, verify before claiming done).
 2. **Domain rules (what this plan touches):** feed the plan's file list (from
    `## Implementation Tasks` Files fields + `## Narrowest Wedge`) to
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-select.ts <slug> --from-files <file>...`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-checklist-select.ts <slug> --from-files <file>...`.
    Read each `coding-standards/references/<name>.md` it returns LOAD for (e.g.
    touches the DB → `data-migration.md`; touches auth/backend → `security.md`).
    Selector unavailable or no file list → read ALL domain checklists (correctness,

@@ -1,6 +1,6 @@
 /**
  * @fileoverview scenarios.md 纯逻辑:结构校验(Given/When/Then)+ 覆盖对账(前提/约束 vs 场景)。
- * 消费方:bin/scenario-validate/coverage.ts。
+ * 消费方:bin/tenet-scenario-validate/coverage.ts。
  */
 
 export interface ScenarioBlock {

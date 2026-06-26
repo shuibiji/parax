@@ -132,7 +132,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 {{CODEGRAPH_PROBE}}
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> autoplan`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> autoplan`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
@@ -173,7 +173,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 ## Phase 0.5 — Codex preflight (dual voice)
 
 Each phase gets a second, independent read. Probe once:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-check.ts` (exit 0 = available).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
@@ -204,7 +204,7 @@ tiebreakers: P1 + P2).
   reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
   Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
+- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -242,7 +242,7 @@ tiebreakers: P5 + P3).
 - **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
   review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
   Hidden complexity? For each finding: what's wrong, severity, fix."
-- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/codex-run.ts consult`.
+- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
@@ -347,7 +347,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/impl-task-list.ts <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-impl-task-list.ts <plan-dir>`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
@@ -394,9 +394,9 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
 # eng-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
-#   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-hash.ts <plan-dir>/plan.md)
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+#   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -410,8 +410,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =

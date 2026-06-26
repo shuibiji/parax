@@ -8,7 +8,7 @@ export function genReviewDashboard(): string {
 
 After the verdict is written, read the decision ledger and print the status table:
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts <plan-dir>\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>\`
 
 Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
 than 7 days.
