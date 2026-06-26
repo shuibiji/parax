@@ -6,7 +6,7 @@
  *   parse <stderr> ← stdin: codex jsonl → JSON {has_content,...}。exit 0=有内容+格式OK/1=格式坏/2=无内容
  *   run <mode>     ← stdin: prompt → JSON {status,agent_text,...}。exit 0=ok/1=其它
  * 传参约定:子命令 + 至多一个位置参;大块数据(prompt / jsonl)一律走 stdin。
- * 业务核心(探活/输出解析)住 lib/codex.ts,本文件只做编排 + 分发。
+ * 业务核心(探活/输出解析)住 lib/codex-probe.ts,本文件只做编排 + 分发。
  */
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -19,7 +19,7 @@ import {
   CHECK_RESULT,
   type CheckResult,
   type CodexOutputAnalysis,
-} from "../lib/codex.ts";
+} from "../lib/codex-probe.ts";
 
 export type CodexRunStatus = "ok" | "auth_failed" | "unavailable" | "no_content";
 
@@ -184,7 +184,7 @@ function defaultDiff(): string {
 }
 
 // parse:解析 codex --json 输出(文件版,读 stderr 文件后委托给纯核心)
-/** stderr 文件缺失按空处理;正文解析与认证判定走 lib/codex.ts 的纯核心。 */
+/** stderr 文件缺失按空处理;正文解析与认证判定走 lib/codex-probe.ts 的纯核心。 */
 export function analyzeCodexOutput(stdin: string, stderrPath: string): CodexOutputAnalysis {
   let rawStderr = "";
   try {

@@ -1,6 +1,6 @@
 /**
  * @fileoverview 通用外部工具探活契约:探测结论码 + 结果类型 + 版本黑名单。
- * 消费方:lib/codex.ts(codex 探活链)、bin/codegraph.ts(codegraph 探活)、测试。
+ * 消费方:lib/codex-probe.ts(codex 探活链)、bin/codegraph.ts(codegraph 探活)、测试。
  * 独立成文件是因为 codegraph 也用 CHECK_RESULT——不应该为了拿一个状态码去 import codex 适配器。
  */
 

@@ -114,16 +114,16 @@ describe("adapterSectionGaps(名册缺 skill 分支)", () => {
 });
 
 describe("docFileRefOffenders(文档幽灵文件引用)", () => {
-  const exists = (p: string): boolean => p === "bin/codex.ts" || p === "lib/codex.ts";
+  const exists = (p: string): boolean => p === "bin/codex.ts" || p === "lib/codex-probe.ts";
   test("引用真实文件 → 无违规", () => {
-    const docs = [{ skill: "codex", content: "see bin/codex.ts and lib/codex.ts" }];
+    const docs = [{ skill: "codex", content: "see bin/codex.ts and lib/codex-probe.ts" }];
     expect(docFileRefOffenders(docs, exists)).toEqual([]);
   });
   test("引用不存在的文件 → 报该 skill + 缺失路径", () => {
-    const docs = [{ skill: "codex", content: "uses lib/codex-probe.ts and bin/sf-codex-check.ts" }];
+    const docs = [{ skill: "codex", content: "uses lib/nonexistent.ts and bin/sf-codex-check.ts" }];
     const gaps = docFileRefOffenders(docs, exists);
     expect(gaps).toHaveLength(1);
-    expect(gaps[0]!.missing).toContain("lib/codex-probe.ts");
+    expect(gaps[0]!.missing).toContain("lib/nonexistent.ts");
     expect(gaps[0]!.missing).toContain("bin/sf-codex-check.ts");
   });
   test("花括号展开(sf-x-{a,b}.ts)是简写,跳过不查", () => {

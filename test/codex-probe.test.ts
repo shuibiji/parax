@@ -1,12 +1,12 @@
 /**
- * @fileoverview codex 探活测试(lib/codex.ts 的 probe 核心)。
+ * @fileoverview codex 探活测试(lib/codex-probe.ts 的 probe 核心)。
  */
 import { describe, expect, test } from "bun:test";
 import {
   probeCodexAuth,
   probeCodexBinary,
   probeCodexVersion,
-} from "../lib/codex.ts";
+} from "../lib/codex-probe.ts";
 import { CHECK_RESULT, KNOWN_BAD_VERSIONS, type CheckResult } from "../lib/check-result.ts";
 
 describe("probeCodexBinary (CLI 存在性)", () => {

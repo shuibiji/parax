@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview scenarios skill 的命令入口:CLI 分发 + IO,纯逻辑在 lib/scenarios.ts。
+ * @fileoverview scenarios skill 的命令入口:CLI 分发 + IO,纯逻辑在 lib/scenario-checks.ts。
  * 用法: bun scenarios.ts <cmd> ...
  *   validate <scenarios.md>            → {ok,errors} JSON。非法→exit 1,合法→0,读不了→2
  *   coverage <plan.md> <scenarios.md>  → 前提/红线 vs 场景计数 JSON(给 LLM 当参考,不判)。文件缺→1
  */
 import { existsSync, readFileSync } from "node:fs";
 import { expandTilde, readFileOrExit } from "../lib/fs.ts";
-import { validateScenarioFile, computeCoverage } from "../lib/scenarios.ts";
+import { validateScenarioFile, computeCoverage } from "../lib/scenario-checks.ts";
 
 /** 跑一个子命令,写结果到 stdout/stderr,返回退出码。process.exit 在 main 统一收口。 */
 function dispatch(cmd: string): number {
