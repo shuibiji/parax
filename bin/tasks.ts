@@ -9,9 +9,9 @@
  *   aggregate <plan-dir>              → stdout 聚合后的 markdown 任务段
  */
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { appendJsonl, expandTilde, readJsonl } from "../lib/fs.ts";
-import { getTimestamp } from "../lib/timestamp.ts";
-import { planIdFromDir, assertAbsolutePlanDir } from "../lib/paths.ts";
+import { appendJsonl, expandTilde, readJsonl } from "../lib/file-io.ts";
+import { getTimestamp } from "../lib/plan-timestamp.ts";
+import { planIdFromDir, assertAbsolutePlanDir } from "../lib/project-paths.ts";
 
 /** 评审阶段:一条任务来自哪一道评审。 */
 const VALID_PHASES = new Set(["plan-review", "eng-review"] as const);

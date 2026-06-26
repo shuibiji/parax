@@ -14,9 +14,9 @@
  * 消费方:autoplan(合成)、cross-review-dedup(去重)、checklist-stats(命中率)、phase-gate(下游闸门)。
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { appendJsonl, expandTilde, parseJsonlLines, readText } from "../lib/fs.ts";
-import { getTimestamp } from "../lib/timestamp.ts";
-import { planIdFromDir, assertAbsolutePlanDir } from "../lib/paths.ts";
+import { appendJsonl, expandTilde, parseJsonlLines, readText } from "../lib/file-io.ts";
+import { getTimestamp } from "../lib/plan-timestamp.ts";
+import { planIdFromDir, assertAbsolutePlanDir } from "../lib/project-paths.ts";
 
 /** 单条发现的机器记录:指纹 + 处置动作 + 文件。跨评审去重靠它认"上次被跳过的发现"。 */
 interface Finding {

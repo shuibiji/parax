@@ -7,19 +7,27 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-import { CHECK_RESULT, type CheckResult } from "../lib/check-result.ts";
+/** codegraph 探活结果:是否可用、退出码、原因说明。 */
+interface CodegraphResult {
+  available: boolean;
+  exitCode: number;
+  reason?: string;
+}
+// codegraph 只用两种退出态,就地定义,不走共享枚举
+const EXIT_OK = 0;
+const EXIT_MISSING = 1;
 
 /** 探测 .codegraph/codegraph.db 是否存在。 */
-export function probeCodegraphDb(root: string): CheckResult & { dbExists: boolean } {
+export function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean } {
   const cg = join(root, ".codegraph");
   if (!existsSync(cg)) {
-    return { available: false, dbExists: false, exitCode: CHECK_RESULT.NOT_INSTALLED, reason: ".codegraph/ directory not found — run codegraph init" };
+    return { available: false, dbExists: false, exitCode: EXIT_MISSING, reason: ".codegraph/ directory not found — run codegraph init" };
   }
   const db = join(cg, "codegraph.db");
   if (!existsSync(db)) {
-    return { available: false, dbExists: false, exitCode: CHECK_RESULT.NOT_INSTALLED, reason: ".codegraph/codegraph.db not found — run codegraph index" };
+    return { available: false, dbExists: false, exitCode: EXIT_MISSING, reason: ".codegraph/codegraph.db not found — run codegraph index" };
   }
-  return { available: true, dbExists: true, exitCode: CHECK_RESULT.AVAILABLE };
+  return { available: true, dbExists: true, exitCode: EXIT_OK };
 }
 
 /** 计算工作区里最新源文件的 mtime(毫秒)。
@@ -57,46 +65,46 @@ export function probeCodegraphStaleness(
   dbMtimeFn: (r: string) => bigint = (r) => {
     return BigInt(Math.floor(statSync(join(r, ".codegraph", "codegraph.db")).mtimeMs));
   },
-): CheckResult & { stale?: boolean } {
+): CodegraphResult & { stale?: boolean } {
   // 两个注入函数都可能抛(git 失败/db 缺失/文件竞态),统一在此兜底为 skip。
   let srcMtime: bigint | null;
   try {
     srcMtime = newestSrcMtimeFn(root);
   } catch {
-    return { available: true, stale: undefined, exitCode: CHECK_RESULT.AVAILABLE, reason: "source mtime unavailable — staleness check skipped" };
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "source mtime unavailable — staleness check skipped" };
   }
   if (srcMtime === null) {
-    return { available: true, stale: undefined, exitCode: CHECK_RESULT.AVAILABLE, reason: "no git or no source files — staleness check skipped" };
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "no git or no source files — staleness check skipped" };
   }
 
   let dbMtime: bigint;
   try {
     dbMtime = dbMtimeFn(root);
   } catch {
-    return { available: true, stale: undefined, exitCode: CHECK_RESULT.AVAILABLE, reason: "index mtime unavailable — staleness check skipped" };
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "index mtime unavailable — staleness check skipped" };
   }
 
   if (dbMtime < srcMtime) {
     return { available: true, stale: true, exitCode: 2, reason: "index behind the working tree — run codegraph sync" };
   }
-  return { available: true, stale: false, exitCode: CHECK_RESULT.AVAILABLE };
+  return { available: true, stale: false, exitCode: EXIT_OK };
 }
 
 /** 探测 .codegraph/ 里的 tree-sitter grammar 文件,推断支持的语言。
  *  不可读 → 返回 undefined(不阻塞)。 */
-export function probeCodegraphLanguages(root: string): CheckResult & { languages?: string[] } {
+export function probeCodegraphLanguages(root: string): CodegraphResult & { languages?: string[] } {
   const cg = join(root, ".codegraph");
   if (!existsSync(cg)) {
-    return { available: true, languages: undefined, exitCode: CHECK_RESULT.AVAILABLE };
+    return { available: true, languages: undefined, exitCode: EXIT_OK };
   }
   try {
     const files = readdirSync(cg);
     const grammars = files
       .filter((f) => f.startsWith("tree-sitter-") && f.endsWith(".wasm"))
       .map((f) => f.replace(/^tree-sitter-/, "").replace(/\.wasm$/, ""));
-    return { available: true, languages: grammars, exitCode: CHECK_RESULT.AVAILABLE };
+    return { available: true, languages: grammars, exitCode: EXIT_OK };
   } catch {
-    return { available: true, languages: undefined, exitCode: CHECK_RESULT.AVAILABLE, reason: "could not read grammar files — language detection skipped" };
+    return { available: true, languages: undefined, exitCode: EXIT_OK, reason: "could not read grammar files — language detection skipped" };
   }
 }
 
@@ -115,19 +123,19 @@ function main(): void {
 
     process.stdout.write(JSON.stringify({
       available: true,
-      exitCode: stale.exitCode !== 0 ? stale.exitCode : CHECK_RESULT.AVAILABLE,
+      exitCode: stale.exitCode !== 0 ? stale.exitCode : EXIT_OK,
       reason: stale.reason ?? langs.reason,
       dbExists: true,
       stale: stale.stale,
       languages: langs.languages,
     }));
-    process.exit(stale.exitCode !== 0 ? stale.exitCode : CHECK_RESULT.AVAILABLE);
+    process.exit(stale.exitCode !== 0 ? stale.exitCode : EXIT_OK);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     process.stdout.write(JSON.stringify({
-      available: false, dbExists: false, exitCode: CHECK_RESULT.NOT_INSTALLED, reason: `probe error: ${msg}`,
+      available: false, dbExists: false, exitCode: EXIT_MISSING, reason: `probe error: ${msg}`,
     }));
-    process.exit(CHECK_RESULT.NOT_INSTALLED);
+    process.exit(EXIT_MISSING);
   }
 }
 

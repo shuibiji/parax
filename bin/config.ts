@@ -8,8 +8,8 @@
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { expandTilde } from "../lib/fs.ts";
-import { DATA_ROOT } from "../lib/paths.ts";
+import { expandTilde } from "../lib/file-io.ts";
+import { DATA_ROOT } from "../lib/project-paths.ts";
 
 /** 一个偏好 key 的元数据:默认值 + 合法值闭集。 */
 interface KeySpec {

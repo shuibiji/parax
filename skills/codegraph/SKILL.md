@@ -127,7 +127,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -183,12 +183,11 @@ Called by: plan (Step 1), plan-review (①), eng-review (S1/S2),
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.
 Decoupled from /codex — both are independent external-tool adapters
-sharing only lib/codex-probe.ts types.
 
 ## Module Index
 - bin/codegraph.ts — probe (db existence + freshness + language)
 - skills/codegraph/references/tool-outputs.md — real tested output examples for all 7 tools
-- lib/codex-probe.ts — shared types (CheckResult/CHECK_RESULT, shared with codex)
+- lib/codex-probe.ts — codex probe + shared types (pre-existing))
 - skills/codegraph/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -204,8 +203,7 @@ skills/codegraph/
 └── references/
     └── tool-outputs.md     — real tested output examples (load on demand)
 bin/codegraph.ts    — probe command
-test/codegraph-probe.test.ts — probe tests
-lib/codex-probe.ts       — shared types (pre-existing, shared with codex)
+lib/codex-probe.ts — codex probe + shared types (pre-existing))
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):

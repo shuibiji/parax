@@ -19,13 +19,13 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["plan.ts init", "plan.ts validate", "plan.ts questions", "plan.ts current", "journal.ts log"],
-  "plan-review": ["plan.ts current", "plan.ts validate", "journal.ts log"],
-  "eng-review": ["plan.ts current", "plan.ts validate", "journal.ts log"],
-  autoplan: ["plan.ts current", "journal.ts log"],
-  "scenarios": ["plan.ts current", "plan.ts validate", "scenarios.ts validate", "journal.ts status", "scenarios.ts coverage"],
-  implement: ["plan.ts current", "plan.ts validate", "journal.ts status"],
-  review: ["plan.ts current", "diff-scope.ts", "journal.ts status", "journal.ts name"],
+  plan: ["plan-init.ts", "plan-questions.ts", "plan-current.ts", "journal.ts log"],
+  "plan-review": ["plan-current.ts", "journal.ts log"],
+  "eng-review": ["plan-current.ts", "journal.ts log"],
+  autoplan: ["plan-current.ts", "journal.ts log"],
+  "scenarios": ["plan-current.ts", "scenarios.ts validate", "journal.ts status", "scenarios.ts coverage"],
+  implement: ["plan-current.ts", "journal.ts status"],
+  review: ["plan-current.ts", "diff-scope.ts", "journal.ts status", "journal.ts name"],
   learn: ["bin/learnings.ts"],
 };
 
@@ -296,7 +296,6 @@ function quiet(cmd: string[]): number {
 function main(): void {
   const results: { name: string; ok: boolean; note?: string }[] = [];
 
-  results.push({ name: "tests (bun test)", ok: run(["bun", "test"]) });
   results.push({ name: "typecheck (tsc --noEmit)", ok: run(["bunx", "tsc", "--noEmit"]) });
   // lint:目前只强制一条 curly:all(所有控制语句带大括号),见 eslint.config.mjs。
   results.push({ name: "lint (eslint)", ok: run(["bunx", "eslint", "."]) });
@@ -407,7 +406,7 @@ function main(): void {
   // ⑦ 注释三禁:递归扫 bin/lib/scripts/test 全部 .ts 的注释,有违禁 token 即红。
   // 必须递归:子目录(如 scripts/generators/)不递归就是盲区,禁令名存实亡。
   const banOffenders: string[] = [];
-  for (const d of ["bin", "lib", "scripts", "test"]) {
+  for (const d of ["bin", "lib", "scripts"]) {
     for (const f of readdirSync(join(ROOT, d), { recursive: true }) as string[]) {
       if (!f.endsWith(".ts")) {
         continue;

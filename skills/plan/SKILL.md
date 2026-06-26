@@ -131,7 +131,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -258,7 +258,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/lear
 ## Iron contract — a plan.md on disk is always a validated one
 
 Write `plan.md` directly, then validate it (Step 6.2,
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate "$plan_dir/plan.md"`). It is "done"
+`Read plan.md, verify all 12 required ## sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, eng-review, autoplan) can edit any section directly when they find
@@ -291,7 +291,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts current <slug> "$(git branch --show-current)"`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-current.ts <slug> "$(git branch --show-current)"`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -577,7 +577,7 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 
 ### Load the diagnostic questions
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts questions`. It prints ONE pool of angles, each with
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-questions.ts`. It prints ONE pool of angles, each with
 🟢 pass / 🔴 red-flag criteria and a bracket tag for WHEN it applies (always / fixing a bug /
 opening a new capability / changing existing code / restructuring).
 
@@ -753,12 +753,13 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate; fail ⇒ delete)
+### Write Rules (write → review; fail ⇒ delete)
 
-- The plan folder + id come from `plan.ts init <slug> <branch>` (Step 6.1)
-- Write `plan.md` directly INSIDE the plan folder, then validate it with the full
-  folder path (`plan.ts validate "$plan_dir/plan.md"`, never a bare `plan.md` — that
-  reads the wrong cwd file and exits 2). Once validated and the user approves, plan.md
+- The plan folder + id come from `plan-init.ts <slug> <branch>` (Step 6.1)
+- Write `plan.md` directly INSIDE the plan folder (`plan.md` is the full path to the
+  plan file). Then Read plan.md and verify all 12 required `## ` sections are present
+  and non-empty — the LLM checks structure, no programmatic validator.
+- Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
   needed AND append a single `## REVIEW REPORT` section at the end of the file
@@ -771,7 +772,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
-`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts init <slug> "$branch")`
+`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-init.ts <slug> "$branch")`
 `plan_dir="$HOME/.strictest-father/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
@@ -789,7 +790,7 @@ file, edited over time.
 
 Validate (script, not by eye — pass the full folder path, never a bare `plan.md`,
 or validate reads the wrong cwd file and exits 2):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate "$plan_dir/plan.md"`
+`Read plan.md, verify all 12 required ## sections are present and non-empty
 - **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
   reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
 - **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**

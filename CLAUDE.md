@@ -12,8 +12,8 @@ A clean rebuild of `../tailor`'s business logic following best practices.
 for every plan. Each review (plan-review, eng-review) always runs and adapts its
 methodology to the work. Reviews directly edit plan.md with user confirmation for
 each finding, and append a single `## REVIEW REPORT` section at the end of plan.md
-(delete-old-write-new). The pipeline assumes a git repo, TDD for code work, and
-test-based traceability. No `track` header — each skill detects its own scope.
+(delete-old-write-new). The pipeline assumes a git repo. Reviews are LLM-driven,
+following gstack's pattern. No `track` header — each skill detects its own scope.
 
 **Language rule:** code & output in English; comments in Chinese, detailed.
 

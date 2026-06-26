@@ -46,10 +46,10 @@ function main(): void {
 
   const planContent = `# Plan: toy\n## Problem Statement\np\n## Status Quo\ns\n## Existing Architecture\nhooks\n## Premises\n- ok\n## Cross-Model Perspective\nnone\n## Constraints\n- c\n## Narrowest Wedge\nslice\n## Approaches Considered\n- a\n## Recommended Approach\nchosen\n## Risks & Drawbacks\n- r\n## Dependencies\nnone\n## Open Questions\nnone\n`;
 
-  // 写盘:直接写 plan.md → validate(通过即可进入评审,plan.md 仍可后续编辑)
+  // 写盘:直接写 plan.md → 计算实质指纹(通过即可进入评审)
   writeFileSync(join(planDirPath(PID), "plan.md"), planContent);
-  const dv = run([bin("plan.ts"), "validate", join(planDirPath(PID), "plan.md")]);
-  check("plan.md validates", dv.code === 0, dv.out);
+  const dv = run([bin("plan.ts"), "substance-hash", join(planDirPath(PID), "plan.md")]);
+  check("plan.md hashes (substance fingerprint present)", dv.code === 0 && dv.out.length === 16, dv.out);
 
   // journal.jsonl 写入契约:autoplan 不是机器判决 type,不能写入
   const decDir = planDirPath(PID);

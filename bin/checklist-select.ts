@@ -6,9 +6,9 @@
  * 消费方:review 的并行清单审查(读这张表决定跑哪些清单)。
  */
 import { existsSync, readdirSync } from "node:fs";
-import { computeFileScope, computePlanScope } from "./diff-scope.ts";
-import { isPlanId } from "../lib/paths.ts";
-import { checklistStats, INSURANCE_CHECKLISTS } from "./checklist-stats.ts";
+import { computeFileScope, computePlanScope } from "../lib/diff-engine.ts";
+import { isPlanId } from "../lib/project-paths.ts";
+import { checklistStats, INSURANCE_CHECKLISTS } from "../lib/checklist-engine.ts";
 
 /** 某清单何时相关:always=永远;code=任何代码改动;string[]=scope 命中其一。 */
 type Rule = "always" | "code" | string[];

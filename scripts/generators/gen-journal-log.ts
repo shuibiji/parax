@@ -22,7 +22,7 @@ The JSON record:
   - \`via\` — \`"standalone"\` when run standalone; \`"autoplan"\` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
 - **eng-review MUST also include \`substance_hash\`** — the plan's substance fingerprint at review time:
-  \`substance_hash=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/plan.ts substance-hash <plan-dir>/plan.md)\`. /implement
+  \`substance_hash=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/plan-hash.ts <plan-dir>/plan.md)\`. /implement
   re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
   eng-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
   it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).

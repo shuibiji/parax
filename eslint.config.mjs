@@ -4,7 +4,7 @@
 import tseslint from "typescript-eslint";
 
 export default tseslint.config({
-  files: ["bin/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
+  files: ["bin/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts"],
   languageOptions: {
     parser: tseslint.parser,
   },

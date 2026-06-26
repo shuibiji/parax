@@ -51,7 +51,7 @@ this review's verdict.
 1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+   `Read plan.md, verify all 12 required ## sections are present and non-empty
    - exit 0 → proceed.
    - exit 1 → BLOCKED (plan.md has structural errors — fix them).
    - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
@@ -257,7 +257,6 @@ suppression.
 - [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
 - [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (LLM-enforced:
-    `plan.ts validate` does not inspect optional-section content — see `PLAN_OPTIONAL_SECTIONS`.
     YOU must check this; no script will catch it for you.)
 - [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix

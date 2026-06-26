@@ -75,13 +75,13 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
 `PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts` →
-`lib/hooks.ts checkFreeze()`.
+`lib/hook-guards.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then
 checks whether the target file_path starts with that directory. If not → DENY. The
 boundary persists until `/unfreeze` deletes the state file.
 
-Enforcement rules (checkFreeze, lib/hooks.ts):
+Enforcement rules (checkFreeze, lib/hook-guards.ts):
 - no state file → PASS (no freeze active)
 - corrupt / "/" / relative boundary → DENY (fail-closed)
 - state file itself → PASS (must be writable to update/lift)

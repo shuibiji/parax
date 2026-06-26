@@ -1,9 +1,8 @@
 /**
  * @fileoverview scenarios.md 纯逻辑:结构校验(Given/When/Then)+ 覆盖对账(前提/约束 vs 场景)。
  * 消费方:bin/scenarios.ts(CLI 分发)、测试。
- * 拆到 lib 是因为测试直接 import 校验/覆盖函数——不该为了测纯逻辑去 import 一个 CLI 入口。
  */
-import { extractSectionBody } from "./section.ts";
+
 
 export interface ScenarioBlock {
   title: string;
@@ -81,6 +80,19 @@ export function validateScenarioFile(text: string): string[] {
     }
   }
   return errors;
+}
+
+/** 取某 `## ` 段的正文(到下一个 `## ` 或文末);段不存在 → null。
+ *  不感知围栏:调用方已先剥围栏或确保输入不含代码块。 */
+function extractSectionBody(text: string, header: string): string | null {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start < 0) {
+    return null;
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^##\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
 /** 数给定文本里 confirmed / revised / rejected 的行数(调用方已限定到 ## Premises 段)。 */

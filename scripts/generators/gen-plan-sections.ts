@@ -34,12 +34,13 @@ Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous: "nothing here" vs "forgot it").
 
-### Write Rules (write → validate; fail ⇒ delete)
+### Write Rules (write → review; fail ⇒ delete)
 
-- The plan folder + id come from \`plan.ts init <slug> <branch>\` (Step 6.1)
-- Write \`plan.md\` directly INSIDE the plan folder, then validate it with the full
-  folder path (\`plan.ts validate "$plan_dir/plan.md"\`, never a bare \`plan.md\` — that
-  reads the wrong cwd file and exits 2). Once validated and the user approves, plan.md
+- The plan folder + id come from \`plan-init.ts <slug> <branch>\` (Step 6.1)
+- Write \`plan.md\` directly INSIDE the plan folder (\`plan.md\` is the full path to the
+  plan file). Then Read plan.md and verify all 12 required \`## \` sections are present
+  and non-empty — the LLM checks structure, no programmatic validator.
+- Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
   needed AND append a single \`## REVIEW REPORT\` section at the end of the file

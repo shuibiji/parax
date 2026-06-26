@@ -53,7 +53,7 @@ export function parseJsonlLines(content: string): { records: unknown[]; warnings
   return { records, warnings };
 }
 
-/** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 paths.ts)。 */
+/** 展开开头的 ~ 为 $HOME(契约里的 ~/.strictest-father 在 I/O 边界展开;见 project-paths.ts)。 */
 export function expandTilde(p: string): string {
   if (p === "~") {
     return homedir();

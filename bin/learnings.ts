@@ -10,8 +10,8 @@
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/fs.ts";
-import { projectDir } from "../lib/paths.ts";
+import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/file-io.ts";
+import { projectDir } from "../lib/project-paths.ts";
 
 export const LEARNING_TYPES = [
   "pattern",

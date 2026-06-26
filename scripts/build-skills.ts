@@ -8,7 +8,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reconcileSkillRoster } from "../lib/skill-routing.ts";
+import { reconcileSkillRoster } from "../lib/skill-roster.ts";
 import { getHostConfig, type HostConfig } from "./host-config.ts";
 import { RESOLVERS, type BuildContext } from "./generators/index.ts";
 

@@ -1,11 +1,27 @@
 /**
- * @fileoverview codex CLI 这个外部对象的家:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
+ * @fileoverview codex CLI 的适配层:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
  * 消费方:bin/codex.ts(probe/parse/run/detect 四合一 CLI)。
- * 通用探活契约(CHECK_RESULT/CheckResult/KNOWN_BAD_VERSIONS)在 lib/check-result.ts——codegraph 也用它们。
+ * 探活契约(CHECK_RESULT/CheckResult)就地定义——不再走共享文件,各工具探活自已管自已的退出码。
  */
 
-import { CHECK_RESULT, type CheckResult, KNOWN_BAD_VERSIONS } from "./check-result.ts";
-export { CHECK_RESULT, type CheckResult, KNOWN_BAD_VERSIONS };
+/** 探测结果:是否可用、退出码、原因说明、探测到的版本(可选)。 */
+export interface CheckResult {
+  available: boolean;
+  exitCode: number;
+  reason?: string;
+  version?: string;
+}
+
+/** 探测结论码:可用 / 未安装 / 认证失败 / 版本已知坏。 */
+export const CHECK_RESULT = {
+  AVAILABLE: 0,
+  NOT_INSTALLED: 1,
+  AUTH_FAILED: 2,
+  VERSION_KNOWN_BAD: 3,
+} as const;
+
+/** codex 已知坏版本:这几个版本有 stdin 死锁,run.ts 用管道传 prompt 会卡死。遇新坏版本往里加。 */
+export const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
 /** codex JSONL 输出 schema(实测):正文在 type==="item.completed" 且 item.type==="agent_message"
  *  的 item.text 字段。thread.started / turn.started / turn.completed 无正文。 */

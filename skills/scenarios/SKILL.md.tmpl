@@ -40,7 +40,7 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
    — confirm plan.md exists and is structurally valid before building scenarios from it.
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 

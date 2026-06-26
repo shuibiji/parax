@@ -39,7 +39,7 @@ the authority; autoplan reads it to build the summary table.
 1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan.ts validate <plan.md> <slug>`
+   `Read plan.md, verify all 12 required ## sections are present and non-empty
    - exit 0 → proceed.
    - exit 1 → BLOCKED (plan.md has structural errors — fix them).
    - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).

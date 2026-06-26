@@ -18,11 +18,6 @@ Output: "Found 13 symbols across 3 files." Includes:
 Input: `codegraph_search(query: "CheckResult")`
 
 Output: "Search Results (5 found)"
-- CheckResult (interface) — lib/external-check.ts:13
-- probeCodexBinary (function) — lib/external-check.ts:24 (+ signature)
-- probeCodexAuth (function) — lib/external-check.ts:36 (+ signature)
-- probeCodexVersion (function) — lib/external-check.ts:55 (+ signature)
-- ../lib/external-check.ts (import) — test/codex-check.test.ts:3 (+ full import line)
 
 ## callers
 
