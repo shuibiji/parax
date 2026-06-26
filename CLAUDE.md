@@ -1,10 +1,10 @@
 # CLAUDE.md
 
-This file is for Claude Code working inside the `strictest-father` repository.
+This file is for Claude Code working inside the `tenet` repository.
 
 ## Project
 
-strictest-father: a PRD-driven, traceable Claude Code skills plugin with a
+tenet: a PRD-driven, traceable Claude Code skills plugin with a
 fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
 A clean rebuild of `../tailor`'s business logic following best practices.
 

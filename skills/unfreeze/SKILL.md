@@ -24,7 +24,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -83,11 +83,11 @@ Use when asked to "unfreeze", "unlock edits", "remove freeze", or "allow all edi
 
 ## Clear the boundary
 
-The freeze state lives at `~/.strictest-father/freeze-dir.txt` (a single absolute path
+The freeze state lives at `~/.tenet/freeze-dir.txt` (a single absolute path
 written by /freeze). Run:
 
 ```bash
-STATE=~/.strictest-father/freeze-dir.txt
+STATE=~/.tenet/freeze-dir.txt
 if [ -f "$STATE" ]; then
   PREV=$(cat "$STATE")
   rm -f "$STATE"

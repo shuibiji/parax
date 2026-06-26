@@ -1,9 +1,9 @@
 {
-  "name": "strictest-father-marketplace",
+  "name": "tenet-marketplace",
   "owner": { "name": "wjq" },
   "plugins": [
     {
-      "name": "strictest-father",
+      "name": "tenet",
       "source": "./",
       "description": "PRD-driven, gated, traceable skills pipeline (plan → autoplan → scenarios → implement → review) + guards (careful/freeze/unfreeze), codex second-opinion, bdd/tdd/learn. All-TypeScript engine, zero runtime shell."
     }

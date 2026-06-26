@@ -26,7 +26,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -88,7 +88,7 @@ fix this before?"
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-The learnings store is at `~/.strictest-father/projects/<slug>/learnings.jsonl`
+The learnings store is at `~/.tenet/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence fields). Read operations go through the
 search script; write operations use the log script:
 

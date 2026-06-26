@@ -32,7 +32,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.strictest-father/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -118,8 +118,8 @@ echo "$FREEZE_DIR"
 2. Ensure trailing slash and save:
 ```bash
 FREEZE_DIR="${FREEZE_DIR%/}/"
-mkdir -p ~/.strictest-father
-echo "$FREEZE_DIR" > ~/.strictest-father/freeze-dir.txt
+mkdir -p ~/.tenet
+echo "$FREEZE_DIR" > ~/.tenet/freeze-dir.txt
 echo "Freeze boundary set: $FREEZE_DIR"
 ```
 
@@ -131,7 +131,7 @@ The hook (declared in this skill's frontmatter `hooks` field) fires on every Wri
 `PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/freeze.ts` →
 `lib/hook-guards.ts checkFreeze()`.
 
-The hook reads the freeze boundary from `~/.strictest-father/freeze-dir.txt`, then
+The hook reads the freeze boundary from `~/.tenet/freeze-dir.txt`, then
 checks whether the target file_path starts with that directory. If not → DENY. The
 boundary persists until `/unfreeze` deletes the state file.
 

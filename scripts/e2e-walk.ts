@@ -32,7 +32,7 @@ function run(args: string[], cwd: string = ROOT): { code: number; out: string; e
 }
 
 function bin(name: string): string { return join(ROOT, "bin", name); }
-function planDirPath(planId: string): string { return join(HOME, ".strictest-father", "projects", SLUG, planId); }
+function planDirPath(planId: string): string { return join(HOME, ".tenet", "projects", SLUG, planId); }
 
 function cleanup(): void {
   rmSync(HOME, { recursive: true, force: true });

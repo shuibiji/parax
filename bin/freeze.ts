@@ -9,8 +9,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { freezeDecision } from "../lib/hook-guards.ts";
 
-/** freeze 状态文件(~/.strictest-father/freeze-dir.txt)。 */
-const FREEZE_STATE = `${homedir()}/.strictest-father/freeze-dir.txt`;
+/** freeze 状态文件(~/.tenet/freeze-dir.txt)。 */
+const FREEZE_STATE = `${homedir()}/.tenet/freeze-dir.txt`;
 
 /**
  * 读冻结状态。三态:文件不存在 = 未冻结;有内容 = 冻结中(边界);

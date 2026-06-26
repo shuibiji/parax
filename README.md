@@ -1,4 +1,4 @@
-# strictest-father
+# tenet
 
 > AI Agent(LLM)最严厉的父亲 —— 一套 PRD 驱动、带门禁、可追溯的 Claude Code skills 流水线。
 
@@ -55,7 +55,7 @@ scripts/generators/  占位符的内容来源:顶层一文件一占位符;preamb
 
 ## 安装
 
-作为 Claude Code 插件安装(marketplace / plugin)。安装后 skill 以 `/strictest-father:<skill>`
+作为 Claude Code 插件安装(marketplace / plugin)。安装后 skill 以 `/tenet:<skill>`
 命名空间调用;首次运行会询问是否把路由块写入项目 `CLAUDE.md`(写入后可用自然语言触发)。
 
 依赖 [Bun](https://bun.sh)(skill 命令与构建脚本均以 `bun` 运行)。
@@ -74,4 +74,4 @@ bun scripts/build-skills.ts   # 由 .tmpl 重建 SKILL.md
 
 干净重建的 PRD 驱动流水线。机制上对照 [gstack](https://github.com/garrytan/gstack) 的原文实现
 (双声音/codex、评审编排、判决台账、路由注入、preamble 分段组装等),只抄用得上的机制、不照搬
-其浏览器/部署形态。strictest-father 是全 TypeScript、可测、零运行时 shell 的目标产物。
+其浏览器/部署形态。tenet 是全 TypeScript、可测、零运行时 shell 的目标产物。

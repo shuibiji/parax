@@ -29,11 +29,11 @@ Use when asked to "unfreeze", "unlock edits", "remove freeze", or "allow all edi
 
 ## Clear the boundary
 
-The freeze state lives at `~/.strictest-father/freeze-dir.txt` (a single absolute path
+The freeze state lives at `~/.tenet/freeze-dir.txt` (a single absolute path
 written by /freeze). Run:
 
 ```bash
-STATE=~/.strictest-father/freeze-dir.txt
+STATE=~/.tenet/freeze-dir.txt
 if [ -f "$STATE" ]; then
   PREV=$(cat "$STATE")
   rm -f "$STATE"

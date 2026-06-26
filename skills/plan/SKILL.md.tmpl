@@ -83,7 +83,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts ~/.strictest-father/projects/<slug>/<plan-id>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -114,7 +114,7 @@ keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
 ```bash
 # <slug> is the sanitized project slug from the preamble (bun bin/slug.ts output).
 # It is already clean; use it directly — do NOT re-sanitize.
-plan_dir=~/.strictest-father/projects/<slug>
+plan_dir=~/.tenet/projects/<slug>
 if [ ! -d "$plan_dir" ]; then
   echo ""  # first plan ever — nothing to search
   exit 0
@@ -389,7 +389,7 @@ The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
 `plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-init.ts <slug> "$branch")`
-`plan_dir="$HOME/.strictest-father/projects/<slug>/$plan_id"`
+`plan_dir="$HOME/.tenet/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
