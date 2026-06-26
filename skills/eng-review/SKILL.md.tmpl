@@ -360,7 +360,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tasks.ts emit <plan-dir> eng-review \
+bun ${CLAUDE_PLUGIN_ROOT}/bin/impl-task-emit.ts <plan-dir> eng-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 
