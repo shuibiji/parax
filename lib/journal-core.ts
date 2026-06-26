@@ -1,7 +1,7 @@
 /**
  * @fileoverview 台账核心逻辑:读写 journal.jsonl + 状态判定 + 陈旧检测。
  * 被 journal-status / journal-log / journal-name 三个命令共享。
- * 不含 CLI 入口——CLI 胶水在 bin/journal.ts。
+ * 不含 CLI 入口——CLI 胶水在 bin/journal-status/log/name.ts。
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, parseJsonlLines, readText } from "./file-io.ts";
@@ -277,7 +277,7 @@ export function logDecision(planDirPath: string, record: Record<string, unknown>
   if (record.type === "eng-review") {
     const h = record.substance_hash;
     if (typeof h !== "string" || !/^[0-9a-f]{16}$/.test(h)) {
-      throw new Error(`eng-review record requires substance_hash (16 hex chars from "plan.ts substance-hash"); got ${JSON.stringify(h)}`);
+      throw new Error(`eng-review record requires substance_hash (16 hex chars from "plan-hash.ts"); got ${JSON.stringify(h)}`);
     }
   }
   const planId = planIdFromDir(planDirPath);

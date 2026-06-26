@@ -51,7 +51,7 @@ export const RESOLVERS: Record<string, Resolver> = {
 
   ASK_USER_FORMAT: () => genAskUserFormat(),
   PRIOR_LEARNINGS: () =>
-    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
+    "_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note \"Learning applied\" when one informs a step.",
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
   NEXT_STEPS: (ctx) => genNextSteps(ctx),
   LOCATE_PLAN: () => genLocatePlan(),

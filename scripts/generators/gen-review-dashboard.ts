@@ -28,7 +28,7 @@ than 7 days.
 \`\`\`
 
 **Verdict logic** (SF ends at /review's done-marker — there is no /ship). Read the
-\`latestCodeReviewClean\` field from the \`journal.ts status\` output — do NOT eyeball the raw
+\`latestCodeReviewClean\` field from the \`journal-status.ts\` output — do NOT eyeball the raw
 \`review\` row's status, since a clean row carrying unresolved counts is not a real pass:
 - **DONE** — \`latestCodeReviewClean\` is true (latest \`review\` entry is clean AND not
   self-contradictory), within 7 days. /review's own verdict lives in its \`review-<dt>.md\`;

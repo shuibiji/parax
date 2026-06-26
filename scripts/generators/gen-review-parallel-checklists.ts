@@ -66,7 +66,7 @@ the merged findings so far, and the diff. Prompt it to find what the checklists 
 
 ### Record hit rates (for next time — no separate file)
 
-After the merge, compile a \`checklists\` object for this round's \`journal.ts log\` entry (Step 4):
+After the merge, compile a \`checklists\` object for this round's \`journal-log.ts\` entry (Step 4):
 - each LOADed checklist → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
 - each SKIPped checklist → \`{ "dispatched": false }\`
 The next review's Select step derives hit rates from these records — there is no stats file to write.`;

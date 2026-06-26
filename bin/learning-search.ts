@@ -2,7 +2,7 @@
 import { learningsPath, searchLearnings, type LearningType } from "../lib/learning-core.ts";
 const slug = process.argv[2] ?? ""; const file = learningsPath(slug);
 let limit = 10; let type: LearningType | undefined;
-for (let i = 3; i < process.argv.length; i++) {
+for (let i = 4; i < process.argv.length; i++) {
   if (process.argv[i] === "--limit" && i + 1 < process.argv.length) { limit = parseInt(process.argv[i + 1]!, 10) || 10; i++; }
   else if (process.argv[i] === "--type" && i + 1 < process.argv.length) { type = process.argv[i + 1] as LearningType; i++; }
 }

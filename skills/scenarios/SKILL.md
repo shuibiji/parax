@@ -149,7 +149,7 @@ Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a sing
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts learning-export.ts learning-stats.ts learning-prune.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 

@@ -3,4 +3,6 @@
  */
 import { aggregateTasks } from "../lib/task-core.ts";
 
-process.stdout.write(aggregateTasks(process.argv[2] ?? ""));
+const planDir = process.argv[2] ?? "";
+if (!planDir) { process.stderr.write("impl-task-list: <plan-dir> is required\n"); process.exit(1); }
+process.stdout.write(aggregateTasks(planDir));

@@ -1,8 +1,10 @@
 /**
  * @fileoverview codex CLI 的适配层:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
- * 消费方:bin/codex.ts(probe/parse/run/detect 四合一 CLI)。
+ * 消费方:bin/codex-check/detect/parse/run.ts。
  * 探活契约(CHECK_RESULT/CheckResult)就地定义——不再走共享文件,各工具探活自已管自已的退出码。
  */
+
+import { existsSync } from "node:fs";
 
 /** 探测结果:是否可用、退出码、原因说明、探测到的版本(可选)。 */
 export interface CheckResult {
@@ -81,9 +83,8 @@ export function probeCodexBinary(
 export function probeCodexAuth(
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
   authFileCheck: () => boolean = () => {
-    const { existsSync } = require("node:fs") as typeof import("node:fs");
-    const { homedir } = require("node:os") as typeof import("node:os");
-    return existsSync(`${homedir()}/.codex/auth.json`);
+    // Bun compat: 用顶层 import 的 existsSync(来自 node:fs),homedir 回退到 process.env.HOME
+    return existsSync(`${process.env.HOME ?? "/root"}/.codex/auth.json`);
   },
 ): CheckResult {
   if (env["CODEX_API_KEY"] || env["OPENAI_API_KEY"]) {
