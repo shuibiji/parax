@@ -2,7 +2,7 @@
  * @fileoverview scenarios.md 校验(不分组,平铺 `### S<n>`,每块 Given/When/Then 三件齐全)。
  */
 import { describe, expect, test } from "bun:test";
-import { computeCoverage, validateScenarioFile } from "../bin/scenarios.ts";
+import { computeCoverage, validateScenarioFile } from "../lib/scenarios.ts";
 
 const S1 = "### S1: happy path\nGiven a\nWhen b\nThen c\n";
 const S2 = "### S2: sad path\nGiven x\nWhen y\nThen z\n";

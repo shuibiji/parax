@@ -6,10 +6,8 @@ import {
   probeCodexAuth,
   probeCodexBinary,
   probeCodexVersion,
-  CHECK_RESULT,
-  KNOWN_BAD_VERSIONS,
-  type CheckResult,
 } from "../lib/codex.ts";
+import { CHECK_RESULT, KNOWN_BAD_VERSIONS, type CheckResult } from "../lib/check-result.ts";
 
 describe("probeCodexBinary (CLI 存在性)", () => {
   test("PATH 上有 codex → available", () => {

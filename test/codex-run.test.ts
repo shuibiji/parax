@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { runCodexOutsideVoice } from "../bin/codex.ts";
-import { CHECK_RESULT } from "../lib/codex.ts";
+import { CHECK_RESULT } from "../lib/check-result.ts";
 
 const okProbe = () => ({ available: true, exitCode: CHECK_RESULT.AVAILABLE });
 function agentLine(text: string): string {

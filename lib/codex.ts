@@ -1,27 +1,27 @@
 /**
  * @fileoverview codex CLI 这个外部对象的家:探活链(binary→auth→version)+ 输出解析 + 认证失败判据。
  * 消费方:bin/codex.ts(probe/parse/run/detect 四合一 CLI)。
+ * 通用探活契约(CHECK_RESULT/CheckResult/KNOWN_BAD_VERSIONS)在 lib/check-result.ts——codegraph 也用它们。
  */
 
-/** 探测结论:可用 / 未安装 / 认证失败 / 版本已知坏。 */
-export const CHECK_RESULT = {
-  AVAILABLE: 0,
-  NOT_INSTALLED: 1,
-  AUTH_FAILED: 2,
-  VERSION_KNOWN_BAD: 3,
-} as const;
+import { CHECK_RESULT, type CheckResult, KNOWN_BAD_VERSIONS } from "./check-result.ts";
+export { CHECK_RESULT, type CheckResult, KNOWN_BAD_VERSIONS };
 
-/** 探测结果:是否可用、退出码、原因说明、探测到的版本(可选)。 */
-export interface CheckResult {
-  available: boolean;
+/** codex JSONL 输出 schema(实测):正文在 type==="item.completed" 且 item.type==="agent_message"
+ *  的 item.text 字段。thread.started / turn.started / turn.completed 无正文。 */
+export interface CodexOutputAnalysis {
+  has_content: boolean;
+  assistant_messages: number;
+  malformed_lines: number;
+  agent_text: string;
+  has_p1: boolean;
+  has_recommendation: boolean;
+  has_because: boolean;
+  recommendation_valid: boolean;
+  auth_failed: boolean;
+  stderr: string | null;
   exitCode: number;
-  reason?: string;
-  version?: string;
 }
-
-/** codex 已知坏版本:这几个版本有 stdin 死锁。
- *  与 SF 直接相关——run.ts 用 stdin('-')传 prompt,装到这些版本会卡死。遇新坏版本往里加。 */
-export const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
 /** 认证失败的 stderr 强标记:单独命中即判认证失败。
  *  出处:openai/codex issues #6036/#15754/#5456 等。 */
@@ -125,22 +125,6 @@ export function probeCodex(): CheckResult {
     return auth;
   }
   return probeCodexVersion();
-}
-
-/** codex JSONL 输出 schema(实测):正文在 type==="item.completed" 且 item.type==="agent_message"
- *  的 item.text 字段。thread.started / turn.started / turn.completed 无正文。 */
-export interface CodexOutputAnalysis {
-  has_content: boolean;
-  assistant_messages: number;
-  malformed_lines: number;
-  agent_text: string;
-  has_p1: boolean;
-  has_recommendation: boolean;
-  has_because: boolean;
-  recommendation_valid: boolean;
-  auth_failed: boolean;
-  stderr: string | null;
-  exitCode: number;
 }
 
 /** 纯核心:输入 stdout + stderr 字符串(run.ts 进程内复用,不读文件)。 */

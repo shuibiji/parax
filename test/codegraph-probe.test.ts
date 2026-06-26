@@ -10,7 +10,7 @@ import {
   probeCodegraphStaleness,
   probeCodegraphLanguages,
 } from "../bin/codegraph.ts";
-import { CHECK_RESULT } from "../lib/codex.ts";
+import { CHECK_RESULT } from "../lib/check-result.ts";
 
 function tmpRepo(): { dir: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "sf-cg-"));
