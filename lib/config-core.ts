@@ -75,10 +75,18 @@ export function loadStored(): Record<string, string> {
   if (!existsSync(real)) {
     return {};
   }
+  let raw: string;
   try {
-    const obj = JSON.parse(readFileSync(real, "utf8")) as unknown;
+    raw = readFileSync(real, "utf8");
+  } catch {
+    process.stderr.write(`[warn] config: cannot read ${real} — falling back to defaults\n`);
+    return {};
+  }
+  try {
+    const obj = JSON.parse(raw) as unknown;
     return typeof obj === "object" && obj !== null ? (obj as Record<string, string>) : {};
   } catch {
+    process.stderr.write(`[warn] config: ${real} is not valid JSON — falling back to defaults\n`);
     return {};
   }
 }

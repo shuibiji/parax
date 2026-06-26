@@ -218,6 +218,12 @@ function main(): void {
 
   // 必须指明取 scope 的方式:写时从计划声明文件(--from-files);审时按本计划 tag 提交
   // (--plan,多计划同分支时只算本计划)。两者都没给 → 无从确定改动范围,拒。
+  if (files !== null && planId !== null) {
+    process.stderr.write(
+      "checklist-select: --from-files and --plan are mutually exclusive — pass exactly one\n",
+    );
+    process.exit(1);
+  }
   if (files === null && planId === null) {
     process.stderr.write("checklist-select: pass --from-files <file>... or --plan <plan-id>\n");
     process.exit(1);

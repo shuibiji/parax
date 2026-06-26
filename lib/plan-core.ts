@@ -123,7 +123,11 @@ export function readPlanDirNames(slug: string): string[] {
     return readdirSync(expandTilde(projectDir(slug)), { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
-  } catch (e) { process.stderr.write(`[warn] readPlanDirNames: ${(e as Error).message}\n`);
+  } catch (e) {
+    // 首跑时项目夹不存在(ENOENT)是正常,静默回空;目录存在却读不了(权限/类型错)才出声
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+      process.stderr.write(`[warn] readPlanDirNames: ${(e as Error).message}\n`);
+    }
     return [];
   }
 }
@@ -166,21 +170,26 @@ export function createPlan(
   } catch (e) {
     return { error: (e as Error).message };
   }
-  if (makePlanDir(slug, planId)) {
-    return { id: planId };
-  }
-  if (givenDt !== undefined) {
-    return { error: `plan dir already exists: ${planId}` };
-  }
-  for (let i = 1; i <= 3; i++) {
-    const retry = buildPlanId({
-      user,
-      branch: safeBranch,
-      datetime: bumpSeconds(planId.slice(-15), i),
-    });
-    if (makePlanDir(slug, retry)) {
-      return { id: retry };
+  try {
+    if (makePlanDir(slug, planId)) {
+      return { id: planId };
     }
+    if (givenDt !== undefined) {
+      return { error: `plan dir already exists: ${planId}` };
+    }
+    for (let i = 1; i <= 3; i++) {
+      const retry = buildPlanId({
+        user,
+        branch: safeBranch,
+        datetime: bumpSeconds(planId.slice(-15), i),
+      });
+      if (makePlanDir(slug, retry)) {
+        return { id: retry };
+      }
+    }
+    return { error: `plan dir collision not resolvable: ${planId}` };
+  } catch (e) {
+    // mkdir 的非 EEXIST 错(EACCES/ENOSPC 等)收进 {error} 契约,让 plan-init 打印可操作信息而非裸抛栈
+    return { error: `cannot create plan dir: ${(e as Error).message}` };
   }
-  return { error: `plan dir collision not resolvable: ${planId}` };
 }

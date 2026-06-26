@@ -19,19 +19,26 @@ if (!p.available || p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
   process.exit(1);
 }
 
-// spawn: Bun.spawnSync 同步阻塞,无超时——卡死需外部 kill。
-let stdout = "", stderr = "", exitCode = -1;
+// spawn: 原生 timeout 由运行时强制(到点 SIGTERM kill),不走事件循环,卡死不会无限挂。
+const TIMEOUT_MS = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+let stdout = "", stderr = "", exitCode = -1, signalCode: string | null = null;
 try {
   const proc = Bun.spawnSync(
     ["codex", "exec", "-", "-C", repoRoot, "-s", "read-only", "-c", "model_reasoning_effort=\"medium\"", "--json"],
-    { stdin: Buffer.from(prompt), stdout: "pipe", stderr: "pipe" },
+    { stdin: Buffer.from(prompt), stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS },
   );
   stdout = proc.stdout ? proc.stdout.toString() : "";
   stderr = proc.stderr ? proc.stderr.toString() : "";
   exitCode = proc.exitCode ?? -1;
+  signalCode = proc.signalCode ?? null;
 } catch (err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   process.stdout.write(JSON.stringify({ status: "unavailable", mode, reason: `spawn failed: ${msg}` }));
+  process.exit(1);
+}
+// 到点被信号 kill(exitCode 为 null)→ 判超时,不把半截输出当结果解析。
+if (exitCode < 0 && signalCode) {
+  process.stdout.write(JSON.stringify({ status: "timeout", mode, agent_text: "", recommendation_valid: false, reason: `codex exec exceeded ${TIMEOUT_MS}ms (killed by ${signalCode})` }));
   process.exit(1);
 }
 
@@ -39,6 +46,7 @@ try {
 const a = analyzeCodexStreams(stdout, stderr);
 let status: string;
 if (a.auth_failed) { status = "auth_failed"; }
+else if (exitCode !== 0) { status = "failed"; } // 非零退出:即便吐了内容也不算成功
 else if (!a.has_content) { status = "no_content"; }
 else { status = "ok"; }
 

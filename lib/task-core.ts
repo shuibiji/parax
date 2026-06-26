@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "./files.ts";
 import { getTimestamp } from "./plan-timestamp.ts";
-import { planIdFromDir, assertAbsolutePlanDir } from "./project-paths.ts";
+import { planIdFromDir, assertAbsolutePlanDir, isPlanId } from "./project-paths.ts";
 
 /** 评审阶段:一条任务来自哪一道评审。 */
 const VALID_PHASES = new Set(["plan-review", "eng-review"] as const);
@@ -45,6 +45,11 @@ function taskFilePath(planDirPath: string, phase: string): string {
 /** 校验并追加一条任务 JSONL。非法字段 → throw,调用方包 try。 */
 export function emitTask(planDirPath: string, phase: string, raw: Record<string, unknown>): void {
   assertAbsolutePlanDir(planDirPath);
+  if (!isPlanId(planIdFromDir(planDirPath))) {
+    throw new Error(
+      "task: plan-dir last segment is not a valid plan-id — refusing to create a stray directory",
+    );
+  }
   if (!VALID_PHASES.has(phase as TaskPhase)) {
     throw new Error(`illegal phase "${phase}" (allowed: ${[...VALID_PHASES].join("|")})`);
   }
@@ -57,8 +62,8 @@ export function emitTask(planDirPath: string, phase: string, raw: Record<string,
   if (typeof raw.component !== "string" || !raw.component) {
     throw new Error("task.component required");
   }
-  if (!Array.isArray(raw.files)) {
-    throw new Error("task.files must be an array");
+  if (!Array.isArray(raw.files) || !raw.files.every((f) => typeof f === "string" && f.length > 0)) {
+    throw new Error("task.files must be an array of non-empty strings");
   }
   if (typeof raw.title !== "string" || !raw.title) {
     throw new Error("task.title required");

@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { appendJsonl, expandTilde, parseJsonlLines, readText } from "./files.ts";
-import { planIdFromDir, assertAbsolutePlanDir } from "./project-paths.ts";
+import { planIdFromDir, assertAbsolutePlanDir, isPlanId } from "./project-paths.ts";
 
 interface Finding {
   fingerprint: string; // 稳定指纹,如 "file:line:category"
@@ -78,8 +78,11 @@ const VALID_JOURNAL_TYPES = new Set([
 const VALID_NAME_TYPES = new Set(["review"]);
 /** 记录状态闭集:干净 / 有未决。 */
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
-/** 评审类记录:用来判"这计划审过没"。plan/outside-voice/autoplan-voices 是过程记录,不算评审结论。注意:type:"review"是代码评审,混在此处会影响reviewState——plan/implement流程的闸门应只看plan-review和eng-review。 */
-const REVIEW_TYPES = new Set(["plan-review", "eng-review", "review"]);
+/** 评审类记录:判"计划侧审过没"。只含 plan-review/eng-review——它们决定 implement 闸门"计划是否审定"。
+ *  代码评审 type:"review" 不进此集:它评的是实现产物,有未决发现时正该回头跑 implement 去消解;
+ *  若混入,那条 issues_found 会把 reviewState 顶成 issues、反而堵死 implement 入口。代码评审闭环另由 latestCodeReviewClean 追踪。
+ *  plan/outside-voice/autoplan-voices 是过程记录,同样不算评审结论。 */
+const REVIEW_TYPES = new Set(["plan-review", "eng-review"]);
 /** primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。 */
 const TYPE_PRIORITY = ["plan-review"];
 /** clean 状态下必须为零的"未决/缺口"计数字段。informational 是非阻塞备注,不在此列。 */
@@ -337,6 +340,11 @@ export function logDecision(planDirPath: string, record: Record<string, unknown>
     }
   }
   const planId = planIdFromDir(planDirPath);
+  if (!isPlanId(planId)) {
+    throw new Error(
+      `journal: plan-dir last segment "${planId}" is not a valid plan-id (USER-BRANCH-YYYYMMDD-HHMMSS) — refusing to write a stray ledger`,
+    );
+  }
   const path = journalPath(planDirPath);
   // 确保 plan-dir 存在
   const expandedDir = expandTilde(planDirPath);

@@ -192,17 +192,21 @@ export function pruneLearnings(
 ): { kept: number; removed: number } {
   const min = opts.minConfidence ?? 1;
   const now = opts.now ?? new Date();
-  const root = opts.root ?? process.cwd();
+  const root = opts.root; // 不默认 cwd:相对 files[] 对错目录解析会假阴性,会把有效经验静默删掉
   const all = loadLearnings(file);
   const kept = all.filter((r) => {
     if (effectiveConfidence(r, now) < min) {
       return false;
     }
-    // files[] 非空且全都对 root 解析后不存在 → 也删(任一路径不可解析 → 保守保留)
+    // files[] 全都确定不存在 → 删。绝对路径直接判;相对路径只有给了可信 root 才判,
+    // 否则视为不可判定 → 保守保留(任一不可判定即不删)。
     if (r.files && r.files.length > 0) {
       const allAbsent = r.files.every((f) => {
+        if (!isAbsolute(f) && root === undefined) {
+          return false; // 相对路径 + 无 root → 不可判定 → 不算缺失
+        }
         try {
-          return !existsSync(isAbsolute(f) ? f : join(root, f));
+          return !existsSync(isAbsolute(f) ? f : join(root!, f));
         } catch {
           return false; // 解析失败 → 保守保留
         }
