@@ -290,7 +290,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 ## Step 5 — Exit
 
-- **APPROVE** → the `journal.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
+- **APPROVE** → the `{branch}-reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
   machine done-marker: /plan reads it to see this requirement is reviewed and closed. The
   `review-*.md` you wrote is the human-readable report of the same verdict.
 - **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.

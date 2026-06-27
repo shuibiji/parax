@@ -223,7 +223,7 @@ skill's own gate below (not here).
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The journal has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
-     Inspect `<plan-dir>/journal.jsonl`, fix or remove the bad line(s), then re-run."
+     Inspect `~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`, fix or remove the bad line(s), then re-run."
      A corrupt ledger reads as fewer records than were written, so a stale clean
      row can silently outrank a newer blocking one — do NOT proceed on it.
    - **`reviewState`** and **`hasCleanArchReview`** (computed in the ledger):

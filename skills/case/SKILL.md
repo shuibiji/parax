@@ -374,7 +374,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `检查 case.md GWT 完整性 <plan-dir>/case.md`
+   `检查 case.md GWT 完整性 ~/.tenet/projects/<slug>/case-*.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
    exit 2 = case.md missing/unreadable — re-write it in Step 2, then re-validate).
 

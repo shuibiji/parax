@@ -271,7 +271,7 @@ skill's own gate below (not here).
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
    from a prior arch-review pass would be resurrected by \`tasks.ts aggregate\`.
    Delete them now so only this run's fresh tasks are aggregated:
-   \`rm -f <plan-dir>/tasks-*.jsonl\`
+   \`rm -f <slug>/tasks-*.jsonl\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
@@ -609,7 +609,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `jq -s ... tasks-*.jsonl <plan-dir>`
+   `jq -s ... tasks-*.jsonl <slug>`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
@@ -655,10 +655,10 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
-# arch-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
-#   substance_hash=$(shasum -a 256 plan.md | cut -c1-16)
+# arch-review's shasum fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
+#   shasum=$(shasum -a 256 plan.md | cut -c1-16)
 echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","shasum":"<from shasum>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

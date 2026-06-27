@@ -553,7 +553,7 @@ heading through to the next `## ` or end of file):
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
 	Also delete stale task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
-	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
+	resurrect tasks from prior runs: \`rm -f ~/.tenet/projects/<slug>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
@@ -613,7 +613,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-jq -nc ... >> tasks-{phase}-{ts}.jsonl <plan-dir> arch-review \
+jq -nc ... >> tasks-{phase}-{ts}.jsonl <slug> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 

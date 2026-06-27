@@ -8,22 +8,22 @@ export function genReviewParallelChecklists(): string {
 
 #### 选择(确定性)
 
-#### 规则(LLM 执行,不需脚本)
+#### Selection (rules, no script)
 
-1. **永远跑**: testing、maintainability
-2. **有代码改动跑**: correctness、engineering
-3. **命中特定域跑**: security(auth/backend)、performance(backend/frontend)、data-migration(db)
-4. **门控跳过**: 某清单历史派发 ≥10 次且零发现 → 跳过(security/data-migration 除外,它们是保险)
-5. **范围无法确定 → 全 LOAD**(宁可多跑,不漏)
-6. 用户可追加 \`--<name>\` 强开、\`--no-<name>\` 强关、\`--all-checklists\` 全开
+1. **Always**: testing, maintainability
+2. **Code change**: correctness, engineering
+3. **Scope hit**: security (auth/backend), performance (backend/frontend), data-migration (db)
+4. **Gate skip**: if a checklist has 0 findings in 10+ dispatches, skip it. EXCEPTION: security and data-migration are insurance — never gate them.
+5. **Undetermined scope → LOAD all** (rather miss a checklist than miss a bug)
+6. User can override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\` force-all
 
-读 \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` 统计各清单历史命中率,
-和上面的规则一起决定本轮的 LOAD/SKIP 表。
+Read \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` to compute per-checklist hit rates.
+Apply the rules above to decide the LOAD/SKIP table.
 
 #### 跑 LOAD 清单
 
 每个清单文件位于 \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md\`
-(/implement 写代码时读的也是同一套基准)。diff 规模(\`diffLines\`,来自 diff-scope)
+(/implement 写代码时读的也是同一套基准)。diff 规模(\`diffLines\`,from git diff --stat)
 决定怎么跑同一套 LOAD 集:
 
 - **\`baseResolved: false\`** → 本计划的 diff 无法确定(无 tagged commits),
