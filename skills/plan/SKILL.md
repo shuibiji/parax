@@ -444,7 +444,7 @@ are worse, so the LLM should err toward "not related" in borderline cases.
 
 All facts come from codegraph or Read. LLM does not fabricate.
 
-## Codegraph Probe Rules
+**Codegraph Probe Rules**
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 

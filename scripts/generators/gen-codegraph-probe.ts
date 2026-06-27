@@ -4,7 +4,7 @@
  */
 
 export function genCodegraphProbe(): string {
-  return `## Codegraph Probe Rules
+  return `**Codegraph Probe Rules**
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 

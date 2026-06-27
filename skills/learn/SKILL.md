@@ -121,7 +121,7 @@ and optional related files. Then log it:
 
 ```bash
 # Pipe JSON via stdin to avoid single-quote escaping issues with apostrophes
-printf '%s\n' '{"type":"pattern","key":"<key>","insight":"<one sentence>","ts":"<ISO-8601>","confidence":<N>}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug>
+printf '%s\n' '{"type":"pattern","key":"<key>","insight":"<one sentence>","ts":"<ISO-8601>","confidence":<N>,"source":"user-stated"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug>
 ```
 
 The `log` subcommand validates the JSON schema and appends via

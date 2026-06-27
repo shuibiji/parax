@@ -272,7 +272,7 @@ skill's own gate below (not here).
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
    Phase 2 (arch-review) both need codegraph for direction/scope and blast-radius.
 
-## Codegraph Probe Rules
+**Codegraph Probe Rules**
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 

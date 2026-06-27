@@ -257,7 +257,7 @@ skill's own gate below (not here).
    especially on change/refactor work where caller/callee relationships determine safe
    change boundaries.
 
-   ## Codegraph Probe Rules
+   **Codegraph Probe Rules**
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
 
