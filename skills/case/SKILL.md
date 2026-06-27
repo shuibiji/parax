@@ -193,7 +193,7 @@ skill's own gate below (not here).
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`.
    Read the raw JSONL records and judge: `reviewState` = clean when the most recent `plan-review` and `arch-review` both have `status: "clean"`; `hasCleanArchReview` = true when a `type:"arch-review"` record exists with `status: "clean"`:
    - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
    - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
