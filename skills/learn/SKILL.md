@@ -74,7 +74,7 @@ No assumptions, no conclusions before asking. One question at a time.
 <!-- /PREAMBLE -->
 
 Query and maintain the project's learnings store. Each skill's capture
-Query and maintain the project's learnings store. Each skill's capture
+
 step writes via `bin/parax-learning.ts log`; this skill reads and maintains.
 
 ## When to invoke this skill

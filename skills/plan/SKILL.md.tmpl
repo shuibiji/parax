@@ -126,9 +126,9 @@ for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*/plan.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="plan.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" 2>/dev/null
 fi
 ```
 
