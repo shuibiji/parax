@@ -4,7 +4,7 @@
  * 用法: bun parax-learning.ts <log|search> <slug> [args...]
  */
 import { join, isAbsolute } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readJsonl, appendJsonl, hasInjection } from "../lib/jsonl-store.ts";
 import { projectDir } from "./parax-slug.ts";
 
@@ -124,13 +124,28 @@ function searchLearnings(
 /* ---- dispatch ---- */
 
 function dispatch(cmd: string): number {
+  const slug = process.argv[3] ?? "";
+  if (!slug) {
+    process.stderr.write("learning: slug required\n");
+    return 1;
+  }
   switch (cmd) {
     case "log": {
-      const slug = process.argv[3] ?? "";
       const file = learningsPath(slug);
+      let text = "";
+      try {
+        text = readFileSync("/dev/stdin", "utf8").trim();
+      } catch {
+        // fallback to argv[4] for backward compat
+        text = process.argv[4] ?? "";
+      }
+      if (!text) {
+        process.stderr.write("learning log: empty input, skipping\n");
+        return 1;
+      }
       let rec: Record<string, unknown>;
       try {
-        rec = JSON.parse(process.argv[4] ?? "{}") as Record<string, unknown>;
+        rec = JSON.parse(text) as Record<string, unknown>;
       } catch {
         process.stderr.write("learning: invalid JSON\n");
         return 1;
@@ -144,7 +159,6 @@ function dispatch(cmd: string): number {
       return 0;
     }
     case "search": {
-      const slug = process.argv[3] ?? "";
       const file = learningsPath(slug);
       let limit = 10;
       let type: LearningType | undefined;
