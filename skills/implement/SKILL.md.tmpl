@@ -62,27 +62,27 @@ notes file.
      Inspect `<plan-dir>/journal.jsonl`, fix or remove the bad line(s), then re-run."
      A corrupt ledger reads as fewer records than were written, so a stale clean
      row can silently outrank a newer blocking one — do NOT proceed on it.
-   - **`reviewState`** and **`hasCleanEngReview`** (computed in the ledger):
-     - `reviewState: "clean"` AND `hasCleanEngReview: true` → proceed.
+   - **`reviewState`** and **`hasCleanArchReview`** (computed in the ledger):
+     - `reviewState: "clean"` AND `hasCleanArchReview: true` → proceed.
      - Either false → BLOCK:
-       "Plan has not passed eng-review. Run /eng-review first."
+       "Plan has not passed arch-review. Run /arch-review first."
        `reviewState: "clean"` alone is NOT sufficient — the script now also
-       reports `hasCleanEngReview` which checks that a clean eng-review
+       reports `hasCleanArchReview` which checks that a clean arch-review
        record actually exists. A plan-review-only pass will show
-       `reviewState: "clean"` but `hasCleanEngReview: false` → BLOCKED.
+       `reviewState: "clean"` but `hasCleanArchReview: false` → BLOCKED.
      implement writes real code — it does NOT proceed on an unresolved or
      unreviewed plan.
-   - **Stale-plan check** (the eng-review must cover the CURRENT plan, not an old one):
-     compare the plan's substance fingerprint now against what eng-review recorded.
+   - **Stale-plan check** (the arch-review must cover the CURRENT plan, not an old one):
+     compare the plan's substance fingerprint now against what arch-review recorded.
      - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)`
-     - Take `engReviewSubstanceHash` from the status JSON above.
-     - `engReviewSubstanceHash` is non-null AND `now` != `engReviewSubstanceHash` → BLOCK:
-       "The plan's substance changed after its last clean eng-review (fingerprint
-       <engReviewSubstanceHash> → <now>) — the review no longer covers this plan. Run
-       /eng-review (or /autoplan) to re-review, then re-run implement."
-     - `engReviewSubstanceHash` is null (an older review logged before stale-detection
-       existed) → skip this check, and say so: "eng-review predates stale-plan
-       detection — proceeding without it; re-run /eng-review to enable it."
+     - Take `archReviewSubstanceHash` from the status JSON above.
+     - `archReviewSubstanceHash` is non-null AND `now` != `archReviewSubstanceHash` → BLOCK:
+       "The plan's substance changed after its last clean arch-review (fingerprint
+       <archReviewSubstanceHash> → <now>) — the review no longer covers this plan. Run
+       /arch-review (or /autoplan) to re-review, then re-run implement."
+     - `archReviewSubstanceHash` is null (an older review logged before stale-detection
+       existed) → skip this check, and say so: "arch-review predates stale-plan
+       detection — proceeding without it; re-run /arch-review to enable it."
      - Match → the reviewed plan is the current plan; proceed.
      (REVIEW REPORT edits don't change the fingerprint — only plan substance does,
      so a normal review-then-build flow passes.)
@@ -176,17 +176,17 @@ Then build:
   - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
 - **no scenarios.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
-- Honour the eng-review reuse / failure-modes / data-flow / security findings,
+- Honour the arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
   - After editing: `Read plan.md, verify all 12 required ## sections are present and non-empty
     must pass. If not → fix and re-validate.
-  - **The old eng-review verdict is now stale** — plan content changed. Hard STOP:
-    "Plan content changed — the old eng-review no longer covers this plan.
-    Run /autoplan or /eng-review to re-review before continuing implement."
-  - Do NOT continue building until eng-review passes again on the revised plan.
+  - **The old arch-review verdict is now stale** — plan content changed. Hard STOP:
+    "Plan content changed — the old arch-review no longer covers this plan.
+    Run /autoplan or /arch-review to re-review before continuing implement."
+  - Do NOT continue building until arch-review passes again on the revised plan.
   plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.

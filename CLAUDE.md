@@ -9,7 +9,7 @@ fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no ha
 A clean rebuild of `../tailor`'s business logic following best practices.
 
 **Scope (honest):** SF runs the full pipeline (plan→autoplan→scenarios→implement→review)
-for every plan. Each review (plan-review, eng-review) always runs and adapts its
+for every plan. Each review (plan-review, arch-review) always runs and adapts its
 methodology to the work. Reviews directly edit plan.md with user confirmation for
 each finding, and append a single `## REVIEW REPORT` section at the end of plan.md
 (delete-old-write-new). The pipeline assumes a git repo. Reviews are LLM-driven,

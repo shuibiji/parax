@@ -6,7 +6,7 @@ export function genDocSections(): string {
   return `## Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
+and downstream reviews — plan-review, arch-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section
 (delete-old-write-new).
@@ -16,8 +16,8 @@ mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/scenarios/implement) |
-| 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/eng-review) |
-| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
+| 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/arch-review) |
+| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (arch-review) |
 | 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
@@ -42,7 +42,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
   and non-empty — the LLM checks structure, no programmatic validator.
 - Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
-- Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
+- Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
   needed AND append a single \`## REVIEW REPORT\` section at the end of the file
   (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →

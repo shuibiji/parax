@@ -5,7 +5,7 @@ description: |
   (npx @colbymchenry/codegraph). Provides deterministic callers/callees/
   impact/file-tree facts for architecture audit, coupling analysis, and
   pre-refactor exploration. Use when asked to "explore code structure",
-  "find dependencies", "check impact", or when plan/eng-review/review
+  "find dependencies", "check impact", or when plan/arch-review/review
   need code facts.
 allowed-tools:
   - Bash
@@ -87,7 +87,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -165,7 +165,7 @@ when adding a fresh capability that only hooks onto existing points.
 
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
-  eng-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
+  arch-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
   scenarios Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant scenarios)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
@@ -178,7 +178,7 @@ Not applicable:
   - Code just written and not yet indexed (codegraph file watcher has ~2s debounce)
 
 ## Task Routing
-Called by: plan (Step 1), plan-review (①), eng-review (S1/S2),
+Called by: plan (Step 1), plan-review (①), arch-review (S1/S2),
   scenarios (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.

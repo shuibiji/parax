@@ -21,7 +21,7 @@ import { genReviewAdversarialStep } from "./gen-review-adversarial-step.ts";
 import { genOutsideVoice } from "./gen-outside-voice.ts";
 import { genReviewCompletionAudit } from "./gen-review-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
-import { genEngReviewReadinessCheck } from "./gen-eng-review-readiness-check.ts";
+import { genArchReviewReadinessCheck } from "./gen-arch-review-readiness-check.ts";
 import { genReviewCrossDedup } from "./gen-review-cross-dedup.ts";
 import { genReviewParallelChecklists } from "./gen-review-parallel-checklists.ts";
 import { genPreambleTriage } from "./preamble/gen-triage.ts";
@@ -69,7 +69,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
   REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
   REVIEW_DASHBOARD: () => genReviewDashboard(),
-  ENG_REVIEW_READINESS_CHECK: () => genEngReviewReadinessCheck(),
+  ARCH_REVIEW_READINESS_CHECK: () => genArchReviewReadinessCheck(),
   TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
   REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
   REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),

@@ -32,7 +32,7 @@ interface ChecklistSummary {
 interface JournalEntry {
   /** 属于哪次 plan(plan-dir 末段,即 plan-id) */
   plan_id: string;
-  /** plan | plan-review | eng-review | review | autoplan-voices | outside-voice */
+  /** plan | plan-review | arch-review | review | autoplan-voices | outside-voice */
   type: string;
   /** clean | issues_found */
   status: string;
@@ -82,14 +82,14 @@ type ReviewState = "none" | "issues" | "clean";
 interface JournalState {
   reviewed: boolean;
   reviewState: ReviewState;
-  /** latest type:"eng-review" 存在且 status:"clean" */
-  hasCleanEngReview: boolean;
+  /** latest type:"arch-review" 存在且 status:"clean" */
+  hasCleanArchReview: boolean;
   /** latest type:"review" 存在且真 clean(非矛盾);需求闭环判据 */
   latestCodeReviewClean: boolean;
   /** 台账中被跳过的坏行数(JSON 语法坏 + 缺信封字段);>0 表示台账不可信 */
   malformedLines: number;
-  /** 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧 */
-  engReviewSubstanceHash: string | null;
+  /** 最新 arch-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧 */
+  archReviewSubstanceHash: string | null;
   entries: JournalEntry[];
   primarySource: string | null;
 }
@@ -101,7 +101,7 @@ const VALID_ACTIONS = new Set(["skipped", "fixed", "auto-fixed"]);
 const VALID_JOURNAL_TYPES = new Set([
   "plan",
   "plan-review",
-  "eng-review",
+  "arch-review",
   "review",
   "autoplan-voices",
   "outside-voice",
@@ -110,11 +110,11 @@ const VALID_JOURNAL_TYPES = new Set([
 const VALID_NAME_TYPES = new Set(["review"]);
 /** 记录状态闭集:干净 / 有未决。 */
 const VALID_STATUSES = new Set(["clean", "issues_found"]);
-/** 评审类记录:判"计划侧审过没"。只含 plan-review/eng-review——它们决定 implement 闸门"计划是否审定"。
+/** 评审类记录:判"计划侧审过没"。只含 plan-review/arch-review——它们决定 implement 闸门"计划是否审定"。
  *  代码评审 type:"review" 不进此集:它评的是实现产物,有未决发现时正该回头跑 implement 去消解;
  *  若混入,那条 issues_found 会把 reviewState 顶成 issues、反而堵死 implement 入口。代码评审闭环另由 latestCodeReviewClean 追踪。
  *  plan/outside-voice/autoplan-voices 是过程记录,同样不算评审结论。 */
-const REVIEW_TYPES = new Set(["plan-review", "eng-review"]);
+const REVIEW_TYPES = new Set(["plan-review", "arch-review"]);
 /** primarySource 优先级:autoplan 批准后代写子评审记录,plan-review 作为主判决来源。 */
 const TYPE_PRIORITY = ["plan-review"];
 /** clean 状态下必须为零的"未决/缺口"计数字段。informational 是非阻塞备注,不在此列。 */
@@ -297,10 +297,10 @@ export function scanJournal(planDirPath: string): JournalState | null {
     return {
       reviewed: false,
       reviewState: "none",
-      hasCleanEngReview: false,
+      hasCleanArchReview: false,
       latestCodeReviewClean: false,
       malformedLines,
-      engReviewSubstanceHash: null,
+      archReviewSubstanceHash: null,
       entries: [],
       primarySource: null,
     };
@@ -334,22 +334,22 @@ export function scanJournal(planDirPath: string): JournalState | null {
   const reviewState: ReviewState =
     reviews.length === 0 ? "none" : reviews.every(isCleanReview) ? "clean" : "issues";
   const reviewed = reviewState === "clean";
-  // eng-review 是否存在且最新一条真 clean(不靠"所有评审都 clean"间接推,直接查)。
-  const eng = byType.get("eng-review");
-  const hasCleanEngReview = eng !== undefined && isCleanReview(eng);
-  // eng-review 审定时存的 plan 实质指纹(陈旧检测用);旧记录没存 → null,implement 退化为不检测。
-  const engReviewSubstanceHash =
-    typeof eng?.substance_hash === "string" ? eng.substance_hash : null;
+  // arch-review 是否存在且最新一条真 clean(不靠"所有评审都 clean"间接推,直接查)。
+  const arch = byType.get("arch-review");
+  const hasCleanArchReview = arch !== undefined && isCleanReview(arch);
+  // arch-review 审定时存的 plan 实质指纹(陈旧检测用);旧记录没存 → null,implement 退化为不检测。
+  const archReviewSubstanceHash =
+    typeof arch?.substance_hash === "string" ? arch.substance_hash : null;
   // review 那条(需求闭环 done-marker)是否真 clean:展示与闭环判定共用,矛盾 clean 不算闭环。
   const review = byType.get("review");
   const latestCodeReviewClean = review !== undefined && isCleanReview(review);
   return {
     reviewed,
     reviewState,
-    hasCleanEngReview,
+    hasCleanArchReview,
     latestCodeReviewClean,
     malformedLines,
-    engReviewSubstanceHash,
+    archReviewSubstanceHash,
     entries,
     primarySource,
   };
@@ -375,13 +375,13 @@ export function logEntry(planDirPath: string, record: Record<string, unknown>): 
       `status "clean" contradicts ${contradiction} (unresolved findings); log status "issues_found", or zero the count`,
     );
   }
-  // eng-review 必须带合法 substance_hash(planSubstanceHash 的 16 位十六进制):它是 implement 陈旧检测的依据,
+  // arch-review 必须带合法 substance_hash(planSubstanceHash 的 16 位十六进制):它是 implement 陈旧检测的依据,
   // 当场强制 → 新记录绝不缺 hash;读侧 null 只对历史行兼容,不让新记录靠"忘带"绕过检测。
-  if (record.type === "eng-review") {
+  if (record.type === "arch-review") {
     const h = record.substance_hash;
     if (typeof h !== "string" || !/^[0-9a-f]{16}$/.test(h)) {
       throw new Error(
-        `eng-review record requires substance_hash (16 hex chars from "plan-hash.ts"); got ${JSON.stringify(h)}`,
+        `arch-review record requires substance_hash (16 hex chars from "plan-hash.ts"); got ${JSON.stringify(h)}`,
       );
     }
   }

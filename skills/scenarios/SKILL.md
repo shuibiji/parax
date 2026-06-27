@@ -2,7 +2,7 @@
 name: scenarios
 description: |
   Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
-  the plan.md body sections (incl the eng-review substance: `## Implementation
+  the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
   scenarios.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
@@ -89,7 +89,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -144,7 +144,7 @@ the plan folder + git, never a separate registry:
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
-Consume plan.md (its body sections, incl the eng-review substance — Implementation
+Consume plan.md (its body sections, incl the arch-review substance — Implementation
 Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a single file
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
@@ -193,20 +193,20 @@ skill's own gate below (not here).
    - `## Constraints` → red lines that must hold (denial / boundary scenarios)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
-   - `## Implementation Contract` (written by eng-review) → inputs/outputs + each error
+   - `## Implementation Contract` (written by arch-review) → inputs/outputs + each error
      return → one acceptance scenario per error return (the Gherkin is written against it)
-   - `## Failure Modes` (written by eng-review) → systematic failure and boundary scenarios
-   - `## Implementation Tasks` (written by eng-review, aggregated by autoplan) →
+   - `## Failure Modes` (written by arch-review) → systematic failure and boundary scenarios
+   - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`.
-   It returns a machine-computed `reviewState` and `hasCleanEngReview`:
-   - `reviewState: "clean"` AND `hasCleanEngReview: true` → reviews passed; proceed.
-   - `reviewState: "clean"` but `hasCleanEngReview: false` → plan-review passed
-     but eng-review has not run. Warn: "No eng-review yet — Implementation Contract,
+   It returns a machine-computed `reviewState` and `hasCleanArchReview`:
+   - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
+   - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
+     but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,
      Failure Modes, and Implementation Tasks are not written. Scenarios from the design
-     alone may miss error paths. Run /eng-review (or /autoplan) first, or continue anyway?"
+     alone may miss error paths. Run /arch-review (or /autoplan) first, or continue anyway?"
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
      left unresolved findings on this plan — the gaps may not be covered by
      scenarios written now. Re-review or continue anyway?"
@@ -261,7 +261,7 @@ Then <verifiable outcome>
    plan substance is LLM judgment — the completion gate cross-checks this.
 
 2. **Walk through every coverage source.** Acceptance scenarios must cover the error and
-   failure behaviour eng-review specified, not just the happy-path premises. Use the script
+   failure behaviour arch-review specified, not just the happy-path premises. Use the script
    counts plus the plan body sections as a checklist so you don't skip any:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise → at least one scenario exercises it
@@ -414,7 +414,7 @@ findings become ammunition for the challenge:
    - Design-level finding (the design itself has a hole) → do NOT patch the design
      yourself. Ask the user, then send the problem back to whoever reviewed this
      requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
-     plan-review / eng-review). The re-review reads three things together — plan.md
+     plan-review / arch-review). The re-review reads three things together — plan.md
      (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
      — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,

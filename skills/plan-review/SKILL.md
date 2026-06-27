@@ -88,7 +88,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -386,7 +386,7 @@ Before calling AskUserQuestion, verify every item:
 
 - [ ] **⑤ Consistency** — Do the 12 plan sections describe one coherent plan?
   Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
-  Failure Modes are written later by eng-review — not yet present here, do not chase
+  Failure Modes are written later by arch-review — not yet present here, do not chase
   them). Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
@@ -634,7 +634,7 @@ counterpart; downstream gates read this, not the human-readable REPORT):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '<json>'`
 
 The JSON record:
-- `type` = plan-review | eng-review | review
+- `type` = plan-review | arch-review | review
   - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
 - `status` = clean (no blocking findings) | issues_found (blocking findings remain)
 - **Always include these fields** (used by phase-gate and staleness detection):
@@ -642,10 +642,10 @@ The JSON record:
     this against plan.md's current HEAD to detect stale reviews.
   - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
-- **eng-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
+- **arch-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
   `substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)`. /implement
   re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
-  eng-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
+  arch-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
   it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
 - Optional, mirroring the REVIEW REPORT so the jsonl is a full machine counterpart:
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
@@ -663,7 +663,7 @@ The JSON record:
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
@@ -694,7 +694,7 @@ you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
 - **FAIL** → 1) Fix the problem in plan.md directly, then re-run this review.
-- **PASS** → 1) /eng-review — add the technical review (recommended)
+- **PASS** → 1) /arch-review — add the technical review (recommended)
   2) /autoplan — complete + summarize reviews
   3) /scenarios — write the behaviour spec
   4) Re-review if still unsure.

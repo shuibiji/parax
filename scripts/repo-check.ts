@@ -21,7 +21,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
   plan: ["plan-init.ts", "plan-questions.ts", "plan-current.ts", "journal-log.ts"],
   "plan-review": ["plan-current.ts", "journal-log.ts"],
-  "eng-review": ["plan-current.ts", "journal-log.ts"],
+  "arch-review": ["plan-current.ts", "journal-log.ts"],
   autoplan: ["plan-current.ts", "journal-log.ts"],
   "scenarios": ["plan-current.ts", "scenario-validate.ts", "journal-status.ts", "scenario-coverage.ts"],
   implement: ["plan-current.ts", "journal-status.ts"],

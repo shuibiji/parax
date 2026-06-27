@@ -1,5 +1,5 @@
 ---
-name: eng-review
+name: arch-review
 description: |
   Technical sub-review that clarifies HOW to build a code-bearing plan, before
   any code. Six dimensions: implementation contract, how-to-build + reuse,
@@ -21,7 +21,7 @@ triggers:
 preamble-tier: 3
 metadata:
   tenet-type: pipeline
-  tenet-module: eng-review
+  tenet-module: arch-review
   version: "4.0.0"
 ---
 
@@ -30,12 +30,12 @@ metadata:
 Technical review of any plan, before code is written. Edits plan.md directly
 (each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT section.
 
-**Scope:** eng-review clarifies HOW to build the plan across six dimensions —
+**Scope:** arch-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
 failure modes, test strategy, complexity brake. It runs before code exists, so there
 is no diff to review here: scope-drift detection, the adversarial diff pass, and the
 parallel checklist review belong to /review (the code phase), not to this plan-stage
-review. eng-review always runs — every plan gets a technical review. The methodology
+review. arch-review always runs — every plan gets a technical review. The methodology
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
@@ -67,11 +67,11 @@ this review's verdict.
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> eng-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> arch-review`
 
 ---
 
-{{ENG_REVIEW_READINESS_CHECK}}
+{{ARCH_REVIEW_READINESS_CHECK}}
 
 ---
 
@@ -289,9 +289,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-### 6.1 Clean up prior eng-review sections
+### 6.1 Clean up prior arch-review sections
 
-**Read plan.md** in full. On re-run, eng-review-written body sections accumulate.
+**Read plan.md** in full. On re-run, arch-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file):
 - `## Implementation Contract`
@@ -360,7 +360,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-emit.ts <plan-dir> eng-review \
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-emit.ts <plan-dir> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 
@@ -377,13 +377,13 @@ status table only:
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | <from journal> | <from journal> |
-| Eng Review | <verdict> | <N> |
+| Arch Review | <verdict> | <N> |
 
 VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from journal) plus eng-review. Verdict
+The table includes plan-review status (from journal) plus arch-review. Verdict
 line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).

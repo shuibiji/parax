@@ -1,5 +1,5 @@
 ---
-name: eng-review
+name: arch-review
 description: |
   Technical sub-review that clarifies HOW to build a code-bearing plan, before
   any code. Six dimensions: implementation contract, how-to-build + reuse,
@@ -21,7 +21,7 @@ triggers:
 preamble-tier: 3
 metadata:
   tenet-type: pipeline
-  tenet-module: eng-review
+  tenet-module: arch-review
   version: "4.0.0"
 ---
 
@@ -89,7 +89,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -158,12 +158,12 @@ Discover, never assume:
 Technical review of any plan, before code is written. Edits plan.md directly
 (each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT section.
 
-**Scope:** eng-review clarifies HOW to build the plan across six dimensions —
+**Scope:** arch-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
 failure modes, test strategy, complexity brake. It runs before code exists, so there
 is no diff to review here: scope-drift detection, the adversarial diff pass, and the
 parallel checklist review belong to /review (the code phase), not to this plan-stage
-review. eng-review always runs — every plan gets a technical review. The methodology
+review. arch-review always runs — every plan gets a technical review. The methodology
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
@@ -216,7 +216,7 @@ skill's own gate below (not here).
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> eng-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> arch-review`
 
 ---
 
@@ -401,7 +401,7 @@ Cross-context agreement is a strong signal, not permission to auto-apply. The us
 No tension → "No tension — the outside voice agrees."
 
 **Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"eng-review","commit":"<short-sha>"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}'`
 `status` = clean if the outside voice raised no unresolved finding, else issues_found.
 (Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
 this section is skipped there.)
@@ -546,9 +546,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-### 6.1 Clean up prior eng-review sections
+### 6.1 Clean up prior arch-review sections
 
-**Read plan.md** in full. On re-run, eng-review-written body sections accumulate.
+**Read plan.md** in full. On re-run, arch-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file):
 - `## Implementation Contract`
@@ -617,7 +617,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-emit.ts <plan-dir> eng-review \
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-emit.ts <plan-dir> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 
@@ -634,13 +634,13 @@ status table only:
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | <from journal> | <from journal> |
-| Eng Review | <verdict> | <N> |
+| Arch Review | <verdict> | <N> |
 
 VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from journal) plus eng-review. Verdict
+The table includes plan-review status (from journal) plus arch-review. Verdict
 line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
@@ -660,7 +660,7 @@ counterpart; downstream gates read this, not the human-readable REPORT):
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '<json>'`
 
 The JSON record:
-- `type` = plan-review | eng-review | review
+- `type` = plan-review | arch-review | review
   - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
 - `status` = clean (no blocking findings) | issues_found (blocking findings remain)
 - **Always include these fields** (used by phase-gate and staleness detection):
@@ -668,10 +668,10 @@ The JSON record:
     this against plan.md's current HEAD to detect stale reviews.
   - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
-- **eng-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
+- **arch-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
   `substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)`. /implement
   re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
-  eng-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
+  arch-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
   it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
 - Optional, mirroring the REVIEW REPORT so the jsonl is a full machine counterpart:
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
@@ -689,7 +689,7 @@ The JSON record:
 
 Examples:
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
@@ -715,12 +715,12 @@ Before presenting, read the output preference:
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
 Do NOT run the next skill yourself.
 
-This applies only when the user ran eng-review STANDALONE. When /autoplan dispatched
+This applies only when the user ran arch-review STANDALONE. When /autoplan dispatched
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
 - **FAIL** → 1) Fix the problem in plan.md directly · 2) Re-review after the plan is narrowed.
-- **PASS** → 1) /autoplan — summarize plan-review + eng-review together (recommended)
+- **PASS** → 1) /autoplan — summarize plan-review + arch-review together (recommended)
   2) /scenarios — write the behaviour spec
   3) /plan-review — add the foundational review if not yet run
   4) Re-review if still unsure.

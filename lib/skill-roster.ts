@@ -4,7 +4,7 @@
 
 /**
  * 用户面可直接触发的 skill(非前缀名;渲染进全局 `## Skill routing` 块)。
- * 其余 skill 是内部派发(plan-review/eng-review)、规则集(bdd/tdd)或 hook(careful/freeze),不在此。
+ * 其余 skill 是内部派发(plan-review/arch-review)、规则集(bdd/tdd)或 hook(careful/freeze),不在此。
  */
 export const ROUTING_PHASES = [
   "plan",
@@ -21,7 +21,7 @@ export const SKILL_ROSTER = [
   "plan",
   "autoplan",
   "plan-review",
-  "eng-review",
+  "arch-review",
   "scenarios",
   "implement",
   "review",

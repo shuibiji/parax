@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + eng-review, always) with auto-decisions from six principles,
+  (plan-review + arch-review, always) with auto-decisions from six principles,
   surfacing only premise confirmation and user challenges. Writes a unified
   ## REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
   Use when asked to "review the plan", "autoplan".
@@ -88,7 +88,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -162,7 +162,7 @@ decision audit trail, and each review's findings go into a single unified
 `## REVIEW REPORT` at the end of plan.md (delete-old-write-new). The machine
 records are logged with `via:"autoplan"`.
 
-(Running a review standalone — `/plan-review`, `/eng-review` — also edits the
+(Running a review standalone — `/plan-review`, `/arch-review` — also edits the
 plan.md `## REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
@@ -183,7 +183,7 @@ These rules auto-answer every intermediate question:
 
 **Conflict resolution (context-dependent tiebreakers):**
 - **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
-- **eng-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
+- **arch-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
 
 ---
 
@@ -271,13 +271,13 @@ skill's own gate below (not here).
 3. **Read plan.md in full.**
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
-   from a prior eng-review pass would be resurrected by \`tasks.ts aggregate\`.
+   from a prior arch-review pass would be resurrected by \`tasks.ts aggregate\`.
    Delete them now so only this run's fresh tasks are aggregated:
    \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
-   Phase 2 (eng-review) both need codegraph for direction/scope and blast-radius.
+   Phase 2 (arch-review) both need codegraph for direction/scope and blast-radius.
 
 ## Codegraph Probe Rules
 
@@ -310,7 +310,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/eng-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/arch-review/SKILL.md` (always)
 
    **Section skip list — when following a loaded review skill, SKIP these (autoplan
    handles them itself):**
@@ -319,8 +319,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - eng-review's Step 6 is PARTIALLY followed, not skipped wholesale:
-     - RUN 6.1 (clean prior eng-review sections), 6.2 (write `## Implementation Contract`
+   - arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
+     - RUN 6.1 (clean prior arch-review sections), 6.2 (write `## Implementation Contract`
        + `## Failure Modes` body sections), 6.3 (write `## Implementation Tasks` body +
        `tasks.ts emit` the per-task JSONL) — these are plan-body substance the downstream
        scenarios/implement read, and Phase 3.1's `tasks.ts aggregate` needs the JSONL 6.3
@@ -394,15 +394,15 @@ consensus table.
 Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
 If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
 HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
-plan.md before proceeding." Phase 2 still runs (eng-review can inform what a
+plan.md before proceeding." Phase 2 still runs (arch-review can inform what a
 viable premise looks like).
 
 ---
 
-## Phase 2 — eng-review (inline + auto-decide)
+## Phase 2 — arch-review (inline + auto-decide)
 
-Follow `eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
-Override: every AskUserQuestion → auto-decide with the six principles (eng-review
+Follow `arch-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
+Override: every AskUserQuestion → auto-decide with the six principles (arch-review
 tiebreakers: P5 + P3).
 
 **Override rules:**
@@ -454,10 +454,10 @@ Max 2 attempts, then proceed noting what's incomplete.
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
-- [ ] eng-review: architecture findings + test-gap decisions + consensus table
-- [ ] eng-review: NOT-in-scope + What-already-exists written
-- [ ] eng-review: `## Implementation Contract` + `## Failure Modes` body sections written
-  + task JSONL emitted (`tasks-eng-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
+- [ ] arch-review: architecture findings + test-gap decisions + consensus table
+- [ ] arch-review: NOT-in-scope + What-already-exists written
+- [ ] arch-review: `## Implementation Contract` + `## Failure Modes` body sections written
+  + task JSONL emitted (`tasks-arch-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
 - [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
@@ -576,7 +576,7 @@ Before calling AskUserQuestion, verify every item:
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
-- eng-review: <summary>
+- arch-review: <summary>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -624,7 +624,7 @@ On **A** or **B (after applying overrides)**:
 | Review | Status | Findings |
 |--------|--------|----------|
 | Plan Review | <status> | <N> |
-| Eng Review | <status> | <N> |
+| Arch Review | <status> | <N> |
 
 VERDICT: <PLAN + ENG verdict>
 
@@ -632,7 +632,7 @@ VERDICT: <PLAN + ENG verdict>
 | Phase | Source | Confirmed | Disagree |
 |-------|--------|-----------|----------|
 | plan-review | <source> | N | N |
-| eng-review | <source> | N | N |
+| arch-review | <source> | N | N |
 
 ### User Challenges
 <per challenge, if any>
@@ -657,13 +657,13 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
-# eng-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
+# arch-review's substance_hash fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
 #   substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-hash.ts <plan-dir>/plan.md)
 bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"eng-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","substance_hash":"<from substance-hash>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
-(eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
+(arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
@@ -675,7 +675,7 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}'
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -714,6 +714,6 @@ By the summary Verdict:
 - **FAIL** (any type) → Fix the problem in plan.md directly, then re-run the review.
 - **PASS** → 1) /scenarios — write the behavior spec (recommended)
   2) /implement — build it directly
-  3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).
+  3) Re-review if still unsure (/autoplan or /plan-review + /arch-review).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

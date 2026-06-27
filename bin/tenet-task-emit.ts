@@ -1,12 +1,12 @@
 /**
- * @fileoverview 发一条实现任务 JSONL(供 eng-review 逐条写入)。
+ * @fileoverview 发一条实现任务 JSONL(供 arch-review 逐条写入)。
  * 用法: bun tenet-task-emit.ts <plan-dir> <phase> <json>
  */
 import { emitTask } from "../lib/task-store.ts";
 
 /** plan-dir: 必须为绝对路径(底层 assertAbsolutePlanDir 拦住相对/空)。 */
 const planDirPath = process.argv[2] ?? "";
-/** phase: 只能是 plan-review 或 eng-review(底层闭集校验)。 */
+/** phase: 只能是 plan-review 或 arch-review(底层闭集校验)。 */
 const phase = process.argv[3] ?? "";
 const raw = process.argv[4] ?? "";
 

@@ -87,7 +87,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -227,7 +227,7 @@ skill's own gate below (not here).
 - **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <reqDir>` → if an
-  eng-review record exists, read its substance from the plan.md BODY sections —
+  arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
   The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
@@ -876,7 +876,7 @@ After the verdict is written, read the journal and print the status table:
 
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`
 
-Show the most recent entry per type (plan-review, eng-review, review); ignore entries older
+Show the most recent entry per type (plan-review, arch-review, review); ignore entries older
 than 7 days.
 
 ```
@@ -886,7 +886,7 @@ than 7 days.
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
 | plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
-| eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 +====================================================================+
 | VERDICT: DONE — review clean, requirement closed                  |
@@ -899,10 +899,10 @@ than 7 days.
 - **DONE** — `latestCodeReviewClean` is true (latest `review` entry is clean AND not
   self-contradictory), within 7 days. /review's own verdict lives in its `review-<dt>.md`;
   plan.md's `## REVIEW REPORT` is the human-readable record of the plan-stage reviews
-  (plan-review + eng-review), not this `review` entry.
+  (plan-review + arch-review), not this `review` entry.
 - **IN PROGRESS** — no clean `review` entry yet (`latestCodeReviewClean` false and the latest
   `review` entry is not "issues_found"). Show what the plan still needs: plan-review and
-  eng-review are the required plan-stage reviews; `review` closes the requirement.
+  arch-review are the required plan-stage reviews; `review` closes the requirement.
 - **OPEN ISSUES** — the latest `review` entry is "issues_found", OR a `review` row is
   "clean" but self-contradictory (`latestCodeReviewClean` false): unresolved findings remain.
 

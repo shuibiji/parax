@@ -8,8 +8,8 @@ import { getTimestamp } from "./plan-timestamp.ts";
 import { planIdFromDir, assertAbsolutePlanDir, isPlanId } from "./project-paths.ts";
 
 /** 评审阶段:一条任务来自哪一道评审。 */
-const VALID_PHASES = new Set(["plan-review", "eng-review"] as const);
-type TaskPhase = "plan-review" | "eng-review";
+const VALID_PHASES = new Set(["plan-review", "arch-review"] as const);
+type TaskPhase = "plan-review" | "arch-review";
 
 /** 优先级:最高拦版 · 中同分支 · 最低后续待办。 */
 const VALID_PRIORITIES = new Set(["P1", "P2", "P3"] as const);
@@ -45,7 +45,7 @@ interface ImplementationTask {
 
 /** 排序权重:优先级从高到低、阶段 plan-review 在前。 */
 const PRIORITY_ORDER: Record<TaskPriority, number> = { P1: 0, P2: 1, P3: 2 };
-const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "eng-review": 1 };
+const PHASE_ORDER: Record<TaskPhase, number> = { "plan-review": 0, "arch-review": 1 };
 
 /** tasks 文件路径:plan-dir 内,与 journal.jsonl 同级。 */
 function taskFilePath(planDirPath: string, phase: string): string {
@@ -113,7 +113,7 @@ function asStringArray(v: unknown): string[] {
 }
 
 /** 读 plan-dir 下所有 tasks-*.jsonl → 去重 → 按优先级+phase 排序 → 渲染 markdown。
- *  不区分 run——调用方(eng-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
+ *  不区分 run——调用方(arch-review/autoplan)在重跑前负责 \`rm -f tasks-*.jsonl\` 清旧文件,
  *  否则旧任务的记录会复活进新的 ## Implementation Tasks。 */
 export function aggregateTasks(planDirPath: string): string {
   // 路径防呆:拒绝空/相对路径(与 emitTask 对等),防静默读到错误位置的任务

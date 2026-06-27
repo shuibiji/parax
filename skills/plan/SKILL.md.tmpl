@@ -43,7 +43,7 @@ Write `plan.md` directly, then validate it (Step 6.2,
 `Read plan.md, verify all 12 required ## sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, eng-review, autoplan) can edit any section directly when they find
+(plan-review, arch-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -160,7 +160,7 @@ Supplement with filesystem + git for signals the journal doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `reviewState: "clean"` **and** `hasCleanArchReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |

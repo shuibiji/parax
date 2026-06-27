@@ -1,11 +1,11 @@
 /**
- * @fileoverview 外部声音 resolver——注入到 plan/plan-review/eng-review。
+ * @fileoverview 外部声音 resolver——注入到 plan/plan-review/arch-review。
  * 主审之外找一个独立 AI 再挑一遍刺:codex 优先,不可用退化到 Claude 子代理。单声、轻量。
  * (双声并行 + consensus 对比是 autoplan 的重型形态,不在单独跑这条路。)
  */
-/** @param skillName 注入目标 skill;只有评审(plan-review/eng-review)写台账,plan 不写。 */
+/** @param skillName 注入目标 skill;只有评审(plan-review/arch-review)写台账,plan 不写。 */
 export function genOutsideVoice(skillName: string): string {
-  const isReview = skillName === "plan-review" || skillName === "eng-review";
+  const isReview = skillName === "plan-review" || skillName === "arch-review";
   const persist = isReview
     ? `
 

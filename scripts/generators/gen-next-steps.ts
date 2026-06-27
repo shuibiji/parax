@@ -11,8 +11,8 @@ export function genNextSteps(ctx: BuildContext): string {
       return PLAN_EXIT;
     case "plan-review":
       return PLAN_REVIEW_EXIT;
-    case "eng-review":
-      return ENG_REVIEW_EXIT;
+    case "arch-review":
+      return ARCH_REVIEW_EXIT;
     case "autoplan":
       return AUTOPLAN_EXIT;
     case "scenarios":
@@ -37,9 +37,9 @@ Do NOT run the next skill yourself.`;
 const PLAN_EXIT = `${HEADER}
 
 plan.md is ready for review. Offer:
-- 1) /autoplan — one-shot, runs plan-review + eng-review (recommended)
+- 1) /autoplan — one-shot, runs plan-review + arch-review (recommended)
 - 2) /plan-review — standalone foundational review
-- 3) /eng-review — standalone technical review
+- 3) /arch-review — standalone technical review
 - 4) Not now — plan.md waits until you're ready.`;
 
 const PLAN_REVIEW_EXIT = `${HEADER}
@@ -49,20 +49,20 @@ you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
 - **FAIL** → 1) Fix the problem in plan.md directly, then re-run this review.
-- **PASS** → 1) /eng-review — add the technical review (recommended)
+- **PASS** → 1) /arch-review — add the technical review (recommended)
   2) /autoplan — complete + summarize reviews
   3) /scenarios — write the behaviour spec
   4) Re-review if still unsure.`;
 
-// eng-review 自己的出口:不再自指 /eng-review(它刚跑完),按 verdict 指向真正的下一步。
-const ENG_REVIEW_EXIT = `${HEADER}
+// arch-review 自己的出口:不再自指 /arch-review(它刚跑完),按 verdict 指向真正的下一步。
+const ARCH_REVIEW_EXIT = `${HEADER}
 
-This applies only when the user ran eng-review STANDALONE. When /autoplan dispatched
+This applies only when the user ran arch-review STANDALONE. When /autoplan dispatched
 you, it owns the hand-off — just write your findings to plan.md and return.
 
 Standalone, by latest Verdict:
 - **FAIL** → 1) Fix the problem in plan.md directly · 2) Re-review after the plan is narrowed.
-- **PASS** → 1) /autoplan — summarize plan-review + eng-review together (recommended)
+- **PASS** → 1) /autoplan — summarize plan-review + arch-review together (recommended)
   2) /scenarios — write the behaviour spec
   3) /plan-review — add the foundational review if not yet run
   4) Re-review if still unsure.`;
@@ -73,7 +73,7 @@ By the summary Verdict:
 - **FAIL** (any type) → Fix the problem in plan.md directly, then re-run the review.
 - **PASS** → 1) /scenarios — write the behavior spec (recommended)
   2) /implement — build it directly
-  3) Re-review if still unsure (/autoplan or /plan-review + /eng-review).`;
+  3) Re-review if still unsure (/autoplan or /plan-review + /arch-review).`;
 
 const SCENARIOS_EXIT = `${HEADER}
 

@@ -91,7 +91,7 @@ skill and consumes specific artifacts in the plan folder.
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **eng-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **scenarios** — writes per-plan behavior scenarios (scenarios.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
@@ -261,7 +261,7 @@ Write `plan.md` directly, then validate it (Step 6.2,
 `Read plan.md, verify all 12 required ## sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, eng-review, autoplan) can edit any section directly when they find
+(plan-review, arch-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -378,7 +378,7 @@ Supplement with filesystem + git for signals the journal doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** `hasCleanEngReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `reviewState: "clean"` **and** `hasCleanArchReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |
@@ -725,7 +725,7 @@ No tension → "No tension — the outside voice agrees."
 ## Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, eng-review, autoplan — edit its body directly
+and downstream reviews — plan-review, arch-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
 (delete-old-write-new).
@@ -735,8 +735,8 @@ mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/scenarios/implement) |
-| 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/eng-review) |
-| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (eng-review) |
+| 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/arch-review) |
+| 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (arch-review) |
 | 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
@@ -761,7 +761,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
   and non-empty — the LLM checks structure, no programmatic validator.
 - Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
-- Downstream reviews (plan-review, eng-review, autoplan) edit the plan body as
+- Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
   needed AND append a single `## REVIEW REPORT` section at the end of the file
   (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
@@ -838,9 +838,9 @@ Present the matching options via AskUserQuestion, then STOP and let the user pic
 Do NOT run the next skill yourself.
 
 plan.md is ready for review. Offer:
-- 1) /autoplan — one-shot, runs plan-review + eng-review (recommended)
+- 1) /autoplan — one-shot, runs plan-review + arch-review (recommended)
 - 2) /plan-review — standalone foundational review
-- 3) /eng-review — standalone technical review
+- 3) /arch-review — standalone technical review
 - 4) Not now — plan.md waits until you're ready.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

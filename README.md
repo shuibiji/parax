@@ -13,7 +13,7 @@ plan → autoplan → scenarios → implement → review
 规划     评审       用例        实现        代码评审
 ```
 
-外加子评审与辅助 skill:`plan-review`(方向评审)、`eng-review`(技术评审,autoplan 内联调度)、
+外加子评审与辅助 skill:`plan-review`(方向评审)、`arch-review`(技术评审,autoplan 内联调度)、
 `codegraph`(代码图谱适配)、`careful`/`freeze`/`unfreeze`(安全守卫)、`bdd`/`tdd`(规则集)、`learn`(学习检索)。
 
 **方法论固定**:用例恒为 BDD、实现恒为 TDD,不可配置。
