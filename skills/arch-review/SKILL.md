@@ -127,7 +127,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
+1. **Which plan** — `ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -137,7 +137,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -180,7 +180,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose list <slug> "$branch"` → plan ids on this
+  `ls ~/.tenet/projects/<slug>/*-plan-*.md` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -370,39 +370,37 @@ Code-review example:
 Plan-review example:
 `[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
 
-## Outside Voice — Independent Challenge
+## 第二意见 — 独立挑战
 
-After the review sections are complete, run ONE independent challenge from a different
-context. This is the second pair of eyes on the whole plan — not a re-run of the sections.
-Never block on unavailability.
+评审段完成后,用一个独立上下文跑一次挑战。第二双眼睛扫全盘,不是重跑评审段。
+不可用时不停,继续往下。
 
-**Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
-  (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
-- Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
-  subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
-  Present under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
-- Both unavailable → "Outside voice unavailable. Continuing." `source = "unavailable"`.
+**选哪个声(只跑一个):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex 可用。
+- Codex 可用 → 跑 Codex:
+  `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+  (Bash timeout 300000)。原文贴在 `CODEX SAYS:` 下。`source = "codex"`。
+- Codex 不可用(probe exit != 0 / 报错 / 超时) → 退至一个 Claude 子代理
+  (Agent tool, foreground, fresh context),同一段 prompt。
+  结果贴在 `OUTSIDE VOICE (Claude subagent):` 下。`source = "claude"`。
+- 两个都不可用 → "第二意见不可用,继续。" `source = "unavailable"`。
 
-The challenge prompt: find what the review missed — unstated assumptions that survived,
-overcomplexity, feasibility risks taken for granted, missing dependencies, whether this is
-even the right thing to build. Be direct, terse, no compliments.
+挑战 prompt:找评审漏掉的东西——挺过评审的隐含假设、过度复杂度、当作理所当然的可行性风险、
+遗漏的依赖、甚至该不该做这件事。直接、简短、不恭维。
 
-**User Sovereignty.** Outside-voice findings are INFORMATIONAL until the user approves each.
-For each point of tension with the review, AskUserQuestion (state your recommendation + why):
-- A) Accept the outside voice (apply the change)
-- B) Keep the current approach
-- C) Investigate further
+**用户裁决。** 第二意见发现是资讯性的,每条须用户确认后才生效。
+凡与主审有分歧的点,用 AskUserQuestion 抛出(附你的推荐 + 理由):
+- A) 接受第二意见(应用修改)
+- B) 维持当前做法
+- C) 深入调查
 
-Cross-context agreement is a strong signal, not permission to auto-apply. The user decides.
-No tension → "No tension — the outside voice agrees."
+两个上下文一致是正面信号,不表示可自动应用。用户决定。
+无分歧 → "无分歧——第二意见与主审一致。"
 
-**Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}'`
-`status` = clean if the outside voice raised no unresolved finding, else issues_found.
-(Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
-this section is skipped there.)
+**台账记录。** 挑战完成后落一条机器记录:
+echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+`status` = 第二意见没有未解决发现则 clean,否则 issues_found。
+(经 autoplan 跑时不走此段——autoplan 自己管双声和台账。)
 
 **Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
 explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
@@ -650,53 +648,48 @@ body sections above (Implementation Contract, Failure Modes, Implementation Task
 
 ---
 
-### Persist decision
+### 台账落盘
 
-After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
-counterpart; downstream gates read this, not the human-readable REPORT):
+写完 REVIEW REPORT 后,落一条机器记录到 {branch}-reviews.jsonl(下游门禁读这个,不读 REPORT):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '<json>'`
+echo '<json>' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
 
-The JSON record:
+JSON 字段:
 - `type` = plan-review | arch-review | review
-  - `autoplan` is NOT a log type. /autoplan writes child review records with `via:"autoplan"`.
-- `status` = clean (no blocking findings) | issues_found (blocking findings remain)
-- **Always include these fields** (used by phase-gate and staleness detection):
-  - `commit` — current HEAD short sha (`git rev-parse --short HEAD`). Phase-gate compares
-    this against plan.md's current HEAD to detect stale reviews.
-  - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
-    Downstream gates use this to show the review source.
-- **arch-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
-  `substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose hash <plan-dir>/plan.md)`. /implement
-  re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
-  arch-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
-  it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
-- Optional, mirroring the REVIEW REPORT so the jsonl is a full machine counterpart:
-  - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
-  - `findings` (array of per-finding action records for cross-review dedup):
-    - `fingerprint` = stable `path:line:category` (code findings) or `plan.md:<section>:<dimension>` (plan-level findings)
+  - autoplan 不自写记录;它派发的子评审各自写,带上 `via:"autoplan"`。
+- `status` = clean(无阻断发现) | issues_found(有阻断发现残留)
+- 以下字段必填(阶段门禁 + 陈旧检测依赖):
+  - `commit` — 当前 HEAD short sha(`git rev-parse --short HEAD`)。阶段门禁用此值与
+    plan.md 当前 HEAD 比对,检测评审是否陈旧。
+  - `via` — `"standalone"`(单独跑) | `"autoplan"`(autoplan 派发)。下游门禁据此显示评审来源。
+- arch-review 必带 `shasum`(plan 实质指纹):
+  `shasum=$(shasum -a 256 plan.md | cut -c1-16)`
+  /implement 在构建时重算哈希与记录比对;不一致 = 此评审写成后 plan 又被编辑过
+  (陈旧评审 → implement 阻断)。在本次评审所有 plan.md 编辑完成后计算,确保指纹的是审后态。
+  不带此字段 = 废弃陈旧检测。
+- 选填(镜像 REVIEW REPORT,让 jsonl 成为完整机器台账):
+  - `issues_found`(number), `critical_gaps`(number), `unresolved`(number)
+  - `findings`(array,供跨评审去重):
+    - `fingerprint` = 代码发现用 `path:line:category`,计划级发现用 `plan.md:<section>:<dimension>`
     - `action` = skipped | fixed | auto-fixed
-    - `file` = repo-relative file path or plan.md section name
-  - `risk_accepted` (object; present only when the user knowingly accepted a specific technical
-    finding instead of fixing it): `{by, reason, mitigations}`. The `status` stays
-    `issues_found` (the finding is real and unresolved); this block records that it proceeds
-    under protest, so downstream sees an accepted risk, not a clean pass.
-  - Review-specific (for `type:"review"` only; dashboard and cross-review-dedup consume these):
-    - `critical` (number), `informational` (number), `quality_score` (number)
-    - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
+    - `file` = 仓库相对路径 或 plan.md 段名
+  - `risk_accepted`(object;仅在用户明知某技术发现并接受风险而不修时出现):
+    `{by, reason, mitigations}`。`status` 仍为 `issues_found`(发现真实存在);
+    此块记录带风险放行,下游可见受控风险而非干净通过。
+  - review 专用字段(仪表盘和跨评审去重消费):
+    - `critical`(number), `informational`(number), `quality_score`(number)
+    - `checklists`(object: `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
-Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+示例:
+echo '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","shasum":"6dae5c1843b8224f"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
 
-Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
-REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
+`status` 直接从发现结果判定:有阻断发现残留 → issues_found,全清 → clean。
+REVIEW REPORT 里的 "VERDICT:" 行是人读文本;jsonl 的 `status` 是机器判据。
 
-MUST retry once if the log command fails. Still failing after retry → STOP and tell the user the
-verdict is NOT recorded. Downstream skills read this ledger record (not the REVIEW REPORT) to decide
-whether the review ran — an unlogged verdict means case/implement would proceed as if this
-review never happened. The REPORT alone does not close it; surface the failure loudly.
+落盘失败重试一次。仍失败 → 停,告知用户台账未记。下游技能读台账记录(非 REPORT)决定评审是否跑过;
+未落盘的评审等于没跑,REPORT 单方面不闭环。
 
 ## Exit
 

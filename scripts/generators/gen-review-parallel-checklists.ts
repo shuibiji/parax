@@ -1,73 +1,76 @@
 /**
- * @fileoverview 并行清单审查 resolver——注入到 review 的 2.3(审清单那一步)。
- * 先用脚本确定性选清单(scope+命中率),再按 diff 大小顺序/并行跑选中的清单,合并去重,
- * 对抗补漏,最后把本轮各清单命中写进 review 记录的 checklists 字段(派生闭环,无独立存储)。
+ * @fileoverview 并行清单审查——注入到 review 的清单审查步。
+ * 脚本先确定性选清单(scope + 命中率),再按 diff 大小决定顺序/并行跑选中清单,
+ * 合并去重,对抗补漏,最后把本轮清单命中写入 review 台账记录的 checklists 字段。
  */
 export function genReviewParallelChecklists(): string {
-  return `Run the review checklists this change warrants — selected by a script, not guessed.
+  return `### 跑本次适用的审查清单——脚本选,不猜
 
-### Select (deterministic)
+#### 选择(确定性)
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/checklist-prose <slug> --plan <plan-id>\` → a LOAD/SKIP table.
-It reads what THIS PLAN's tagged commits touch (diff-scope \`--plan\`, not the whole branch — so on
-a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
-from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
-- The \`LOAD:\` line = the checklists to run this round; \`SKIP:\` = the rest, with reasons.
-- The user may override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\`.
-- Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
-  → nothing gated; a referenced checklist file missing → warned and skipped.
-- Optional inspection: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/checklist-stats stats stats <slug>\` shows
-  the derived hit-rate view that selection consumes; do not write a separate stats file.
+#### 规则(LLM 执行,不需脚本)
 
-### Run the LOADed checklists
+1. **永远跑**: testing、maintainability
+2. **有代码改动跑**: correctness、engineering
+3. **命中特定域跑**: security(auth/backend)、performance(backend/frontend)、data-migration(db)
+4. **门控跳过**: 某清单历史派发 ≥10 次且零发现 → 跳过(security/data-migration 除外,它们是保险)
+5. **范围无法确定 → 全 LOAD**(宁可多跑,不漏)
+6. 用户可追加 \`--<name>\` 强开、\`--no-<name>\` 强关、\`--all-checklists\` 全开
 
-Each lives at \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md\` (the shared
-standard floor — same files /implement reads at write-time). The diff size
-(\`diffLines\` from diff-scope) decides HOW you run the SAME LOAD set:
+读 \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` 统计各清单历史命中率,
+和上面的规则一起决定本轮的 LOAD/SKIP 表。
 
-- **\`baseResolved: false\`** → this plan's diff could not be determined (no tagged commits for
-  it), so \`diffLines\` is an unreliable \`0\`. Selection already LOADs everything in this case
-  (scope is unknowable), so run those checklists in parallel (treat as a large diff) and warn:
-  "plan diff unresolved — verify the plan id and that it has tagged commits."
-- **diffLines < 50** (base resolved) → sequential: for each LOADed checklist, Read the whole file
-  and walk every applicable item against the diff, citing file:line. No subagents.
-- **diffLines >= 50** (base resolved) → parallel: launch ALL LOADed checklists in ONE message (multiple Agent
-  tool calls, \`subagent_type: "general-purpose"\`, NOT background). Each subagent prompt:
+#### 跑 LOAD 清单
 
-  "Apply the review checklist below to the diff. Run \`git log --grep \\"[<plan-id>]\\" --fixed-strings -p\`
-  (THIS PLAN's commits only, not the whole branch), then check the diff against every item.
+每个清单文件位于 \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md\`
+(/implement 写代码时读的也是同一套基准)。diff 规模(\`diffLines\`,来自 diff-scope)
+决定怎么跑同一套 LOAD 集:
+
+- **\`baseResolved: false\`** → 本计划的 diff 无法确定(无 tagged commits),
+  \`diffLines\` 是不可靠的 \`0\`。选择阶段已全 LOAD(范围不可知),跑并行(按大 diff 处理)。
+  警告: "plan diff 无法解析——确认 plan-id 和是否有 tagged commits。"
+- **diffLines < 50**(base 已解析) → 顺序跑:逐一 Read 完整清单,逐条对照 diff,引用 file:line。
+  不用子代理。
+- **diffLines >= 50**(base 已解析) → 并行跑:一条消息中启动所有 LOAD 清单子代理
+  (多个 Agent tool 调用,foreground)。
+
+  每个子代理的 prompt:
+
+  "Apply the review checklist below to the diff. Run
+  \`git log --grep \\"[<plan-id>]\\" --fixed-strings -p\`
+  (THIS PLAN's commits only), then check the diff against every item.
   For each finding output one JSON object per line:
   \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\"}\`
-  Required: severity, confidence, path, category, summary, checklist. If none, output exactly
-  \`NO FINDINGS\`. No preamble, no commentary.
-  CHECKLIST: {the checklist file's content}"
+  必填: severity, confidence, path, category, summary, checklist。
+  无发现则输出 \`NO FINDINGS\` 且仅此一行。
 
-  A subagent fails/times out → log it and continue; runs are additive, partial beats none.
+  CHECKLIST: {清单文件内容}"
 
-### Merge findings
+  子代理失败/超时 → 记录并继续;结果累加,部分优于全无。
 
-1. Parse each checklist's lines as JSON; skip \`NO FINDINGS\` and non-JSON lines.
-2. Fingerprint each: the \`fingerprint\` field, else \`path:line:category\`.
-3. Same fingerprint from 2+ checklists → keep the highest confidence, tag
-   **MULTI-CHECKLIST CONFIRMED ({names})**, boost confidence +1 (cap 10).
-4. Apply the Confidence Calibration gates (7+ show, 5-6 caveat, 3-4 appendix, 1-2 suppress).
+#### 合并发现
 
-All merged findings flow into the Fix-First loop with every other finding.
+1. 解析每个清单的 JSON 行;跳过 \`NO FINDINGS\` 和非 JSON 行。
+2. 计算指纹:用 \`fingerprint\` 字段,无则 \`path:line:category\`。
+3. 同一指纹出现于 2+ 清单 → 保留最高置信度,标
+   **MULTI-CHECKLIST CONFIRMED ({清单名})**,置信度 +1(cap 10)。
+4. 套用信心校准门:7+ 展示,5-6 caveat,3-4 附录,1-2 压制。
 
-### Adversarial gap pass (conditional)
+合并后的发现与其他来源发现一并进入 Fix-First 循环。
 
-Only if \`baseResolved\` is false (diff size unknowable — run it as a precaution) OR diffLines > 200
-OR any checklist produced a CRITICAL finding. Run one more subagent
-(foreground): give it the adversarial checklist at
-\`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/adversarial.md\` (if it exists; else run raw),
-the merged findings so far, and the diff. Prompt it to find what the checklists MISSED
-(cross-cutting concerns, integration boundaries, failure modes), output JSON with
-\`"checklist":"adversarial"\`. Merge its findings. NO FINDINGS → note it. Fails → skip silently.
+#### 对抗补漏(条件触发)
 
-### Record hit rates (for next time — no separate file)
+仅在 \`baseResolved\` 为 false(diff 规模未知——小心起见跑一个)或 diffLines > 200
+或任一清单产出 CRITICAL 发现时触发。再起一个子代理(foreground):
+给它的输入为合并后的发现列表 + diff。
+让它找清单遗漏的东西(跨横切关注点、集成边界、失败模式),输出 JSON,
+\`"checklist":"adversarial"\`。合并其发现。无发现 → 注明。失败 → 静默跳过。
 
-After the merge, compile a \`checklists\` object for this round's \`journal-log.ts\` entry (Step 4):
-- each LOADed checklist → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
-- each SKIPped checklist → \`{ "dispatched": false }\`
-The next review's Select step derives hit rates from these records — there is no stats file to write.`;
+#### 记录命中率(供下次使用)
+
+合并完成后,为本轮台账记录(写入 {branch}-reviews.jsonl 时)组装 \`checklists\` 对象:
+- 每个 LOAD 清单 → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
+- 每个 SKIP 清单 → \`{ "dispatched": false }\`
+
+下次评审的选择步从这些记录推导命中率,不落额外文件。`;
 }

@@ -129,7 +129,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
+1. **Which plan** — `ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -139,7 +139,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -724,33 +724,32 @@ with the user in Step 5.
 
 5.2 (Optional) outside voice — second opinion before finalizing:
 
-## Outside Voice — Independent Challenge
+## 第二意见 — 独立挑战
 
-After the review sections are complete, run ONE independent challenge from a different
-context. This is the second pair of eyes on the whole plan — not a re-run of the sections.
-Never block on unavailability.
+评审段完成后,用一个独立上下文跑一次挑战。第二双眼睛扫全盘,不是重跑评审段。
+不可用时不停,继续往下。
 
-**Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
-  (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
-- Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
-  subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
-  Present under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
-- Both unavailable → "Outside voice unavailable. Continuing." `source = "unavailable"`.
+**选哪个声(只跑一个):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex 可用。
+- Codex 可用 → 跑 Codex:
+  `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+  (Bash timeout 300000)。原文贴在 `CODEX SAYS:` 下。`source = "codex"`。
+- Codex 不可用(probe exit != 0 / 报错 / 超时) → 退至一个 Claude 子代理
+  (Agent tool, foreground, fresh context),同一段 prompt。
+  结果贴在 `OUTSIDE VOICE (Claude subagent):` 下。`source = "claude"`。
+- 两个都不可用 → "第二意见不可用,继续。" `source = "unavailable"`。
 
-The challenge prompt: find what the review missed — unstated assumptions that survived,
-overcomplexity, feasibility risks taken for granted, missing dependencies, whether this is
-even the right thing to build. Be direct, terse, no compliments.
+挑战 prompt:找评审漏掉的东西——挺过评审的隐含假设、过度复杂度、当作理所当然的可行性风险、
+遗漏的依赖、甚至该不该做这件事。直接、简短、不恭维。
 
-**User Sovereignty.** Outside-voice findings are INFORMATIONAL until the user approves each.
-For each point of tension with the review, AskUserQuestion (state your recommendation + why):
-- A) Accept the outside voice (apply the change)
-- B) Keep the current approach
-- C) Investigate further
+**用户裁决。** 第二意见发现是资讯性的,每条须用户确认后才生效。
+凡与主审有分歧的点,用 AskUserQuestion 抛出(附你的推荐 + 理由):
+- A) 接受第二意见(应用修改)
+- B) 维持当前做法
+- C) 深入调查
 
-Cross-context agreement is a strong signal, not permission to auto-apply. The user decides.
-No tension → "No tension — the outside voice agrees."
+两个上下文一致是正面信号,不表示可自动应用。用户决定。
+无分歧 → "无分歧——第二意见与主审一致。"
 
 ---
 
