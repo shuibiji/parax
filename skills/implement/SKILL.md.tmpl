@@ -152,15 +152,15 @@ write-time and review-time), so building to them means the review finds less.
    `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/checklist.md` — the
    write-time rules (build only what's specified, plan the routine, handle every
    failure path, verify before claiming done).
-2. **Domain rules (what this plan touches):** feed the plan's file list (from
-   `## Implementation Tasks` Files fields + `## Narrowest Wedge`) to
-   `按 scope 和 stats 选择清单(见下方规则) <slug> --from-files <file>...`.
-   Read each `coding-standards/references/<name>.md` it returns LOAD for (e.g.
-   touches the DB → `data-migration.md`; touches auth/backend → `security.md`).
-   Selector unavailable or no file list → read ALL domain checklists (correctness,
-   engineering, maintainability, testing, security, performance, data-migration) as
-   the safe default — better to over-read than miss a security/migration rule the
-   plan needed — and say so.
+2. **Domain rules (what this plan touches):** use the selection rules in
+   `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/SKILL.md` (## The reference
+   files) to determine which domain checklists apply. Feed the plan's file list
+   (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
+   against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md`
+   the rules select as LOAD. No file list or cannot determine → read ALL domain
+   checklists (correctness, engineering, maintainability, testing, security,
+   performance, data-migration) as the safe default — better to over-read than
+   miss a security/migration rule — and say so.
 
 Then build:
 - **case.md present** — the BDD examples drive; invoke **/tdd** for the

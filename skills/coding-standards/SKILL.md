@@ -48,11 +48,22 @@ ISTQB) and that traceability is the point.
 | `references/performance.md` | the change touches backend / frontend | review · implement |
 | `references/data-migration.md` | the change touches the database | review · implement |
 
-The write-time/review-time selection is mechanical, not guesswork:
-`按 scope 和 stats 选择清单(见下方规则)` decides which domain
-checklists are in scope from the files a change touches (the reviewer feeds it the
-diff; the implementer feeds it the plan's file list). The roster it reads IS this
-`references/` directory.
+The write-time/review-time selection is deterministic, not guesswork:
+
+| Rule | Domain checklist | LOAD when |
+|------|-----------------|-----------|
+| Always | testing, maintainability | every change |
+| Code change | correctness, engineering | any code file touched |
+| Scope hit | security | touches auth/backend |
+| Scope hit | performance | touches backend/frontend |
+| Scope hit | data-migration | touches database |
+
+- Gate skip: if a checklist has 0 findings in 10+ dispatches, skip it.
+  EXCEPTION: security and data-migration are insurance — never gate them.
+- Undetermined scope → LOAD all 7 domain checklists (safer to over-read than miss a rule).
+- Selector unavailable → LOAD all as safe default (say so).
+
+The roster it reads IS this \`references/\` directory.
 
 ## Standalone use
 

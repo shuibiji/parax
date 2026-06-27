@@ -251,10 +251,10 @@ Then <verifiable outcome>
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `对账 case 覆盖 <plan.md> <case.md>` → JSON:
+1. **Get counts.** Count premises, constraints, and scenarios from the files:
+   Read plan.md and case.md -- count premises (confirmed/revised/rejected),
+   constraints, and scenario blocks. Produce this JSON (LLM-counted):
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
-   This is the baseline for premise/constraint counts only. The contract error returns and
-   failure-mode rows are NOT counted by the script — read them from the plan body directly.
    ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
    plan substance is LLM judgment — the completion gate cross-checks this.
 
@@ -374,10 +374,10 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `检查 case.md GWT 完整性 ~/.parax/projects/<slug>/case-*.md`
-   (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
-   exit 2 = case.md missing/unreadable — re-write it in Step 2, then re-validate).
-
+   Verify structure by reading `~/.parax/projects/<slug>/case.md`:
+   - Every scenario block has Given + When + Then (at minimum).
+   - File is parseable markdown with one `### S<n>` block per scenario.
+   - case.md missing or unreadable → re-write it in Step 2, then re-validate.
 2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
 
@@ -415,8 +415,8 @@ findings become ammunition for the challenge:
      plan-review / arch-review). The re-review reads three things together — plan.md
      (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
      — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
-     re-read via `journal.ts status`, re-generate only the affected scenario blocks,
-     and re-run `scenario-validate.ts`. plan.md can be edited by reviews throughout.
+     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`, re-generate only the affected scenario blocks,
+     and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
     case does NOT auto-invoke the next skill. Count the cycles explicitly
     in your response); still unresolved → fix in plan.md directly for a real redesign.
@@ -433,21 +433,21 @@ unticked — an unticked box means case.md is not yet the acceptance standard.
 
 ```
 Case completion — <plan-id>
-- [ ] Every Then makes a verifiable claim (no "works" / "is correct")
-  → `scenario-validate.ts` rejects only a BLOCKLIST of common fuzzy phrases
-  (works correctly / successful / as expected / …), scanned across the whole
-  Then clause. It is a NECESSARY-not-SUFFICIENT filter: exit 0 means "no
-  blocklisted phrase found", NOT "every Then is verifiable" — synonyms slip
-  through ("behaves as intended", "it is fine", "the result is valid"). YOU and
-  the adversarial review own the per-Then verifiability judgment; a green
-  validate is the floor, not that judgment.
-- [ ] `scenario-validate.ts` exited 0
-- [ ] Coverage walk-through done: the plan's goal (`## Problem Statement`), every confirmed
-  premise + constraint, every `## Implementation Contract` error return, every
-  `## Failure Modes` row, and every `## Implementation Tasks` Verify field trace to at least
-  one scenario (LLM judge; `scenario-coverage.ts` provides only premise/constraint/scenario
-  counts as baseline — the contract error returns, failure-mode rows, and task Verify fields
-  are LLM-read from the plan body, not counted by the script)
+Case completion — <plan-id>
+- [ ] Every Then makes a verifiable claim (LLM-check: scan for fuzzy phrases
+  like "works correctly" / "successful" / "as expected" / "behaves as intended"
+  / "it is fine" / "the result is valid" — reject them). This is a
+  NECESSARY-not-SUFFICIENT filter: clean means no blocklisted phrase found,
+  NOT "every Then is verifiable". YOU and the adversarial review own the
+  per-Then verifiability judgment; a clean scan is the floor, not that judgment.
+- [ ] Structure valid: every scenario block has Given + When + Then
+- [ ] Coverage walk-through done: the plan's goal, every confirmed premise
+  + constraint, every Implementation Contract error return, every Failure Modes
+  row, and every Implementation Tasks Verify field trace to at least one scenario
+  (LLM judge — count premises/constraints/scenarios as baseline; the contract
+  error returns, failure-mode rows, and task Verify fields are LLM-read from
+  the plan body, not script-counted)
+- [ ] Adversarial review passed; Reviewed-by line appended
 - [ ] Adversarial review passed; Reviewed-by line appended
 ```
 

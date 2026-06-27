@@ -48,9 +48,10 @@ Each scenario is:
   heading followed by Given/When/Then),
 - containing `Given` / `When` / `Then` in strict order.
 
-The validator (`scenario-validate.ts`) checks the title line, that at least one `### `
-block exists (any `### ` heading counts; the `S<n>:` form is a convention, not enforced),
-and Given/When/Then per block — it does NOT enforce `##` groups.
+Structure check (LLM-read, not script-enforced — no validator exists): verify the
+title line, that at least one \`### \` block exists (any \`### \` heading counts;
+the \`S<n>:\` form is a convention, not enforced), and Given/When/Then per block.
+\`##\` groups are not enforced.
 
 ## Guiding principles (universal)
 
@@ -140,4 +141,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat `case.md` artifact contract (`scenario-validate.ts`).
+Reconciled to this project's flat \`case.md\` artifact contract.
