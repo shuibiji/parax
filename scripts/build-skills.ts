@@ -80,7 +80,7 @@ function main(): void {
     writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
     built++;
   }
-  console.log(`built ${built} SKILL.md (SC-6 reconcile ok)`);
+  console.log(`built ${built} SKILL.md`);
 }
 
 if (import.meta.main) {
