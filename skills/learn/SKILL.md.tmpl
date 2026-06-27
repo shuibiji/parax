@@ -22,7 +22,7 @@ metadata:
 {{PREAMBLE}}
 
 Query and maintain the project's learnings store. Each skill's capture
-step writes it via `bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)`; this reads/maintains it.
+step writes it via `bin/parax-learning.ts search (read) + bin/parax-learning.ts log (write)`; this reads/maintains it.
 
 ## When to invoke this skill
 
@@ -39,8 +39,8 @@ The learnings store is at `~/.tenet/projects/<slug>/learnings.jsonl`
 search script; write operations use the log script:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write) <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search (read) + bin/parax-learning.ts log (write) <sub> <slug> [arg]
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>
 ```
 
 ## Operations
@@ -65,25 +65,27 @@ and optional related files. Then log it via the log script (schema-validated
 append):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> '<json>'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '<json>'
 ```
 
 ## Script details
 
-`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` — read side (search/stats/export/prune):
+`bin/parax-learning.ts search (read) + bin/parax-learning.ts log (write)` — read side (search/stats/export/prune):
 - exit 0 → results on stdout
 - invalid subcommand → exit 1
 - missing learnings file → search/stats/export return empty (not an error);
   prune returns `{kept:0, removed:0}`
 
-`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` — write side (schema-validated append, shared by every skill):
+`bin/parax-learning.ts search (read) + bin/parax-learning.ts log (write)` — write side (schema-validated append, shared by every skill):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 
-Shared libs: `lib/files.ts` (JSONL I/O + injection sanitization),
-`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` (types).
-bin/parax-config-list.ts
-bin/parax-config-set.ts
-bin/parax-learning-export.ts
-bin/parax-learning-stats.ts
-bin/parax-learning-prune.ts
+Shared libs: `lib/jsonl-store.ts` (JSONL I/O + injection sanitization),
+
+
+Config introspection: read `~/.tenet/config.json` directly — list keys with their values and sources.
+Config write: use `bin/parax-config.ts set` (closed-set key+value validation, persisted to config.json).
+
+Learning export: read learnings.jsonl, render as a markdown table with columns type/key/confidence/insight.
+Learning stats: count entries by type, compute average confidence, report distribution.
+Learning prune: filter stale or low-confidence entries, report `{kept, removed}` counts.

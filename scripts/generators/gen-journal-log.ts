@@ -10,7 +10,7 @@ export function genJournalLog(): string {
 After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
 counterpart; downstream gates read this, not the human-readable REPORT):
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '<json>'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '<json>'\`
 
 The JSON record:
 - \`type\` = plan-review | arch-review | review
@@ -22,7 +22,7 @@ The JSON record:
   - \`via\` — \`"standalone"\` when run standalone; \`"autoplan"\` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
 - **arch-review MUST also include \`substance_hash\`** — the plan's substance fingerprint at review time:
-  \`substance_hash=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-hash.ts <plan-dir>/plan.md)\`. /implement
+  \`substance_hash=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/plan-prose hash <plan-dir>/plan.md)\`. /implement
   re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
   arch-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
   it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
@@ -41,15 +41,15 @@ The JSON record:
     - \`checklists\` (object of \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 Examples:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'\`
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'\`
 
 Decide \`status\` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
 REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl \`status\` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → STOP and tell the user the
 verdict is NOT recorded. Downstream skills read this ledger record (not the REVIEW REPORT) to decide
-whether the review ran — an unlogged verdict means scenarios/implement would proceed as if this
+whether the review ran — an unlogged verdict means case/implement would proceed as if this
 review never happened. The REPORT alone does not close it; surface the failure loudly.`;
 }

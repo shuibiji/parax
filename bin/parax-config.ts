@@ -1,11 +1,12 @@
 /**
- * @fileoverview 全局用户偏好核心:闭集校验 + 回落 + 读写。
- * 被 config-get/config-set/config-list 三个命令共享。
+ * @fileoverview 全局用户偏好:闭集校验 + 回落 + 读写。
+ * get 取一个 key 的值(set → 回落默认),set 写一个 key(增量,不丢其他已设 key),list 全量打印。
+ * 用法: bun parax-config.ts <get|set|list> [key] [value]
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { expandTilde } from "./files.ts";
-import { DATA_ROOT } from "./project-paths.ts";
+import { expandTilde } from "../lib/jsonl-store.ts";
+import { DATA_ROOT } from "./parax-slug.ts";
 
 interface KeySpec {
   default: string;
@@ -13,19 +14,17 @@ interface KeySpec {
 }
 
 /** 偏好 key 的单一真相:默认值 + 闭集。新增偏好只往这里加一行。 */
-export const CONFIG_KEYS: Record<string, KeySpec> = {
+const CONFIG_KEYS: Record<string, KeySpec> = {
   explain_level: { default: "default", values: ["default", "terse"] },
   auto_commit: { default: "off", values: ["on", "off"] },
   auto_push: { default: "off", values: ["on", "off"] },
 };
 
-/** key 是否已知(未知 key 一律拒绝读写)。 */
-export function isKnownKey(key: string): boolean {
+function isKnownKey(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
-/** 校验 set 的值:key 未知 / 值不在闭集 → 报错串(拒绝);合法 → null。 */
-export function validateSet(key: string, value: string): string | null {
+function validateSet(key: string, value: string): string | null {
   if (!isKnownKey(key)) {
     return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
   }
@@ -36,12 +35,8 @@ export function validateSet(key: string, value: string): string | null {
   return null;
 }
 
-/**
- * 取 key 的当前值:已存就用存的,否则回落默认。
- * @param stored 已落盘的偏好(只含用户改过的 key)
- * @returns 值;未知 key → null
- */
-export function resolveGet(stored: Record<string, string>, key: string): string | null {
+/** 取 key 的当前值:已存就用存的,否则回落默认。未知 key → null。 */
+function resolveGet(stored: Record<string, string>, key: string): string | null {
   if (!isKnownKey(key)) {
     return null;
   }
@@ -50,8 +45,8 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
     : CONFIG_KEYS[key]!.default;
 }
 
-/** 列全部 key 的当前值 + 来源(set = 用户改过 / default = 走默认)。 */
-export function resolveList(
+/** 列全部 key 的当前值 + 来源(set=用户改过 | default=走默认)。 */
+function resolveList(
   stored: Record<string, string>,
 ): { key: string; value: string; source: "set" | "default" }[] {
   return Object.keys(CONFIG_KEYS).map((key) => {
@@ -64,13 +59,11 @@ export function resolveList(
   });
 }
 
-/** 全局偏好文件路径(一份,所有项目通用)。 */
 function configPath(): string {
   return `${DATA_ROOT}/config.json`;
 }
 
-/** 读已落盘的偏好(缺文件/坏 JSON → 空,全走默认)。 */
-export function loadStored(): Record<string, string> {
+function loadStored(): Record<string, string> {
   const real = expandTilde(configPath());
   if (!existsSync(real)) {
     return {};
@@ -91,9 +84,54 @@ export function loadStored(): Record<string, string> {
   }
 }
 
-/** 写回偏好(自动 mkdir -p)。 */
-export function saveStored(stored: Record<string, string>): void {
+function saveStored(stored: Record<string, string>): void {
   const real = expandTilde(configPath());
   mkdirSync(dirname(real), { recursive: true });
   writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
+}
+
+/* ---- dispatch ---- */
+
+function dispatch(cmd: string): number {
+  switch (cmd) {
+    case "get": {
+      const key = process.argv[3] ?? "";
+      const value = resolveGet(loadStored(), key);
+      if (value === null) {
+        process.stderr.write(`config: unknown key "${key}"\n`);
+        return 1;
+      }
+      process.stdout.write(value);
+      return 0;
+    }
+    case "set": {
+      const key = process.argv[3] ?? "";
+      const value = process.argv[4] ?? "";
+      const err = validateSet(key, value);
+      if (err) {
+        process.stderr.write(`config: ${err}\n`);
+        return 1;
+      }
+      const stored = loadStored();
+      stored[key] = value;
+      saveStored(stored);
+      return 0;
+    }
+    case "list": {
+      process.stdout.write(JSON.stringify(resolveList(loadStored())));
+      return 0;
+    }
+    default: {
+      process.stderr.write("config: unknown subcommand (get | set | list)\n");
+      return 1;
+    }
+  }
+}
+
+function main(): void {
+  process.exit(dispatch(process.argv[2] ?? ""));
+}
+
+if (import.meta.main) {
+  main();
 }

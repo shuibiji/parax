@@ -1,0 +1,181 @@
+/**
+ * @fileoverview 经验库:CRUD + 去重 + 置信衰减 + token-OR 检索。
+ * log=追加一条经验,search=检索。
+ * 用法: bun parax-learning.ts <log|search> <slug> [args...]
+ */
+import { join, isAbsolute } from "node:path";
+import { existsSync } from "node:fs";
+import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/jsonl-store.ts";
+import { projectDir } from "./parax-slug.ts";
+
+const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;
+type LearningType = (typeof LEARNING_TYPES)[number];
+
+const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
+type LearningSource = (typeof LEARNING_SOURCES)[number];
+
+interface Learning {
+  skill?: string;
+  type: LearningType;
+  key: string;
+  insight: string;
+  confidence: number;
+  source?: LearningSource;
+  files?: string[];
+  ts: string;
+}
+
+function learningsPath(slug: string): string {
+  return `${projectDir(slug)}/learnings.jsonl`;
+}
+
+function validateLearning(rec: Omit<Learning, "ts">): void {
+  if (!LEARNING_TYPES.includes(rec.type)) {
+    throw new RangeError(`learning: illegal type "${rec.type}"`);
+  }
+  if (!/^[a-z0-9_-]+$/.test(rec.key)) {
+    throw new RangeError("learning: key must be kebab-case");
+  }
+  if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10) {
+    throw new RangeError("learning: confidence must be int 1-10");
+  }
+  if (!rec.insight || rec.insight.trim().length === 0) {
+    throw new RangeError("learning: insight required");
+  }
+  if (rec.source && !LEARNING_SOURCES.includes(rec.source)) {
+    throw new RangeError("learning: illegal source");
+  }
+  if (hasInjection(rec.insight)) {
+    throw new RangeError("learning: insight contains instruction-like content, rejected");
+  }
+}
+
+function logLearning(file: string, rec: Omit<Learning, "ts">): void {
+  validateLearning(rec);
+  const ts = new Date().toISOString().slice(0, 10);
+  appendJsonl(file, { ...rec, ts });
+}
+
+function isWellFormedLearning(r: unknown): r is Learning {
+  if (typeof r !== "object" || r === null) {
+    return false;
+  }
+  const x = r as Record<string, unknown>;
+  return typeof x["type"] === "string" && typeof x["key"] === "string" && typeof x["insight"] === "string" && typeof x["ts"] === "string" && typeof x["confidence"] === "number";
+}
+
+function loadLearnings(file: string): Learning[] {
+  const byKey = new Map<string, Learning>();
+  for (const raw of readJsonl(file)) {
+    if (!isWellFormedLearning(raw)) {
+      console.warn(`[learnings] ${file}: skipped malformed record`);
+      continue;
+    }
+    const k = `${raw.type}::${raw.key}`;
+    const prev = byKey.get(k);
+    if (!prev || raw.ts >= prev.ts) {
+      byKey.set(k, raw);
+    }
+  }
+  return [...byKey.values()];
+}
+
+function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
+  const decays = rec.source === "observed" || rec.source === "inferred";
+  if (!decays) {
+    return rec.confidence;
+  }
+  const tsMs = new Date(rec.ts).getTime();
+  if (Number.isNaN(tsMs)) {
+    return rec.confidence;
+  }
+  const days = Math.max(0, Math.floor((now.getTime() - tsMs) / 86_400_000));
+  return Math.max(0, rec.confidence - Math.floor(days / 30));
+}
+
+function searchLearnings(
+  file: string,
+  opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
+): Learning[] {
+  const now = opts.now ?? new Date();
+  let list = loadLearnings(file);
+  if (opts.type) {
+    list = list.filter((r) => r.type === opts.type);
+  }
+  if (opts.query) {
+    const tokens = opts.query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length > 0) {
+      list = list.filter((r) => {
+        const haystacks = [r.key.toLowerCase(), r.insight.toLowerCase(), ...(r.files ?? []).map((f) => f.toLowerCase())];
+        return tokens.some((tok) => haystacks.some((h) => h.includes(tok)));
+      });
+    }
+  }
+  list.sort((a, b) => {
+    const diff = effectiveConfidence(b, now) - effectiveConfidence(a, now);
+    if (diff !== 0) {
+      return diff;
+    }
+    return new Date(b.ts).getTime() - new Date(a.ts).getTime();
+  });
+  return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
+}
+
+/* ---- dispatch ---- */
+
+function dispatch(cmd: string): number {
+  switch (cmd) {
+    case "log": {
+      const slug = process.argv[3] ?? "";
+      const file = learningsPath(slug);
+      let rec: Record<string, unknown>;
+      try {
+        rec = JSON.parse(process.argv[4] ?? "{}") as Record<string, unknown>;
+      } catch {
+        process.stderr.write("learning: invalid JSON\n");
+        return 1;
+      }
+      try {
+        logLearning(file, rec as Parameters<typeof logLearning>[1]);
+      } catch (e) {
+        process.stderr.write(`learning: ${(e as Error).message}\n`);
+        return 1;
+      }
+      return 0;
+    }
+    case "search": {
+      const slug = process.argv[3] ?? "";
+      const file = learningsPath(slug);
+      let limit = 10;
+      let type: LearningType | undefined;
+      for (let i = 5; i < process.argv.length; i++) {
+        if (process.argv[i] === "--limit" && i + 1 < process.argv.length) {
+          limit = parseInt(process.argv[i + 1]!, 10) || 10;
+          i++;
+        } else if (process.argv[i] === "--type" && i + 1 < process.argv.length) {
+          const t = process.argv[i + 1]!;
+          if (!(LEARNING_TYPES as readonly string[]).includes(t)) {
+            process.stderr.write(`learning: illegal --type "${t}" (allowed: ${LEARNING_TYPES.join("|")})\n`);
+            return 1;
+          }
+          type = t as LearningType;
+          i++;
+        }
+      }
+      process.stdout.write(JSON.stringify(searchLearnings(file, { query: process.argv[4] ?? "", limit, type })));
+      return 0;
+    }
+    default: {
+      process.stderr.write("learning: unknown subcommand (log | search)\n");
+      return 1;
+    }
+  }
+}
+
+function main(): void {
+  process.exit(dispatch(process.argv[2] ?? ""));
+}
+
+if (import.meta.main) {
+  main();
+}

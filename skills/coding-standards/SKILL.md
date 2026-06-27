@@ -51,7 +51,7 @@ ISTQB) and that traceability is the point.
 | `references/data-migration.md` | the change touches the database | review · implement |
 
 The write-time/review-time selection is mechanical, not guesswork:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-select.ts` decides which domain
+`按 scope 和 stats 选择清单(见下方规则)` decides which domain
 checklists are in scope from the files a change touches (the reviewer feeds it the
 diff; the implementer feeds it the plan's file list). The roster it reads IS this
 `references/` directory.

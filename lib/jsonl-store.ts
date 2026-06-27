@@ -86,11 +86,16 @@ export function readJsonl(path: string): unknown[] {
   return records;
 }
 
-/** 追加一条 jsonl 记录(只增),自动 mkdir -p。 */
+/** 追加一条 jsonl 记录(只增),自动 mkdir -p。
+ *  记录含内嵌换行 → throw(防一行多条破坏 jsonl 不变式)。 */
 export function appendJsonl(path: string, record: unknown): void {
+  const line = JSON.stringify(record);
+  if (line.includes("\n")) {
+    throw new Error("files: record serialized to multiple lines (embedded newline)");
+  }
   const real = expandTilde(path);
   mkdirSync(dirname(real), { recursive: true });
-  appendFileSync(real, `${JSON.stringify(record)}\n`, "utf8");
+  appendFileSync(real, `${line}\n`, "utf8");
 }
 
 /**
@@ -99,7 +104,7 @@ export function appendJsonl(path: string, record: unknown): void {
  * @param cmd 调用方的命令名,用于报错前缀
  * @returns 文件文本;读失败则 stderr 报错 + exit 2(不返回)
  */
-export function readFileOrExit(path: string, cmd: string): string {
+function readFileOrExit(path: string, cmd: string): string {
   try {
     return readFileSync(expandTilde(path), "utf8");
   } catch {

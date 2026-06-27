@@ -10,7 +10,7 @@ export function genOutsideVoice(skillName: string): string {
     ? `
 
 **Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}'\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}'\`
 \`status\` = clean if the outside voice raised no unresolved finding, else issues_found.
 (Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
 this section is skipped there.)`
@@ -22,8 +22,8 @@ context. This is the second pair of eyes on the whole plan — not a re-run of t
 Never block on unavailability.
 
 **Which voice runs (pick ONE):**
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts\` → exit 0 = Codex available.
-- Codex available → run Codex: \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts review\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` → exit 0 = Codex available.
+- Codex available → run Codex: \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review\`
   (Bash timeout 300000). Present verbatim under \`CODEX SAYS:\`. \`source = "codex"\`.
 - Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
   subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.

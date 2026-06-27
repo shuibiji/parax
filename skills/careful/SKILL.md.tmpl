@@ -17,7 +17,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-careful.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful"
 metadata:
   tenet-type: auxiliary
   tenet-module: careful
@@ -37,7 +37,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-careful.ts`.
+`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected
@@ -59,15 +59,15 @@ These are allowed without warning:
 
 ## How it works
 
-The hook script (`bin/parax-careful.ts`) reads the Bash command from
-the hook JSON payload, then calls `checkCareful()` in `lib/hook-guards.ts`:
+The hook script (`bin/parax-hooks.ts careful`) reads the Bash command from
+the hook JSON payload, then calls `checkCareful()` in `bin/parax-hooks.ts`:
 
 - no command / empty → `{}` (PASS, silent)
 - matched destructive pattern → `{ permissionDecision: "ask", message: "..." }` (warn, user can proceed)
 - build-artifact whitelist match → `{}` (PASS, no warning)
 - unparseable command → `{}` (PASS, fail-open — never block normal work)
 
-The enforcement logic is pure (unit-tested via `lib/hook-guards.ts`). The hook script
+The enforcement logic is pure (unit-tested via `bin/parax-hooks.ts`). The hook script
 is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
 ## Notes
@@ -75,4 +75,4 @@ is a thin wrapper that handles JSON I/O and delegates to the shared library.
 - `--force-with-lease` is intentionally NOT flagged (safe git pattern).
 - Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
 - To disable: remove the `PreToolUse` entry from the `hooks` field in this skill's frontmatter.
-<!-- tools: bin/parax-codex-detect.ts bin/parax-codex-parse.ts -->
+<!-- tools: bin/parax-codex.ts detect bin/parax-codex.ts parse -->

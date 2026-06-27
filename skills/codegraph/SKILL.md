@@ -82,13 +82,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -117,7 +117,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -127,17 +127,17 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
@@ -166,7 +166,7 @@ when adding a fresh capability that only hooks onto existing points.
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
   arch-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
-  scenarios Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant scenarios)
+  case Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant case)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
   audit (no plan doc)— callers/callees/impact + explore over the target area: map structure, coupling, blast radius directly
@@ -179,7 +179,7 @@ Not applicable:
 
 ## Task Routing
 Called by: plan (Step 1), plan-review (①), arch-review (S1/S2),
-  scenarios (Step 2), implement (Step 2/3), review (audit mode).
+  case (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.
 Decoupled from /codex — both are independent external-tool adapters
@@ -187,7 +187,7 @@ Decoupled from /codex — both are independent external-tool adapters
 ## Module Index
 - bin/parax-codegraph.ts — probe (db existence + freshness + language)
 - skills/codegraph/references/tool-outputs.md — real tested output examples for all 7 tools
-- lib/codex-probe.ts — codex probe + shared types (pre-existing))
+- bin/parax-codex.ts — codex probe + shared types (pre-existing))
 - skills/codegraph/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -203,7 +203,7 @@ skills/codegraph/
 └── references/
     └── tool-outputs.md     — real tested output examples (load on demand)
 bin/parax-codegraph.ts    — probe command
-lib/codex-probe.ts — codex probe + shared types (pre-existing))
+bin/parax-codex.ts — codex probe + shared types (pre-existing))
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):
@@ -216,7 +216,7 @@ Follows Agent Skills progressive disclosure (agentskills.io/specification):
 SF extension: preamble-tier:2 (environment variables + paths live in preamble).
 
 ## Resource Layering
-- Script layer: bin/parax-codegraph.ts + lib/codex-probe.ts
+- Script layer: bin/parax-codegraph.ts + bin/parax-codex.ts
   (machine judgment — db/freshness/language, no LLM dependency)
 - Template layer: skills/codegraph/SKILL.md.tmpl
   (LLM guidance — which tool to use, how to combine them)
@@ -303,4 +303,4 @@ After presenting output, add one limitation note (from codegraph's own docs):
 Dynamic dispatch, reflection, and DI may miss edges. Cross-verify critical
 call relationships with Read/grep."
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

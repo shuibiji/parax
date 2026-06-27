@@ -21,11 +21,11 @@ export function genWebVerify(ctx: BuildContext): string {
         '"<library> known CVE / deprecated" / "<pattern> anti-pattern"',
         "Does the chosen stack have known security issues, deprecations, or well-documented anti-patterns? Is there a current better-supported option?",
       );
-    case "scenarios":
+    case "case":
       return verify(
-        "the standard test scenarios for this kind of feature",
-        '"<feature type> test cases edge cases" / "<feature> scenarios to test"',
-        "What edge cases / failure modes does the industry routinely test for this kind of feature that these scenarios miss?",
+        "the standard test case for this kind of feature",
+        '"<feature type> test cases edge cases" / "<feature> case to test"',
+        "What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?",
       );
     case "implement":
       return verify(

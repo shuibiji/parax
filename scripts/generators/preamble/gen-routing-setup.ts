@@ -2,7 +2,7 @@
  * @fileoverview preamble 段:首跑路由注入(TIER2 管线成员+)。
  * 首次会话把路由块写入项目 CLAUDE.md;已注入或用户已拒绝则静默跳过。
  */
-import { ROUTING_PHASES } from "../../../lib/skill-roster.ts";
+const ROUTING_PHASES = ["plan", "autoplan", "case", "implement", "review", "learn"] as const;
 
 export function genPreambleRoutingSetup(_tier: number): string {
   const routingRules = ROUTING_PHASES.map(

@@ -84,13 +84,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -119,7 +119,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -129,17 +129,17 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -170,7 +170,7 @@ adapts to the plan's content automatically.
 runs as a standard step (see below). It never gates on its own — its findings feed
 this review's verdict.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -182,7 +182,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -216,7 +216,7 @@ skill's own gate below (not here).
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> arch-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> arch-review`
 
 ---
 
@@ -290,7 +290,7 @@ doing the work behind it.
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
 - Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
-  before `## Failure Modes`). It is reviewed substance — scenarios writes Gherkin against it, implement
+  before `## Failure Modes`). It is reviewed substance — case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
   the thin `## REVIEW REPORT`. A post-review edit to the contract must stale the review.
 
@@ -326,12 +326,12 @@ doing the work behind it.
 
 ### ⑥ Complexity brake
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
-  introduces several new abstractions, or cannot be expressed as a small set of scenarios.
+  introduces several new abstractions, or cannot be expressed as a small set of case.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
   Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
-  belongs to plan's wedge and to scenarios, never here.
+  belongs to plan's wedge and to case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
@@ -379,8 +379,8 @@ context. This is the second pair of eyes on the whole plan — not a re-run of t
 Never block on unavailability.
 
 **Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts review`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
+- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
   (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
 - Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
   subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
@@ -401,7 +401,7 @@ Cross-context agreement is a strong signal, not permission to auto-apply. The us
 No tension → "No tension — the outside voice agrees."
 
 **Persist.** After the challenge, log one machine record so the standalone review leaves a trail:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}'`
 `status` = clean if the outside voice raised no unresolved finding, else issues_found.
 (Run via /autoplan instead → autoplan runs its own dual voices and logs autoplan-voices;
 this section is skipped there.)
@@ -524,7 +524,7 @@ suppression.
 - **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
   instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
   and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
-  why, mitigations) so scenarios/implement and a later /review see it proceeded under protest,
+  why, mitigations) so case/implement and a later /review see it proceeded under protest,
   not clean.
   - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
     is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
@@ -556,13 +556,13 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale task JSONL files so \`bun parax-task-list.ts <plan-dir>\` does not
+	Also delete stale task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
 	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
-the executable contract scenarios writes Gherkin against and implement codes error returns
+the executable contract case writes Gherkin against and implement codes error returns
 from. Place it before `## Failure Modes`:
 
 ```markdown
@@ -578,7 +578,7 @@ It is reviewed substance (in the plan's substance fingerprint), so a post-review
 stales the review — that is intended.
 
 Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
-substance that downstream (scenarios, implement) reads directly:
+substance that downstream (case, implement) reads directly:
 
 ```markdown
 ## Failure Modes
@@ -617,7 +617,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-task-emit.ts <plan-dir> arch-review \
+jq -nc ... >> tasks-{phase}-{ts}.jsonl <plan-dir> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 
@@ -657,7 +657,7 @@ body sections above (Implementation Contract, Failure Modes, Implementation Task
 After the REVIEW REPORT is written to plan.md, log the machine record (the journal.jsonl
 counterpart; downstream gates read this, not the human-readable REPORT):
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '<json>'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '<json>'`
 
 The JSON record:
 - `type` = plan-review | arch-review | review
@@ -669,7 +669,7 @@ The JSON record:
   - `via` — `"standalone"` when run standalone; `"autoplan"` when dispatched by /autoplan.
     Downstream gates use this to show the review source.
 - **arch-review MUST also include `substance_hash`** — the plan's substance fingerprint at review time:
-  `substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-hash.ts <plan-dir>/plan.md)`. /implement
+  `substance_hash=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose hash <plan-dir>/plan.md)`. /implement
   re-hashes the plan at build time and compares; a mismatch means the plan was edited after this
   arch-review (stale review → implement BLOCKs). Omitting it disables stale-plan detection. Compute
   it AFTER all plan.md edits for this review are written (so it fingerprints the reviewed state).
@@ -688,16 +688,16 @@ The JSON record:
     - `checklists` (object of `name → {dispatched:bool, findings?:number, critical?:number, informational?:number}`)
 
 Examples:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","substance_hash":"6dae5c1843b8224f"}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl log <plan-dir> '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}'`
 
 Decide `status` directly from the findings — there is NO PASS/FAIL verdict enum to map. The
 REVIEW REPORT's human "VERDICT:" line is prose for readers; this jsonl `status` is the machine truth.
 
 MUST retry once if the log command fails. Still failing after retry → STOP and tell the user the
 verdict is NOT recorded. Downstream skills read this ledger record (not the REVIEW REPORT) to decide
-whether the review ran — an unlogged verdict means scenarios/implement would proceed as if this
+whether the review ran — an unlogged verdict means case/implement would proceed as if this
 review never happened. The REPORT alone does not close it; surface the failure loudly.
 
 ## Exit
@@ -709,7 +709,7 @@ review never happened. The REPORT alone does not close it; surface the failure l
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -721,8 +721,8 @@ you, it owns the hand-off — just write your findings to plan.md and return.
 Standalone, by latest Verdict:
 - **FAIL** → 1) Fix the problem in plan.md directly · 2) Re-review after the plan is narrowed.
 - **PASS** → 1) /autoplan — summarize plan-review + arch-review together (recommended)
-  2) /scenarios — write the behaviour spec
+  2) /case — write the behaviour spec
   3) /plan-review — add the foundational review if not yet run
   4) Re-review if still unsure.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

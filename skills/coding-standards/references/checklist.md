@@ -6,7 +6,7 @@ write a routine, and again before you claim a task is done.
 ## Overview
 
 Building a reviewed requirement is not free-form coding. The plan said what to
-build; the scenarios said how to know it works. Your job is to build exactly
+build; the case said how to know it works. Your job is to build exactly
 that, build it well, and prove it before claiming completion.
 
 **Core principle:** Build exactly what was specified — nothing more, nothing
@@ -30,7 +30,7 @@ are not repeated here. For test construction specifics, read
 
 ## Rule 1: Build exactly what was specified
 
-Before writing, list what the plan and scenarios actually ask for. After writing,
+Before writing, list what the plan and case actually ask for. After writing,
 diff what you built against that list on three axes:
 
 - **Missing** — a requirement skipped, half-built, or claimed but not implemented.
@@ -45,7 +45,7 @@ someday" is dead weight the reviewer must read, test, and maintain.
 ### Gate Function
 
 ```
-BEFORE coding: write the requirement list (from plan + scenarios).
+BEFORE coding: write the requirement list (from plan + case).
 AFTER coding:  walk each requirement → built / not built / built differently.
   Any "extra" not traceable to a requirement → delete it or justify it to the user.
   Any "missing" → it is not done.

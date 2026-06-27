@@ -1,12 +1,12 @@
 ---
-name: scenarios
+name: case
 description: |
-  Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
+  Write behavior case (BDD/Gherkin) for the whole requirement, consuming
   the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  scenarios.md file (flat sequence, no grouping). The file IS the
+  case.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
-  Use when asked to "write test scenarios", "case design", "BDD scenarios".
+  Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
   - Bash
   - Read
@@ -15,20 +15,20 @@ allowed-tools:
   - Agent
   - AskUserQuestion
 triggers:
-  - write test scenarios
+  - write test case
   - case design
   - 用例设计 / 场景生成
 preamble-tier: 2
 metadata:
   tenet-type: pipeline
-  tenet-module: scenarios
+  tenet-module: case
   version: "3.0.0"
 ---
 
 {{PREAMBLE}}
 
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
-Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a single file
+Contract, Failure Modes, Implementation Tasks) and write case.md — a single file
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
@@ -41,57 +41,57 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 1. {{LOCATE_PLAN}}
 
 2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — confirm plan.md exists and is structurally valid before building scenarios from it.
+   — confirm plan.md exists and is structurally valid before building case from it.
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> scenarios`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> case`
 
 ## Step 1 — Read inputs
 
 1. **plan.md** (always). Read the full plan body — this is the primary source:
    - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → one verification scenario per confirmed premise
-   - `## Constraints` → red lines that must hold (denial / boundary scenarios)
+   - `## Constraints` → red lines that must hold (denial / boundary case)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
    - `## Implementation Contract` (written by arch-review) → inputs/outputs + each error
      return → one acceptance scenario per error return (the Gherkin is written against it)
-   - `## Failure Modes` (written by arch-review) → systematic failure and boundary scenarios
+   - `## Failure Modes` (written by arch-review) → systematic failure and boundary case
    - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`.
+   `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
    It returns a machine-computed `reviewState` and `hasCleanArchReview`:
    - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
    - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
      but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,
-     Failure Modes, and Implementation Tasks are not written. Scenarios from the design
+     Failure Modes, and Implementation Tasks are not written. Case from the design
      alone may miss error paths. Run /arch-review (or /autoplan) first, or continue anyway?"
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
      left unresolved findings on this plan — the gaps may not be covered by
-     scenarios written now. Re-review or continue anyway?"
+     case written now. Re-review or continue anyway?"
    - `"none"` → no review has run. Warn: "No review has been run on this design.
-     Scenarios from the design alone may miss edge cases and failure modes.
+     Case from the design alone may miss edge cases and failure modes.
      Continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---
 
-## Step 2 — Write scenarios.md
+## Step 2 — Write case.md
 
-Write `scenarios.md` in the plan folder. **No grouping** — scenarios are a flat
+Write `case.md` in the plan folder. **No grouping** — case are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
-**If scenarios.md already exists**: warn the user "scenarios.md already exists —
-overwriting will replace all prior scenarios." Ask for confirmation before
+**If case.md already exists**: warn the user "case.md already exists —
+overwriting will replace all prior case." Ask for confirmation before
 overwriting. Do NOT silently overwrite prior work.
 
 Write fails (perm/disk) → report and STOP.
 
 ```markdown
-# Scenarios — <plan-id>
+# Case — <plan-id>
 
 ### S1: <descriptive title in English>
 Given <precondition>
@@ -108,21 +108,21 @@ Then <verifiable outcome>
 - Titles, Given, When, Then are **ENGLISH, fixed**.
 - Every `### S<n>` block is one scenario with Given + When + Then.
 - Every Then MUST be verifiable ("returns HTTP 404", NOT "works correctly").
-- Scenarios are independent — no shared state between them.
+- Case are independent — no shared state between them.
 
 ---
 
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
-   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
+   `对账 case 覆盖 <plan.md> <case.md>` → JSON:
+   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
    This is the baseline for premise/constraint counts only. The contract error returns and
    failure-mode rows are NOT counted by the script — read them from the plan body directly.
-   ⚠️ The script provides COUNTS only, not traceability mapping. Matching scenarios to
+   ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
    plan substance is LLM judgment — the completion gate cross-checks this.
 
-2. **Walk through every coverage source.** Acceptance scenarios must cover the error and
+2. **Walk through every coverage source.** Acceptance case must cover the error and
    failure behaviour arch-review specified, not just the happy-path premises. Use the script
    counts plus the plan body sections as a checklist so you don't skip any:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
@@ -148,21 +148,21 @@ Then <verifiable outcome>
 {{ASK_USER_FORMAT}}
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-scenario-validate.ts <plan-dir>/scenarios.md`
+   `检查 case.md GWT 完整性 <plan-dir>/case.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
-   exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
+   exit 2 = case.md missing/unreadable — re-write it in Step 2, then re-validate).
 
-2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
+2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
 
    {{WEB_VERIFY}}
 
-   Any standard edge case / failure mode the industry tests but these scenarios miss →
+   Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` (exit 0 = available). If available, pipe the
-   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts challenge` and pair
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
+   case as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.
@@ -180,7 +180,7 @@ Then <verifiable outcome>
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,
      and re-run `scenario-validate.ts`. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
-    scenarios does NOT auto-invoke the next skill. Count the cycles explicitly
+    case does NOT auto-invoke the next skill. Count the cycles explicitly
     in your response); still unresolved → fix in plan.md directly for a real redesign.
 
 4. **After adversarial review passes**, append a Reviewed-by line to the file:
@@ -191,10 +191,10 @@ Then <verifiable outcome>
 ## Step 4.5 — Completion Gate
 
 **Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
-unticked — an unticked box means scenarios.md is not yet the acceptance standard.
+unticked — an unticked box means case.md is not yet the acceptance standard.
 
 ```
-Scenarios completion — <plan-id>
+Case completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
   → `scenario-validate.ts` rejects only a BLOCKLIST of common fuzzy phrases
   (works correctly / successful / as expected / …), scanned across the whole
@@ -219,7 +219,7 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 
 ## Step 5 — Exit
 
-scenarios.md is validated and adversarially reviewed. It is the acceptance standard
+case.md is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
 
 {{NEXT_STEPS}}

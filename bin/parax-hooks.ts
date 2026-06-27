@@ -1,14 +1,11 @@
 /**
- * @fileoverview PreToolUse hook 的判定内核:freeze(写越界 deny,fail-closed)+ careful(破坏性命令 ask)。
- * 纯判定 + 决策包装:check* 是核心逻辑,freezeDecision/carefulDecision 是 hook 消费方的一站式入口。
+ * @fileoverview PreToolUse 钩子:freeze(写越界 deny)+ careful(破坏性命令 ask)。
+ * 用法: bun parax-hooks.ts <freeze|careful> (从 stdin 读 hook JSON payload)
  */
-
 import { isAbsolute, resolve, relative } from "node:path";
-
-/** Claude Code hook decision:空对象 = 放行;deny = 硬拦;ask = 弹确认。 */
+import { existsSync, readFileSync } from "node:fs";
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
-/** 构建产物目录白名单:rm -rf 这些不拦。 */
 const RM_WHITELIST = [
   "node_modules",
   "dist",
@@ -21,13 +18,7 @@ const RM_WHITELIST = [
   ".turbo",
 ];
 
-/**
- * freeze hook(Write/Edit):写目标在冻结边界外则硬拦(fail-closed),否则放行。
- * @param boundary 冻结边界绝对路径;null = 未冻结
- * @param filePath 本次写入的目标文件;null = 非文件操作
- * @param stateFile 状态文件自身路径(始终放行,否则无法解冻)
- */
-export function freezeDecision(
+function freezeDecision(
   boundary: string | null,
   filePath: string | null,
   stateFile?: string,
@@ -41,8 +32,7 @@ export function freezeDecision(
   return { permissionDecision: "deny", message };
 }
 
-/** careful hook(Bash):破坏性命令弹确认(软,可继续),否则放行。 */
-export function carefulDecision(command: string | null): HookDecision {
+function carefulDecision(command: string | null): HookDecision {
   return checkCareful(command) === "ASK"
     ? {
         permissionDecision: "ask",
@@ -51,12 +41,6 @@ export function carefulDecision(command: string | null): HookDecision {
     : {};
 }
 
-/**
- * freeze 判定:写目标在冻结边界外则硬拦(DENY),否则放行(PASS)。fail-closed。
- * @param boundary 冻结边界绝对路径;null = 未冻结
- * @param filePath 本次写入的目标文件;null = 非文件操作
- * @param stateFile 状态文件自身路径(始终放行,否则无法管理冻结)
- */
 function checkFreeze(
   boundary: string | null,
   filePath: string | null,
@@ -91,7 +75,6 @@ function checkFreeze(
   return inside ? "PASS" : "DENY";
 }
 
-/** Bash 命令破坏性判定:命中 → ASK(软拦,用户可继续);否则 PASS。 */
 function checkCareful(command: string | null): "PASS" | "ASK" {
   if (!command || command.trim().length === 0) {
     return "PASS";
@@ -160,4 +143,77 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
   }
 
   return "PASS";
+}
+
+/* ---- dispatch ---- */
+
+import { homedir } from "node:os";
+
+const FREEZE_STATE = `${homedir()}/.tenet/freeze-dir.txt`;
+
+function readFreezeState(): { frozen: boolean; boundary: string | null } {
+  if (!existsSync(FREEZE_STATE)) {
+    return { frozen: false, boundary: null };
+  }
+  const b = readFileSync(FREEZE_STATE, "utf8").trim();
+  return { frozen: true, boundary: b.length > 0 ? b : null };
+}
+
+async function main(): Promise<void> {
+  const cmd = process.argv[2] ?? "";
+
+  if (cmd === "freeze") {
+    let input: { tool_input?: { file_path?: string } } = {};
+    try {
+      input = JSON.parse(await Bun.stdin.text());
+    } catch {
+      process.stdout.write(
+        JSON.stringify({ permissionDecision: "deny", message: "[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift." }),
+      );
+      return;
+    }
+    const { frozen, boundary } = readFreezeState();
+    if (!frozen) {
+      process.stdout.write(JSON.stringify({}));
+      return;
+    }
+    if (boundary === null) {
+      process.stdout.write(
+        JSON.stringify({ permissionDecision: "deny", message: "[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift." }),
+      );
+      return;
+    }
+    const filePath = input.tool_input?.file_path ?? null;
+    process.stdout.write(JSON.stringify(freezeDecision(boundary, filePath, FREEZE_STATE)));
+    return;
+  }
+
+  if (cmd === "careful") {
+    let input: { tool_input?: { command?: string } } = {};
+    try {
+      input = JSON.parse(await Bun.stdin.text());
+    } catch {
+      process.stdout.write(JSON.stringify({}));
+      return;
+    }
+    process.stdout.write(JSON.stringify(carefulDecision(input.tool_input?.command ?? null)));
+    return;
+  }
+
+  process.stderr.write("hooks: unknown subcommand (freeze | careful)\n");
+  process.exit(1);
+}
+
+main().catch((e) => {
+  process.stderr.write(`[hooks] ${(e as Error).message}\n`);
+  const cmd = process.argv[2] ?? "";
+  if (cmd === "freeze") {
+    process.stdout.write(JSON.stringify({ permissionDecision: "deny", message: "[freeze] unexpected error — denying write (fail-closed)." }));
+  } else {
+    process.stdout.write(JSON.stringify({}));
+  }
+});
+
+if (import.meta.main) {
+  main();
 }

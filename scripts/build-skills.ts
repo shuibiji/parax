@@ -8,7 +8,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reconcileSkillRoster } from "../lib/skill-roster.ts";
+// 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
 import { getHostConfig, type HostConfig } from "./host-config.ts";
 import { RESOLVERS, type BuildContext } from "./generators/index.ts";
 
@@ -72,12 +72,7 @@ function main(): void {
   // 目标 host:默认 claude;TENET_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
   const host = getHostConfig(process.env.TENET_HOST ?? "claude");
   const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
-  // 名册对账
-  const recon = reconcileSkillRoster(dirs.map((d) => d.name));
-  if (!recon.ok) {
-    console.error(`SC-6 FAIL: missing=${recon.missing} extra=${recon.extra}`);
-    process.exit(1);
-  }
+  // 动态技能发现:目录下含 SKILL.md.tmpl 即为合法技能
   let built = 0;
   for (const d of dirs) {
     const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");

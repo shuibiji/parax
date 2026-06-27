@@ -2,7 +2,7 @@
  * @fileoverview RESOLVERS 注册表:{{占位符名}} → 生成函数。
  * 注入引擎(build-skills)用正则扫模板自发现占位符,按本表解析;表里没有的名字 = 构建报错。
  * 每个 resolver 收构建上下文,返回替换文本。今天没有 resolver 需要逐 skill 门控
- * (同类守卫住在 repo-check 的名册门禁里),真有消费方那天再加门控形态。
+ * (同类守卫住在 skill-check 的名册门禁里),真有消费方那天再加门控形态。
  */
 
 import { genPreamble } from "./gen-preamble.ts";
@@ -37,7 +37,7 @@ export interface BuildContext {
 /** 一个占位符的解析函数。 */
 export type Resolver = (ctx: BuildContext) => string;
 
-/** PREAMBLE 的 tier 验证:接线门禁(repo-check)管"声明与 token 成对",
+/** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",
  *  这里管"声明的值本身合法"——非法值在构建期就死,不静默取整。 */
 function resolvePreamble(ctx: BuildContext): string {
   if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 3) {
@@ -51,13 +51,13 @@ export const RESOLVERS: Record<string, Resolver> = {
 
   ASK_USER_FORMAT: () => genAskUserFormat(),
   PRIOR_LEARNINGS: () =>
-    '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
+    '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
   NEXT_STEPS: (ctx) => genNextSteps(ctx),
   LOCATE_PLAN: () => genLocatePlan(),
   WEB_VERIFY: (ctx) => genWebVerify(ctx),
   CAPTURE_LEARNINGS: () =>
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
   PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),

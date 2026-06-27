@@ -2,7 +2,7 @@
 name: implement
 description: |
   Implementation phase. Build one reviewed requirement against its
-  plan.md (and its scenarios.md when present), using TDD. Consumes the
+  plan.md (and its case.md when present), using TDD. Consumes the
   upstream review substance from the plan.md body sections (\`## Implementation
   Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the journal
   gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
@@ -83,13 +83,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -118,7 +118,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -128,17 +128,17 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -155,7 +155,7 @@ Discover, never assume:
 <!-- /PREAMBLE -->
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and can be edited by reviews; the requirement's scenarios.md, when present, is the acceptance
+and can be edited by reviews; the requirement's case.md, when present, is the acceptance
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
@@ -178,7 +178,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -190,7 +190,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -211,7 +211,7 @@ skill's own gate below (not here).
    — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> implement`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> implement`
 
 ---
 
@@ -221,7 +221,7 @@ skill's own gate below (not here).
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (script — no guessing).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`.
+   `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The journal has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
@@ -240,7 +240,7 @@ skill's own gate below (not here).
      unreviewed plan.
    - **Stale-plan check** (the arch-review must cover the CURRENT plan, not an old one):
      compare the plan's substance fingerprint now against what arch-review recorded.
-     - `now=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-hash.ts <plan-dir>/plan.md)`
+     - `now=$(shasum -a 256 plan.md | cut -c1-16)`
      - Take `archReviewSubstanceHash` from the status JSON above.
      - `archReviewSubstanceHash` is non-null AND `now` != `archReviewSubstanceHash` → BLOCK:
        "The plan's substance changed after its last clean arch-review (fingerprint
@@ -258,7 +258,7 @@ skill's own gate below (not here).
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
 
-3. **scenarios.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
+3. **case.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
@@ -307,18 +307,18 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   plan id against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
-  `current_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/lib/project-paths.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$current")`
+  `current_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$current")`
   Mismatch → soft warn ("you picked the plan for branch key <X> but you are on
   <Y> — switch, or confirm you mean to build here"), then proceed only on the user's
   nod.
 
 ### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
-in sync). This match is LLM-judged, not script-enforced: SF's scenarios are prose Gherkin with
+in sync). This match is LLM-judged, not script-enforced: SF's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
-2. Read those commits' diffs + the existing tests, and judge against scenarios.md which
-   scenarios are already covered.
+2. Read those commits' diffs + the existing tests, and judge against case.md which
+   case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:
    | Scenario | Test file:line | Evidence | Coverage | Confidence |
    |----------|---------------|----------|----------|------------|
@@ -330,7 +330,7 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
    partial or confidence is low, treat the scenario as uncovered unless the user
    confirms otherwise.
 4. Present the finding to the user — never silently skip:
-   - All scenarios covered (all rows covered or confirmed by user) → "already
+   - All case covered (all rows covered or confirmed by user) → "already
      implemented; nothing to build → run /review." Stop.
    - Some covered → name what is done vs unfinished, "resume from the first
      unfinished one?" — confirm, then build only the unfinished ones.
@@ -347,7 +347,7 @@ write-time and review-time), so building to them means the review finds less.
    failure path, verify before claiming done).
 2. **Domain rules (what this plan touches):** feed the plan's file list (from
    `## Implementation Tasks` Files fields + `## Narrowest Wedge`) to
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-select.ts <slug> --from-files <file>...`.
+   `按 scope 和 stats 选择清单(见下方规则) <slug> --from-files <file>...`.
    Read each `coding-standards/references/<name>.md` it returns LOAD for (e.g.
    touches the DB → `data-migration.md`; touches auth/backend → `security.md`).
    Selector unavailable or no file list → read ALL domain checklists (correctness,
@@ -356,16 +356,16 @@ write-time and review-time), so building to them means the review finds less.
    plan needed — and say so.
 
 Then build:
-- **scenarios.md present** — the BDD examples drive; invoke **/tdd** for the
+- **case.md present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
-  /bdd's abstraction rules — scenarios.md carries no stored level, so infer it from the scenario:
+  /bdd's abstraction rules — case.md carries no stored level, so infer it from the scenario:
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
   - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
-- **no scenarios.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
+- **no case.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
 - Honour the arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
@@ -416,7 +416,7 @@ via the git-log progress detection (Step 2.2). Ready for /review.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -427,4 +427,4 @@ The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

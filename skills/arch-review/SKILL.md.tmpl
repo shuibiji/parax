@@ -67,7 +67,7 @@ this review's verdict.
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> arch-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> arch-review`
 
 ---
 
@@ -95,7 +95,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
 - Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
-  before `## Failure Modes`). It is reviewed substance — scenarios writes Gherkin against it, implement
+  before `## Failure Modes`). It is reviewed substance — case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
   the thin `## REVIEW REPORT`. A post-review edit to the contract must stale the review.
 
@@ -131,12 +131,12 @@ the verdict with any box unticked. A section with genuinely zero findings still 
 
 ### ⑥ Complexity brake
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
-  introduces several new abstractions, or cannot be expressed as a small set of scenarios.
+  introduces several new abstractions, or cannot be expressed as a small set of case.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
   Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
-  belongs to plan's wedge and to scenarios, never here.
+  belongs to plan's wedge and to case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
@@ -267,7 +267,7 @@ suppression.
 - **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
   instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
   and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
-  why, mitigations) so scenarios/implement and a later /review see it proceeded under protest,
+  why, mitigations) so case/implement and a later /review see it proceeded under protest,
   not clean.
   - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
     is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
@@ -299,13 +299,13 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale task JSONL files so \`bun parax-task-list.ts <plan-dir>\` does not
+	Also delete stale task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
 	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
-the executable contract scenarios writes Gherkin against and implement codes error returns
+the executable contract case writes Gherkin against and implement codes error returns
 from. Place it before `## Failure Modes`:
 
 ```markdown
@@ -321,7 +321,7 @@ It is reviewed substance (in the plan's substance fingerprint), so a post-review
 stales the review — that is intended.
 
 Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
-substance that downstream (scenarios, implement) reads directly:
+substance that downstream (case, implement) reads directly:
 
 ```markdown
 ## Failure Modes
@@ -360,7 +360,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-task-emit.ts <plan-dir> arch-review \
+jq -nc ... >> tasks-{phase}-{ts}.jsonl <plan-dir> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 

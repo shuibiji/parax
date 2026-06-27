@@ -1,13 +1,94 @@
 /**
- * @fileoverview codegraph CLI 入口:链式探测 → stdout JSON。
- * 用法: bun codegraph.ts [root]
- * 核心逻辑在 lib/codegraph-probe.ts。
+ * @fileoverview codegraph 可用性探测:db 存在性 / 索引新鲜度 / 语法文件语言检测。
+ * 用法: bun parax-codegraph.ts [root]
  */
-import {
-  probeCodegraphDb,
-  probeCodegraphStaleness,
-  probeCodegraphLanguages,
-} from "../lib/codegraph-probe.ts";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+interface CodegraphResult {
+  available: boolean;
+  exitCode: number;
+  reason?: string;
+}
+
+const EXIT_OK = 0;
+const EXIT_MISSING = 1;
+
+function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean } {
+  const cg = join(root, ".codegraph");
+  if (!existsSync(cg)) {
+    return { available: false, dbExists: false, exitCode: EXIT_MISSING, reason: ".codegraph/ directory not found — run codegraph init" };
+  }
+  const db = join(cg, "codegraph.db");
+  if (!existsSync(db)) {
+    return { available: false, dbExists: false, exitCode: EXIT_MISSING, reason: ".codegraph/codegraph.db not found — run codegraph index" };
+  }
+  return { available: true, dbExists: true, exitCode: EXIT_OK };
+}
+
+function defaultNewestSrcMtime(root: string): bigint | null {
+  const listTracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const listUntracked = execFileSync("git", ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const files = (listTracked + listUntracked).split("\0").filter((f) => f !== "");
+  if (files.length === 0) {
+    return null;
+  }
+  let newest = 0n;
+  for (const rel of files) {
+    try {
+      const m = BigInt(Math.floor(statSync(join(root, rel)).mtimeMs));
+      if (m > newest) {
+        newest = m;
+      }
+    } catch {
+      // 列出后文件消失/不可读 → 跳过
+    }
+  }
+  return newest > 0n ? newest : null;
+}
+
+function probeCodegraphStaleness(
+  root: string,
+  newestSrcMtimeFn: (r: string) => bigint | null = defaultNewestSrcMtime,
+  dbMtimeFn: (r: string) => bigint = (r) => BigInt(Math.floor(statSync(join(r, ".codegraph", "codegraph.db")).mtimeMs)),
+): CodegraphResult & { stale?: boolean } {
+  let srcMtime: bigint | null;
+  try {
+    srcMtime = newestSrcMtimeFn(root);
+  } catch {
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "source mtime unavailable — staleness check skipped" };
+  }
+  if (srcMtime === null) {
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "no git or no source files — staleness check skipped" };
+  }
+  let dbMtime: bigint;
+  try {
+    dbMtime = dbMtimeFn(root);
+  } catch {
+    return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "index mtime unavailable — staleness check skipped" };
+  }
+  if (dbMtime < srcMtime) {
+    return { available: true, stale: true, exitCode: 2, reason: "index behind the working tree — run codegraph sync" };
+  }
+  return { available: true, stale: false, exitCode: EXIT_OK };
+}
+
+function probeCodegraphLanguages(root: string): CodegraphResult & { languages?: string[] } {
+  const cg = join(root, ".codegraph");
+  if (!existsSync(cg)) {
+    return { available: true, languages: undefined, exitCode: EXIT_OK };
+  }
+  try {
+    const files = readdirSync(cg);
+    const grammars = files
+      .filter((f) => f.startsWith("tree-sitter-") && f.endsWith(".wasm"))
+      .map((f) => f.replace(/^tree-sitter-/, "").replace(/\.wasm$/, ""));
+    return { available: true, languages: grammars, exitCode: EXIT_OK };
+  } catch {
+    return { available: true, languages: undefined, exitCode: EXIT_OK, reason: "could not read grammar files — language detection skipped" };
+  }
+}
 
 function main(): void {
   const root = process.argv[2] ?? process.cwd();
@@ -33,12 +114,7 @@ function main(): void {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     process.stdout.write(
-      JSON.stringify({
-        available: false,
-        dbExists: false,
-        exitCode: 1,
-        reason: `probe error: ${msg}`,
-      }),
+      JSON.stringify({ available: false, dbExists: false, exitCode: 1, reason: `probe error: ${msg}` }),
     );
     process.exit(1);
   }

@@ -1,12 +1,12 @@
 ---
-name: scenarios
+name: case
 description: |
-  Write behavior scenarios (BDD/Gherkin) for the whole requirement, consuming
+  Write behavior case (BDD/Gherkin) for the whole requirement, consuming
   the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  scenarios.md file (flat sequence, no grouping). The file IS the
+  case.md file (flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
-  Use when asked to "write test scenarios", "case design", "BDD scenarios".
+  Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
   - Bash
   - Read
@@ -15,13 +15,13 @@ allowed-tools:
   - Agent
   - AskUserQuestion
 triggers:
-  - write test scenarios
+  - write test case
   - case design
   - 用例设计 / 场景生成
 preamble-tier: 2
 metadata:
   tenet-type: pipeline
-  tenet-module: scenarios
+  tenet-module: case
   version: "3.0.0"
 ---
 
@@ -84,13 +84,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -119,7 +119,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -129,27 +129,27 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 <!-- /PREAMBLE -->
 
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
-Contract, Failure Modes, Implementation Tasks) and write scenarios.md — a single file
+Contract, Failure Modes, Implementation Tasks) and write case.md — a single file
 of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
 this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -161,7 +161,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -179,57 +179,57 @@ Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — confirm plan.md exists and is structurally valid before building scenarios from it.
+   — confirm plan.md exists and is structurally valid before building case from it.
    exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> scenarios`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> case`
 
 ## Step 1 — Read inputs
 
 1. **plan.md** (always). Read the full plan body — this is the primary source:
    - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → one verification scenario per confirmed premise
-   - `## Constraints` → red lines that must hold (denial / boundary scenarios)
+   - `## Constraints` → red lines that must hold (denial / boundary case)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
    - `## Implementation Contract` (written by arch-review) → inputs/outputs + each error
      return → one acceptance scenario per error return (the Gherkin is written against it)
-   - `## Failure Modes` (written by arch-review) → systematic failure and boundary scenarios
+   - `## Failure Modes` (written by arch-review) → systematic failure and boundary case
    - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`.
+   `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
    It returns a machine-computed `reviewState` and `hasCleanArchReview`:
    - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
    - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
      but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,
-     Failure Modes, and Implementation Tasks are not written. Scenarios from the design
+     Failure Modes, and Implementation Tasks are not written. Case from the design
      alone may miss error paths. Run /arch-review (or /autoplan) first, or continue anyway?"
    - `"issues"` → a review ran but left unresolved findings. Warn: "A review
      left unresolved findings on this plan — the gaps may not be covered by
-     scenarios written now. Re-review or continue anyway?"
+     case written now. Re-review or continue anyway?"
    - `"none"` → no review has run. Warn: "No review has been run on this design.
-     Scenarios from the design alone may miss edge cases and failure modes.
+     Case from the design alone may miss edge cases and failure modes.
      Continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---
 
-## Step 2 — Write scenarios.md
+## Step 2 — Write case.md
 
-Write `scenarios.md` in the plan folder. **No grouping** — scenarios are a flat
+Write `case.md` in the plan folder. **No grouping** — case are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
-**If scenarios.md already exists**: warn the user "scenarios.md already exists —
-overwriting will replace all prior scenarios." Ask for confirmation before
+**If case.md already exists**: warn the user "case.md already exists —
+overwriting will replace all prior case." Ask for confirmation before
 overwriting. Do NOT silently overwrite prior work.
 
 Write fails (perm/disk) → report and STOP.
 
 ```markdown
-# Scenarios — <plan-id>
+# Case — <plan-id>
 
 ### S1: <descriptive title in English>
 Given <precondition>
@@ -246,21 +246,21 @@ Then <verifiable outcome>
 - Titles, Given, When, Then are **ENGLISH, fixed**.
 - Every `### S<n>` block is one scenario with Given + When + Then.
 - Every Then MUST be verifiable ("returns HTTP 404", NOT "works correctly").
-- Scenarios are independent — no shared state between them.
+- Case are independent — no shared state between them.
 
 ---
 
 ## Step 3 — Coverage check
 
 1. **Get counts (script).**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-scenario-coverage.ts <plan.md> <scenarios.md>` → JSON:
-   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"scenarios":{"total":N}}`
+   `对账 case 覆盖 <plan.md> <case.md>` → JSON:
+   `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
    This is the baseline for premise/constraint counts only. The contract error returns and
    failure-mode rows are NOT counted by the script — read them from the plan body directly.
-   ⚠️ The script provides COUNTS only, not traceability mapping. Matching scenarios to
+   ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
    plan substance is LLM judgment — the completion gate cross-checks this.
 
-2. **Walk through every coverage source.** Acceptance scenarios must cover the error and
+2. **Walk through every coverage source.** Acceptance case must cover the error and
    failure behaviour arch-review specified, not just the happy-path premises. Use the script
    counts plus the plan body sections as a checklist so you don't skip any:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
@@ -376,33 +376,33 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-scenario-validate.ts <plan-dir>/scenarios.md`
+   `检查 case.md GWT 完整性 <plan-dir>/case.md`
    (exit 0 = structure valid; exit 1 = errors printed as JSON — fix before moving on;
-   exit 2 = scenarios.md missing/unreadable — re-write it in Step 2, then re-validate).
+   exit 2 = case.md missing/unreadable — re-write it in Step 2, then re-validate).
 
-2. **Web-verify the scenarios** (external evidence, BEFORE the adversarial review so its
+2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
 
-   **Web-verify the standard test scenarios for this kind of feature** (software/mixed only; skipped for document projects).
+   **Web-verify the standard test case for this kind of feature** (software/mixed only; skipped for document projects).
 
 Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
 findings become ammunition for the challenge:
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
    internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
-2. One targeted search (native WebSearch), at most one: "<feature type> test cases edge cases" / "<feature> scenarios to test".
-   The question to answer: What edge cases / failure modes does the industry routinely test for this kind of feature that these scenarios miss?
+2. One targeted search (native WebSearch), at most one: "<feature type> test cases edge cases" / "<feature> case to test".
+   The question to answer: What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?
 3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
 4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
    or niche; flag for the user to confirm it is intended, not a guess".
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
    degrade, mark 🟡 "web-verify unavailable", do NOT block.
 
-   Any standard edge case / failure mode the industry tests but these scenarios miss →
+   Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` (exit 0 = available). If available, pipe the
-   scenarios as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts challenge` and pair
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
+   case as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.
@@ -420,7 +420,7 @@ findings become ammunition for the challenge:
      re-read via `journal.ts status`, re-generate only the affected scenario blocks,
      and re-run `scenario-validate.ts`. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
-    scenarios does NOT auto-invoke the next skill. Count the cycles explicitly
+    case does NOT auto-invoke the next skill. Count the cycles explicitly
     in your response); still unresolved → fix in plan.md directly for a real redesign.
 
 4. **After adversarial review passes**, append a Reviewed-by line to the file:
@@ -431,10 +431,10 @@ findings become ammunition for the challenge:
 ## Step 4.5 — Completion Gate
 
 **Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
-unticked — an unticked box means scenarios.md is not yet the acceptance standard.
+unticked — an unticked box means case.md is not yet the acceptance standard.
 
 ```
-Scenarios completion — <plan-id>
+Case completion — <plan-id>
 - [ ] Every Then makes a verifiable claim (no "works" / "is correct")
   → `scenario-validate.ts` rejects only a BLOCKLIST of common fuzzy phrases
   (works correctly / successful / as expected / …), scanned across the whole
@@ -459,21 +459,21 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 
 ## Step 5 — Exit
 
-scenarios.md is validated and adversarially reviewed. It is the acceptance standard
+case.md is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
 Do NOT run the next skill yourself.
 
-scenarios.md is the acceptance standard. Offer:
-- 1) /implement — build it against these scenarios (recommended)
-- 2) Revise scenarios — re-run /scenarios to regenerate
-- 3) Not now — leave it; the plan + scenarios.md wait.
+case.md is the acceptance standard. Offer:
+- 1) /implement — build it against these case (recommended)
+- 2) Revise case — re-run /case to regenerate
+- 3) Not now — leave it; the plan + case.md wait.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

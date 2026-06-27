@@ -2,7 +2,7 @@
 name: bdd
 description: |
   BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
-  documentation. A reference rule-set read on demand by scenarios during scenario
+  documentation. A reference rule-set read on demand by case during scenario
   generation, or consulted directly. Available in any code-writing context.
   Use when asked about "BDD rules", "Gherkin scenario quality", "scenario anti-patterns".
 allowed-tools:
@@ -17,8 +17,8 @@ metadata:
   version: "1.0.0"
 ---
 
-A reference rule-set, not a flow. Read by scenarios during Step 2 (Generate) and Step 3
-(adversarial validation), and consultable directly. Scenarios are concrete examples of behavior —
+A reference rule-set, not a flow. Read by case during Step 2 (Generate) and Step 3
+(adversarial validation), and consultable directly. Case are concrete examples of behavior —
 specification by example, readable as living documentation.
 
 ## Two levels — apply abstraction rules to the requirement's level
@@ -38,11 +38,11 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 ## Format contract (our machine shape — do not change)
 
-Scenarios live in one `scenarios.md` artifact in the plan folder. The scenarios file IS the
+Case live in one `case.md` artifact in the plan folder. The case file IS the
 acceptance standard — there is no separate numbered criteria list it points back to. The
 file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
 boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
-goal you self-check (see /scenarios' coverage walk), not a set of mandatory `##` headings.
+goal you self-check (see /case' coverage walk), not a set of mandatory `##` headings.
 
 Each scenario is:
 
@@ -80,10 +80,10 @@ and Given/When/Then per block — it does NOT enforce `##` groups.
 
 - Treat **Given/When/Then = Arrange/Act/Assert**: Given sets context, When performs the one action,
   Then verifies outcomes. **Strict Given → When → Then order**; never repeat a phase inside one
-  scenario (split into separate scenarios instead).
+  scenario (split into separate case instead).
 - One Given+When → exactly one Then-outcome (use `And` to continue the same phase).
 - Third person, present tense, subject–predicate. Use `And` to continue a phase; `But` sparingly for
-  contrast. **Never `Or`** — if choices matter, use separate scenarios or a Scenario Outline.
+  contrast. **Never `Or`** — if choices matter, use separate case or a Scenario Outline.
 - Do NOT combine multiple actions/assertions in one step via conjunctions — split them.
 - Double quotes for string parameters. Use a doc string (`""" … """`) for multiline/structured
   payloads (JSON/XML/email) instead of one giant quoted string.
@@ -116,7 +116,7 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 
 - `Then` describing an action instead of a terminal state.
 - One scenario covering multiple behaviors, or bundling unrelated concerns (functional + performance
-  + a11y) — split into separate scenarios.
+  + a11y) — split into separate case.
 - Bloated `Given` setting up context the scenario never uses.
 - Vague assertions with no observable signal.
 - Placeholder data (`foo`/`bar`) that does not read like a real example.
@@ -142,4 +142,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat `scenarios.md` artifact contract (`scenario-validate.ts`).
+Reconciled to this project's flat `case.md` artifact contract (`scenario-validate.ts`).

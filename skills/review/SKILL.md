@@ -2,7 +2,7 @@
 name: review
 description: |
   Code-review phase, last in the pipeline. Review a requirement's implementation
-  against its plan.md and scenarios.md; an APPROVE verdict closes the
+  against its plan.md and case.md; an APPROVE verdict closes the
   requirement (done). Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review".
 allowed-tools:
@@ -82,13 +82,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -117,7 +117,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -127,17 +127,17 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -154,7 +154,7 @@ Discover, never assume:
 <!-- /PREAMBLE -->
 
 Review one requirement's implementation against the standard it was built to:
-its plan.md (the boundaries) and its scenarios.md (the acceptance bar).
+its plan.md (the boundaries) and its case.md (the acceptance bar).
 The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
 Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
 Every finding cites `file:line` — "looks fine" is not a finding.
@@ -178,7 +178,7 @@ When tests fail, do NOT immediately stop. First, determine ownership:
    - In-branch → **STOP.** Show them. Do not proceed.
    - Pre-existing → ask the user: fix now / file a TODO / skip.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ---
 
@@ -190,7 +190,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-list.ts <slug> "$branch"` → plan ids on this
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose list <slug> "$branch"` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -224,9 +224,9 @@ skill's own gate below (not here).
   sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
   and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
-- **The acceptance bar**: `scenarios.md` (if present — the behaviours it must satisfy).
+- **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <reqDir>` → if an
+- **Prior findings**: \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -341,7 +341,7 @@ in a prior review of this branch — re-surfacing a finding the user deliberatel
 when nothing changed, is noise.
 
 1. Read the machine ledger, not the prose report:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`
 
 2. From every entry.s optional `findings` array, collect entries where:
    - `action` is exactly `skipped`
@@ -398,15 +398,15 @@ Audit — <plan-id>
 
 ### 2.1 Acceptance (the hardest standard — do this first)
 
-**`scenarios.md` present** → for EACH scenario, judge against the diff + tests:
+**`case.md` present** → for EACH scenario, judge against the diff + tests:
 - Is it actually implemented? Does the behaviour match its Given/When/Then?
 - Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
 - Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
 
-**`scenarios.md` absent** (scenarios is optional — the requirement may have gone
+**`case.md` absent** (case is optional — the requirement may have gone
 plan → review → implement without it) → there is no scenario bar, so accept against
 plan.md instead: does the implementation deliver the plan's `## Narrowest Wedge` and its
-success criteria? Note in the verdict "no scenarios — accepted against plan".
+success criteria? Note in the verdict "no case — accepted against plan".
 
 ### 2.2 Boundaries
 
@@ -419,7 +419,7 @@ Run the review checklists this change warrants — selected by a script, not gue
 
 ### Select (deterministic)
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-select.ts <slug> --plan <plan-id>` → a LOAD/SKIP table.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-prose <slug> --plan <plan-id>` → a LOAD/SKIP table.
 It reads what THIS PLAN's tagged commits touch (diff-scope `--plan`, not the whole branch — so on
 a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
 from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
@@ -427,7 +427,7 @@ from this project's journal.jsonl) and decides which checklists apply. Print the
 - The user may override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
   → nothing gated; a referenced checklist file missing → warned and skipped.
-- Optional inspection: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts stats <slug>` shows
+- Optional inspection: `bun ${CLAUDE_PLUGIN_ROOT}/bin/checklist-stats stats stats <slug>` shows
   the derived hit-rate view that selection consumes; do not write a separate stats file.
 
 ### Run the LOADed checklists
@@ -506,7 +506,7 @@ work to /plan, or explicitly accepts skipping the finding.
 4. Verify GREEN — rerun the same test and the relevant wider gate.
 5. REFACTOR — clean only what this fix touched, then rerun the affected gate if changed.
 
-**Design hole route.** If the finding means the plan/scenarios are wrong or incomplete, stop
+**Design hole route.** If the finding means the plan/case are wrong or incomplete, stop
 code repair and fix the problem in plan.md directly.
 
 **Test stub override.** Any finding that has a `test_stub` field (generated by a checklist
@@ -534,7 +534,7 @@ Every diff gets an adversarial pass from Claude, plus Codex when available. This
 
 ### Detect diff size
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts --plan <plan-id>` (THIS PLAN's tagged commits, not the
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/git-diff --plan <plan-id>` (THIS PLAN's tagged commits, not the
 whole branch — on a multi-plan branch only this plan's lines count) → read `diffLines` AND `baseResolved`.
 - `baseResolved: false` → this plan's diff could not be computed (no tagged commits for it),
   so `diffLines` is an unreliable `0` (NOT a small diff). Treat as a LARGE diff: run all three
@@ -578,11 +578,11 @@ Subagent fails or times out → "Claude adversarial subagent unavailable. Contin
 
 ### Pass 2 — External voice (codex)
 
-Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` → exit 0 = available, proceed;
+Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = available, proceed;
 exit != 0 = skip, single-voice.
 
 If available, pipe the diff summary + Pass 1 findings as the prompt:
-`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts challenge`
+`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge`
 
 Present output under an `EXTERNAL VOICE (codex):` header verbatim. All errors are
 non-blocking (the probe already classified them): auth failure / timeout / empty response
@@ -591,7 +591,7 @@ non-blocking (the probe already classified them): auth failure / timeout / empty
 ### Pass 3 — Codex structured review (large diff, or unresolved base)
 
 If (`baseResolved: false` OR `diffLines >= 200`) AND Codex available:
-`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts review`
+`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
 
 Check for `[P1]` markers: found → `GATE: FAIL`, none → `GATE: PASS`.
 If GATE is FAIL, AskUserQuestion:
@@ -804,8 +804,9 @@ Before calling AskUserQuestion, verify every item:
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-name.ts review` → e.g. `review-20260101-120000.md`.
-- name fails → STOP "couldn't mint a review filename." Never hand-pick a timestamp.
+Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current timestamp in the
+shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
+"couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the plan folder (Write — plan.md is never touched):
 
@@ -823,7 +824,7 @@ VERDICT: APPROVE
 | dimension | file:line | severity | confidence | note |
 |-----------|-----------|----------|------------|------|
 
-### Scenarios Acceptance
+### Case Acceptance
 | scenario | implemented? | test asserts it? |
 |----------|--------------|------------------|
 
@@ -834,7 +835,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -874,7 +875,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 After the verdict is written, read the journal and print the status table:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`
 
 Show the most recent entry per type (plan-review, arch-review, review); ignore entries older
 than 7 days.
@@ -912,4 +913,4 @@ review". All entries at HEAD → no staleness note.
 
 
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

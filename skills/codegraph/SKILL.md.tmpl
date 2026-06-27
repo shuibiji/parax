@@ -49,7 +49,7 @@ when adding a fresh capability that only hooks onto existing points.
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
   arch-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
-  scenarios Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant scenarios)
+  case Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant case)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
   audit (no plan doc)— callers/callees/impact + explore over the target area: map structure, coupling, blast radius directly
@@ -62,7 +62,7 @@ Not applicable:
 
 ## Task Routing
 Called by: plan (Step 1), plan-review (①), arch-review (S1/S2),
-  scenarios (Step 2), implement (Step 2/3), review (audit mode).
+  case (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other SF skills.
 Decoupled from /codex — both are independent external-tool adapters
@@ -70,7 +70,7 @@ Decoupled from /codex — both are independent external-tool adapters
 ## Module Index
 - bin/parax-codegraph.ts — probe (db existence + freshness + language)
 - skills/codegraph/references/tool-outputs.md — real tested output examples for all 7 tools
-- lib/codex-probe.ts — codex probe + shared types (pre-existing))
+- bin/parax-codex.ts — codex probe + shared types (pre-existing))
 - skills/codegraph/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -86,7 +86,7 @@ skills/codegraph/
 └── references/
     └── tool-outputs.md     — real tested output examples (load on demand)
 bin/parax-codegraph.ts    — probe command
-lib/codex-probe.ts — codex probe + shared types (pre-existing))
+bin/parax-codex.ts — codex probe + shared types (pre-existing))
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):
@@ -99,7 +99,7 @@ Follows Agent Skills progressive disclosure (agentskills.io/specification):
 SF extension: preamble-tier:2 (environment variables + paths live in preamble).
 
 ## Resource Layering
-- Script layer: bin/parax-codegraph.ts + lib/codex-probe.ts
+- Script layer: bin/parax-codegraph.ts + bin/parax-codex.ts
   (machine judgment — db/freshness/language, no LLM dependency)
 - Template layer: skills/codegraph/SKILL.md.tmpl
   (LLM guidance — which tool to use, how to combine them)

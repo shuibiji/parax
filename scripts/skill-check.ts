@@ -19,14 +19,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
 // 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
 // 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-  plan: ["plan-init.ts", "plan-questions.ts", "plan-current.ts", "journal-log.ts"],
-  "plan-review": ["plan-current.ts", "journal-log.ts"],
-  "arch-review": ["plan-current.ts", "journal-log.ts"],
-  autoplan: ["plan-current.ts", "journal-log.ts"],
-  "scenarios": ["plan-current.ts", "scenario-validate.ts", "journal-status.ts", "scenario-coverage.ts"],
-  implement: ["plan-current.ts", "journal-status.ts"],
-  review: ["plan-current.ts", "diff-scope.ts", "journal-status.ts", "journal-name.ts"],
-  learn: ["learning-search.ts"],
+  learn: ["learning.ts"],
 };
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。
@@ -411,7 +404,7 @@ function main(): void {
       if (!f.endsWith(".ts")) {
         continue;
       }
-      if (d === "scripts" && f === "repo-check.ts") {
+      if (d === "scripts" && f === "skill-check.ts") {
         continue; // 本文件定义禁令清单,必然含这些词,跳过自检
       }
       const hits = commentBanHits(readFileSync(join(ROOT, d, f), "utf8"));

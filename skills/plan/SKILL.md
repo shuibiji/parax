@@ -86,13 +86,13 @@ No assumptions, no conclusions before asking. One question at a time.
 SF work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
-`plan → autoplan → scenarios → implement → review`
+`plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan folder + locked plan.md.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **scenarios** — writes per-plan behavior scenarios (scenarios.md).
+- **case** — writes per-plan behavior case (case.md).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -121,7 +121,7 @@ When the user's intent matches a phase below, invoke the matching tenet skill.
 Routing rules:
 - plan → invoke /tenet:plan
 - autoplan → invoke /tenet:autoplan
-- scenarios → invoke /tenet:scenarios
+- case → invoke /tenet:case
 - implement → invoke /tenet:implement
 - review → invoke /tenet:review
 - learn → invoke /tenet:learn
@@ -131,17 +131,17 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/plan-prose current <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
 2. **What phase** — look at that plan's folder + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
-   - `scenarios.md` → behaviour spec written; /implement ready.
+   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
+   - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/reviews-jsonl status <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -253,7 +253,7 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — a plan.md on disk is always a validated one
 
@@ -283,7 +283,7 @@ walks away, delete plan.md + the folder — zero traces.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -291,7 +291,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
+`ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1 "$(git branch --show-current)"`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -301,7 +301,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
+  \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -370,25 +370,25 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>` → read
+`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl` → read
 `reviewState` directly (the script already selects latest-per-type internally).
 Supplement with filesystem + git for signals the journal doesn't carry
-(scenarios.md presence, tagged commits). **Check strongest signal first**
+(case.md presence, tagged commits). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
 | 1 | `reviewState: "clean"` **and** `hasCleanArchReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
-| 3 | `scenarios.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
-| 4 | `reviewState: "clean"`(reviews passed), no `scenarios.md` | **reviewed** | `/scenarios`(if no unresolved findings); `/autoplan`(if issues found) |
+| 3 | `case.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
+| 4 | `reviewState: "clean"`(reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | `reviewState: "issues"`(reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | `reviewState: "none"`(no reviews yet) | **planned** | `/autoplan` |
 
-**Row 4 verdict check.** `reviewState: "clean"` → `/scenarios` then `/implement`.
+**Row 4 verdict check.** `reviewState: "clean"` → `/case` then `/implement`.
 If the journal shows any `unresolved > 0` among the latest review records,
 route to `/autoplan` instead. Never send a plan with unresolved findings to
-scenarios/implement.
+case/implement.
 
 **Row 1 completion guard.** "Completed" means the final review is clean AND
 no new `[plan-id]` commits were made after that review. If commits post-date
@@ -575,15 +575,51 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 - Do not repeat questions the user already answered.
 - Do not ask more questions than the printed diagnostic questions that apply to this work.
 
-### Load the diagnostic questions
+### Diagnostic Questions
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-questions.ts`. It prints ONE pool of angles, each with
-🟢 pass / 🔴 red-flag criteria and a bracket tag for WHEN it applies (always / fixing a bug /
-opening a new capability / changing existing code / restructuring).
+Ask only the angles that fit THIS work. One question at a time, in a sensible order.
+Each angle's bracket tag is its trigger: if it doesn't apply to this work, skip it.
+Never recite as a checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work.
 
-Ask only the angles that fit THIS work — the bracket tag is the trigger; drop the ones that
-don't apply. One question at a time. Skip any the user already answered; never recite as a
-checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work, not the script's.
+Q — Should this be done at all? What is the concrete pain? [always]
+  🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
+  🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
+
+Q — What exactly, and what is explicitly OUT? [always]
+  🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
+  🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
+
+Q — Is the bug real, and can you reproduce it? [fixing a bug — web search for known issues]
+  🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
+  🔴 Red flag: "a user said it's broken" with no reproduction
+
+Q — Where is the root cause? [fixing a bug]
+  🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
+  🔴 Red flag: "let me just add a null check and see"
+
+Q — Has anyone solved this already? [opening a new capability — web search]
+  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
+  🔴 Red flag: jumps to "I'll write my own" without looking
+
+Q — Adopt an existing solution, or build your own? [when a real alternative exists]
+  🟢 Pass: picks one explicitly, with a reason
+  🔴 Red flag: defaults to building without comparing
+
+Q — If building your own, why is it better? [choosing to build — web verify]
+  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
+  🔴 Red flag: "simpler" / "fits us better" with no evidence
+
+Q — Is there test coverage protecting what you will touch? [changing existing code]
+  🟢 Pass: tests cover this area, runnable and green — a real safety net exists
+  🔴 Red flag: wants to change battle-tested code with no tests (solid tests are the precondition for safe change)
+
+Q — Target structure + steps, and how do you keep it behaviour-preserving? [restructuring]
+  🟢 Pass: a clear target shape AND an incremental step plan AND leans on tests, adding no new functionality mid-way
+  🔴 Red flag: "I'll restructure as I go" / sneaks in logic changes along the way
+
+Q — Blast radius + red lines. [always]
+  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
+  🔴 Red flag: "just this one spot, nothing else" / "internal only"
 
 ### Common Exit
 
@@ -697,8 +733,8 @@ context. This is the second pair of eyes on the whole plan — not a re-run of t
 Never block on unavailability.
 
 **Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts review`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
+- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
   (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
 - Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
   subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
@@ -734,21 +770,21 @@ mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/scenarios/implement) |
+| 1 | Problem Statement | Step 0+1 full picture + Step 3 goals/non-goals merged into the narrative | LLM (autoplan/case/implement) |
 | 2 | Status Quo | Step 1 — the concrete current behavior/workflow that exists today | LLM (autoplan/arch-review) |
 | 3 | Existing Architecture | Step 1.5 — changing/restructuring existing code: deep read; a fresh capability: the surrounding hook-up points it will attach to (not a full deep read) | LLM (arch-review) |
 | 4 | Premises | Step 2+3, each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 5 | Cross-Model Perspective | Step 5.2 outside voice (Codex/subagent) independent read; "none — second opinion not run" if it didn't run | LLM (autoplan) |
 | 6 | Constraints | Step 3+5, prose constraints + red lines (no numbering scheme) | LLM (implement/review) |
-| 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (scenarios) |
+| 7 | Narrowest Wedge | Step 4 — the smallest independently shippable slice; | LLM (case) |
 | 8 | Approaches Considered | Step 4 — `### Approach A/B`, each with source/precedent/known-issues. ≥2 when the work has real alternatives (minimal-viable + ideal-architecture poles); 1 when there is one sound path, say why | LLM (implement) |
 | 9 | Recommended Approach | Step 4 — the one selected, stated on its own | LLM (implement) |
 | 10 | Risks & Drawbacks | Step 3+4 | LLM (implement/review) |
 | 11 | Dependencies | Step 3 — blockers/prerequisites; "none" if there are none | LLM (implement) |
 | 12 | Open Questions | Step 2 (🟡 unverified premises) + Step 3 (dynamic asked but unsettled); "none" if all settled | Human reference |
 
-Acceptance criteria are NOT a doc section: per-plan scenarios produced by
-scenarios ARE the acceptance standard (so there is no Success Criteria section).
+Acceptance criteria are NOT a doc section: per-plan case produced by
+case ARE the acceptance standard (so there is no Success Criteria section).
 Hard-consumed section: Premises. The rest are prose for LLM and human readers.
 Every heading is ALWAYS present — a section with nothing to say writes "none"
 (a missing heading is ambiguous: "nothing here" vs "forgot it").
@@ -772,7 +808,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
-`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-init.ts <slug> "$branch")`
+`plan_id=$(mkdir -p ... && 创建 plan.md <slug> "$branch")`
 `plan_dir="$HOME/.tenet/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
@@ -803,7 +839,7 @@ or validate reads the wrong cwd file and exits 2):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+`echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).
@@ -831,7 +867,7 @@ plan.md is validated and the plan record is logged.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -843,4 +879,4 @@ plan.md is ready for review. Offer:
 - 3) /arch-review — standalone technical review
 - 4) Not now — plan.md waits until you're ready.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
