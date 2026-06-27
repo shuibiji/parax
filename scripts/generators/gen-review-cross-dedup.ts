@@ -13,7 +13,7 @@ when nothing changed, is noise.
 1. Read the machine ledger, not the prose report:
    \`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>\`
 
-2. From every decision's optional \`findings\` array, collect entries where:
+2. From every entry.s optional \`findings\` array, collect entries where:
    - \`action\` is exactly \`skipped\`
    - \`fingerprint\` is present
    - \`file\` is present
@@ -21,7 +21,7 @@ when nothing changed, is noise.
    Ignore \`fixed\` and \`auto-fixed\` entries. Those findings may regress and MUST be re-checked.
 
 3. For each skipped finding, decide whether its file changed since the skip was logged:
-   - use the decision's \`commit\` when present: \`git log --oneline <commit>..HEAD -- <file>\`
+   - use the entry.s \`commit\` when present: \`git log --oneline <commit>..HEAD -- <file>\`
    - if \`commit\` is missing, fall back to timestamp/prose evidence and be conservative
 
    If the file changed, the skip is stale and the finding MUST be re-surfaced.

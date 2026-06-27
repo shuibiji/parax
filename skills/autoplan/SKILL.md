@@ -611,7 +611,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-impl-task-list.ts <plan-dir>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-list.ts <plan-dir>`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.

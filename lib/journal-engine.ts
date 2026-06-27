@@ -29,7 +29,7 @@ interface ChecklistSummary {
 }
 
 /** 评审记录:机器可读。plan_id/type/status/ts 必有;其余富字段对齐评审报告内容(可缺)。 */
-interface Decision {
+interface JournalEntry {
   /** 属于哪次 plan(plan-dir 末段,即 plan-id) */
   plan_id: string;
   /** plan | plan-review | eng-review | review | autoplan-voices | outside-voice */
@@ -70,16 +70,16 @@ interface Decision {
   consensus_disagree?: number;
   /** 带风险放行:谁批/为什么/怎么补救(下游据此区分"放行"与"未决") */
   risk_accepted?: { by: string; reason: string; mitigations: string };
-  /** 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toDecision 的 spread 天然透传 */
+  /** 宽容读取:新增字段原样保留。plan 记录可带 discovery_ran/continues 等可选字段;无需改本接口,toEntry 的 spread 天然透传 */
   [key: string]: unknown;
 }
 
 /** 评审三态:none=一条评审记录都没有;issues=有评审但至少一类带未决;clean=有评审且每类最新都干净。
- *  确定性派生,供下游(如 scenarios)精确措辞,不必从 decisions 里自己猜。 */
+ *  确定性派生,供下游(如 scenarios)精确措辞,不必从 entries 里自己猜。 */
 type ReviewState = "none" | "issues" | "clean";
 
 /** 判决状态汇总 */
-interface DecisionState {
+interface JournalState {
   reviewed: boolean;
   reviewState: ReviewState;
   /** latest type:"eng-review" 存在且 status:"clean" */
@@ -90,7 +90,7 @@ interface DecisionState {
   malformedLines: number;
   /** 最新 eng-review 审定时存的 plan 实质指纹;implement 据此判 plan 是否被改陈旧 */
   engReviewSubstanceHash: string | null;
-  decisions: Decision[];
+  entries: JournalEntry[];
   primarySource: string | null;
 }
 
@@ -210,10 +210,10 @@ function journalPath(planDirPath: string): string {
   return `${trimmed}/journal.jsonl`;
 }
 
-/** 把一条原始记录收成 Decision:宽容读取——只校验必有的信封(plan_id/type/status/ts),
+/** 把一条原始记录收成 JournalEntry:宽容读取——只校验必有的信封(plan_id/type/status/ts),
  *  其余字段原样保留。追加型台账新增字段天然向后兼容,不该在落盘前被悄悄丢弃。
  *  唯二例外:findings/checklists 是嵌套结构,裸放行会让坏形状混入,故仍走结构化清洗。 */
-function toDecision(raw: unknown): Decision | null {
+function toEntry(raw: unknown): JournalEntry | null {
   if (raw === null || typeof raw !== "object") {
     return null;
   }
@@ -233,7 +233,7 @@ function toDecision(raw: unknown): Decision | null {
     type: d.type,
     status: d.status,
     ts: d.ts,
-  } as Decision;
+  } as JournalEntry;
   const cleanFindings = normalizeFindings(findings);
   if (cleanFindings.length > 0) {
     entry.findings = cleanFindings;
@@ -251,16 +251,16 @@ function toDecision(raw: unknown): Decision | null {
 
 /** 读判决文件:每行 JSON.parse;坏行/缺字段跳过 + warn,并计数。文件不存在 → 空。
  *  坏行计数往上传:一条记录消失(语法坏或缺信封)可能让旧结论顶上,门控据此判台账可信度。 */
-function readDecisions(path: string): { decisions: Decision[]; malformed: number } {
+function readJournal(path: string): { entries: JournalEntry[]; malformed: number } {
   // readText 内部展开 ~ 并对缺文件返回空串;parseJsonlLines 逐行解析,坏行进 warnings。
   const { records, warnings } = parseJsonlLines(readText(path));
   // JSON 语法坏的行
   let malformed = warnings.length;
-  const decisions: Decision[] = [];
+  const entries: JournalEntry[] = [];
   for (const raw of records) {
-    const d = toDecision(raw);
+    const d = toEntry(raw);
     if (d) {
-      decisions.push(d);
+      entries.push(d);
     } else {
       // JSON 合法但缺必备信封字段(plan_id/type/status/ts)
       malformed += 1;
@@ -269,14 +269,14 @@ function readDecisions(path: string): { decisions: Decision[]; malformed: number
       );
     }
   }
-  return { decisions, malformed };
+  return { entries, malformed };
 }
 
 /** 某 plan-dir 的判决状态:是否审过 + 各 type 最新判决 + 优先级最高的 primarySource。
- *  与 logDecision 对等:写侧校验 plan-dir 绝对 + plan-id 合法,读侧也应该校验,否则打错字/漏前缀
+ *  与 logEntry 对等:写侧校验 plan-dir 绝对 + plan-id 合法,读侧也应该校验,否则打错字/漏前缀
  *  会在错位置读到假数据(exit 0)而非 fail-loud。 */
-export function scanDecisions(planDirPath: string): DecisionState | null {
-  // 路径防呆:拒绝空/相对路径(与 logDecision 对等),防静默读到错误位置的台账
+export function scanJournal(planDirPath: string): JournalState | null {
+  // 路径防呆:拒绝空/相对路径(与 logEntry 对等),防静默读到错误位置的台账
   assertAbsolutePlanDir(planDirPath);
   if (!existsSync(expandTilde(planDirPath))) {
     return null;
@@ -287,7 +287,7 @@ export function scanDecisions(planDirPath: string): DecisionState | null {
     return null;
   }
   const path = journalPath(planDirPath);
-  const { decisions: rawAll, malformed: malformedLines } = readDecisions(path);
+  const { entries: rawAll, malformed: malformedLines } = readJournal(path);
   // 台账完整性闸:有坏行 → 记录不可信(坏行被跳过可能导致旧 clean 顶掉新 blocker)。
   // 下游(implement gate)强制读 malformedLines 并先判——这里把数据原样上交,不加额外标记;
   // implement/scenarios 的 SKILL.md 已写死"malformedLines>0 → BLOCK",此处不做重复闸。
@@ -301,21 +301,21 @@ export function scanDecisions(planDirPath: string): DecisionState | null {
       latestCodeReviewClean: false,
       malformedLines,
       engReviewSubstanceHash: null,
-      decisions: [],
+      entries: [],
       primarySource: null,
     };
   }
   // 每个 type 取 ts 最新的那条
-  const byType = new Map<string, Decision>();
+  const byType = new Map<string, JournalEntry>();
   for (const d of all) {
     const prev = byType.get(d.type);
     if (!prev || d.ts > prev.ts) {
       byType.set(d.type, d);
     }
   }
-  const decisions = [...byType.values()];
+  const entries = [...byType.values()];
   // 一条评审是否真 clean:status=clean 且不自相矛盾(矛盾的 clean 行不算通过,纵深防御)。
-  const isCleanReview = (d: Decision): boolean =>
+  const isCleanReview = (d: JournalEntry): boolean =>
     d.status === "clean" && isSelfContradictory(d) === null;
   // 按优先级挑 primarySource
   let primarySource: string | null = null;
@@ -330,7 +330,7 @@ export function scanDecisions(planDirPath: string): DecisionState | null {
   // 有评审但任一类未决(含带风险放行/矛盾 clean)→ issues;一条评审记录都没有 → none。
   // reviewed 由三态派生(clean=true),保留布尔供既有消费方;下游措辞用三态区分"没审过"与"审了有未决"。
   // plan 记录(及 voices)不算评审,不让它把状态顶上去。
-  const reviews = decisions.filter((d) => REVIEW_TYPES.has(d.type));
+  const reviews = entries.filter((d) => REVIEW_TYPES.has(d.type));
   const reviewState: ReviewState =
     reviews.length === 0 ? "none" : reviews.every(isCleanReview) ? "clean" : "issues";
   const reviewed = reviewState === "clean";
@@ -350,13 +350,13 @@ export function scanDecisions(planDirPath: string): DecisionState | null {
     latestCodeReviewClean,
     malformedLines,
     engReviewSubstanceHash,
-    decisions,
+    entries,
     primarySource,
   };
 }
 
 /** 追加一条判决。校验 plan-dir 绝对、type/status 合法;自动注入 plan_id 和 ts。 */
-export function logDecision(planDirPath: string, record: Record<string, unknown>): void {
+export function logEntry(planDirPath: string, record: Record<string, unknown>): void {
   assertAbsolutePlanDir(planDirPath);
   if (typeof record.type !== "string" || !VALID_JOURNAL_TYPES.has(record.type)) {
     throw new Error(
@@ -396,7 +396,7 @@ export function logDecision(planDirPath: string, record: Record<string, unknown>
   const expandedDir = expandTilde(planDirPath);
   mkdirSync(expandedDir, { recursive: true });
   // ts 由这里盖戳;plan_id 自动注入
-  const entry = toDecision({ ...record, plan_id: planId, ts: new Date().toISOString() });
+  const entry = toEntry({ ...record, plan_id: planId, ts: new Date().toISOString() });
   if (!entry) {
     throw new Error("internal: validated record failed to normalize");
   }

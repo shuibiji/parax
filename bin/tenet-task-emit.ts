@@ -1,6 +1,6 @@
 /**
  * @fileoverview 发一条实现任务 JSONL(供 eng-review 逐条写入)。
- * 用法: bun tenet-impl-task-emit.ts <plan-dir> <phase> <json>
+ * 用法: bun tenet-task-emit.ts <plan-dir> <phase> <json>
  */
 import { emitTask } from "../lib/task-store.ts";
 
@@ -15,13 +15,13 @@ let record: unknown;
 try {
   record = JSON.parse(raw);
 } catch {
-  process.stderr.write("impl-task-emit: invalid JSON\n");
+  process.stderr.write("task-emit: invalid JSON\n");
   process.exit(1);
 }
 
 // 必须是 JSON 对象(数组/null/原始值拒)
 if (record === null || typeof record !== "object") {
-  process.stderr.write("impl-task-emit: record must be a JSON object\n");
+  process.stderr.write("task-emit: record must be a JSON object\n");
   process.exit(1);
 }
 
@@ -29,6 +29,6 @@ if (record === null || typeof record !== "object") {
 try {
   emitTask(planDirPath, phase, record as Record<string, unknown>);
 } catch (e) {
-  process.stderr.write(`impl-task-emit: ${(e as Error).message}\n`);
+  process.stderr.write(`task-emit: ${(e as Error).message}\n`);
   process.exit(1);
 }

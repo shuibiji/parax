@@ -1,6 +1,6 @@
 /**
  * @fileoverview 实现任务核心逻辑:emit 校验 + 去重 + 聚合渲染。
- * 被 impl-task-emit/impl-task-list 两个命令共享。
+ * 被 task-emit/task-list 两个命令共享。
  */
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { appendJsonl, expandTilde, readJsonl } from "./files.ts";

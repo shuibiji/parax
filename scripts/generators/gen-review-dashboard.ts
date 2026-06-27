@@ -6,7 +6,7 @@
 export function genReviewDashboard(): string {
   return `## Review Status
 
-After the verdict is written, read the decision ledger and print the status table:
+After the verdict is written, read the journal and print the status table:
 
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>\`
 
