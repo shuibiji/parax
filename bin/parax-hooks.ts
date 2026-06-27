@@ -83,10 +83,9 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
   }
   const cmd = command;
 
-  // rm:非白名单目标 → 拦。plain rm 只在行首/管道分隔/sudo 后拦截,不误伤 git rm/npm rm。
+  // rm:仅拦 -r/-f/--recursive/--force 变体,不误伤 git rm/npm rm/普通 rm。
   if (
-    /\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd) ||
-    /(?:^|[|&;]\s*|\bsudo\s+)rm\s+[^-]/i.test(cmd)
+    /\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd)
   ) {
     if (/(&&|\|\||;)/.test(cmd)) {
       // 含 shell 操作符,无法可靠拆目标,保守拦

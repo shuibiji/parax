@@ -129,10 +129,10 @@ function searchLearnings(
       return 0;
     }
     if (Number.isNaN(bts)) {
-      return 1;
+      return -1;
     }
     if (Number.isNaN(ats)) {
-      return -1;
+      return 1;
     }
     return bts - ats;
   });
