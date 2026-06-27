@@ -858,7 +858,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).

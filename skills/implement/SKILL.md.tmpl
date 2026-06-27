@@ -52,38 +52,31 @@ notes file.
 1. **plan.md** (always, read-only): `## Narrowest Wedge` (which slice to build) ·
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
-2. **Review gate + findings** (script — no guessing).
-   `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
-   - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
-     "The journal has N malformed line(s) — it cannot be trusted to gate
-     this build (a skipped line may be the review that would have blocked you).
-     Inspect `~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`, fix or remove the bad line(s), then re-run."
-     A corrupt ledger reads as fewer records than were written, so a stale clean
-     row can silently outrank a newer blocking one — do NOT proceed on it.
-   - **`reviewState`** and **`hasCleanArchReview`** (computed in the ledger):
-     - `reviewState: "clean"` AND `hasCleanArchReview: true` → proceed.
-     - Either false → BLOCK:
+2. **Review gate + findings** (read the ledger — judge from raw records).
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`.
+   The output is a JSON array of all review records, followed by `---HEAD---`
+   with the current commit, then `---CONFIG---`.
+   - **Ledger integrity**: parax-journal read skips malformed JSON lines (warned
+     on stderr). If the output contains fewer records than expected or has gaps,
+     inspect the raw file at `~/.parax/projects/<slug>/<branch>-reviews.jsonl`
+     and fix or remove bad lines, then re-run.
+   - **Review gate** (LLM-judged from raw records — no pre-computed fields):
+     Find the most recent records per type within the last 7 days:
+     - A `type: "arch-review"` record with `status: "clean"` exists → proceed.
+     - No clean arch-review record → BLOCK:
        "Plan has not passed arch-review. Run /arch-review first."
-       `reviewState: "clean"` alone is NOT sufficient — the script now also
-       reports `hasCleanArchReview` which checks that a clean arch-review
-       record actually exists. A plan-review-only pass will show
-       `reviewState: "clean"` but `hasCleanArchReview: false` → BLOCKED.
-     implement writes real code — it does NOT proceed on an unresolved or
-     unreviewed plan.
-   - **Stale-plan check** (the arch-review must cover the CURRENT plan, not an old one):
-     compare the plan's substance fingerprint now against what arch-review recorded.
-     - `now=$(shasum -a 256 plan.md | cut -c1-16)`
-     - Take `archReviewSubstanceHash` from the status JSON above.
-     - `archReviewSubstanceHash` is non-null AND `now` != `archReviewSubstanceHash` → BLOCK:
-       "The plan's substance changed after its last clean arch-review (fingerprint
-       <archReviewSubstanceHash> → <now>) — the review no longer covers this plan. Run
-       /arch-review (or /autoplan) to re-review, then re-run implement."
-     - `archReviewSubstanceHash` is null (an older review logged before stale-detection
-       existed) → skip this check, and say so: "arch-review predates stale-plan
-       detection — proceeding without it; re-run /arch-review to enable it."
-     - Match → the reviewed plan is the current plan; proceed.
-     (REVIEW REPORT edits don't change the fingerprint — only plan substance does,
-     so a normal review-then-build flow passes.)
+     - A `type: "plan-review"` record with `status: "clean"` exists — this is
+       a positive signal but NOT sufficient alone; the arch-review gate above
+       is the hard requirement.
+     implement writes real code — it does NOT proceed on an unreviewed plan.
+   - **Staleness detection** (commit-based, not content-hash):
+     Compare the arch-review record's `commit` field against current HEAD:
+     `git rev-list --count <record-commit>..HEAD`.
+     - > 0 commits → the plan may be stale: "N commits since arch-review —
+       the review may no longer cover this plan. Run /arch-review to re-review."
+     - = 0 → the reviewed plan is at the current HEAD; proceed.
+     - No `commit` field (legacy record) → warn "arch-review predates commit
+       tracking — proceeding; re-run /arch-review to enable staleness detection."
    - **Read substance from plan body**, not from the thin REPORT table:
      - `## Implementation Contract` → inputs/outputs, error returns, data shape to code against
      - `## Failure Modes` → each failing path's rescue action + test coverage
