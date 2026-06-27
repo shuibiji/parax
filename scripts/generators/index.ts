@@ -55,7 +55,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   /** 从经验库检索相关历史记录,注入到技能上下文中。 */
   PRIOR_LEARNINGS: () =>
     '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
-  /** Codex 第二意见的派发逻辑和 prompt 组装。 */
+  /** 外部第二意见的派发逻辑和 prompt 组装。 */
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
   /** 技能完成后的下一步建议(继续/切换/暂停)。 */
   NEXT_STEPS: (ctx) => genNextSteps(ctx),

@@ -1,6 +1,6 @@
 /**
  * @fileoverview 对抗审查——注入到 review,在裁决闸之前跑。
- * 每个 diff 过对抗:Claude 子代理(必跑) + codex 双声 + 大 diff 结构化评审。
+ * 每个 diff 过对抗:Claude 子代理(必跑) + 外部双声 + 大 diff 结构化评审。
  * 行数不是跳过依据——5 行鉴权改动也可能致命。发现喂给裁决,不另立判决。
  */
 export function genReviewAdversarialStep(): string {

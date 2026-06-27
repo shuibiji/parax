@@ -1,6 +1,6 @@
 /**
  * @fileoverview 外部第二意见——注入到 plan/plan-review/arch-review。
- * 主审外找独立 AI 挑一遍:codex 优先,不可用退至 Claude 子代理。单声、轻量。
+ * 主审外找独立 AI 挑一遍:外部声优先,不可用退至子代理。单声、轻量。
  * 双声并行 + 共识对比是 autoplan 的重型形态,单独跑不走那条路。
  * @param skillName 注入目标 skill;评审(plan-review/arch-review)写台账,plan 不写。
  */
