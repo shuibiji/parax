@@ -80,11 +80,13 @@ export function readJsonl(path: string): unknown[] {
 }
 
 /** 追加一条 jsonl 记录(只增),自动 mkdir -p。
- *  记录含内嵌换行 → throw(防一行多条破坏 jsonl 不变式)。 */
+ *  JSON.stringify 单参数模式不会产出字面 \\n(全转义为 \\\\n),
+ *  故不检内嵌换行。若传 undefined/function/symbol 会抛 TypeError,
+ *  调用方应保证 record 可 JSON 序列化。 */
 export function appendJsonl(path: string, record: unknown): void {
   const line = JSON.stringify(record);
-  if (line.includes("\n")) {
-    throw new Error("jsonl-store: record serialized to multiple lines (embedded newline)");
+  if (typeof line !== "string") {
+    throw new TypeError("jsonl-store: record is not JSON-serializable (undefined/function/symbol)");
   }
   const real = expandTilde(path);
   mkdirSync(dirname(real), { recursive: true });

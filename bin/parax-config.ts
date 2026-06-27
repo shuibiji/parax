@@ -88,7 +88,12 @@ function loadStored(): Record<string, string> {
   }
   try {
     const obj = JSON.parse(raw) as unknown;
-    return typeof obj === "object" && obj !== null ? (obj as Record<string, string>) : {};
+    if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(obj as Record<string, unknown>).filter(([, v]) => typeof v === "string"),
+    ) as Record<string, string>;
   } catch {
     process.stderr.write(`[warn] config: ${real} is not valid JSON — falling back to defaults\n`);
     return {};
@@ -97,8 +102,13 @@ function loadStored(): Record<string, string> {
 
 function saveStored(stored: Record<string, string>): void {
   const real = expand(configPath());
-  mkdirSync(dirname(real), { recursive: true });
-  writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
+  try {
+    mkdirSync(dirname(real), { recursive: true });
+    writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
+  } catch (e) {
+    process.stderr.write(`[warn] config: cannot write ${real} — ${(e as Error).message}\n`);
+    throw e;
+  }
 }
 
 /* ---- dispatch ---- */

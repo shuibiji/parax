@@ -3,8 +3,7 @@
  * log=追加一条经验,search=检索。
  * 用法: bun parax-learning.ts <log|search> <slug> [args...]
  */
-import { join, isAbsolute } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readJsonl, appendJsonl, hasInjection } from "../lib/jsonl-store.ts";
 import { projectDir } from "./parax-slug.ts";
 
@@ -61,7 +60,14 @@ function isWellFormedLearning(r: unknown): r is Learning {
     return false;
   }
   const x = r as Record<string, unknown>;
-  return typeof x["type"] === "string" && typeof x["key"] === "string" && typeof x["insight"] === "string" && typeof x["ts"] === "string" && typeof x["confidence"] === "number";
+  if (typeof x.type !== "string" || typeof x.key !== "string" || typeof x.insight !== "string" || typeof x.ts !== "string" || typeof x.confidence !== "number") {
+    return false;
+  }
+  // files 必须是 string[] 或不存在,不允许 string/null/number 等
+  if (x.files !== undefined && (!Array.isArray(x.files) || x.files.some((f: unknown) => typeof f !== "string"))) {
+    return false;
+  }
+  return true;
 }
 
 function loadLearnings(file: string): Learning[] {
@@ -81,7 +87,7 @@ function loadLearnings(file: string): Learning[] {
 }
 
 function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
-  const decays = rec.source === "observed" || rec.source === "inferred";
+  const decays = !rec.source || rec.source === "observed" || rec.source === "inferred";
   if (!decays) {
     return rec.confidence;
   }
@@ -116,7 +122,19 @@ function searchLearnings(
     if (diff !== 0) {
       return diff;
     }
-    return new Date(b.ts).getTime() - new Date(a.ts).getTime();
+    const bts = new Date(b.ts).getTime();
+    const ats = new Date(a.ts).getTime();
+    // 任一时间非法→放后面
+    if (Number.isNaN(bts) && Number.isNaN(ats)) {
+      return 0;
+    }
+    if (Number.isNaN(bts)) {
+      return 1;
+    }
+    if (Number.isNaN(ats)) {
+      return -1;
+    }
+    return bts - ats;
   });
   return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
 }
@@ -132,12 +150,14 @@ function dispatch(cmd: string): number {
   switch (cmd) {
     case "log": {
       const file = learningsPath(slug);
-      let text = "";
-      try {
-        text = readFileSync("/dev/stdin", "utf8").trim();
-      } catch {
-        // fallback to argv[4] for backward compat
-        text = process.argv[4] ?? "";
+      // argv[4] first (direct arg), fall back to stdin
+      let text = process.argv[4] ?? "";
+      if (!text) {
+        try {
+          text = readFileSync("/dev/stdin", "utf8").trim();
+        } catch {
+          // stdin unavailable
+        }
       }
       if (!text) {
         process.stderr.write("learning log: empty input, skipping\n");
@@ -164,7 +184,8 @@ function dispatch(cmd: string): number {
       let type: LearningType | undefined;
       for (let i = 5; i < process.argv.length; i++) {
         if (process.argv[i] === "--limit" && i + 1 < process.argv.length) {
-          limit = parseInt(process.argv[i + 1]!, 10) || 10;
+          const p = parseInt(process.argv[i + 1]!, 10);
+          limit = Number.isNaN(p) ? 10 : p;
           i++;
         } else if (process.argv[i] === "--type" && i + 1 < process.argv.length) {
           const t = process.argv[i + 1]!;

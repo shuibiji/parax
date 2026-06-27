@@ -284,8 +284,10 @@ Every fact must come from codegraph or Read, or be marked "unverified". Do not f
 ### Availability
 
 Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
-- Available → use all codegraph structured data
-- Unavailable → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Available (exit 0) → use all codegraph structured data
+- Stale (exit 2) → data may be behind the working tree; use existing data with caution;
+  cross-verify critical findings with Read
+- Unavailable (exit 1) → codegraph outputs "unavailable", degrade to Glob + Read + grep
 - Do NOT re-run codegraph's own probe (but do execute the fallback below)
 
 ### Degrade path
