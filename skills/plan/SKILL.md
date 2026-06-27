@@ -473,14 +473,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-### 1.1 Call /codegraph
-
-Call /codegraph skill (external adapter — it owns the availability probe; the caller degrades).
-- Available → use all codegraph structured data
-- Unavailable → degrade to Glob + Read + grep (as defined above)
-- Do not re-run codegraph's own probe (but do execute the fallback)
-
-### 1.2 Get module structure
+### 1.1 Get module structure
 
 Priority: codegraph files → output: module name (N files, N symbols)
 Degrade: Glob top-level dirs + build files. Mark source.

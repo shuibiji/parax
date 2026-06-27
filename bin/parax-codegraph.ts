@@ -16,6 +16,7 @@ const EXIT_OK = 0;
 const EXIT_MISSING = 1;
 const EXIT_STALE = 2;
 
+/** 检查 .codegraph/codegraph.db 是否存在。 */
 function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean } {
   const cg = join(root, ".codegraph");
   if (!existsSync(cg)) {
@@ -28,6 +29,7 @@ function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean }
   return { available: true, dbExists: true, exitCode: EXIT_OK };
 }
 
+/** git ls-files 获取工作树最新源文件 mtime;非 git 目录返回 null。 */
 function defaultNewestSrcMtime(root: string): bigint | null {
   const listTracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const listUntracked = execFileSync("git", ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -49,6 +51,7 @@ function defaultNewestSrcMtime(root: string): bigint | null {
   return newest > 0n ? newest : null;
 }
 
+/** 比较 db mtime 与源文件 mtime 判陈旧;任一不可用则跳过陈旧检测。 */
 function probeCodegraphStaleness(
   root: string,
   newestSrcMtimeFn: (r: string) => bigint | null = defaultNewestSrcMtime,
@@ -75,6 +78,7 @@ function probeCodegraphStaleness(
   return { available: true, stale: false, exitCode: EXIT_OK };
 }
 
+/** 检查 tree-sitter-*.wasm 语法文件是否存在。 */
 function probeCodegraphLanguages(root: string): CodegraphResult & { languages?: string[] } {
   const cg = join(root, ".codegraph");
   if (!existsSync(cg)) {
