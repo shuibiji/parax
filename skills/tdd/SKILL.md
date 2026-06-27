@@ -68,6 +68,8 @@ Examples below show `npm test`, but never assume the runner. Read the project bu
 (package.json / pyproject.toml / Cargo.toml / go.mod / pom.xml / build.gradle) to determine the
 actual test command. Uncertain → ask. Never guess.
 
+If no test script exists in the build config and no `tests/` or `__tests__/` directory is found, the project has no test infrastructure. In that case: fall back to prose-native verification — "test" = the case.md scenario, "RED" = confirm by code inspection the criterion is not yet satisfied, "GREEN" = the criterion is satisfied (verified by /review). Still write automated tests IF the plan explicitly scoped adding a test framework.
+
 ## Red-Green-Refactor
 
 ```dot

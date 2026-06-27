@@ -215,6 +215,10 @@ skill's own gate below (not here).
 Write `case.md` in the plan folder. **No grouping** — case are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
+Before writing, read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` for the
+Gherkin quality rules, anti-patterns, and two-level abstraction guidance
+(contract vs acceptance).
+
 **If case.md already exists**: warn the user "case.md already exists —
 overwriting will replace all prior case." Ask for confirmation before
 overwriting. Do NOT silently overwrite prior work.
