@@ -1,6 +1,6 @@
 /**
  * @fileoverview 信心校准 resolver——注入到所有评审 skill 模板。
- * 抄自外部评审方法论:每个发现 MUST 带分数,低信心压入 appendix。
+ * 每个发现 MUST 带分数,低信心压入 appendix。
  */
 export function genConfidenceCalibration(): string {
   return [

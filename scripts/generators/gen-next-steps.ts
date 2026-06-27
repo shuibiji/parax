@@ -88,4 +88,3 @@ The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 1) /review — code-review this implementation (recommended)
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.`;
-// refs: bin/parax-config.ts set (config-list inlined into learn/SKILL.md prose)

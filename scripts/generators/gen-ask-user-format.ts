@@ -35,8 +35,6 @@ substitute. Follow the **failure fallback** below.
      - \`headless\` → \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
        (no human can answer).
      - \`interactive\` → **prose fallback** (below).
-     // parax omits "spawned" (no conductor multi-session) and "auto-decide denial"
-     // (no preference-tuning hook). Re-add with a real consumer if either arrives.
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
 call.** Same information as the tool format below, different structure

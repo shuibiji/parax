@@ -53,7 +53,7 @@ export function projectDir(slug: string): string {
 
 /**
  * git 分支名 → 小写 kebab。feature/Auth → feature-auth,空/全非安全 → "unknown"。
- * 消费方:SKILL.md 内联 require(),以及 parax-plan.ts 创建计划号。
+ * 消费方:SKILL.md 内联 require()(如 implement 消毒分支名)。
  */
 export function sanitizeBranch(raw: string): string {
   const cleaned = raw
