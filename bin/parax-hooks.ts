@@ -149,7 +149,7 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
 
 import { homedir } from "node:os";
 
-const FREEZE_STATE = `${homedir()}/.tenet/freeze-dir.txt`;
+const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
 
 function readFreezeState(): { frozen: boolean; boundary: string | null } {
   if (!existsSync(FREEZE_STATE)) {

@@ -69,8 +69,8 @@ export function renderTemplate(
 }
 
 function main(): void {
-  // 目标 host:默认 claude;TENET_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
-  const host = getHostConfig(process.env.TENET_HOST ?? "claude");
+  // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
+  const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
   const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
   // 动态技能发现:目录下含 SKILL.md.tmpl 即为合法技能
   let built = 0;

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const HOME = mkdtempSync(join(tmpdir(), "tenet-e2e-home-"));
+const HOME = mkdtempSync(join(tmpdir(), "parax-e2e-home-"));
 const SLUG = "e2e-proj";
 
 let step = 0;
@@ -32,7 +32,7 @@ function run(args: string[], cwd: string = ROOT): { code: number; out: string; e
 }
 
 function bin(name: string): string { return join(ROOT, "bin", name); }
-function planDirPath(planId: string): string { return join(HOME, ".tenet", "projects", SLUG, planId); }
+function planDirPath(planId: string): string { return join(HOME, ".parax", "projects", SLUG, planId); }
 
 function cleanup(): void {
   rmSync(HOME, { recursive: true, force: true });

@@ -9,7 +9,7 @@ export function genJournalLog(): string {
 
 写完 REVIEW REPORT 后,落一条机器记录到 {branch}-reviews.jsonl(下游门禁读这个,不读 REPORT):
 
-echo '<json>' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '<json>' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
 
 JSON 字段:
 - \`type\` = plan-review | arch-review | review
@@ -38,9 +38,9 @@ JSON 字段:
     - \`checklists\`(object: \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 示例:
-echo '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
-echo '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","shasum":"6dae5c1843b8224f"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
-echo '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"plan-review","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"arch-review","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","shasum":"6dae5c1843b8224f"}' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"review","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
 
 \`status\` 直接从发现结果判定:有阻断发现残留 → issues_found,全清 → clean。
 REVIEW REPORT 里的 "VERDICT:" 行是人读文本;jsonl 的 \`status\` 是机器判据。

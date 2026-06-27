@@ -1,9 +1,9 @@
 {
-  "name": "tenet-marketplace",
+  "name": "parax-marketplace",
   "owner": { "name": "wjq" },
   "plugins": [
     {
-      "name": "tenet",
+      "name": "parax",
       "source": "./",
       "description": "PRD-driven, gated, traceable skills pipeline (plan → autoplan → scenarios → implement → review) + guards (careful/freeze/unfreeze), codex second-opinion, bdd/tdd/learn. All-TypeScript engine, zero runtime shell."
     }

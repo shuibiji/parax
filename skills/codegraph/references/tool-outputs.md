@@ -1,6 +1,6 @@
 # CodeGraph Tool Output Examples
 
-Real tested output from each MCP tool (session: 2026-06-09, SF repo, 56 files indexed).
+Real tested output from each MCP tool (session: 2026-06-09, parax repo, 56 files indexed).
 
 ## explore
 

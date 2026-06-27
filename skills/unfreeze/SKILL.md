@@ -22,7 +22,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -81,11 +81,11 @@ Use when asked to "unfreeze", "unlock edits", "remove freeze", or "allow all edi
 
 ## Clear the boundary
 
-The freeze state lives at `~/.tenet/freeze-dir.txt` (a single absolute path
+The freeze state lives at `~/.parax/freeze-dir.txt` (a single absolute path
 written by /freeze). Run:
 
 ```bash
-STATE=~/.tenet/freeze-dir.txt
+STATE=~/.parax/freeze-dir.txt
 if [ -f "$STATE" ]; then
   PREV=$(cat "$STATE")
   rm -f "$STATE"

@@ -29,7 +29,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -78,7 +78,7 @@ problem with it?
 No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
-SF work flows through a fixed-phase pipeline. Each phase has a corresponding
+parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → case → implement → review`
@@ -98,11 +98,11 @@ in one sentence, present 2-3 options with trade-offs, and ask the user.
 
 First run, once per project: if the project root CLAUDE.md has no
 `## Skill routing` section AND no marker file at
-`~/.tenet/projects/{slug}/routing-declined` exists, offer
+`~/.parax/projects/{slug}/routing-declined` exists, offer
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the block below to `./CLAUDE.md` (optionally git add + commit).
-- Decline → `touch ~/.tenet/projects/{slug}/routing-declined`.
+- Decline → `touch ~/.parax/projects/{slug}/routing-declined`.
 
 Skip silently if already present or declined.
 
@@ -111,22 +111,22 @@ The routing block to append:
 ```markdown
 ## Skill routing
 
-When the user's intent matches a phase below, invoke the matching tenet skill.
+When the user's intent matches a phase below, invoke the matching parax skill.
 
 Routing rules:
-- plan → invoke /tenet:plan
-- autoplan → invoke /tenet:autoplan
-- case → invoke /tenet:case
-- implement → invoke /tenet:implement
-- review → invoke /tenet:review
-- learn → invoke /tenet:learn
+- plan → invoke /parax:plan
+- autoplan → invoke /parax:autoplan
+- case → invoke /parax:case
+- implement → invoke /parax:implement
+- review → invoke /parax:review
+- learn → invoke /parax:learn
 ```
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1`
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -136,7 +136,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
+   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -188,7 +188,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls ~/.tenet/projects/<slug>/*-plan-*.md` → plan ids on this
+  `ls ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -219,11 +219,11 @@ skill's own gate below (not here).
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (script — no guessing).
-   `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
+   `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
    - **`malformedLines` FIRST** (ledger integrity): `malformedLines > 0` → BLOCK.
      "The journal has N malformed line(s) — it cannot be trusted to gate
      this build (a skipped line may be the review that would have blocked you).
-     Inspect `~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`, fix or remove the bad line(s), then re-run."
+     Inspect `~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`, fix or remove the bad line(s), then re-run."
      A corrupt ledger reads as fewer records than were written, so a stale clean
      row can silently outrank a newer blocking one — do NOT proceed on it.
    - **`reviewState`** and **`hasCleanArchReview`** (computed in the ledger):
@@ -312,7 +312,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
-in sync). This match is LLM-judged, not script-enforced: SF's case are prose Gherkin with
+in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
 2. Read those commits' diffs + the existing tests, and judge against case.md which

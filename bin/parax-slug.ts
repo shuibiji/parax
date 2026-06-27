@@ -5,7 +5,7 @@
 import { basename } from "node:path";
 
 /** 规范数据根。波浪号形式;I/O 边界由 jsonl-store.ts 展开为 $HOME。 */
-export const DATA_ROOT = "~/.tenet";
+export const DATA_ROOT = "~/.parax";
 
 /**
  * 把 git remote URL 或目录路径规整成项目 slug。

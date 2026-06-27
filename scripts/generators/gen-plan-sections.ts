@@ -36,7 +36,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan.md under ~/.tenet/projects/<slug>/ (Step 6.1)
+- Create a new plan.md under ~/.parax/projects/<slug>/ (Step 6.1)
 - Write \`plan.md\` directly INSIDE the plan folder (\`plan.md\` is the full path to the
   plan file). Then Read plan.md and verify all 12 required \`## \` sections are present
   and non-empty — the LLM checks structure, no programmatic validator.

@@ -58,7 +58,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
+- **Prior findings**: \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -259,7 +259,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).

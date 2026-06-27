@@ -10,7 +10,7 @@ export function genReviewCrossDedup(): string {
 没改过的东西反复提是噪音。
 
 1. 读机器台账(不读人读报告):
-   \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
+   \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
 
 2. 从每条记录的 \`findings\` 数组(如果存在)里收集:
    - \`action\` 严格等于 \`skipped\`

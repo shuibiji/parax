@@ -17,7 +17,7 @@ export function genReviewParallelChecklists(): string {
 5. **Undetermined scope → LOAD all** (rather miss a checklist than miss a bug)
 6. User can override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\` force-all
 
-Read \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` to compute per-checklist hit rates.
+Read \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` to compute per-checklist hit rates.
 Apply the rules above to decide the LOAD/SKIP table.
 
 #### 跑 LOAD 清单

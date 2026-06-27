@@ -5,7 +5,7 @@
 export function genPreambleRouting(_tier: number): string {
   return `## Pipeline
 
-SF work flows through a fixed-phase pipeline. Each phase has a corresponding
+parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 \`plan → autoplan → case → implement → review\`

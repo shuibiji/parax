@@ -1,5 +1,5 @@
 {
-  "name": "tenet",
+  "name": "parax",
   "version": "0.1.0",
   "description": "PRD-driven, traceable Claude Code skills plugin. Fixed-phase pipeline (plan → autoplan → scenarios → implement → review) where each phase consumes the previous one's artifacts; reviews self-log to a per-branch ledger and the user approves at soft gates. Plus auxiliary guards (careful/freeze/unfreeze), codex second-opinion, and bdd/tdd reference disciplines. All-TypeScript engine (zero shell at runtime).",
   "author": { "name": "wjq" },

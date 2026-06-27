@@ -62,7 +62,7 @@ Not applicable:
 Called by: plan (Step 1), plan-review (①), arch-review (S1/S2),
   case (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
-codegraph does NOT call other SF skills.
+codegraph does NOT call other parax skills.
 Decoupled from /codex — both are independent external-tool adapters
 
 ## Module Index
@@ -94,7 +94,7 @@ Follows Agent Skills progressive disclosure (agentskills.io/specification):
 3. Resources tier (as needed): bin/parax-codegraph.ts spawned on demand;
    references/tool-outputs.md read on demand
 
-SF extension: preamble-tier:2 (environment variables + paths live in preamble).
+parax extension: preamble-tier:2 (environment variables + paths live in preamble).
 
 ## Resource Layering
 - Script layer: bin/parax-codegraph.ts + bin/parax-codex.ts
@@ -102,7 +102,7 @@ SF extension: preamble-tier:2 (environment variables + paths live in preamble).
 - Template layer: skills/codegraph/SKILL.md.tmpl
   (LLM guidance — which tool to use, how to combine them)
 - External dependency: codegraph MCP
-  (user-installed via npx @colbymchenry/codegraph; SF does not bundle it)
+  (user-installed via npx @colbymchenry/codegraph; parax does not bundle it)
 
 ## Script Fallback
 Probe exit codes (bin/parax-codegraph.ts):

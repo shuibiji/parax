@@ -8,7 +8,7 @@ export function genReviewDashboard(): string {
 
 评审记录写完后,读台账并打印状态表:
 
-\`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
+\`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
 
 取每类(plan-review / arch-review / review)最新一条;7 天前记录忽略。
 

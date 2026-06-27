@@ -32,7 +32,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -81,7 +81,7 @@ problem with it?
 No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
-SF work flows through a fixed-phase pipeline. Each phase has a corresponding
+parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → case → implement → review`
@@ -101,11 +101,11 @@ in one sentence, present 2-3 options with trade-offs, and ask the user.
 
 First run, once per project: if the project root CLAUDE.md has no
 `## Skill routing` section AND no marker file at
-`~/.tenet/projects/{slug}/routing-declined` exists, offer
+`~/.parax/projects/{slug}/routing-declined` exists, offer
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the block below to `./CLAUDE.md` (optionally git add + commit).
-- Decline → `touch ~/.tenet/projects/{slug}/routing-declined`.
+- Decline → `touch ~/.parax/projects/{slug}/routing-declined`.
 
 Skip silently if already present or declined.
 
@@ -114,22 +114,22 @@ The routing block to append:
 ```markdown
 ## Skill routing
 
-When the user's intent matches a phase below, invoke the matching tenet skill.
+When the user's intent matches a phase below, invoke the matching parax skill.
 
 Routing rules:
-- plan → invoke /tenet:plan
-- autoplan → invoke /tenet:autoplan
-- case → invoke /tenet:case
-- implement → invoke /tenet:implement
-- review → invoke /tenet:review
-- learn → invoke /tenet:learn
+- plan → invoke /parax:plan
+- autoplan → invoke /parax:autoplan
+- case → invoke /parax:case
+- implement → invoke /parax:implement
+- review → invoke /parax:review
+- learn → invoke /parax:learn
 ```
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1`
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -139,7 +139,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
+   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -190,7 +190,7 @@ substitute. Follow the **failure fallback** below.
      - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
        (no human can answer).
      - `interactive` → **prose fallback** (below).
-     // SF omits "spawned" (no conductor multi-session) and "auto-decide denial"
+     // parax omits "spawned" (no conductor multi-session) and "auto-decide denial"
      // (no preference-tuning hook). Re-add with a real consumer if either arrives.
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
@@ -289,7 +289,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1 "$(git branch --show-current)"`
+`ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1 "$(git branch --show-current)"`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -299,7 +299,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
+  \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -330,7 +330,7 @@ keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
 ```bash
 # <slug> is the sanitized project slug from the preamble (bun bin/parax-slug.ts output).
 # It is already clean; use it directly — do NOT re-sanitize.
-plan_dir=~/.tenet/projects/<slug>
+plan_dir=~/.parax/projects/<slug>
 if [ ! -d "$plan_dir" ]; then
   echo ""  # first plan ever — nothing to search
   exit 0
@@ -368,7 +368,7 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl` → read
+`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl` → read
 `reviewState` directly (the script already selects latest-per-type internally).
 Supplement with filesystem + git for signals the journal doesn't carry
 (case.md presence, tagged commits). **Check strongest signal first**
@@ -788,7 +788,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan.md under ~/.tenet/projects/<slug>/ (Step 6.1)
+- Create a new plan.md under ~/.parax/projects/<slug>/ (Step 6.1)
 - Write `plan.md` directly INSIDE the plan folder (`plan.md` is the full path to the
   plan file). Then Read plan.md and verify all 12 required `## ` sections are present
   and non-empty — the LLM checks structure, no programmatic validator.
@@ -806,7 +806,7 @@ The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
 `plan_id=$(mkdir -p ... && 创建 plan.md <slug> "$branch")`
-`plan_dir="$HOME/.tenet/projects/<slug>/$plan_id"`
+`plan_dir="$HOME/.parax/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
@@ -836,7 +836,7 @@ or validate reads the wrong cwd file and exits 2):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence:
 
-`echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+`echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).

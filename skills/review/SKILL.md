@@ -28,7 +28,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -77,7 +77,7 @@ problem with it?
 No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
-SF work flows through a fixed-phase pipeline. Each phase has a corresponding
+parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts in the plan folder.
 
 `plan → autoplan → case → implement → review`
@@ -97,11 +97,11 @@ in one sentence, present 2-3 options with trade-offs, and ask the user.
 
 First run, once per project: if the project root CLAUDE.md has no
 `## Skill routing` section AND no marker file at
-`~/.tenet/projects/{slug}/routing-declined` exists, offer
+`~/.parax/projects/{slug}/routing-declined` exists, offer
 (AskUserQuestion) to add the routing block.
 
 - Accept → append the block below to `./CLAUDE.md` (optionally git add + commit).
-- Decline → `touch ~/.tenet/projects/{slug}/routing-declined`.
+- Decline → `touch ~/.parax/projects/{slug}/routing-declined`.
 
 Skip silently if already present or declined.
 
@@ -110,22 +110,22 @@ The routing block to append:
 ```markdown
 ## Skill routing
 
-When the user's intent matches a phase below, invoke the matching tenet skill.
+When the user's intent matches a phase below, invoke the matching parax skill.
 
 Routing rules:
-- plan → invoke /tenet:plan
-- autoplan → invoke /tenet:autoplan
-- case → invoke /tenet:case
-- implement → invoke /tenet:implement
-- review → invoke /tenet:review
-- learn → invoke /tenet:learn
+- plan → invoke /parax:plan
+- autoplan → invoke /parax:autoplan
+- case → invoke /parax:case
+- implement → invoke /parax:implement
+- review → invoke /parax:review
+- learn → invoke /parax:learn
 ```
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1`
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -135,7 +135,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
+   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -188,7 +188,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls ~/.tenet/projects/<slug>/*-plan-*.md` → plan ids on this
+  `ls ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -224,7 +224,7 @@ skill's own gate below (not here).
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
+- **Prior findings**: \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -338,7 +338,7 @@ PLAN COMPLETION AUDIT — <plan-id>
 没改过的东西反复提是噪音。
 
 1. 读机器台账(不读人读报告):
-   `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`
+   `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`
 
 2. 从每条记录的 `findings` 数组(如果存在)里收集:
    - `action` 严格等于 `skipped`
@@ -423,7 +423,7 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 5. **Undetermined scope → LOAD all** (rather miss a checklist than miss a bug)
 6. User can override: `--<name>` force-on, `--no-<name>` force-off, `--all-checklists` force-all
 
-Read `cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl` to compute per-checklist hit rates.
+Read `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl` to compute per-checklist hit rates.
 Apply the rules above to decide the LOAD/SKIP table.
 
 #### 跑 LOAD 清单
@@ -730,7 +730,7 @@ substitute. Follow the **failure fallback** below.
      - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
        (no human can answer).
      - `interactive` → **prose fallback** (below).
-     // SF omits "spawned" (no conductor multi-session) and "auto-decide denial"
+     // parax omits "spawned" (no conductor multi-session) and "auto-decide denial"
      // (no preference-tuning hook). Re-add with a real consumer if either arrives.
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
@@ -824,7 +824,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-echo '...' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
+echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"review","status":"clean|issues_found","issues_found":N,"critical":CRIT,"informational":INFO,"quality_score":SCORE,"checklists":{"testing":{"dispatched":true,"findings":N,"critical":N,"informational":N}},"commit":"<short-sha>","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"fixed|auto-fixed|skipped","file":"src/app.ts"}]}'
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -864,7 +864,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 评审记录写完后,读台账并打印状态表:
 
-`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl`
+`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`
 
 取每类(plan-review / arch-review / review)最新一条;7 天前记录忽略。
 

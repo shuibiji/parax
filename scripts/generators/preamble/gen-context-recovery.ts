@@ -9,7 +9,7 @@ export function genPreambleContextRecovery(_tier: number): string {
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — \`ls -t ~/.tenet/projects/<slug>/*-plan-*.md | head -1\`
+1. **Which plan** — \`ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1\`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    \`git branch --show-current\` is empty, warn the user to switch to a branch.)
@@ -19,7 +19,7 @@ the plan folder + git, never a separate registry:
    - plan.md has \`## REVIEW REPORT\` section with PASS verdict → reviewed; /case or /implement ready.
    - \`case.md\` → behaviour spec written; /implement ready.
    - \`[<plan-id>]\` commits on the branch (\`git log --grep\`) → implementation under way.
-   - \`latestCodeReviewClean: true\` in the ledger (\`cat ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`)
+   - \`latestCodeReviewClean: true\` in the ledger (\`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The \`review-<dt>.md\` written alongside is its human report.`;
 }

@@ -24,7 +24,7 @@ If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
-under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
+under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -78,7 +78,7 @@ step writes it via `bin/parax-learning.ts search (read) + bin/parax-learning.ts 
 
 ## When to invoke this skill
 
-Review, search, prune, and export what SF has learned across sessions.
+Review, search, prune, and export what parax has learned across sessions.
 Use when asked to "what have we learned", "show learnings", "prune stale learnings",
 "export learnings", or "查经验".
 Proactively suggest when the user asks about past patterns or wonders "didn't we
@@ -86,7 +86,7 @@ fix this before?"
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
-The learnings store is at `~/.tenet/projects/<slug>/learnings.jsonl`
+The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence fields). Read operations go through the
 search script; write operations use the log script:
 
@@ -135,7 +135,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '<json>'
 Shared libs: `lib/jsonl-store.ts` (JSONL I/O + injection sanitization),
 
 
-Config introspection: read `~/.tenet/config.json` directly — list keys with their values and sources.
+Config introspection: read `~/.parax/config.json` directly — list keys with their values and sources.
 Config write: use `bin/parax-config.ts set` (closed-set key+value validation, persisted to config.json).
 
 Learning export: read learnings.jsonl, render as a markdown table with columns type/key/confidence/insight.

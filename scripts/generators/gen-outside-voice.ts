@@ -10,7 +10,7 @@ export function genOutsideVoice(skillName: string): string {
     ? `
 
 **台账记录。** 挑战完成后落一条机器记录:
-echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}' >> ~/.tenet/projects/<slug>/$(git branch --show-current)-reviews.jsonl
+echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
 \`status\` = 第二意见没有未解决发现则 clean,否则 issues_found。
 (经 autoplan 跑时不走此段——autoplan 自己管双声和台账。)`
     : "";
