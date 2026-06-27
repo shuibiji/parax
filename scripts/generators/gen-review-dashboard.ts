@@ -4,13 +4,16 @@
  * 闭环判据 = review 记录的 codeReviewClean 字段(与 /plan 读同一条台账记录)。
  */
 export function genReviewDashboard(): string {
-  return `## 评审状态
+  return `## Review Status
 
-评审记录写完后,读台账并打印状态表:
+After writing the review record, read the ledger and print a status table:
 
-\`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
+\`\`\`bash
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+\`\`\`
 
-取每类(plan-review / arch-review / review)最新一条;7 天前记录忽略。
+Take the most recent record per type (plan-review / arch-review / review);
+ignore records older than 7 days.
 
 \`\`\`
 +====================================================================+
@@ -26,16 +29,19 @@ export function genReviewDashboard(): string {
 +====================================================================+
 \`\`\`
 
-**闭环判定(终点是 /review,没有 /ship)。** 读取 \`cat {branch}-reviews.jsonl\` 输出的
-\`codeReviewClean\` 字段,不肉眼判 raw 行上的 status(clean 行夹未解决计数不是真通过):
-- **DONE** — \`codeReviewClean\` 为 true(最新 \`review\` 记录 clean 且不自相矛盾),7 日内。
-- **IN PROGRESS** — 尚无 clean 的 \`review\` 记录(\`codeReviewClean\` false 且最新
-  \`review\` 不是 issues_found)。列出计划还欠什么评审:plan-review / arch-review 是计划阶段
-  必审;review 收口闭环。
-- **OPEN ISSUES** — 最新 \`review\` 记录为 issues_found,或 clean 但自相矛盾
-  (\`codeReviewClean\` false):有未解决发现。
+**Closure judgment (the endpoint is /review, there is no /ship).**
+Read directly from the parsed ledger records — there is no computed
+\`codeReviewClean\` field. Judge from the raw records:
+- **DONE** — the most recent \`review\` record has \`status: "clean"\`
+  (no blocking findings), no self-contradiction, within 7 days.
+- **IN PROGRESS** — no clean \`review\` record yet (most recent \`review\`
+  is absent or not \`clean\`). List what reviews the plan still needs:
+  plan-review / arch-review (plan stage, always required); review (closure).
+- **OPEN ISSUES** — most recent \`review\` record is \`issues_found\`, or
+  is \`clean\` but the findings array still contains unresolved items:
+  blocking findings remain.
 
-**陈旧检测:** 记录的 \`commit\` 与当前 HEAD 不同 → 跑
-\`git rev-list --count <stored-commit>..HEAD\` 标注 "可能陈旧 — 评审后 N 个提交"。
-所有记录在 HEAD → 不标陈旧。`;
+**Staleness detection:** compare the record's \`commit\` against current HEAD.
+If different → \`git rev-list --count <stored-commit>..HEAD\` and note
+"May be stale — N commits since review." All records at HEAD → not stale.`;
 }
