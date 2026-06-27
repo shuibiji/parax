@@ -125,14 +125,14 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the plan folder + git, never a separate registry:
+the plan files + git, never a separate registry:
 
 1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
-2. **What phase** — look at that plan's folder + git:
+2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
@@ -174,7 +174,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the plan.** Plans are folders keyed by the git branch they were
+1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
@@ -370,37 +370,45 @@ Code-review example:
 Plan-review example:
 `[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
 
-## 第二意见 — 独立挑战
+## Outside Voice — Independent Challenge
 
-评审段完成后,用一个独立上下文跑一次挑战。第二双眼睛扫全盘,不是重跑评审段。
-不可用时不停,继续往下。
+After the review section completes, run one challenge pass with an independent
+context. A second pair of eyes scans everything — not a re-run of the review.
 
-**选哪个声(只跑一个):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex 可用。
-- Codex 可用 → 跑 Codex:
+When unavailable, do not stop — continue.
+
+**Choose one voice (run only one):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
+- Codex available → run Codex:
   `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
-  (Bash timeout 300000)。原文贴在 `CODEX SAYS:` 下。`source = "codex"`。
-- Codex 不可用(probe exit != 0 / 报错 / 超时) → 退至一个 Claude 子代理
-  (Agent tool, foreground, fresh context),同一段 prompt。
-  结果贴在 `OUTSIDE VOICE (Claude subagent):` 下。`source = "claude"`。
-- 两个都不可用 → "第二意见不可用,继续。" `source = "unavailable"`。
+  (Bash timeout 300000). The output is JSON — extract `agent_text` and paste
+  it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
+  `source = "codex"`.
+- Codex unavailable (probe exit != 0 / error / timeout) → fall back to a Claude
+  subagent (Agent tool, foreground, fresh context), same prompt.
+  Paste results under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
+- Both unavailable → "Outside voice unavailable, continuing." `source = "unavailable"`.
 
-挑战 prompt:找评审漏掉的东西——挺过评审的隐含假设、过度复杂度、当作理所当然的可行性风险、
-遗漏的依赖、甚至该不该做这件事。直接、简短、不恭维。
+Challenge prompt: find what the review missed — implicit assumptions that survived
+review, over-complexity, feasibility risks taken for granted, missing dependencies,
+and even whether this should be done at all. Direct, brief, no flattery.
 
-**用户裁决。** 第二意见发现是资讯性的,每条须用户确认后才生效。
-凡与主审有分歧的点,用 AskUserQuestion 抛出(附你的推荐 + 理由):
-- A) 接受第二意见(应用修改)
-- B) 维持当前做法
-- C) 深入调查
+**User decides.** Outside voice findings are advisory — each requires user
+confirmation before taking effect. For any point where the outside voice diverges
+from the primary review, surface it with AskUserQuestion (with your recommendation
++ reason):
+- A) Accept outside voice (apply change)
+- B) Keep current approach
+- C) Investigate deeper
 
-两个上下文一致是正面信号,不表示可自动应用。用户决定。
-无分歧 → "无分歧——第二意见与主审一致。"
+Consensus between both contexts is a positive signal, not automatic application.
+The user decides.
+No divergence → "No divergence — outside voice agrees with primary review."
 
-**台账记录。** 挑战完成后落一条机器记录:
-echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl
-`status` = 第二意见没有未解决发现则 clean,否则 issues_found。
-(经 autoplan 跑时不走此段——autoplan 自己管双声和台账。)
+**Ledger record.** After the challenge completes, append one machine record:
+echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+`status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
+(When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)
 
 **Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
 explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,

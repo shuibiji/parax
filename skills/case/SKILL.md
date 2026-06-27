@@ -125,14 +125,14 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the plan folder + git, never a separate registry:
+the plan files + git, never a separate registry:
 
 1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
-2. **What phase** — look at that plan's folder + git:
+2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
@@ -153,7 +153,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are folders keyed by the git branch they were
+1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.

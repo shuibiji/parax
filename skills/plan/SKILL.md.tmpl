@@ -417,46 +417,56 @@ with the user in Step 5.
 
 {{PLAN_SECTIONS}}
 
-### 6.1 Requirement id + folder
+### 6.1 Plan id + flat file
 
-The plan is keyed by the git branch you are on — the branch is read,
-never invented). Read it and capture the plan id + folder path:
-`branch=$(git branch --show-current)`
-`plan_id=$(mkdir -p ... && 创建 plan.md <slug> "$branch")`
-`plan_dir="$HOME/.parax/projects/<slug>/$plan_id"`
-(init sanitizes the branch to lowercase-kebab, prints
-`{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
+The plan is keyed by the git branch you are on (the branch is read, never invented).
+Generate the plan id and write the file:
+
+```bash
+branch=$(git branch --show-current)
+user=$(git config user.name)
+branch_safe=$(echo "$branch" | bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
+user_safe=$(echo "$user" | bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
+ts=$(date +%Y%m%d-%H%M%S)
+plan_id="${user_safe}-${branch_safe}-plan-${ts}"
+plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
+```
+
+The plan id format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
 ### 6.2 Write plan.md → validate
 
-Write `plan.md` directly at `$plan_dir/plan.md` (the folder Step 6.1 created — NOT a
-bare `plan.md` in the cwd). There is NO frontmatter — plan.md starts with an optional
+Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
+a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
 `> Continues: <OLD-PLAN-ID>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
 itself can edit any section directly in place; there is no supersede mechanism — one
 file, edited over time.
 
-Validate (script, not by eye — pass the full folder path, never a bare `plan.md`,
-or validate reads the wrong cwd file and exits 2):
-`Read plan.md, verify all 12 required ## sections are present and non-empty
-- **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
-  reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
-- **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
-  Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
-  (likely a generation issue) — here are the errors", delete plan.md + the folder.
-- **user walks away** → delete plan.md + the folder, exit with zero traces.
+Validate (LLM-read, not script-enforced — there is no programmatic validator):
+Read the plan file, verify all 12 required ## sections are present and non-empty.
+- **pass + user's explicit nod** → done. The plan file is the living design doc;
+  downstream reviews edit its body AND append a `## REVIEW REPORT` section at the
+  end (delete-old-write-new).
+- **fail** → fix the plan file per the missing/empty sections, re-validate.
+  **Max 3 attempts.** Still failing after 3 → tell the user "couldn't pass
+  structure validation in 3 tries (likely a generation issue) — here are the
+  errors", delete the plan file.
+- **user walks away** → delete the plan file, exit with zero traces.
 
 ### 6.3 Log the plan record to the journal
 
-Once plan.md is validated, append one record to the project journal so downstream skills can
-detect the plan's existence:
+Once the plan file is validated, append one record to the project journal so
+downstream skills can detect the plan's existence:
 
-`echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+```bash
+echo '{"type":"plan","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>","discovery_ran":true}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+```
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
-- `status` is always `clean` here (a plan.md exists; this is not a review verdict).
+- `status` is always `clean` here (a plan file exists; this is not a review verdict).
 - If this plan continues a prior one (user chose "Build on" in Related Plan Discovery),
   add `"continues":"<old-plan-id>"` to the record. Omit the field when this is a fresh
   plan — the field is optional and backward-compatible.

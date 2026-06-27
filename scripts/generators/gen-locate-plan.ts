@@ -5,7 +5,7 @@
  * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己判(如 implement 读 git log 认进度),不在这里。
  */
 export function genLocatePlan(): string {
-  return `**Locate the plan.** Plans are folders keyed by the git branch they were
+  return `**Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.

@@ -127,14 +127,14 @@ Routing rules:
 ## Context Recovery
 
 On resume or after compaction, restore work state from the filesystem — state is
-the plan folder + git, never a separate registry:
+the plan files + git, never a separate registry:
 
 1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
-2. **What phase** — look at that plan's folder + git:
+2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
    - `case.md` → behaviour spec written; /implement ready.
@@ -724,32 +724,40 @@ with the user in Step 5.
 
 5.2 (Optional) outside voice — second opinion before finalizing:
 
-## 第二意见 — 独立挑战
+## Outside Voice — Independent Challenge
 
-评审段完成后,用一个独立上下文跑一次挑战。第二双眼睛扫全盘,不是重跑评审段。
-不可用时不停,继续往下。
+After the review section completes, run one challenge pass with an independent
+context. A second pair of eyes scans everything — not a re-run of the review.
 
-**选哪个声(只跑一个):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex 可用。
-- Codex 可用 → 跑 Codex:
+When unavailable, do not stop — continue.
+
+**Choose one voice (run only one):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
+- Codex available → run Codex:
   `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
-  (Bash timeout 300000)。原文贴在 `CODEX SAYS:` 下。`source = "codex"`。
-- Codex 不可用(probe exit != 0 / 报错 / 超时) → 退至一个 Claude 子代理
-  (Agent tool, foreground, fresh context),同一段 prompt。
-  结果贴在 `OUTSIDE VOICE (Claude subagent):` 下。`source = "claude"`。
-- 两个都不可用 → "第二意见不可用,继续。" `source = "unavailable"`。
+  (Bash timeout 300000). The output is JSON — extract `agent_text` and paste
+  it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
+  `source = "codex"`.
+- Codex unavailable (probe exit != 0 / error / timeout) → fall back to a Claude
+  subagent (Agent tool, foreground, fresh context), same prompt.
+  Paste results under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
+- Both unavailable → "Outside voice unavailable, continuing." `source = "unavailable"`.
 
-挑战 prompt:找评审漏掉的东西——挺过评审的隐含假设、过度复杂度、当作理所当然的可行性风险、
-遗漏的依赖、甚至该不该做这件事。直接、简短、不恭维。
+Challenge prompt: find what the review missed — implicit assumptions that survived
+review, over-complexity, feasibility risks taken for granted, missing dependencies,
+and even whether this should be done at all. Direct, brief, no flattery.
 
-**用户裁决。** 第二意见发现是资讯性的,每条须用户确认后才生效。
-凡与主审有分歧的点,用 AskUserQuestion 抛出(附你的推荐 + 理由):
-- A) 接受第二意见(应用修改)
-- B) 维持当前做法
-- C) 深入调查
+**User decides.** Outside voice findings are advisory — each requires user
+confirmation before taking effect. For any point where the outside voice diverges
+from the primary review, surface it with AskUserQuestion (with your recommendation
++ reason):
+- A) Accept outside voice (apply change)
+- B) Keep current approach
+- C) Investigate deeper
 
-两个上下文一致是正面信号,不表示可自动应用。用户决定。
-无分歧 → "无分歧——第二意见与主审一致。"
+Consensus between both contexts is a positive signal, not automatic application.
+The user decides.
+No divergence → "No divergence — outside voice agrees with primary review."
 
 ---
 
@@ -800,46 +808,56 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete plan.md + the folder, zero traces. Any plan.md that survives is validated
 
-### 6.1 Requirement id + folder
+### 6.1 Plan id + flat file
 
-The plan is keyed by the git branch you are on — the branch is read,
-never invented). Read it and capture the plan id + folder path:
-`branch=$(git branch --show-current)`
-`plan_id=$(mkdir -p ... && 创建 plan.md <slug> "$branch")`
-`plan_dir="$HOME/.parax/projects/<slug>/$plan_id"`
-(init sanitizes the branch to lowercase-kebab, prints
-`{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
+The plan is keyed by the git branch you are on (the branch is read, never invented).
+Generate the plan id and write the file:
+
+```bash
+branch=$(git branch --show-current)
+user=$(git config user.name)
+branch_safe=$(echo "$branch" | bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
+user_safe=$(echo "$user" | bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
+ts=$(date +%Y%m%d-%H%M%S)
+plan_id="${user_safe}-${branch_safe}-plan-${ts}"
+plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
+```
+
+The plan id format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
 ### 6.2 Write plan.md → validate
 
-Write `plan.md` directly at `$plan_dir/plan.md` (the folder Step 6.1 created — NOT a
-bare `plan.md` in the cwd). There is NO frontmatter — plan.md starts with an optional
+Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
+a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
 `> Continues: <OLD-PLAN-ID>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
 itself can edit any section directly in place; there is no supersede mechanism — one
 file, edited over time.
 
-Validate (script, not by eye — pass the full folder path, never a bare `plan.md`,
-or validate reads the wrong cwd file and exits 2):
-`Read plan.md, verify all 12 required ## sections are present and non-empty
-- **pass + user's explicit nod** → done. plan.md is the living design doc; downstream
-  reviews edit its body AND append a `## REVIEW REPORT` section at the end (delete-old-write-new).
-- **fail** → fix plan.md per the printed errors, re-validate. **Max 3 attempts.**
-  Still failing after 3 → tell the user "couldn't pass structure validation in 3 tries
-  (likely a generation issue) — here are the errors", delete plan.md + the folder.
-- **user walks away** → delete plan.md + the folder, exit with zero traces.
+Validate (LLM-read, not script-enforced — there is no programmatic validator):
+Read the plan file, verify all 12 required ## sections are present and non-empty.
+- **pass + user's explicit nod** → done. The plan file is the living design doc;
+  downstream reviews edit its body AND append a `## REVIEW REPORT` section at the
+  end (delete-old-write-new).
+- **fail** → fix the plan file per the missing/empty sections, re-validate.
+  **Max 3 attempts.** Still failing after 3 → tell the user "couldn't pass
+  structure validation in 3 tries (likely a generation issue) — here are the
+  errors", delete the plan file.
+- **user walks away** → delete the plan file, exit with zero traces.
 
 ### 6.3 Log the plan record to the journal
 
-Once plan.md is validated, append one record to the project journal so downstream skills can
-detect the plan's existence:
+Once the plan file is validated, append one record to the project journal so
+downstream skills can detect the plan's existence:
 
-`echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+```bash
+echo '{"type":"plan","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>","discovery_ran":true}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+```
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
-- `status` is always `clean` here (a plan.md exists; this is not a review verdict).
+- `status` is always `clean` here (a plan file exists; this is not a review verdict).
 - If this plan continues a prior one (user chose "Build on" in Related Plan Discovery),
   add `"continues":"<old-plan-id>"` to the record. Omit the field when this is a fresh
   plan — the field is optional and backward-compatible.
