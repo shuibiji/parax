@@ -47,30 +47,52 @@ function resolvePreamble(ctx: BuildContext): string {
 }
 
 export const RESOLVERS: Record<string, Resolver> = {
+  /** 开场白:通用前置检查 + 环境配置,按 preamble-tier 组装。 */
   PREAMBLE: resolvePreamble,
 
+  /** AskUserQuestion 的格式规范(提问结构/选项标签/推荐标记)。 */
   ASK_USER_FORMAT: () => genAskUserFormat(),
+  /** 从经验库检索相关历史记录,注入到技能上下文中。 */
   PRIOR_LEARNINGS: () =>
     '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
+  /** Codex 第二意见的派发逻辑和 prompt 组装。 */
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
+  /** 技能完成后的下一步建议(继续/切换/暂停)。 */
   NEXT_STEPS: (ctx) => genNextSteps(ctx),
+  /** 当前分支上的 plan 定位逻辑(ls -t 取最新)。 */
   LOCATE_PLAN: () => genLocatePlan(),
+  /** 联网验证的调用规范和结果解读。 */
   WEB_VERIFY: (ctx) => genWebVerify(ctx),
+  /** 经验捕获:提醒 LLM 将可复用发现写入经验库。 */
   CAPTURE_LEARNINGS: () =>
     "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
+  /** codegraph 探测:可用性/新鲜度/语言支持。 */
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
+  /** plan 阶段的诊断问题池(需求澄清角度)。 */
   PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
+  /** plan.md 必需的 12 个章节模板。 */
   PLAN_SECTIONS: () => genDocSections(),
+  /** 置信度校准规则声明(高/中/低置信度的判据)。 */
   CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
+  /** 评审台账写入:记录类型/状态/发现的规范。 */
   JOURNAL_LOG: () => genJournalLog(),
+  /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
   REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
+  /** 反走捷径提醒:列出常见偷懒模式及其后果。 */
   ANTI_SHORTCUT: () => genAntiShortcut(),
+  /** 代码评审的对抗性步骤:独立 agent 审视 diff。 */
   REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
+  /** 实现完成度审计:计划条目 vs 实际交付。 */
   REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
+  /** 评审仪表盘:台账状态的汇总展示模板。 */
   REVIEW_DASHBOARD: () => genReviewDashboard(),
+  /** arch-review 的就绪检查:plan 是否已通过 plan-review。 */
   ARCH_REVIEW_READINESS_CHECK: () => genArchReviewReadinessCheck(),
+  /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
   TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
+  /** 跨评审发现的去重:指纹匹配跳过已处理项。 */
   REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
+  /** 并行清单审查的派发逻辑和质量门。 */
   REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
 };
