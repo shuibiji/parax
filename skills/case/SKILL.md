@@ -20,8 +20,6 @@ triggers:
   - 用例设计 / 场景生成
 preamble-tier: 2
 metadata:
-  tenet-type: pipeline
-  tenet-module: case
   version: "3.0.0"
 ---
 

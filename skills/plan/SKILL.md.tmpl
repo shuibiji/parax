@@ -22,8 +22,6 @@ triggers:
   - 规划 / 需求拆解
 preamble-tier: 3
 metadata:
-  tenet-type: pipeline
-  tenet-module: plan
   version: "3.0.0"
 ---
 

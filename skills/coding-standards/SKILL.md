@@ -15,8 +15,6 @@ triggers:
   - code quality rules
   - 编码规范 / 审查清单
 metadata:
-  tenet-type: auxiliary
-  tenet-module: coding-standards
   version: "1.0.0"
 ---
 

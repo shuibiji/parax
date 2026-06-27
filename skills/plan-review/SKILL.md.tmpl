@@ -19,8 +19,6 @@ triggers:
   - 方案评审
 preamble-tier: 2
 metadata:
-  tenet-type: pipeline
-  tenet-module: plan-review
   version: "4.0.0"
 ---
 

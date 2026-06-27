@@ -20,8 +20,6 @@ hooks:
         - type: command
           command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts freeze"
 metadata:
-  tenet-type: auxiliary
-  tenet-module: freeze
   version: "1.0.0"
 ---
 

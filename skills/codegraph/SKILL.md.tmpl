@@ -16,8 +16,6 @@ triggers:
   - explore code
 preamble-tier: 2
 metadata:
-  tenet-type: adapter
-  tenet-module: codegraph
   version: "1.0.0"
 compatibility:
   requires: codegraph MCP (npx @colbymchenry/codegraph), .codegraph/ index

@@ -19,8 +19,6 @@ triggers:
   - 计划评审
 preamble-tier: 3
 metadata:
-  tenet-type: pipeline
-  tenet-module: autoplan
   version: "5.0.0"
 ---
 

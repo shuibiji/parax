@@ -20,8 +20,6 @@ triggers:
   - 技术评审
 preamble-tier: 3
 metadata:
-  tenet-type: pipeline
-  tenet-module: arch-review
   version: "4.0.0"
 ---
 

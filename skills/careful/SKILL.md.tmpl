@@ -19,8 +19,6 @@ hooks:
         - type: command
           command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful"
 metadata:
-  tenet-type: auxiliary
-  tenet-module: careful
   version: "1.0.0"
 ---
 

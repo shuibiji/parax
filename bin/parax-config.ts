@@ -8,17 +8,6 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DATA_ROOT } from "./parax-slug.ts";
 
-/** 展开开头的 ~ 为 $HOME。 */
-function expand(p: string): string {
-  if (p === "~") {
-    return homedir();
-  }
-  if (p.startsWith("~/")) {
-    return `${homedir()}/${p.slice(2)}`;
-  }
-  return p;
-}
-
 interface KeySpec {
   default: string;
   values: readonly string[];
@@ -30,6 +19,17 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   auto_commit: { default: "off", values: ["on", "off"] },
   auto_push: { default: "off", values: ["on", "off"] },
 };
+
+/** 展开开头的 ~ 为 $HOME。 */
+function expand(p: string): string {
+  if (p === "~") {
+    return homedir();
+  }
+  if (p.startsWith("~/")) {
+    return `${homedir()}/${p.slice(2)}`;
+  }
+  return p;
+}
 
 function isKnownKey(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);

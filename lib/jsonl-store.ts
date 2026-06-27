@@ -1,6 +1,5 @@
 /**
  * @fileoverview JSONL 存储基元:读行、写行、注入检测。
- * 和 gstack lib/jsonl-store.ts 同名同功能。
  */
 import { existsSync, readFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";

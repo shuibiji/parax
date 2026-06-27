@@ -137,67 +137,6 @@ export function danglingGenerators(): string[] {
   return dangling;
 }
 
-// adapter 名册:硬编码,不靠 skill 自我声明 tenet-type 标记。
-// 名册里的 skill 缺标记本身即失败——堵死"忘写标记就从检查里隐身"这类 false-green。
-export const ADAPTER_ROSTER: readonly string[] = ["codegraph"];
-
-// adapter 必备的 9 段(单一事实源,codex/codegraph 共用)。
-export const REQUIRED_ADAPTER_SECTIONS: readonly string[] = [
-  "Core Principles",
-  "Usage Scope",
-  "Task Routing",
-  "Module Index",
-  "Trigger Mechanism",
-  "File Structure",
-  "On-demand Loading",
-  "Resource Layering",
-  "Script Fallback",
-];
-
-/** 剥掉 ``` 围栏代码块,避免代码块里举例的标题骗过段落检查。 */
-function stripFences(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, "");
-}
-
-/** adapter 段落检查:名册内每个 skill 必须有 tenet-type:adapter 标记 + 9 段且都在首个 Step 之前。
- *  入参带 skill 名,便于报告"哪个 skill 缺哪段"。返回每个有缺口的 skill 及其缺失项。 */
-export function adapterSectionGaps(
-  skills: { skill: string; content: string }[],
-): { skill: string; missing: string[] }[] {
-  const out: { skill: string; missing: string[] }[] = [];
-  for (const name of ADAPTER_ROSTER) {
-    const entry = skills.find((s) => s.skill === name);
-    if (!entry) {
-      out.push({ skill: name, missing: ["<skill not found>"] });
-      continue;
-    }
-    const missing: string[] = [];
-    // frontmatter 必须声明 adapter 标记(名册已定身份,这里查标记是否随之落到文件里)
-    if (!/tenet-type:\s*adapter/.test(entry.content)) {
-      missing.push("tenet-type:adapter");
-    }
-    // 段落判定:剥代码块 → 取首个 "## Step " 之前的区段 → 逐段精确匹配(trim 尾空格)
-    const body = stripFences(entry.content);
-    const stepIdx = body.search(/^## Step /m);
-    const beforeSteps = stepIdx === -1 ? body : body.slice(0, stepIdx);
-    const headers = new Set(
-      beforeSteps
-        .split("\n")
-        .filter((l) => l.startsWith("## "))
-        .map((l) => l.slice(3).trim()),
-    );
-    for (const sec of REQUIRED_ADAPTER_SECTIONS) {
-      if (!headers.has(sec)) {
-        missing.push(sec);
-      }
-    }
-    if (missing.length > 0) {
-      out.push({ skill: name, missing });
-    }
-  }
-  return out;
-}
-
 /** 不变量:除 run.ts 外,任何模板/构建占位符不得直接调 `codex exec`。
  *  统一适配器 run.ts 是唯一的 codex 调用点;裸调会绕过探活/解析/认证加固。
  *  files = {path, content}[]。返回违规文件路径(含裸 codex exec 的非 run.ts 文件)。 */
@@ -330,14 +269,6 @@ function main(): void {
         return { skill: d.name, content: "" };
       }
     });
-
-  // ⑤b adapter 段落:名册内 adapter 必须有标记 + 9 段(都在首个 Step 之前)。
-  const secGaps = adapterSectionGaps(skillEntries);
-  results.push({
-    name: "adapter skills have all 9 sections",
-    ok: secGaps.length === 0,
-    note: secGaps.length ? secGaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
-  });
 
   // ⑤c frontmatter 卫生:任何 skill 顶层 version 字段都不允许(应在 metadata 下)。
   const verOffenders = topLevelVersionOffenders(skillEntries);

@@ -12,8 +12,6 @@ triggers:
   - 解冻 / 取消冻结
 preamble-tier: 1
 metadata:
-  tenet-type: auxiliary
-  tenet-module: unfreeze
   version: "1.0.0"
 ---
 

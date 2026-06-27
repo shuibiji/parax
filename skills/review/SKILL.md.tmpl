@@ -18,8 +18,6 @@ triggers:
   - 代码评审
 preamble-tier: 3
 metadata:
-  tenet-type: pipeline
-  tenet-module: review
   version: "3.0.0"
 ---
 
