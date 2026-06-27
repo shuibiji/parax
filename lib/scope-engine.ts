@@ -1,7 +1,7 @@
 /**
  * @fileoverview diff 分析核心:从文件路径析出技术栈/改动域/测试框架。
- * 被 tenet-diff-scope(CLI 入口)和 tenet-checklist-select(清单选择)共享。
- * 不含 CLI 入口——CLI 胶水在 bin/tenet-diff-scope.ts。
+ * 被 parax-diff-scope(CLI 入口)和 parax-checklist-select(清单选择)共享。
+ * 不含 CLI 入口——CLI 胶水在 bin/parax-diff-scope.ts。
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";

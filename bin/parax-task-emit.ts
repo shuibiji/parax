@@ -1,6 +1,6 @@
 /**
  * @fileoverview 发一条实现任务 JSONL(供 arch-review 逐条写入)。
- * 用法: bun tenet-task-emit.ts <plan-dir> <phase> <json>
+ * 用法: bun parax-task-emit.ts <plan-dir> <phase> <json>
  */
 import { emitTask } from "../lib/task-store.ts";
 

@@ -40,7 +40,7 @@ function cleanup(): void {
 
 function main(): void {
   // plan: 发号 + 建夹 + 写 plan.md
-  const an = run([bin("tenet-plan-init.ts"), SLUG, "e2e-test", "e2e", "20260612-100000"]);
+  const an = run([bin("parax-plan-init.ts"), SLUG, "e2e-test", "e2e", "20260612-100000"]);
   check("plan id minted + folder created", an.code === 0 && an.out === "e2e-e2e-test-20260612-100000", an.err);
   const PID = an.out;
 
@@ -48,22 +48,22 @@ function main(): void {
 
   // 写盘:直接写 plan.md → 计算实质指纹(通过即可进入评审)
   writeFileSync(join(planDirPath(PID), "plan.md"), planContent);
-  const dv = run([bin("tenet-plan-hash.ts"), join(planDirPath(PID), "plan.md")]);
+  const dv = run([bin("parax-plan-hash.ts"), join(planDirPath(PID), "plan.md")]);
   check("plan.md hashes (substance fingerprint present)", dv.code === 0 && dv.out.length === 16, dv.out);
 
   // journal.jsonl 写入契约:autoplan 不是机器判决 type,不能写入
   const decDir = planDirPath(PID);
-  check("autoplan is not a machine decision type", run([bin("tenet-journal-log.ts"), decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
+  check("autoplan is not a machine decision type", run([bin("parax-journal-log.ts"), decDir, '{"type":"autoplan","status":"clean"}']).code === 1);
 
   // scenarios: 不分组,平铺 `### S<n>` 块,每块 Given/When/Then
   const scenariosBody = `# Scenarios — ${PID}\n### S1: normal\nGiven a\nWhen b\nThen c\n`;
   writeFileSync(join(planDirPath(PID), "scenarios.md"), scenariosBody);
-  check("scenarios validates (flat format)", run([bin("tenet-scenario-validate.ts"), join(planDirPath(PID), "scenarios.md")]).code === 0);
+  check("scenarios validates (flat format)", run([bin("parax-scenario-validate.ts"), join(planDirPath(PID), "scenarios.md")]).code === 0);
 
   // 缺 Given → 报错
   const badBody = `# Scenarios — ${PID}\n### S1: bad\nWhen b\nThen c\n`;
   writeFileSync(join(planDirPath(PID), "scenarios-bad.md"), badBody);
-  check("scenarios rejects missing Given", run([bin("tenet-scenario-validate.ts"), join(planDirPath(PID), "scenarios-bad.md")]).code === 1);
+  check("scenarios rejects missing Given", run([bin("parax-scenario-validate.ts"), join(planDirPath(PID), "scenarios-bad.md")]).code === 1);
 
   console.log(`\nALL ${step} CHECKPOINTS PASS`);
   cleanup();

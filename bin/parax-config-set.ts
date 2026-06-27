@@ -1,6 +1,6 @@
 /**
  * @fileoverview 写入一个全局偏好值(闭集 key + 闭集 value,双重校验)。
- * 用法: bun tenet-config-set.ts <key> <value>
+ * 用法: bun parax-config-set.ts <key> <value>
  */
 import { validateSet, loadStored, saveStored } from "../lib/config-store.ts";
 

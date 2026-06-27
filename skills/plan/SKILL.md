@@ -32,7 +32,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -131,7 +131,7 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan folder + git, never a separate registry:
 
-1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
+1. **Which plan** — `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
    → the current plan on the branch you are on. Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
@@ -141,7 +141,7 @@ the plan folder + git, never a separate registry:
    - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /scenarios or /implement ready.
    - `scenarios.md` → behaviour spec written; /implement ready.
    - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>`)
+   - `latestCodeReviewClean: true` in the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>`)
      → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
      The `review-<dt>.md` written alongside is its human report.
 ## Project Environment Discovery
@@ -253,7 +253,7 @@ Before calling AskUserQuestion, verify every item:
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 ## Iron contract — a plan.md on disk is always a validated one
 
@@ -283,7 +283,7 @@ walks away, delete plan.md + the folder — zero traces.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>`
    (query = plan + requirements gathering). If matched → "Prior learning applied:
    [key] (conf N, date)".
 
@@ -291,7 +291,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-current.ts <slug> "$(git branch --show-current)"`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-current.ts <slug> "$(git branch --show-current)"`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -301,7 +301,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts ~/.tenet/projects/<slug>/<plan-id>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -330,7 +330,7 @@ Build the `-e` list only from non-empty keywords — never pass `-e ""`
 keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
 `-F` avoids false matches or syntax errors; `-i` catches case variants.
 ```bash
-# <slug> is the sanitized project slug from the preamble (bun bin/tenet-slug.ts output).
+# <slug> is the sanitized project slug from the preamble (bun bin/parax-slug.ts output).
 # It is already clean; use it directly — do NOT re-sanitize.
 plan_dir=~/.tenet/projects/<slug>
 if [ ! -d "$plan_dir" ]; then
@@ -370,7 +370,7 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-status.ts <plan-dir>` → read
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-status.ts <plan-dir>` → read
 `reviewState` directly (the script already selects latest-per-type internally).
 Supplement with filesystem + git for signals the journal doesn't carry
 (scenarios.md presence, tagged commits). **Check strongest signal first**
@@ -577,7 +577,7 @@ GOOD: "..." ← pushing for evidence, naming specific people/costs/events
 
 ### Load the diagnostic questions
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-questions.ts`. It prints ONE pool of angles, each with
+Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-questions.ts`. It prints ONE pool of angles, each with
 🟢 pass / 🔴 red-flag criteria and a bracket tag for WHEN it applies (always / fixing a bug /
 opening a new capability / changing existing code / restructuring).
 
@@ -697,8 +697,8 @@ context. This is the second pair of eyes on the whole plan — not a re-run of t
 Never block on unavailability.
 
 **Which voice runs (pick ONE):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-check.ts` → exit 0 = Codex available.
-- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-codex-run.ts review`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-check.ts` → exit 0 = Codex available.
+- Codex available → run Codex: `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex-run.ts review`
   (Bash timeout 300000). Present verbatim under `CODEX SAYS:`. `source = "codex"`.
 - Codex unavailable (probe exit != 0, or it errors/times out) → fall back to ONE Claude
   subagent (Agent tool, foreground — NOT run_in_background), fresh context, same prompt.
@@ -772,7 +772,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 The plan is keyed by the git branch you are on — the branch is read,
 never invented). Read it and capture the plan id + folder path:
 `branch=$(git branch --show-current)`
-`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-plan-init.ts <slug> "$branch")`
+`plan_id=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-init.ts <slug> "$branch")`
 `plan_dir="$HOME/.tenet/projects/<slug>/$plan_id"`
 (init sanitizes the branch to lowercase-kebab, prints
 `{USER}-{BRANCH}-{YYYYMMDD}-{HHMMSS}` to stdout, and creates the folder.)
@@ -803,7 +803,7 @@ or validate reads the wrong cwd file and exits 2):
 Once plan.md is validated, append one record to the project journal so downstream skills can
 detect the plan's existence:
 
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal-log.ts <plan-dir> '{"type":"plan","status":"clean","commit":"<short-sha>","discovery_ran":true}'`
   (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
 
 - `status` is always `clean` here (a plan.md exists; this is not a review verdict).
@@ -831,7 +831,7 @@ plan.md is validated and the plan record is logged.
 ## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-config-get.ts explain_level` → `default` | `terse`
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level` → `default` | `terse`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -843,4 +843,4 @@ plan.md is ready for review. Offer:
 - 3) /arch-review — standalone technical review
 - 4) Not now — plan.md waits until you're ready.
 
-_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
+_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

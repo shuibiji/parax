@@ -67,7 +67,7 @@ this review's verdict.
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> arch-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> arch-review`
 
 ---
 
@@ -299,7 +299,7 @@ heading through to the next `## ` or end of file):
 - `## Implementation Tasks`
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale task JSONL files so \`bun tenet-task-list.ts <plan-dir>\` does not
+	Also delete stale task JSONL files so \`bun parax-task-list.ts <plan-dir>\` does not
 	resurrect tasks from prior runs: \`rm -f <plan-dir>/tasks-*.jsonl\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
@@ -360,7 +360,7 @@ findings, emit `_No new tasks from <section>._`
 **JSONL artifact** (emit via CLI, one invocation per task identified):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-task-emit.ts <plan-dir> arch-review \
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-task-emit.ts <plan-dir> arch-review \
   '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
 ```
 

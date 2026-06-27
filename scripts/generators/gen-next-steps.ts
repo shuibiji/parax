@@ -28,7 +28,7 @@ export function genNextSteps(ctx: BuildContext): string {
 const HEADER = `## Next Steps (suggest + stop — never auto-invoke)
 
 Before presenting, read the output preference:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-config-get.ts explain_level\` → \`default\` | \`terse\`
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config-get.ts explain_level\` → \`default\` | \`terse\`
 (terse = trim the prose to the bare options).
 
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
@@ -88,4 +88,4 @@ The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
 - 1) /review — code-review this implementation (recommended)
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.`;
-// refs: bin/tenet-config-list.ts bin/tenet-config-set.ts
+// refs: bin/parax-config-list.ts bin/parax-config-set.ts

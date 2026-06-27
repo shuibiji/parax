@@ -22,7 +22,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -101,6 +101,6 @@ Tell the user the result. The /freeze hook is still registered in the freeze ski
 — it will simply allow everything since no state file exists (PASS on all paths). To
 re-freeze, run `/freeze` again.
 
-The enforcement chain: PreToolUse(Write|Edit) → `bin/tenet-freeze.ts` →
+The enforcement chain: PreToolUse(Write|Edit) → `bin/parax-freeze.ts` →
 `lib/hook-guards.ts checkFreeze()`. Unfreeze removes the state file; the hook's
 existing logic handles "no state = no restriction" without any change.

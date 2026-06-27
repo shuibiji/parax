@@ -8,7 +8,7 @@ export function genReviewParallelChecklists(): string {
 
 ### Select (deterministic)
 
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-checklist-select.ts <slug> --plan <plan-id>\` → a LOAD/SKIP table.
+\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-select.ts <slug> --plan <plan-id>\` → a LOAD/SKIP table.
 It reads what THIS PLAN's tagged commits touch (diff-scope \`--plan\`, not the whole branch — so on
 a branch with several plans only this plan's changes count) + each checklist's hit rate (derived
 from this project's journal.jsonl) and decides which checklists apply. Print the table for the user.
@@ -16,7 +16,7 @@ from this project's journal.jsonl) and decides which checklists apply. Print the
 - The user may override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\`.
 - Fallbacks (already handled by the script): scope undetermined → all LOAD; no review history
   → nothing gated; a referenced checklist file missing → warned and skipped.
-- Optional inspection: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/tenet-checklist-stats.ts stats <slug>\` shows
+- Optional inspection: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts stats <slug>\` shows
   the derived hit-rate view that selection consumes; do not write a separate stats file.
 
 ### Run the LOADed checklists

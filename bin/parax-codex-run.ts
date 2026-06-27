@@ -1,6 +1,6 @@
 /**
  * @fileoverview 跑 codex(从 stdin 读 prompt),超时/认证/失败全路径。
- * 用法: bun tenet-codex-run.ts [mode]
+ * 用法: bun parax-codex-run.ts [mode]
  */
 import { readFileSync } from "node:fs";
 import {

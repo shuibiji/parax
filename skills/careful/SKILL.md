@@ -17,7 +17,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-careful.ts"
+          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-careful.ts"
 metadata:
   tenet-type: auxiliary
   tenet-module: careful
@@ -29,7 +29,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -91,7 +91,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-careful.ts`.
+`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-careful.ts`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected
@@ -113,7 +113,7 @@ These are allowed without warning:
 
 ## How it works
 
-The hook script (`bin/tenet-careful.ts`) reads the Bash command from
+The hook script (`bin/parax-careful.ts`) reads the Bash command from
 the hook JSON payload, then calls `checkCareful()` in `lib/hook-guards.ts`:
 
 - no command / empty → `{}` (PASS, silent)
@@ -129,4 +129,4 @@ is a thin wrapper that handles JSON I/O and delegates to the shared library.
 - `--force-with-lease` is intentionally NOT flagged (safe git pattern).
 - Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
 - To disable: remove the `PreToolUse` entry from the `hooks` field in this skill's frontmatter.
-<!-- tools: bin/tenet-codex-detect.ts bin/tenet-codex-parse.ts -->
+<!-- tools: bin/parax-codex-detect.ts bin/parax-codex-parse.ts -->

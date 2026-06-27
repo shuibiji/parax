@@ -1,7 +1,7 @@
 /**
  * @fileoverview plan 阶段核心逻辑:计划号构造/定位/指纹/建夹。
  * 被 plan-init / plan-hash / plan-current / plan-list 等命令共享。
- * 不含 CLI 分发——CLI 胶水在各 bin/tenet-plan-*.ts 里。
+ * 不含 CLI 分发——CLI 胶水在各 bin/parax-plan-*.ts 里。
  */
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";

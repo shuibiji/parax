@@ -1,6 +1,6 @@
 /**
  * @fileoverview 从 plan-dir 下所有 tasks-*.jsonl 读取、去重、排序,渲染为 markdown 任务清单。
- * 用法: bun tenet-task-list.ts <plan-dir>
+ * 用法: bun parax-task-list.ts <plan-dir>
  */
 import { aggregateTasks } from "../lib/task-store.ts";
 

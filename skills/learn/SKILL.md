@@ -24,7 +24,7 @@ metadata:
 Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
+`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
 and reuse it for every per-project store path: learnings + plan folders
 under `~/.tenet/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
@@ -76,7 +76,7 @@ No assumptions, no conclusions before asking. One question at a time.
 <!-- /PREAMBLE -->
 
 Query and maintain the project's learnings store. Each skill's capture
-step writes it via `bin/tenet-learning-search.ts (read) + bin/tenet-learning-log.ts (write)`; this reads/maintains it.
+step writes it via `bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)`; this reads/maintains it.
 
 ## When to invoke this skill
 
@@ -86,15 +86,15 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
 The learnings store is at `~/.tenet/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence fields). Read operations go through the
 search script; write operations use the log script:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts (read) + bin/tenet-learning-log.ts (write) <sub> <slug> [arg]
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write) <sub> <slug> [arg]
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>
 ```
 
 ## Operations
@@ -119,25 +119,25 @@ and optional related files. Then log it via the log script (schema-validated
 append):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> '<json>'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> '<json>'
 ```
 
 ## Script details
 
-`bin/tenet-learning-search.ts (read) + bin/tenet-learning-log.ts (write)` — read side (search/stats/export/prune):
+`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` — read side (search/stats/export/prune):
 - exit 0 → results on stdout
 - invalid subcommand → exit 1
 - missing learnings file → search/stats/export return empty (not an error);
   prune returns `{kept:0, removed:0}`
 
-`bin/tenet-learning-search.ts (read) + bin/tenet-learning-log.ts (write)` — write side (schema-validated append, shared by every skill):
+`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` — write side (schema-validated append, shared by every skill):
 - exit 0 → record appended
 - invalid/rejected → non-zero exit
 
 Shared libs: `lib/files.ts` (JSONL I/O + injection sanitization),
-`bin/tenet-learning-search.ts (read) + bin/tenet-learning-log.ts (write)` (types).
-bin/tenet-config-list.ts
-bin/tenet-config-set.ts
-bin/tenet-learning-export.ts
-bin/tenet-learning-stats.ts
-bin/tenet-learning-prune.ts
+`bin/parax-learning-search.ts (read) + bin/parax-learning-log.ts (write)` (types).
+bin/parax-config-list.ts
+bin/parax-config-set.ts
+bin/parax-learning-export.ts
+bin/parax-learning-stats.ts
+bin/parax-learning-prune.ts

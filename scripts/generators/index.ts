@@ -51,13 +51,13 @@ export const RESOLVERS: Record<string, Resolver> = {
 
   ASK_USER_FORMAT: () => genAskUserFormat(),
   PRIOR_LEARNINGS: () =>
-    '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-search.ts <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
+    '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-search.ts <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
   NEXT_STEPS: (ctx) => genNextSteps(ctx),
   LOCATE_PLAN: () => genLocatePlan(),
   WEB_VERIFY: (ctx) => genWebVerify(ctx),
   CAPTURE_LEARNINGS: () =>
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/tenet-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning-log.ts <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
 
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
   PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),

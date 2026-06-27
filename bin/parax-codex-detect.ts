@@ -1,6 +1,6 @@
 /**
  * @fileoverview 自动检测 codex 应用模式:有 diff → review,无 diff → ask。
- * 用法: bun tenet-codex-detect.ts
+ * 用法: bun parax-codex-detect.ts
  */
 import { execFileSync } from "node:child_process";
 

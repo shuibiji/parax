@@ -1,6 +1,6 @@
 /**
  * @fileoverview 计算前提/红线(plan.md) vs 场景(scenarios.md)的覆盖度——纯对账,不判通过。
- * 用法: bun tenet-scenario-coverage.ts <plan.md> <scenarios.md>
+ * 用法: bun parax-scenario-coverage.ts <plan.md> <scenarios.md>
  */
 import { existsSync, readFileSync } from "node:fs";
 import { computeCoverage } from "../lib/scenario-checks.ts";

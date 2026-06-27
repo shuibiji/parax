@@ -1,6 +1,6 @@
 /**
  * @fileoverview 解析 codex JSONL 输出(stdin=codex 原始 stdout)。
- * 用法: bun tenet-codex-parse.ts [stderrPath]
+ * 用法: bun parax-codex-parse.ts [stderrPath]
  */
 import { readFileSync } from "node:fs";
 import { analyzeCodexStreams } from "../lib/codex-probe.ts";

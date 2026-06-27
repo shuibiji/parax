@@ -1,6 +1,6 @@
 /**
  * @fileoverview 读取一个全局偏好值(key 取自 CONFIG_KEYS 闭集)。
- * 用法: bun tenet-config-get.ts <key>
+ * 用法: bun parax-config-get.ts <key>
  */
 import { resolveGet, loadStored } from "../lib/config-store.ts";
 
