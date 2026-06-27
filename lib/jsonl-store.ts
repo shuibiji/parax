@@ -61,10 +61,18 @@ function expandTilde(p: string): string {
   return p;
 }
 
-/** 读 jsonl 文件:缺文件/空 → [];坏行跳过 + warn 到 stderr。 */
+/** 读 jsonl 文件:缺文件/读失败 → [];坏行跳过 + warn 到 stderr。 */
 export function readJsonl(path: string): unknown[] {
   const real = expandTilde(path);
-  const text = existsSync(real) ? readFileSync(real, "utf8") : "";
+  let text = "";
+  if (existsSync(real)) {
+    try {
+      text = readFileSync(real, "utf8");
+    } catch {
+      console.warn(`[jsonl] ${path}: cannot read, returning empty`);
+      return [];
+    }
+  }
   const { records, warnings } = parseJsonlLines(text);
   for (const w of warnings) {
     console.warn(`[jsonl] ${path}: ${w}`);
