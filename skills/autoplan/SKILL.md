@@ -133,12 +133,7 @@ the plan files + git, never a separate registry:
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
-   - `case.md` → behaviour spec written; /implement ready.
-   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
-     → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
-     The `review-<dt>.md` written alongside is its human report.
+
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -246,7 +241,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -271,7 +266,7 @@ skill's own gate below (not here).
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
    from a prior arch-review pass would be resurrected by \`tasks.ts aggregate\`.
    Delete them now so only this run's fresh tasks are aggregated:
-   \`rm -f <slug>/tasks-*.jsonl\`
+   \`rm -f ~/.parax/projects/<slug>/tasks-*.jsonl\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
@@ -609,7 +604,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `jq -s ... tasks-*.jsonl <slug>`
+   `jq -s '[.[]]' ~/.parax/projects/<slug>/tasks-*.jsonl`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
@@ -657,8 +652,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # replace them with actual finding fingerprints from this run.
 # arch-review's shasum fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
 #   shasum=$(shasum -a 256 plan.md | cut -c1-16)
-echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","shasum":"<from shasum>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+echo '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+echo '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","shasum":"<from shasum>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

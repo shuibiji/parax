@@ -16,10 +16,5 @@ the plan files + git, never a separate registry:
 
 2. **What phase** — look at that plan's files + git:
    - \`plan.md\` → planned (locked why-snapshot).
-   - plan.md has \`## REVIEW REPORT\` section with PASS verdict → reviewed; /case or /implement ready.
-   - \`case.md\` → behaviour spec written; /implement ready.
-   - \`[<plan-id>]\` commits on the branch (\`git log --grep\`) → implementation under way.
-   - \`latestCodeReviewClean: true\` in the ledger (\`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`)
-     → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
-     The \`review-<dt>.md\` written alongside is its human report.`;
+`;
 }

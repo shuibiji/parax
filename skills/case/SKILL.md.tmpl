@@ -61,7 +61,7 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 
 2. **Review gate** (script — no guessing). Run
    `cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`.
-   It returns a machine-computed `reviewState` and `hasCleanArchReview`:
+   Read the raw JSONL records and judge: `reviewState` = clean when the most recent `plan-review` and `arch-review` both have `status: "clean"`; `hasCleanArchReview` = true when a `type:"arch-review"` record exists with `status: "clean"`:
    - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
    - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
      but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,

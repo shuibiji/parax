@@ -122,7 +122,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
    from a prior arch-review pass would be resurrected by \`tasks.ts aggregate\`.
    Delete them now so only this run's fresh tasks are aggregated:
-   \`rm -f <slug>/tasks-*.jsonl\`
+   \`rm -f ~/.parax/projects/<slug>/tasks-*.jsonl\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
@@ -345,7 +345,7 @@ On **A** or **B (after applying overrides)**:
    the scratch `## Decision Audit Trail` heading.
 
 2. **Aggregate per-phase tasks** into the plan body. Run:
-   `jq -s ... tasks-*.jsonl <slug>`
+   `jq -s '[.[]]' ~/.parax/projects/<slug>/tasks-*.jsonl`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
@@ -393,8 +393,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # replace them with actual finding fingerprints from this run.
 # arch-review's shasum fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
 #   shasum=$(shasum -a 256 plan.md | cut -c1-16)
-echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
-echo '...' >> ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","shasum":"<from shasum>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+echo '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
+echo '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","shasum":"<from shasum>","findings":[{"fingerprint":"<REAL-FINGERPRINT>","action":"skipped|fixed|auto-fixed","file":"<REAL-FILE>"}]}'
 ```
 
 (arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

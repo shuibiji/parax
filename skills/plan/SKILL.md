@@ -136,12 +136,7 @@ the plan files + git, never a separate registry:
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
-   - `case.md` → behaviour spec written; /implement ready.
-   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
-     → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
-     The `review-<dt>.md` written alongside is its human report.
+
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -287,7 +282,7 @@ walks away, delete plan.md + the folder — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1 "$(git branch --show-current)"`
+`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | head -1`
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -297,7 +292,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -366,22 +361,22 @@ fi
 
 Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
 in the file (the report is human-facing; journal is authoritative). Use
-`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl` → read
-`reviewState` directly (the script already selects latest-per-type internally).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>` → read
+the raw records directly (parax-journal does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the journal doesn't carry
 (case.md presence, tagged commits). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `reviewState: "clean"` **and** `hasCleanArchReview: true` **and** `latestCodeReviewClean: true` **and** no `[plan-id]` commits after that review's timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no `[plan-id]` commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
 | 3 | `case.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
-| 4 | `reviewState: "clean"`(reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
-| 5 | `reviewState: "issues"`(reviews ran, findings open) | **needs re-review** | `/autoplan` |
-| 6 | `reviewState: "none"`(no reviews yet) | **planned** | `/autoplan` |
+| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
+| 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
-**Row 4 verdict check.** `reviewState: "clean"` → `/case` then `/implement`.
+**Row 4 verdict check.** Most recent review `status: "clean"` → `/case` then `/implement`.
 If the journal shows any `unresolved > 0` among the latest review records,
 route to `/autoplan` instead. Never send a plan with unresolved findings to
 case/implement.

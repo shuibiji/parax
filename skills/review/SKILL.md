@@ -132,12 +132,7 @@ the plan files + git, never a separate registry:
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
-   - plan.md has `## REVIEW REPORT` section with PASS verdict → reviewed; /case or /implement ready.
-   - `case.md` → behaviour spec written; /implement ready.
-   - `[<plan-id>]` commits on the branch (`git log --grep`) → implementation under way.
-   - `latestCodeReviewClean: true` in the ledger (`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl`)
-     → reviewed and closed (done); a clean-but-contradictory review row does NOT count.
-     The `review-<dt>.md` written alongside is its human report.
+
 ## Project Environment Discovery
 
 Skills run inside the USER'S project — its stack is unknown at build time.
@@ -188,7 +183,7 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
   branch, newest first (empty = none). The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -553,7 +548,7 @@ Runs before the verdict gate — findings feed into the verdict, not after it.
 git log --grep "[<plan-id>]" --fixed-strings --oneline > /dev/null 2>&1
 if [ $? -eq 0 ]; then
   baseResolved=true
-  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p --shortstat | tail -1 | awk '{print $NF}')
+  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p | grep '^[+-]' | grep -v '^[+-]{3}' | wc -l)
 else
   baseResolved=false
   diffLines=0
