@@ -229,6 +229,7 @@ function dispatch(cmd: string): number {
         return CHECK_RESULT.NOT_INSTALLED;
       }
     }
+    /** 开发/调试工具:分支探测。当前无 skill 接线,保留供手动使用。 */
     case "detect": {
       const ref = git(["symbolic-ref", "refs/remotes/origin/HEAD"]);
       let base = ref.match(/([^/]+)$/)?.[1] ?? "";

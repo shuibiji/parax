@@ -11,7 +11,7 @@ export const DATA_ROOT = "~/.parax";
  * 把 git remote URL 或目录路径规整成项目 slug。
  * git URL → 抽 owner/repo;路径 → 取末段目录名。输出只含 [a-zA-Z0-9._-]。
  * @param input git remote URL 或目录路径;空→"unknown"
- */
+ * 空/全非安全(含纯中文仓库名)→ "unknown"(多仓库碰撞时需手动区分)。 */
 export function slugify(input: string): string {
   if (!input || input.trim().length === 0) {
     return "unknown";
