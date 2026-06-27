@@ -5,8 +5,9 @@
  * read:  cat 台账 + 当前 HEAD + 配置(下游散文自己判,此处不计算字段)。
  */
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { appendJsonl, readJsonl } from "../lib/jsonl-store.ts";
-import { projectDir, sanitizeBranch } from "./parax-slug.ts";
+import { DATA_ROOT, projectDir, sanitizeBranch } from "./parax-slug.ts";
 
 /** 分支消毒:获取当前分支并过 sanitize,失败回退 unknown。 */
 function safeBranch(): string {
@@ -66,9 +67,10 @@ function dispatch(cmd: string): number {
     });
     process.stdout.write(head.stdout?.toString().trim() || "unknown");
     process.stdout.write("\n---CONFIG---\n");
+    const configPath = `${DATA_ROOT}/config.json`;
     try {
       const configText = readFileSync(
-        `${projectDir(slug)}/../config.json`,
+        configPath.replace(/^~/, homedir()),
         "utf8",
       );
       process.stdout.write(configText.trim());

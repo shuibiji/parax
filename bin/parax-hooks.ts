@@ -4,6 +4,7 @@
  */
 import { isAbsolute, resolve, relative } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 type HookDecision = Record<string, never> | { permissionDecision: "deny" | "ask"; message: string };
 
 const RM_WHITELIST = [
@@ -50,22 +51,23 @@ function checkFreeze(
     // 未冻结,零开销
     return "PASS";
   }
-  if (boundary === "/" || !isAbsolute(boundary)) {
-    // 边界非法 → 硬拦,不静默放行
+  const expanded = boundary.startsWith("~/") ? `${homedir()}/${boundary.slice(2)}` : boundary === "~" ? homedir() : boundary;
+  if (expanded === "/" || !isAbsolute(expanded)) {
+    // 边界非法(含未展开的~) → 硬拦,不静默放行
     return "DENY";
   }
   if (!filePath) {
     // 非文件操作工具(如 Bash),不拦
     return "PASS";
   }
-  if (stateFile && filePath === stateFile) {
+  if (stateFile && resolve(filePath) === resolve(stateFile)) {
     // 状态文件自身,始终可写
     return "PASS";
   }
   // 归一化路径后用 relative 判定包含关系:
   // resolve 消灭 ../ 逃逸;relative 用 .. 起头的相对路径 = 在边界外。
   // 同前缀不同目录(如 /repo 和 /repo2)不会被误判为包含。
-  const b = resolve(boundary);
+  const b = resolve(expanded);
   const f = resolve(filePath);
   if (f === b) {
     return "PASS";
@@ -114,11 +116,11 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
   }
 
   // 数据库破坏
-  if (/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE)\b/i.test(cmd)) {
+  if (/\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE)\b/i.test(cmd)) {
     return "ASK";
   }
   // git 强制推送(不含 --force-with-lease)
-  if (/\bgit\s+push\b.*(--force\b|(^|\s)-f\b)/i.test(cmd) && !/--force-with-lease/.test(cmd)) {
+  if (/\bgit\s+push\b.*(--force(?!-with-lease)\b|(\s)-f\b)/i.test(cmd)) {
     return "ASK";
   }
   // git 硬重置
@@ -147,7 +149,6 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
 
 /* ---- dispatch ---- */
 
-import { homedir } from "node:os";
 
 const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
 
@@ -204,16 +205,14 @@ async function main(): Promise<void> {
   process.exit(1);
 }
 
-main().catch((e) => {
-  process.stderr.write(`[hooks] ${(e as Error).message}\n`);
-  const cmd = process.argv[2] ?? "";
-  if (cmd === "freeze") {
-    process.stdout.write(JSON.stringify({ permissionDecision: "deny", message: "[freeze] unexpected error — denying write (fail-closed)." }));
-  } else {
-    process.stdout.write(JSON.stringify({}));
-  }
-});
-
 if (import.meta.main) {
-  main();
+  main().catch((e) => {
+    process.stderr.write(`[hooks] ${(e as Error).message}\n`);
+    const cmd = process.argv[2] ?? "";
+    if (cmd === "freeze") {
+      process.stdout.write(JSON.stringify({ permissionDecision: "deny", message: "[freeze] unexpected error — denying write (fail-closed)." }));
+    } else {
+      process.stdout.write(JSON.stringify({}));
+    }
+  });
 }
