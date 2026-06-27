@@ -219,7 +219,7 @@ skill's own gate below (not here).
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
+- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -548,7 +548,7 @@ Runs before the verdict gate — findings feed into the verdict, not after it.
 git log --grep "[<plan-id>]" --fixed-strings --oneline > /dev/null 2>&1
 if [ $? -eq 0 ]; then
   baseResolved=true
-  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p | grep '^[+-]' | grep -v '^[+-]{3}' | wc -l)
+  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
 else
   baseResolved=false
   diffLines=0

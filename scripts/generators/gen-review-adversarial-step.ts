@@ -15,7 +15,7 @@ Runs before the verdict gate — findings feed into the verdict, not after it.
 git log --grep "[<plan-id>]" --fixed-strings --oneline > /dev/null 2>&1
 if [ $? -eq 0 ]; then
   baseResolved=true
-  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
+  diffLines=$(git log --grep "[<plan-id>]" --fixed-strings -p | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
 else
   baseResolved=false
   diffLines=0

@@ -58,7 +58,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`cat ~/.parax/projects/<slug>/$(git branch --show-current)-reviews.jsonl\` → if an
+- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
