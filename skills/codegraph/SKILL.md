@@ -180,7 +180,7 @@ Decoupled from /codex — both are independent external-tool adapters
 ## Module Index
 - bin/parax-codegraph.ts — probe (db existence + freshness + language)
 - skills/codegraph/references/tool-outputs.md — real tested output examples for all 7 tools
-- bin/parax-codex.ts — codex probe + shared types (pre-existing))
+- bin/parax-codex.ts — codex probe + shared types (pre-existing)
 - skills/codegraph/SKILL.md.tmpl — this template
 
 ## Trigger Mechanism
@@ -196,7 +196,7 @@ skills/codegraph/
 └── references/
     └── tool-outputs.md     — real tested output examples (load on demand)
 bin/parax-codegraph.ts    — probe command
-bin/parax-codex.ts — codex probe + shared types (pre-existing))
+bin/parax-codex.ts — codex probe + shared types (pre-existing)
 
 ## On-demand Loading
 Follows Agent Skills progressive disclosure (agentskills.io/specification):

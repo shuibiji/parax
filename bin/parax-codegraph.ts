@@ -14,6 +14,7 @@ interface CodegraphResult {
 
 const EXIT_OK = 0;
 const EXIT_MISSING = 1;
+const EXIT_STALE = 2;
 
 function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean } {
   const cg = join(root, ".codegraph");
@@ -69,7 +70,7 @@ function probeCodegraphStaleness(
     return { available: true, stale: undefined, exitCode: EXIT_OK, reason: "index mtime unavailable — staleness check skipped" };
   }
   if (dbMtime < srcMtime) {
-    return { available: true, stale: true, exitCode: 2, reason: "index behind the working tree — run codegraph sync" };
+    return { available: true, stale: true, exitCode: EXIT_STALE, reason: "index behind the working tree — run codegraph sync" };
   }
   return { available: true, stale: false, exitCode: EXIT_OK };
 }
