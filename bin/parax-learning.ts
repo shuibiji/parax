@@ -5,7 +5,7 @@
  */
 import { join, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
-import { readJsonl, appendJsonl, writeText, expandTilde, hasInjection } from "../lib/jsonl-store.ts";
+import { readJsonl, appendJsonl, hasInjection } from "../lib/jsonl-store.ts";
 import { projectDir } from "./parax-slug.ts";
 
 const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;

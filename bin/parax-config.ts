@@ -4,9 +4,20 @@
  * 用法: bun parax-config.ts <get|set|list> [key] [value]
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { expandTilde } from "../lib/jsonl-store.ts";
 import { DATA_ROOT } from "./parax-slug.ts";
+
+/** 展开开头的 ~ 为 $HOME。 */
+function expand(p: string): string {
+  if (p === "~") {
+    return homedir();
+  }
+  if (p.startsWith("~/")) {
+    return `${homedir()}/${p.slice(2)}`;
+  }
+  return p;
+}
 
 interface KeySpec {
   default: string;
@@ -64,7 +75,7 @@ function configPath(): string {
 }
 
 function loadStored(): Record<string, string> {
-  const real = expandTilde(configPath());
+  const real = expand(configPath());
   if (!existsSync(real)) {
     return {};
   }
@@ -85,7 +96,7 @@ function loadStored(): Record<string, string> {
 }
 
 function saveStored(stored: Record<string, string>): void {
-  const real = expandTilde(configPath());
+  const real = expand(configPath());
   mkdirSync(dirname(real), { recursive: true });
   writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
 }
