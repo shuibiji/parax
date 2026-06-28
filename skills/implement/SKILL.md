@@ -429,18 +429,8 @@ fully green, the implementation is complete. The commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
 via the branch-diff progress detection (Step 2.2). Ready for /review.
 
-## Next Steps (suggest + stop — never auto-invoke)
+## Next Steps
 
-Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
-(terse = trim the prose to the bare options).
-
-Present the matching options via AskUserQuestion, then STOP and let the user pick.
-Do NOT run the next skill yourself.
-
-The implementation is committed (one branch). Offer:
-- 1) /review — code-review this implementation (recommended)
-- 2) Next plan — pick the next one to implement
-- 3) Pause — leave it; the branch and commits just wait.
+All commits in. Next: /review (code-review this implementation).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

@@ -482,18 +482,8 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 The case file is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
 
-## Next Steps (suggest + stop — never auto-invoke)
+## Next Steps
 
-Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
-(terse = trim the prose to the bare options).
-
-Present the matching options via AskUserQuestion, then STOP and let the user pick.
-Do NOT run the next skill yourself.
-
-The case file is the acceptance standard. Offer:
-- 1) /implement — build it against these case (recommended)
-- 2) Revise case — re-run /case to regenerate
-- 3) Not now — leave it; the plan + case file wait.
+Case file is the acceptance standard. Next: /implement (build against these scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

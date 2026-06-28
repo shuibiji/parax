@@ -862,19 +862,8 @@ Only if this session produced a durable insight (see Capture learnings below).
 plan.md is validated. The plan file on disk is the artifact; downstream skills
 locate it by branch and detect its stage from review records + branch divergence.
 
-## Next Steps (suggest + stop — never auto-invoke)
+## Next Steps
 
-Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
-(terse = trim the prose to the bare options).
-
-Present the matching options via AskUserQuestion, then STOP and let the user pick.
-Do NOT run the next skill yourself.
-
-plan.md is ready for review. Offer:
-- 1) /autoplan — one-shot, runs plan-review + arch-review (recommended)
-- 2) /plan-review — standalone foundational review
-- 3) /arch-review — standalone technical review
-- 4) Not now — plan.md waits until you're ready.
+plan.md is validated and ready. Next: /autoplan (runs plan-review + arch-review in one pass).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

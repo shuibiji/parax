@@ -961,6 +961,8 @@ verdict. Judge from the raw records:
 If different → `git rev-list --count <stored-commit>..HEAD` and note
 "May be stale — N commits since review." All records at HEAD → not stale.
 
+## Next Steps
 
+Verdict APPROVED → requirement closed. BLOCKED → fix unresolved findings first, then re-run /implement. No further pipeline steps after review.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

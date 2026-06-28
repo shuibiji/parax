@@ -695,23 +695,8 @@ of what the REPORT says.
   `## REVIEW REPORT` written (delete-old-write-new).
 - Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
-## Next Steps (suggest + stop — never auto-invoke)
+## Next Steps
 
-Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
-(terse = trim the prose to the bare options).
-
-Present the matching options via AskUserQuestion, then STOP and let the user pick.
-Do NOT run the next skill yourself.
-
-This applies only when the user ran plan-review STANDALONE. When /autoplan dispatched
-you, it owns the hand-off — just write your findings to plan.md and return.
-
-Standalone, by latest Verdict:
-- **FAIL** → 1) Fix the problem in plan.md directly, then re-run this review.
-- **PASS** → 1) /arch-review — add the technical review (recommended)
-  2) /autoplan — complete + summarize reviews
-  3) /case — write the behaviour spec
-  4) Re-review if still unsure.
+Standalone review done. Next: /arch-review (technical review) or /autoplan (complete summary).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

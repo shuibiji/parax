@@ -10,7 +10,6 @@ import { genAskUserFormat } from "./gen-ask-user-format.ts";
 import { genCodegraphProbe } from "./gen-codegraph-probe.ts";
 import { genPlanQuestionFormat } from "./gen-plan-question-format.ts";
 import { genDocSections } from "./gen-plan-sections.ts";
-import { genNextSteps } from "./gen-next-steps.ts";
 import { genLocatePlan } from "./gen-locate-plan.ts";
 import { genWebVerify } from "./gen-web-verify.ts";
 import { genConfidenceCalibration } from "./gen-confidence.ts";
@@ -57,8 +56,6 @@ export const RESOLVERS: Record<string, Resolver> = {
     '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
   /** 外部第二意见的派发逻辑和 prompt 组装。 */
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
-  /** 技能完成后的下一步建议(继续/切换/暂停)。 */
-  NEXT_STEPS: (ctx) => genNextSteps(ctx),
   /** 当前分支上的 plan 定位逻辑(ls -t 取最新)。 */
   LOCATE_PLAN: () => genLocatePlan(),
   /** 联网验证的调用规范和结果解读。 */

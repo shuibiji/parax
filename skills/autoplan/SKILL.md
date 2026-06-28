@@ -711,19 +711,8 @@ counts from the consensus tables.
 
 ## Exit
 
-## Next Steps (suggest + stop — never auto-invoke)
+## Next Steps
 
-Before presenting, read the output preference:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level` → `default` | `terse`
-(terse = trim the prose to the bare options).
-
-Present the matching options via AskUserQuestion, then STOP and let the user pick.
-Do NOT run the next skill yourself.
-
-By the summary Verdict:
-- **FAIL** (any type) → Fix the problem in plan.md directly, then re-run the review.
-- **PASS** → 1) /case — write the behavior spec (recommended)
-  2) /implement — build it directly
-  3) Re-review if still unsure (/autoplan or /plan-review + /arch-review).
+Reviews written to plan.md. Next: /case (write BDD scenarios) or /implement (build it directly).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
