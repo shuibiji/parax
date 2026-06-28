@@ -91,7 +91,7 @@ Audit — <plan-id>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Quality checklists: ran checklist-select, then read & walked every LOADed checklist (cite file:line)
+- [ ] 2.3 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
 - [ ] 2.4 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.5 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.6 TODOs cross-reference (or skipped — no TODOS.md)
@@ -283,7 +283,7 @@ Present only unresolved ASK findings:
 
 **Still log the jsonl record** (same command as APPROVE, but `status:"issues_found"`). The
 `.md` is the human done-marker and stays absent; the jsonl row is the machine/audit trail —
-its `checklists` feed checklist-stats' hit-rate learning and its `findings` feed cross-review
+its `checklists` records per-checklist dispatch stats and its `findings` feed cross-review
 dedup, both of which need this round's data even though the verdict is BLOCKED. The only
 case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
 

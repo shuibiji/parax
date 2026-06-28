@@ -71,15 +71,18 @@ walks away, delete plan.md — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
-(the `grep -v` drops per-plan `<plan-id>-case.md` files, which share the `-plan-` infix)
-→ the latest plan id on this branch. If `git branch --show-current` is empty
-(detached HEAD), the script returns empty — no branch, no plan to resume.
 
-- **Detached HEAD** (`git branch --show-current` empty) → STOP. "You are on a
+- **Detached HEAD** (\`git branch --show-current\` empty) → STOP. "You are on a
   detached HEAD; plans are keyed to the current branch. Without a branch a plan
   cannot be located by downstream skills (locate hard-stops on empty branch).
-  Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
+  Switch to a branch first: \`git checkout <branch>\` or \`git switch <branch>\`."
+
+Otherwise, sanitize the current branch and list the plans on it:
+\`branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$(git branch --show-current)")\`
+\`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1\`
+(grep -E anchors on the sanitized branch name + a YYYYMMDD-HHMMSS datestamp,
+which filters to THIS branch only AND naturally excludes \`<plan-id>-case.md\` files)
+→ the latest plan id on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`

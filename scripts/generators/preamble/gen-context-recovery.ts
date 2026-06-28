@@ -9,11 +9,15 @@ export function genPreambleContextRecovery(_tier: number): string {
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — \`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\\.md$' | head -1\`
-   → the current plan on the branch you are on (\`grep -v\` drops per-plan
-   \`<plan-id>-case.md\` files, which share the \`-plan-\` infix). Empty = nothing in flight here.
-   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
-   \`git branch --show-current\` is empty, warn the user to switch to a branch.)
+1. **Which plan** —
+   \`branch_raw=$(git branch --show-current)\`
+   If empty (detached HEAD): warn the user, STOP — plans are branch-keyed.
+   Otherwise, sanitize and grep for plans keyed to this branch:
+   \`branch_safe=$(bun -e "const {sanitizeBranch}=require('\${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch_raw")\`
+   \`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-\${branch_safe}-plan-[0-9]{8}-[0-9]{6}\\.md$" | head -1\`
+   → the current plan on the branch you are on. \`grep -E\` anchors on the sanitized
+   branch name + a \`YYYYMMDD-HHMMSS\` datestamp, which filters to THIS branch AND
+   naturally excludes \`<plan-id>-case.md\` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - \`plan.md\` → planned (locked why-snapshot).

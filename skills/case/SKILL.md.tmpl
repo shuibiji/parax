@@ -61,20 +61,26 @@ thin status table, not the substance.
    - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
-2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
-   Read the raw JSONL records and judge: `reviewState` = clean when the most recent `plan-review` and `arch-review` both have `status: "clean"`; `hasCleanArchReview` = true when a `type:"arch-review"` record exists with `status: "clean"`:
-   - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
-   - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
-     but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,
-     Failure Modes, and Implementation Tasks are not written. Case from the design
-     alone may miss error paths. Run /arch-review (or /autoplan) first, or continue anyway?"
-   - `"issues"` → a review ran but left unresolved findings. Warn: "A review
-     left unresolved findings on this plan — the gaps may not be covered by
-     case written now. Re-review or continue anyway?"
-   - `"none"` → no review has run. Warn: "No review has been run on this design.
-     Case from the design alone may miss edge cases and failure modes.
-     Continue anyway?"
+2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
+   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`)
+   within the last 7 days and judge:
+   - Both `plan-review` AND `arch-review` records exist with `status: "clean"` →
+     reviews passed; proceed.
+   - `plan-review` has `status: "clean"` but the most recent `arch-review` record is
+     absent → arch-review has NOT been run. Warn: "No arch-review yet — Implementation
+     Contract, Failure Modes, and Implementation Tasks are not written. Case from the
+     design alone may miss error paths. Run /arch-review (or /autoplan) first, or
+     continue anyway?"
+   - `plan-review` has `status: "clean"` but the most recent `arch-review` record has
+     `status: "issues_found"` → arch-review ran but findings remain. Warn: "The
+     arch-review found unresolved issues — the gaps may not be covered by case written
+     now. Re-run /arch-review (or /autoplan) to resolve them, or continue anyway?"
+   - Either review has `status: "issues_found"` (non-arch-review case) → Warn:
+     "A review left unresolved findings on this plan — the gaps may not be covered
+     by case written now. Re-review or continue anyway?"
+   - No review records at all → Warn: "No review has been run on this design.
+     Case from the design alone may miss edge cases and failure modes. Continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---

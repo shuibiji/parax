@@ -128,11 +128,15 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
-   → the current plan on the branch you are on (`grep -v` drops per-plan
-   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
-   (Note: a detached HEAD also returns empty — plans are branch-keyed. If
-   `git branch --show-current` is empty, warn the user to switch to a branch.)
+1. **Which plan** —
+   `branch_raw=$(git branch --show-current)`
+   If empty (detached HEAD): warn the user, STOP — plans are branch-keyed.
+   Otherwise, sanitize and grep for plans keyed to this branch:
+   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch_raw")`
+   `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
+   → the current plan on the branch you are on. `grep -E` anchors on the sanitized
+   branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
+   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -155,17 +159,24 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
-- Otherwise → read the current branch and list the plans on it:
+- Otherwise → read the current branch:
   `branch=$(git branch --show-current)`
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$'`
-  → plan ids on this branch, newest first (empty = none). The `grep -v` drops
-  per-plan case files (`<plan-id>-case.md`), which share the `-plan-` infix and would
-  otherwise be listed as phantom plans. The script sanitizes the branch the same way
-  it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
     `git switch <branch>`). Without a branch the skill cannot tell which plan
     you are working on."
+  Sanitize it, then list the plans on this branch:
+  `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$"`
+  → plan ids on this branch, newest first (empty = none). `grep -E` anchors on the
+  sanitized branch name before `-plan-` + a `YYYYMMDD-HHMMSS` datestamp tail, which
+  filters to THIS branch only AND naturally excludes per-plan case files (they end
+  in `-case.md`, not a datestamp). The branch is sanitized the same way it was at
+  plan-creation time. Note: if two branches exist where one sanitized name is a
+  suffix of the other (e.g. `auth` and `feature-auth`), the shorter name's grep
+  may also match the longer — this is a known limitation of the dash-delimited
+  format; in practice, it requires both branches to co-exist with plans in the
+  same project.
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-id>".
@@ -198,20 +209,26 @@ skill's own gate below (not here).
    - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
-2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
-   Read the raw JSONL records and judge: `reviewState` = clean when the most recent `plan-review` and `arch-review` both have `status: "clean"`; `hasCleanArchReview` = true when a `type:"arch-review"` record exists with `status: "clean"`:
-   - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
-   - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
-     but arch-review has not run. Warn: "No arch-review yet — Implementation Contract,
-     Failure Modes, and Implementation Tasks are not written. Case from the design
-     alone may miss error paths. Run /arch-review (or /autoplan) first, or continue anyway?"
-   - `"issues"` → a review ran but left unresolved findings. Warn: "A review
-     left unresolved findings on this plan — the gaps may not be covered by
-     case written now. Re-review or continue anyway?"
-   - `"none"` → no review has run. Warn: "No review has been run on this design.
-     Case from the design alone may miss edge cases and failure modes.
-     Continue anyway?"
+2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
+   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`)
+   within the last 7 days and judge:
+   - Both `plan-review` AND `arch-review` records exist with `status: "clean"` →
+     reviews passed; proceed.
+   - `plan-review` has `status: "clean"` but the most recent `arch-review` record is
+     absent → arch-review has NOT been run. Warn: "No arch-review yet — Implementation
+     Contract, Failure Modes, and Implementation Tasks are not written. Case from the
+     design alone may miss error paths. Run /arch-review (or /autoplan) first, or
+     continue anyway?"
+   - `plan-review` has `status: "clean"` but the most recent `arch-review` record has
+     `status: "issues_found"` → arch-review ran but findings remain. Warn: "The
+     arch-review found unresolved issues — the gaps may not be covered by case written
+     now. Re-run /arch-review (or /autoplan) to resolve them, or continue anyway?"
+   - Either review has `status: "issues_found"` (non-arch-review case) → Warn:
+     "A review left unresolved findings on this plan — the gaps may not be covered
+     by case written now. Re-review or continue anyway?"
+   - No review records at all → Warn: "No review has been run on this design.
+     Case from the design alone may miss edge cases and failure modes. Continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---

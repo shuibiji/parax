@@ -30,8 +30,8 @@ ignore records older than 7 days.
 \`\`\`
 
 **Closure judgment (the endpoint is /review, there is no /ship).**
-Read directly from the parsed ledger records — there is no computed
-\`codeReviewClean\` field. Judge from the raw records:
+Read directly from the parsed ledger records — no derived fields, no pre-computed
+verdict. Judge from the raw records:
 - **DONE** — the most recent \`review\` record has \`status: "clean"\`
   (no blocking findings), no self-contradiction, within 7 days.
 - **IN PROGRESS** — no clean \`review\` record yet (most recent \`review\`
