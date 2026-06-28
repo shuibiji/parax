@@ -12,7 +12,9 @@ const ROOT = join(import.meta.dir, "..");
 /** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
 // 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. slug" 这种提及骗到。
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
-  return binNames.filter((name) => !skillContents.some((c) => c.includes(`bin/${name}`)));
+  /** 基础设置类 bin,供 CLI 直接使用,不通过 skill 模板调用。 */
+  const INFRA_BINS = new Set(["parax-config", "parax-hooks"]);
+  return binNames.filter((name) => !INFRA_BINS.has(name) && !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 
 // 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(契约即下方 SKILL_REQUIRED_CALLS,本文件就是唯一事实源)。
