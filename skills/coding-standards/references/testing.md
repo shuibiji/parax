@@ -3,7 +3,7 @@
 applies-to: always
 
 Test quality and coverage, grounded in ISTQB test-design techniques and Google's
-review standard. (The per-scenario acceptance check — does each case.md case
+review standard. (The per-scenario acceptance check — does each case-file scenario
 have a faithful test — lives in the main flow, not here.) For each item that
 applies, cite `file:line` (the test, or the untested code).
 

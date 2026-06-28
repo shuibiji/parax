@@ -31,8 +31,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -82,15 +82,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -129,8 +130,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
@@ -248,8 +250,8 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 
 ## Iron contract — a plan.md on disk is always a validated one
 
-Write `plan.md` directly, then validate it (Step 6.2,
-`Read plan.md, verify all 12 required ## sections are present and non-empty). It is "done"
+Write `plan.md` directly, then validate it (Step 6.2 — read plan.md, verify all 12
+required `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, arch-review, autoplan) can edit any section directly when they find
@@ -282,7 +284,8 @@ walks away, delete plan.md — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | head -1`
+`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+(the `grep -v` drops per-plan `<plan-id>-case.md` files, which share the `-plan-` infix)
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -336,10 +339,12 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
+# --glob '!*-case.md' / --exclude exclude per-plan case files (`<plan-id>-case.md`),
+# which share the `-plan-` infix and would otherwise show up as keyword matches.
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-case.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-case.md" 2>/dev/null
 fi
 ```
 
@@ -364,15 +369,15 @@ in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the ledger doesn't carry
-(case.md presence, tagged commits). **Check strongest signal first**
+(`<plan-id>-case.md` presence, tagged commits). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
 | 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no `[plan-id]` commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
-| 3 | `case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 3 | `<plan-id>-case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
+| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `<plan-id>-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
@@ -783,17 +788,20 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan.md under ~/.parax/projects/<slug>/ (Step 6.1)
-- Write `plan.md` directly INSIDE the plan folder (`plan.md` is the full path to the
-  plan file). Then Read plan.md and verify all 12 required `## ` sections are present
-  and non-empty — the LLM checks structure, no programmatic validator.
+- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1). The
+  plan id is the basename WITHOUT `.md` (`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`);
+  the file is `<plan-id>.md` and the per-plan case file is `<plan-id>-case.md`
+- Write the plan file directly at that path (a flat file in the project directory,
+  NOT a bare `plan.md` in the cwd). Then Read it back and verify all 12 required
+  `## ` sections are present and non-empty — the LLM checks structure, no
+  programmatic validator.
 - Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
   needed AND append a single `## REVIEW REPORT` section at the end of the file
   (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
-  delete plan.md + the folder, zero traces. Any plan.md that survives is validated
+  delete the plan file, zero traces. Any plan file that survives is validated
 
 ### 6.1 Plan id + flat file
 

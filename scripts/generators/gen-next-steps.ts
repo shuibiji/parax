@@ -77,10 +77,10 @@ By the summary Verdict:
 
 const SCENARIOS_EXIT = `${HEADER}
 
-case.md is the acceptance standard. Offer:
+The case file is the acceptance standard. Offer:
 - 1) /implement — build it against these case (recommended)
 - 2) Revise case — re-run /case to regenerate
-- 3) Not now — leave it; the plan + case.md wait.`;
+- 3) Not now — leave it; the plan + case file wait.`;
 
 const IMPLEMENT_EXIT = `${HEADER}
 

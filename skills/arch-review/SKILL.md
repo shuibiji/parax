@@ -29,8 +29,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -80,15 +80,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -127,8 +128,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
@@ -175,8 +177,10 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
-  branch, newest first (empty = none). The script sanitizes the branch the same way
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$'`
+  → plan ids on this branch, newest first (empty = none). The `grep -v` drops
+  per-plan case files (`<plan-id>-case.md`), which share the `-plan-` infix and would
+  otherwise be listed as phantom plans. The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
@@ -192,11 +196,11 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.**
-   `Read plan.md, verify all 12 required ## sections are present and non-empty
-   - exit 0 → proceed.
-   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
-   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+   present and non-empty (LLM-read — there is no validator script).
+   - all present and non-empty → proceed.
+   - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
+   - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
 3. **Probe /codegraph.**
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -613,14 +617,28 @@ Rules: P1 blocks ship; P2 should land same branch; P3 is a follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit `_No new tasks from <section>._`
 
-**JSONL artifact** (emit via CLI, one invocation per task identified):
+**JSONL artifact** (emit via `jq`, one invocation per task identified). Set the file
+path ONCE, then append one record per task. Use `jq -nc` with `--arg`/`--argjson` so
+titles or findings containing quotes/newlines/backslashes serialize cleanly — never
+hand-roll the JSON with `echo`:
 
 ```bash
-jq -nc ... >> tasks-{phase}-{ts}.jsonl <slug> arch-review \
-  '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
+TASKS_FILE="$HOME/.parax/projects/<slug>/tasks-arch-review-$(date +%Y%m%d-%H%M%S).jsonl"
+# Repeat ONE jq invocation per task; substitute the shell vars per task
+# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', EFFORT_HUMAN, EFFORT_CC, TITLE,
+#  SOURCE_FINDING, VERIFY).
+jq -nc \
+  --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
+  --argjson files "$FILES_JSON" --arg effort_human "$EFFORT_HUMAN" \
+  --arg effort_cc "$EFFORT_CC" --arg title "$TITLE" \
+  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
+  '{id:$id,priority:$priority,component:$component,files:$files,effort_human:$effort_human,effort_cc:$effort_cc,title:$title,source_finding:$source_finding,verify:$verify}' \
+  >> "$TASKS_FILE"
 ```
 
 If zero tasks were identified, emit nothing — an absent file means "no tasks."
+`jq` not installed → skip the JSONL write and warn the user (autoplan aggregation
+needs jq); never hand-roll JSONL.
 
 ### 6.4 Write `## REVIEW REPORT` (thin status table)
 

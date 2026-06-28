@@ -114,8 +114,10 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   - exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+   and non-empty (LLM-read — there is no validator script). All present and non-empty →
+   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
+   missing or unreadable → BLOCKED.
 
 3. **Read plan.md in full.**
 

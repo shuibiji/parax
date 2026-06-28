@@ -2,7 +2,7 @@
 name: implement
 description: |
   Implementation phase. Build one reviewed requirement against its
-  plan.md (and its case.md when present), using TDD. Consumes the
+  plan.md (and its case file when present), using TDD. Consumes the
   upstream review substance from the plan.md body sections (\`## Implementation
   Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the ledger
   gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
@@ -28,8 +28,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -79,15 +79,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -126,8 +127,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
@@ -148,7 +150,7 @@ Discover, never assume:
 <!-- /PREAMBLE -->
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and can be edited by reviews; the requirement's case.md, when present, is the acceptance
+and can be edited by reviews; the requirement's case file, when present, is the acceptance
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
@@ -183,8 +185,10 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
-  branch, newest first (empty = none). The script sanitizes the branch the same way
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$'`
+  → plan ids on this branch, newest first (empty = none). The `grep -v` drops
+  per-plan case files (`<plan-id>-case.md`), which share the `-plan-` infix and would
+  otherwise be listed as phantom plans. The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
@@ -200,8 +204,10 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+   and non-empty (LLM-read — there is no validator script). All present and non-empty →
+   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
+   missing or unreadable → BLOCKED.
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> implement`
@@ -244,7 +250,8 @@ skill's own gate below (not here).
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
 
-3. **case.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
+3. **The case file** `~/.parax/projects/<slug>/<plan-id>-case.md` (if present): the BDD
+   examples that drive the build. Absent → classic TDD.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
@@ -305,7 +312,7 @@ The progress record is the tagged commits + the tests, not a state file (nothing
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
-2. Read those commits' diffs + the existing tests, and judge against case.md which
+2. Read those commits' diffs + the existing tests, and judge against the case file which
    case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:
    | Scenario | Test file:line | Evidence | Coverage | Confidence |
@@ -344,24 +351,24 @@ write-time and review-time), so building to them means the review finds less.
    miss a security/migration rule — and say so.
 
 Then build:
-- **case.md present** — the BDD examples drive; invoke **/tdd** for the
+- **case file present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
-  /bdd's abstraction rules — case.md carries no stored level, so infer it from the scenario:
+  /bdd's abstraction rules — the case file carries no stored level, so infer it from the scenario:
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
   - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
-- **no case.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
+- **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
 - Honour the arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
-  - After editing: `Read plan.md, verify all 12 required ## sections are present and non-empty
-    must pass. If not → fix and re-validate.
+  - After editing, re-validate: read plan.md, verify all 12 required `## ` sections
+    are present and non-empty; must pass. If not → fix and re-validate.
   - **The old arch-review verdict is now stale** — plan content changed. Hard STOP:
     "Plan content changed — the old arch-review no longer covers this plan.
     Run /autoplan or /arch-review to re-review before continuing implement."

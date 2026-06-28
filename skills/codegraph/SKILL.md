@@ -27,8 +27,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -78,15 +78,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -125,8 +126,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 

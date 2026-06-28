@@ -4,7 +4,7 @@ description: |
   Write behavior case (BDD/Gherkin) for the whole requirement, consuming
   the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  case.md file (flat sequence, no grouping). The file IS the
+  case file (`<plan-id>-case.md`, flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
@@ -26,9 +26,10 @@ metadata:
 {{PREAMBLE}}
 
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
-Contract, Failure Modes, Implementation Tasks) and write case.md — a single file
-of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
-this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
+Contract, Failure Modes, Implementation Tasks) and write the case file
+(`<plan-id>-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
+as the acceptance standard for this requirement. The `## REVIEW REPORT` is only the
+thin status table, not the substance.
 
 {{PRIOR_LEARNINGS}}
 
@@ -38,9 +39,10 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — confirm plan.md exists and is structurally valid before building case from it.
-   exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+   and non-empty (LLM-read — there is no validator script) before building case from it.
+   All present and non-empty → proceed. Sections missing or empty → BLOCKED (plan.md
+   structurally broken). plan.md missing or unreadable → BLOCKED.
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> case`
@@ -77,18 +79,21 @@ this requirement. The `## REVIEW REPORT` is only the thin status table, not the 
 
 ---
 
-## Step 2 — Write case.md
+## Step 2 — Write the case file
 
-Write `case.md` in the plan folder. **No grouping** — case are a flat
+The case file is keyed to its plan: `<plan-id>-case.md` (the located plan's
+filename with `.md` replaced by `-case.md`), written flat in the project dir
+`~/.parax/projects/<slug>/`. This keying is mandatory — a bare `case.md` would
+collide across plans that share the project dir. **No grouping** — case are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
 Before writing, read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
 (contract vs acceptance).
 
-**If case.md already exists**: warn the user "case.md already exists —
-overwriting will replace all prior case." Ask for confirmation before
-overwriting. Do NOT silently overwrite prior work.
+**If `<plan-id>-case.md` already exists**: warn the user "a case file for this
+plan already exists — overwriting will replace all prior case." Ask for
+confirmation before overwriting. Do NOT silently overwrite prior work.
 
 Write fails (perm/disk) → report and STOP.
 
@@ -116,9 +121,8 @@ Then <verifiable outcome>
 
 ## Step 3 — Coverage check
 
-1. **Get counts (script).**
 1. **Get counts.** Count premises, constraints, and scenarios from the files:
-   Read plan.md and case.md -- count premises (confirmed/revised/rejected),
+   Read plan.md and the case file -- count premises (confirmed/revised/rejected),
    constraints, and scenario blocks. Produce this JSON (LLM-counted):
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
    ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
@@ -150,10 +154,10 @@ Then <verifiable outcome>
 {{ASK_USER_FORMAT}}
 
 1. **Validate structure.**
-   Verify structure by reading `~/.parax/projects/<slug>/case.md`:
+   Verify structure by reading `~/.parax/projects/<slug>/<plan-id>-case.md`:
    - Every scenario block has Given + When + Then (at minimum).
    - File is parseable markdown with one `### S<n>` block per scenario.
-   - case.md missing or unreadable → re-write it in Step 2, then re-validate.
+   - The case file missing or unreadable → re-write it in Step 2, then re-validate.
 2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
 
@@ -193,7 +197,7 @@ Then <verifiable outcome>
 ## Step 4.5 — Completion Gate
 
 **Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
-unticked — an unticked box means case.md is not yet the acceptance standard.
+unticked — an unticked box means the case file is not yet the acceptance standard.
 
 ```
 Case completion — <plan-id>
@@ -221,7 +225,7 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 
 ## Step 5 — Exit
 
-case.md is validated and adversarially reviewed. It is the acceptance standard
+The case file is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
 
 {{NEXT_STEPS}}

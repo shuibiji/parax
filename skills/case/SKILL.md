@@ -4,7 +4,7 @@ description: |
   Write behavior case (BDD/Gherkin) for the whole requirement, consuming
   the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  case.md file (flat sequence, no grouping). The file IS the
+  case file (`<plan-id>-case.md`, flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
@@ -29,8 +29,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -80,15 +80,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -127,8 +128,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
@@ -138,9 +140,10 @@ the plan files + git, never a separate registry:
 <!-- /PREAMBLE -->
 
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
-Contract, Failure Modes, Implementation Tasks) and write case.md — a single file
-of flat `### S<n>` scenario blocks (no grouping) as the acceptance standard for
-this requirement. The `## REVIEW REPORT` is only the thin status table, not the substance.
+Contract, Failure Modes, Implementation Tasks) and write the case file
+(`<plan-id>-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
+as the acceptance standard for this requirement. The `## REVIEW REPORT` is only the
+thin status table, not the substance.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain). Note "Learning applied" when one informs a step.
 
@@ -154,8 +157,10 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
-  branch, newest first (empty = none). The script sanitizes the branch the same way
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$'`
+  → plan ids on this branch, newest first (empty = none). The `grep -v` drops
+  per-plan case files (`<plan-id>-case.md`), which share the `-plan-` infix and would
+  otherwise be listed as phantom plans. The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
@@ -171,9 +176,10 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — confirm plan.md exists and is structurally valid before building case from it.
-   exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+   and non-empty (LLM-read — there is no validator script) before building case from it.
+   All present and non-empty → proceed. Sections missing or empty → BLOCKED (plan.md
+   structurally broken). plan.md missing or unreadable → BLOCKED.
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> case`
@@ -210,18 +216,21 @@ skill's own gate below (not here).
 
 ---
 
-## Step 2 — Write case.md
+## Step 2 — Write the case file
 
-Write `case.md` in the plan folder. **No grouping** — case are a flat
+The case file is keyed to its plan: `<plan-id>-case.md` (the located plan's
+filename with `.md` replaced by `-case.md`), written flat in the project dir
+`~/.parax/projects/<slug>/`. This keying is mandatory — a bare `case.md` would
+collide across plans that share the project dir. **No grouping** — case are a flat
 sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
 
 Before writing, read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
 (contract vs acceptance).
 
-**If case.md already exists**: warn the user "case.md already exists —
-overwriting will replace all prior case." Ask for confirmation before
-overwriting. Do NOT silently overwrite prior work.
+**If `<plan-id>-case.md` already exists**: warn the user "a case file for this
+plan already exists — overwriting will replace all prior case." Ask for
+confirmation before overwriting. Do NOT silently overwrite prior work.
 
 Write fails (perm/disk) → report and STOP.
 
@@ -249,9 +258,8 @@ Then <verifiable outcome>
 
 ## Step 3 — Coverage check
 
-1. **Get counts (script).**
 1. **Get counts.** Count premises, constraints, and scenarios from the files:
-   Read plan.md and case.md -- count premises (confirmed/revised/rejected),
+   Read plan.md and the case file -- count premises (confirmed/revised/rejected),
    constraints, and scenario blocks. Produce this JSON (LLM-counted):
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
    ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
@@ -371,10 +379,10 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   Verify structure by reading `~/.parax/projects/<slug>/case.md`:
+   Verify structure by reading `~/.parax/projects/<slug>/<plan-id>-case.md`:
    - Every scenario block has Given + When + Then (at minimum).
    - File is parseable markdown with one `### S<n>` block per scenario.
-   - case.md missing or unreadable → re-write it in Step 2, then re-validate.
+   - The case file missing or unreadable → re-write it in Step 2, then re-validate.
 2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
    findings feed the challenge):
 
@@ -426,7 +434,7 @@ findings become ammunition for the challenge:
 ## Step 4.5 — Completion Gate
 
 **Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
-unticked — an unticked box means case.md is not yet the acceptance standard.
+unticked — an unticked box means the case file is not yet the acceptance standard.
 
 ```
 Case completion — <plan-id>
@@ -454,7 +462,7 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 
 ## Step 5 — Exit
 
-case.md is validated and adversarially reviewed. It is the acceptance standard
+The case file is validated and adversarially reviewed. It is the acceptance standard
 for this requirement. Ready for implementation.
 
 ## Next Steps (suggest + stop — never auto-invoke)
@@ -466,9 +474,9 @@ Before presenting, read the output preference:
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
 Do NOT run the next skill yourself.
 
-case.md is the acceptance standard. Offer:
+The case file is the acceptance standard. Offer:
 - 1) /implement — build it against these case (recommended)
 - 2) Revise case — re-run /case to regenerate
-- 3) Not now — leave it; the plan + case.md wait.
+- 3) Not now — leave it; the plan + case file wait.
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

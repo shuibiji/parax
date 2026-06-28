@@ -36,15 +36,18 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan.md under ~/.parax/projects/<slug>/ (Step 6.1)
-- Write \`plan.md\` directly INSIDE the plan folder (\`plan.md\` is the full path to the
-  plan file). Then Read plan.md and verify all 12 required \`## \` sections are present
-  and non-empty — the LLM checks structure, no programmatic validator.
+- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1). The
+  plan id is the basename WITHOUT \`.md\` (\`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}\`);
+  the file is \`<plan-id>.md\` and the per-plan case file is \`<plan-id>-case.md\`
+- Write the plan file directly at that path (a flat file in the project directory,
+  NOT a bare \`plan.md\` in the cwd). Then Read it back and verify all 12 required
+  \`## \` sections are present and non-empty — the LLM checks structure, no
+  programmatic validator.
 - Once verified and the user approves, plan.md
   is the living design doc — reviews edit its body directly to fix problems.
 - Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
   needed AND append a single \`## REVIEW REPORT\` section at the end of the file
   (delete-old-write-new). /plan itself can also edit the plan in subsequent runs.
 - Fail path: validation never passes (max 3 tries) or the user walks away →
-  delete plan.md + the folder, zero traces. Any plan.md that survives is validated`;
+  delete the plan file, zero traces. Any plan file that survives is validated`;
 }

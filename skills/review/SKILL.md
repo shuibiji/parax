@@ -2,7 +2,7 @@
 name: review
 description: |
   Code-review phase, last in the pipeline. Review a requirement's implementation
-  against its plan.md and case.md; an APPROVE verdict closes the
+  against its plan.md and its case file; an APPROVE verdict closes the
   requirement (done). Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review".
 allowed-tools:
@@ -27,8 +27,8 @@ Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` director
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:
 `slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan folders
-under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+and reuse it for every per-project store path: learnings + plan/case/review files
+(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -78,15 +78,16 @@ No assumptions, no conclusions before asking. One question at a time.
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts in the plan folder.
+skill and consumes specific artifacts (flat files) in the project dir
+`~/.parax/projects/<slug>/`.
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan folder + locked plan.md.
+- **plan** — the only writer of the plan file (`<plan-id>.md`).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (case.md).
+- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
 - **implement** — one plan = one branch + commits tagged [<plan-id>].
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
@@ -125,8 +126,9 @@ Routing rules:
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+   → the current plan on the branch you are on (`grep -v` drops per-plan
+   `<plan-id>-case.md` files, which share the `-plan-` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    `git branch --show-current` is empty, warn the user to switch to a branch.)
 
@@ -147,7 +149,7 @@ Discover, never assume:
 <!-- /PREAMBLE -->
 
 Review one requirement's implementation against the standard it was built to:
-its plan.md (the boundaries) and its case.md (the acceptance bar).
+its plan.md (the boundaries) and its case file (the acceptance bar).
 The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
 Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
 Every finding cites `file:line` — "looks fine" is not a finding.
@@ -183,8 +185,10 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   `branch=$(git branch --show-current)`
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md` → plan ids on this
-  branch, newest first (empty = none). The script sanitizes the branch the same way
+  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$'`
+  → plan ids on this branch, newest first (empty = none). The `grep -v` drops
+  per-plan case files (`<plan-id>-case.md`), which share the `-plan-` infix and would
+  otherwise be listed as phantom plans. The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
@@ -217,7 +221,8 @@ skill's own gate below (not here).
   sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
   and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
-- **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
+- **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/<plan-id>-case.md`
+  (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
@@ -396,12 +401,12 @@ Audit — <plan-id>
 
 ### 2.1 Acceptance (the hardest standard — do this first)
 
-**`case.md` present** → for EACH scenario, judge against the diff + tests:
+**Case file present** → for EACH scenario, judge against the diff + tests:
 - Is it actually implemented? Does the behaviour match its Given/When/Then?
 - Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
 - Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
 
-**`case.md` absent** (case is optional — the requirement may have gone
+**Case file absent** (case is optional — the requirement may have gone
 plan → review → implement without it) → there is no scenario bar, so accept against
 plan.md instead: does the implementation deliver the plan's `## Narrowest Wedge` and its
 success criteria? Note in the verdict "no case — accepted against plan".
@@ -831,7 +836,7 @@ Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current ti
 shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the plan folder (Write — plan.md is never touched):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — plan.md is never touched):
 
 ```markdown
 # Review — <plan-id>

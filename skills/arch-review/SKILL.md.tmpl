@@ -48,11 +48,11 @@ this review's verdict.
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.**
-   `Read plan.md, verify all 12 required ## sections are present and non-empty
-   - exit 0 → proceed.
-   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
-   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+   present and non-empty (LLM-read — there is no validator script).
+   - all present and non-empty → proceed.
+   - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
+   - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
 3. **Probe /codegraph.**
    Call `/codegraph` (external adapter — it owns the availability probe).
@@ -355,14 +355,28 @@ Rules: P1 blocks ship; P2 should land same branch; P3 is a follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit `_No new tasks from <section>._`
 
-**JSONL artifact** (emit via CLI, one invocation per task identified):
+**JSONL artifact** (emit via `jq`, one invocation per task identified). Set the file
+path ONCE, then append one record per task. Use `jq -nc` with `--arg`/`--argjson` so
+titles or findings containing quotes/newlines/backslashes serialize cleanly — never
+hand-roll the JSON with `echo`:
 
 ```bash
-jq -nc ... >> tasks-{phase}-{ts}.jsonl <slug> arch-review \
-  '{"id":"T1","priority":"P1","component":"<module>","files":["<path>"],"effort_human":"<estimate>","effort_cc":"<estimate>","title":"<imperative title>","source_finding":"<dimension — finding>","verify":"<test command>"}'
+TASKS_FILE="$HOME/.parax/projects/<slug>/tasks-arch-review-$(date +%Y%m%d-%H%M%S).jsonl"
+# Repeat ONE jq invocation per task; substitute the shell vars per task
+# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', EFFORT_HUMAN, EFFORT_CC, TITLE,
+#  SOURCE_FINDING, VERIFY).
+jq -nc \
+  --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
+  --argjson files "$FILES_JSON" --arg effort_human "$EFFORT_HUMAN" \
+  --arg effort_cc "$EFFORT_CC" --arg title "$TITLE" \
+  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
+  '{id:$id,priority:$priority,component:$component,files:$files,effort_human:$effort_human,effort_cc:$effort_cc,title:$title,source_finding:$source_finding,verify:$verify}' \
+  >> "$TASKS_FILE"
 ```
 
 If zero tasks were identified, emit nothing — an absent file means "no tasks."
+`jq` not installed → skip the JSONL write and warn the user (autoplan aggregation
+needs jq); never hand-roll JSONL.
 
 ### 6.4 Write `## REVIEW REPORT` (thin status table)
 

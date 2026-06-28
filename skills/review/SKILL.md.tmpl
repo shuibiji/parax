@@ -2,7 +2,7 @@
 name: review
 description: |
   Code-review phase, last in the pipeline. Review a requirement's implementation
-  against its plan.md and case.md; an APPROVE verdict closes the
+  against its plan.md and its case file; an APPROVE verdict closes the
   requirement (done). Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review".
 allowed-tools:
@@ -24,7 +24,7 @@ metadata:
 {{PREAMBLE}}
 
 Review one requirement's implementation against the standard it was built to:
-its plan.md (the boundaries) and its case.md (the acceptance bar).
+its plan.md (the boundaries) and its case file (the acceptance bar).
 The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
 Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
 Every finding cites `file:line` — "looks fine" is not a finding.
@@ -56,7 +56,8 @@ Every finding cites `file:line` — "looks fine" is not a finding.
   sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
   and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
-- **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
+- **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/<plan-id>-case.md`
+  (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
@@ -99,12 +100,12 @@ Audit — <plan-id>
 
 ### 2.1 Acceptance (the hardest standard — do this first)
 
-**`case.md` present** → for EACH scenario, judge against the diff + tests:
+**Case file present** → for EACH scenario, judge against the diff + tests:
 - Is it actually implemented? Does the behaviour match its Given/When/Then?
 - Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
 - Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
 
-**`case.md` absent** (case is optional — the requirement may have gone
+**Case file absent** (case is optional — the requirement may have gone
 plan → review → implement without it) → there is no scenario bar, so accept against
 plan.md instead: does the implementation deliver the plan's `## Narrowest Wedge` and its
 success criteria? Note in the verdict "no case — accepted against plan".
@@ -232,7 +233,7 @@ Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current ti
 shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the plan folder (Write — plan.md is never touched):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — plan.md is never touched):
 
 ```markdown
 # Review — <plan-id>

@@ -2,7 +2,7 @@
 name: implement
 description: |
   Implementation phase. Build one reviewed requirement against its
-  plan.md (and its case.md when present), using TDD. Consumes the
+  plan.md (and its case file when present), using TDD. Consumes the
   upstream review substance from the plan.md body sections (\`## Implementation
   Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the ledger
   gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
@@ -25,7 +25,7 @@ metadata:
 {{PREAMBLE}}
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and can be edited by reviews; the requirement's case.md, when present, is the acceptance
+and can be edited by reviews; the requirement's case file, when present, is the acceptance
 standard that drives the work. Progress is the tagged commits on the branch — no
 notes file.
 
@@ -39,8 +39,10 @@ notes file.
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.** `Read plan.md, verify all 12 required ## sections are present and non-empty
-   — exit 0 → proceed. exit 1 → BLOCKED (plan.md structure broken). exit 2 → BLOCKED (plan.md missing/unreadable).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+   and non-empty (LLM-read — there is no validator script). All present and non-empty →
+   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
+   missing or unreadable → BLOCKED.
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> implement`
@@ -83,7 +85,8 @@ notes file.
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
 
-3. **case.md** (if present): the BDD examples that drive the build. Absent → classic TDD.
+3. **The case file** `~/.parax/projects/<slug>/<plan-id>-case.md` (if present): the BDD
+   examples that drive the build. Absent → classic TDD.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
@@ -117,7 +120,7 @@ The progress record is the tagged commits + the tests, not a state file (nothing
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
-2. Read those commits' diffs + the existing tests, and judge against case.md which
+2. Read those commits' diffs + the existing tests, and judge against the case file which
    case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:
    | Scenario | Test file:line | Evidence | Coverage | Confidence |
@@ -156,24 +159,24 @@ write-time and review-time), so building to them means the review finds less.
    miss a security/migration rule — and say so.
 
 Then build:
-- **case.md present** — the BDD examples drive; invoke **/tdd** for the
+- **case file present** — the BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
-  /bdd's abstraction rules — case.md carries no stored level, so infer it from the scenario:
+  /bdd's abstraction rules — the case file carries no stored level, so infer it from the scenario:
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
   - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
-- **no case.md** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
+- **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
 - Honour the arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
-  - After editing: `Read plan.md, verify all 12 required ## sections are present and non-empty
-    must pass. If not → fix and re-validate.
+  - After editing, re-validate: read plan.md, verify all 12 required `## ` sections
+    are present and non-empty; must pass. If not → fix and re-validate.
   - **The old arch-review verdict is now stale** — plan content changed. Hard STOP:
     "Plan content changed — the old arch-review no longer covers this plan.
     Run /autoplan or /arch-review to re-review before continuing implement."

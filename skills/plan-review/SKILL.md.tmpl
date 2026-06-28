@@ -36,11 +36,11 @@ the authority; autoplan reads it to build the summary table.
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.**
-   `Read plan.md, verify all 12 required ## sections are present and non-empty
-   - exit 0 → proceed.
-   - exit 1 → BLOCKED (plan.md has structural errors — fix them).
-   - exit 2 → BLOCKED (plan.md missing or unreadable — check path/permissions).
+2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+   present and non-empty (LLM-read — there is no validator script).
+   - all present and non-empty → proceed.
+   - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
+   - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
 3. **Read the plan doc** in full. This is the only artifact under review.
 

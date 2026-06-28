@@ -9,8 +9,9 @@ export function genPreambleContextRecovery(_tier: number): string {
 On resume or after compaction, restore work state from the filesystem — state is
 the plan files + git, never a separate registry:
 
-1. **Which plan** — \`ls -t ~/.parax/projects/<slug>/*-plan-*.md | head -1\`
-   → the current plan on the branch you are on. Empty = nothing in flight here.
+1. **Which plan** — \`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\\.md$' | head -1\`
+   → the current plan on the branch you are on (\`grep -v\` drops per-plan
+   \`<plan-id>-case.md\` files, which share the \`-plan-\` infix). Empty = nothing in flight here.
    (Note: a detached HEAD also returns empty — plans are branch-keyed. If
    \`git branch --show-current\` is empty, warn the user to switch to a branch.)
 

@@ -37,8 +37,8 @@ implementation. No code is written here.
 
 ## Iron contract — a plan.md on disk is always a validated one
 
-Write `plan.md` directly, then validate it (Step 6.2,
-`Read plan.md, verify all 12 required ## sections are present and non-empty). It is "done"
+Write `plan.md` directly, then validate it (Step 6.2 — read plan.md, verify all 12
+required `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, arch-review, autoplan) can edit any section directly when they find
@@ -71,7 +71,8 @@ walks away, delete plan.md — zero traces.
 
 One requirement at a time per branch. The "current" one is the latest plan on the branch
 you are on. No backlog.
-`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | head -1`
+`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\.md$' | head -1`
+(the `grep -v` drops per-plan `<plan-id>-case.md` files, which share the `-plan-` infix)
 → the latest plan id on this branch. If `git branch --show-current` is empty
 (detached HEAD), the script returns empty — no branch, no plan to resume.
 
@@ -125,10 +126,12 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
+# --glob '!*-case.md' / --exclude exclude per-plan case files (`<plan-id>-case.md`),
+# which share the `-plan-` infix and would otherwise show up as keyword matches.
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-case.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-case.md" 2>/dev/null
 fi
 ```
 
@@ -153,15 +156,15 @@ in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the ledger doesn't carry
-(case.md presence, tagged commits). **Check strongest signal first**
+(`<plan-id>-case.md` presence, tagged commits). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
 | 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no `[plan-id]` commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
-| 3 | `case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 3 | `<plan-id>-case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
+| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `<plan-id>-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 

@@ -11,8 +11,10 @@ not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch and list the plans on it:
   \`branch=$(git branch --show-current)\`
-  \`ls -t ~/.parax/projects/<slug>/*-plan-*.md\` → plan ids on this
-  branch, newest first (empty = none). The script sanitizes the branch the same way
+  \`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -v -- '-case\\.md$'\`
+  → plan ids on this branch, newest first (empty = none). The \`grep -v\` drops
+  per-plan case files (\`<plan-id>-case.md\`), which share the \`-plan-\` infix and would
+  otherwise be listed as phantom plans. The script sanitizes the branch the same way
   it did at plan time, so the match is exact.
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
     locate a plan on. Switch to a branch first (\`git checkout <branch>\` or
