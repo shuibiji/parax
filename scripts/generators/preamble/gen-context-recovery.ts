@@ -1,7 +1,7 @@
 /**
  * @fileoverview preamble 段:中断恢复(TIER2 管线成员+)。
  * 定位靠最新需求夹,阶段靠夹里产物 + git 提交;闭环判定读判决台账(reviews.jsonl 的 review 记录),
- * 不靠 review-*.md 在不在(那是给人看的报告;计划评审不产此文件——结果在 journal + plan.md \`## REVIEW REPORT\`)。
+ * 不靠 review-*.md 在不在(那是给人看的报告;计划评审不产此文件——结果在 台账 + plan.md \`## REVIEW REPORT\`)。
  */
 export function genPreambleContextRecovery(_tier: number): string {
   return `## Context Recovery

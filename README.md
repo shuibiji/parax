@@ -29,12 +29,10 @@ skills/<name>/SKILL.md.tmpl   每个 skill 的源模板
         ↓ scripts/build-skills.ts(占位符注入:RESOLVERS 中央表 + preamble 组装)
 skills/<name>/SKILL.md         构建产物(被 Claude Code 加载)
 
-lib/*.ts        共享库:paths(数据布局)、fs(~ 展开)、hooks(careful/freeze)、
-                skill-routing(管线顺序)、codex(双声音适配)、timestamp
-bin/*.ts        命令层:plan / scenarios / journal / tasks / diff-scope /
-                checklist-select / checklist-stats / codegraph / learnings /
-                config / slug / codex / careful / freeze
-                (skill 通过 `bun ${CLAUDE_PLUGIN_ROOT}/bin/<name>.ts` 调用)
+lib/*.ts        共享库:jsonl-store(JSONL 读写 + 注入检测)
+bin/*.ts        命令层:codegraph / codex / config / hooks / learning /
+                review-log / slug
+                (skill 通过 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-<name>.ts` 调用)
 scripts/generators/  占位符的内容来源:顶层一文件一占位符;preamble/ 子目录是
                 {{PREAMBLE}} 的分段零件,按 preamble-tier 组装
 ```

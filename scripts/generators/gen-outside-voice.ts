@@ -10,7 +10,7 @@ export function genOutsideVoice(skillName: string): string {
     ? `
 
 **Ledger record.** After the challenge completes, append one machine record:
-echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`status\` = clean if no unresolved findings from the outside voice, issues_found otherwise.
 (When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)`
     : "";

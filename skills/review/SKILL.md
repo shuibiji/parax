@@ -219,7 +219,7 @@ skill's own gate below (not here).
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>\` → if an
+- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -335,7 +335,7 @@ unchanged code repeatedly is noise.
 
 1. Read the machine ledger (not the human-readable report):
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
    ```
    Parse the JSON array output (the records before `---HEAD---`).
 
@@ -425,7 +425,7 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 Read the ledger to compute per-checklist hit rates:
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 Apply the rules above to decide the LOAD/SKIP table.
 
@@ -858,7 +858,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -899,7 +899,7 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 After writing the review record, read the ledger and print a status table:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
 Take the most recent record per type (plan-review / arch-review / review);

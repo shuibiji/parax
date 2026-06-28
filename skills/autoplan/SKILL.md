@@ -320,7 +320,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
        `tasks.ts emit` the per-task JSONL) — these are plan-body substance the downstream
        case/implement read, and Phase 3.1's `tasks.ts aggregate` needs the JSONL 6.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
-     - SKIP 6.4 (write `## REVIEW REPORT`) and 6.5's journal log — autoplan writes the
+     - SKIP 6.4 (write `## REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
        unified REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
    - plan-review's "Edit plan body / Write REVIEW REPORT" step: follow the body edits,
      SKIP the REVIEW REPORT write (autoplan writes the unified one in Phase 3.1).
@@ -586,9 +586,9 @@ Options:
   direction, so each is resolved on its own, not lumped with taste flips.)
   ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
   with updated counts. The user MUST then choose A or B (explicitly) for persistence
-  (REVIEW REPORT + journal records + tasks) to happen. Picking B2 again without reaching
+  (REVIEW REPORT + ledger records + tasks) to happen. Picking B2 again without reaching
   A or B means no final `## REVIEW REPORT`, no aggregated implementation tasks,
-  and no journal records are written (failure-mode and body edits from review
+  and no ledger records are written (failure-mode and body edits from review
   phases already landed — only the finalisation steps are deferred).
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the plan itself needs changing → fix in plan.md directly.
@@ -652,8 +652,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # replace them with actual finding fingerprints from this run.
 # arch-review's shasum fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
 #   shasum=$(shasum -a 256 plan.md | cut -c1-16)
-echo '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
-echo '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+echo '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 (arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -667,8 +667,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =

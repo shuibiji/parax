@@ -58,7 +58,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
   branch that doesn't handle a newly added enum value).
 - **The acceptance bar**: `case.md` (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>\` → if an
+- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
   arch-review record exists, read its substance from the plan.md BODY sections —
   `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
   (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
@@ -259,7 +259,7 @@ After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED 
 file is the human done-marker; this jsonl row is the machine/audit counterpart:
 
 ```
-echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
+echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).

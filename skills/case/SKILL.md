@@ -193,7 +193,7 @@ skill's own gate below (not here).
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (script — no guessing). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
    Read the raw JSONL records and judge: `reviewState` = clean when the most recent `plan-review` and `arch-review` both have `status: "clean"`; `hasCleanArchReview` = true when a `type:"arch-review"` record exists with `status: "clean"`:
    - `reviewState: "clean"` AND `hasCleanArchReview: true` → reviews passed; proceed.
    - `reviewState: "clean"` but `hasCleanArchReview: false` → plan-review passed
@@ -412,7 +412,7 @@ findings become ammunition for the challenge:
      plan-review / arch-review). The re-review reads three things together — plan.md
      (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
      — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
-     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`, re-generate only the affected scenario blocks,
+     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`, re-generate only the affected scenario blocks,
      and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
     case does NOT auto-invoke the next skill. Count the cycles explicitly

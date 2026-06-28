@@ -4,7 +4,7 @@ description: |
   Implementation phase. Build one reviewed requirement against its
   plan.md (and its case.md when present), using TDD. Consumes the
   upstream review substance from the plan.md body sections (\`## Implementation
-  Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the journal
+  Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the ledger
   gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
@@ -214,10 +214,10 @@ skill's own gate below (not here).
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (read the ledger — judge from raw records).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
    The output is a JSON array of all review records, followed by `---HEAD---`
-   with the current commit, then `---CONFIG---`.
-   - **Ledger integrity**: parax-journal read skips malformed JSON lines (warned
+   with the current commit.
+   - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
      on stderr). If the output contains fewer records than expected or has gaps,
      inspect the raw file at `~/.parax/projects/<slug>/<branch>-reviews.jsonl`
      and fix or remove bad lines, then re-run.

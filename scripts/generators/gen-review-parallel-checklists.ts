@@ -16,7 +16,7 @@ export function genReviewParallelChecklists(): string {
 
 Read the ledger to compute per-checklist hit rates:
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 Apply the rules above to decide the LOAD/SKIP table.
 

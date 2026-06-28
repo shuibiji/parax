@@ -2,9 +2,9 @@
 name: plan
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  validated plan.md inside a fresh plan folder. Search before building,
+  validated plan.md as a flat file in the project directory. Search before building,
   evidence over claims, the user decides.
-  plan produces the plan folder and the plan.md.
+  plan produces the plan.md (a flat file in the project directory).
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -150,7 +150,7 @@ Discover, never assume:
   targets) over inventing a new command line.
 <!-- /PREAMBLE -->
 
-Turn a fuzzy request into a plan.md in its own plan folder.
+Turn a fuzzy request into a plan.md (a flat file in the project directory).
 Downstream reads it as a why-snapshot; execution truth lives in the
 implementation. No code is written here.
 
@@ -256,7 +256,7 @@ living design doc: /plan writes the initial version, and downstream reviews
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
-walks away, delete plan.md + the folder — zero traces.
+walks away, delete plan.md — zero traces.
 
 ---
 
@@ -292,7 +292,7 @@ you are on. No backlog.
   Switch to a branch first: `git checkout <branch>` or `git switch <branch>`."
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`
   and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
   the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
   the new requirement.
@@ -348,8 +348,8 @@ fi
 - **rg/grep exit ≥2, or command not found** → warn "Could not search prior
   plans — proceeding without dedup check." Do NOT block. Proceed to Step 1.
 - **≥1 file paths returned (exit 0)** → **filter first**: keep only paths whose
-  parent-directory name passes the plan-id format
-  (`USER-BRANCH-YYYYMMDD-HHMMSS`). This gate ensures a stray `plan.md`
+  filename (basename, minus `.md`) matches the plan-id format
+  (`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`). This gate ensures a stray file
   elsewhere is never mistaken for a plan. Discard non-matching paths silently.
 - Then read each remaining plan.md's `## Problem Statement` and
   `## Narrowest Wedge` (first 20 lines of each). **Skip `> Continues:` metadata
@@ -359,11 +359,11 @@ fi
 
 **Determine status and stage for each genuinely related plan.**
 
-Stage from **journal as machine truth**, not from grepping `## REVIEW REPORT`
-in the file (the report is human-facing; journal is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>` → read
-the raw records directly (parax-journal does not compute derived fields — you judge from the records).
-Supplement with filesystem + git for signals the journal doesn't carry
+Stage from **ledger as machine truth**, not from grepping `## REVIEW REPORT`
+in the file (the report is human-facing; ledger is authoritative). Use
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
+the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
+Supplement with filesystem + git for signals the ledger doesn't carry
 (case.md presence, tagged commits). **Check strongest signal first**
 (top row wins):
 
@@ -371,13 +371,13 @@ Supplement with filesystem + git for signals the journal doesn't carry
 |---|---|---|---|
 | 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no `[plan-id]` commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
-| 3 | `case.md` present in plan dir, no `[plan-id]` commits | **ready to build** | `/implement` |
+| 3 | `case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
 | 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
 **Row 4 verdict check.** Most recent review `status: "clean"` → `/case` then `/implement`.
-If the journal shows any `unresolved > 0` among the latest review records,
+If the ledger shows any `unresolved > 0` among the latest review records,
 route to `/autoplan` instead. Never send a plan with unresolved findings to
 case/implement.
 
@@ -405,7 +405,7 @@ from this list — the user already decided whether to continue it. Don't ask
 twice about the same plan.
 
 - **0 genuinely related** → proceed silently to Step 1.
-- **Status unknown**(journal unreadable, branch deleted, plan.md missing):
+- **Status unknown**(ledger unreadable, branch deleted, plan.md missing):
   show the match as 🟡 informational only. **Only "Start fresh" is offered.**
 - **1 match, Unfinished**: "Related plan found: <id>, plan branch key <key>
   (<stage>). Resume it, or start fresh?"
@@ -419,8 +419,7 @@ twice about the same plan.
 - **1 match, Done**: "Related plan found: <id> (completed, plan branch key <key>).
   Build on it (new plan on current branch, linked), or start fresh?"
   - **Build on** → Step 1. The new plan.md will carry
-    `> Continues: <old-plan-id>` as its first line; the plan journal record
-    (Step 6.3) will include `"continues":"<old-plan-id>"`. Old plan is unchanged.
+    `> Continues: <old-plan-id>` as its first line. Old plan is unchanged.
   - **Start fresh** → Step 1.
 - **2+ matches** → numbered list, each choice labelled by its action:
   "Resume <id> (<stage>, plan branch key <key>)" for Unfinished,
@@ -478,19 +477,19 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 Priority: codegraph files → output: module name (N files, N symbols)
 Degrade: Glob top-level dirs + build files. Mark source.
 
-### 1.3 Find relevant code
+### 1.2 Find relevant code
 
 Extract class/method/module names from user's description.
 Priority: codegraph explore → relevant symbol source
 Degrade: Grep keywords + Read key files. Mark source.
 
-### 1.4 Check caller relationships
+### 1.3 Check caller relationships
 
-(Only if 1.3 found relevant code.)
+(Only if 1.2 found relevant code.)
 Priority: codegraph callers → list all callers
 Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispatch."
 
-### 1.5 Deepen as the work demands
+### 1.4 Deepen as the work demands
 
 How deep you read depends on what THIS work touches — not on a pre-judged label:
 
@@ -749,7 +748,7 @@ No divergence → "No divergence — outside voice agrees with primary review."
 
 ---
 
-## Step 6 — Write (all side effects live here; products = the folder + plan.md)
+## Step 6 — Write (all side effects live here; products = plan.md)
 
 ## Plan Sections
 
@@ -804,8 +803,8 @@ Generate the plan id and write the file:
 ```bash
 branch=$(git branch --show-current)
 user=$(git config user.name)
-branch_safe=$(echo "$branch" | bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
-user_safe=$(echo "$user" | bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
+branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
+user_safe=$(bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
@@ -835,37 +834,14 @@ Read the plan file, verify all 12 required ## sections are present and non-empty
   errors", delete the plan file.
 - **user walks away** → delete the plan file, exit with zero traces.
 
-### 6.3 Log the plan record to the journal
-
-Once the plan file is validated, append one record to the project journal so
-downstream skills can detect the plan's existence:
-
-```bash
-echo '{"type":"plan","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>","discovery_ran":true}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts write <slug>
-```
-  (add `"continues":"<old-plan-id>"` only for Build-on; omit `discovery_ran` only if search was skipped)
-
-- `status` is always `clean` here (a plan file exists; this is not a review verdict).
-- If this plan continues a prior one (user chose "Build on" in Related Plan Discovery),
-  add `"continues":"<old-plan-id>"` to the record. Omit the field when this is a fresh
-  plan — the field is optional and backward-compatible.
-- **Always** add `"discovery_ran":true` if the Related Plan Discovery search
-  was attempted (Step 0 search ran, regardless of whether it found matches).
-  This includes "first plan ever" (the `[ ! -d "$plan_dir" ]` check IS the discovery
-  attempt — it found nothing because there is nothing yet). Omit only if discovery
-  was genuinely skipped (e.g. rg AND grep both unavailable, search aborted).
-  Downstream skills can read this from `journal.ts status` → `entries[]` array,
-  find the `type:"plan"` entry, and check `discovery_ran`.
-- Log fails after one retry → note it and continue; the plan.md still stands, the record
-  can be re-logged. Do NOT delete the plan over a journal-write failure.
-
-### 6.4 (Optional) Learnings
+### 6.3 (Optional) Learnings
 
 Only if this session produced a durable insight (see Capture learnings below).
 
-### 6.5 Exit
+### 6.4 Exit
 
-plan.md is validated and the plan record is logged.
+plan.md is validated. The plan file on disk is the artifact; downstream skills
+locate it by branch and detect its stage from review records + tagged commits.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 

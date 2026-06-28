@@ -1,7 +1,7 @@
 /**
  * @fileoverview 评审状态速览——注入到 review/arch-review。
  * 评审写完后读台账,打印三类评审最新状态 + 闭环判定 + 陈旧检测。
- * 闭环判据 = review 记录的 codeReviewClean 字段(与 /plan 读同一条台账记录)。
+ * 闭环判据 = 最新 review 记录的 status,直接读原始记录(无派生字段);与 /plan 同一条台账。
  */
 export function genReviewDashboard(): string {
   return `## Review Status
@@ -9,7 +9,7 @@ export function genReviewDashboard(): string {
 After writing the review record, read the ledger and print a status table:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-journal.ts read <slug>
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 
 Take the most recent record per type (plan-review / arch-review / review);

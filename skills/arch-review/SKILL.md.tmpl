@@ -374,14 +374,14 @@ status table only:
 
 | Review | Status | Findings |
 |--------|--------|----------|
-| Plan Review | <from journal> | <from journal> |
+| Plan Review | <from ledger> | <from ledger> |
 | Arch Review | <verdict> | <N> |
 
 VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from journal) plus arch-review. Verdict
+The table includes plan-review status (from ledger) plus arch-review. Verdict
 line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
@@ -389,11 +389,11 @@ body sections above (Implementation Contract, Failure Modes, Implementation Task
 ### 6.5 Verify + log
 
 - **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
-- **Log the journal record** (see Persist decision below).
+- **Log the ledger record** (see Persist decision below).
 
 ---
 
-{{JOURNAL_LOG}}
+{{REVIEW_LOG}}
 
 ## Exit
 
