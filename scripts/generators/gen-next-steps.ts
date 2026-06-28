@@ -84,7 +84,7 @@ The case file is the acceptance standard. Offer:
 
 const IMPLEMENT_EXIT = `${HEADER}
 
-The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
+The implementation is committed (one branch). Offer:
 - 1) /review — code-review this implementation (recommended)
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.`;

@@ -4,7 +4,7 @@ description: |
   Write behavior case (BDD/Gherkin) for the whole requirement, consuming
   the plan.md body sections (incl the arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  case file (`<plan-id>-case.md`, flat sequence, no grouping). The file IS the
+  case file (\`{branch}-case.md\`, flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
@@ -85,12 +85,12 @@ skill and consumes specific artifacts (flat files) in the project dir
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan file (`<plan-id>.md`).
+- **plan** — the only writer of the plan file.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
-- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **case** — writes the per-plan case file.
+- **implement** — one plan = one branch.
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -136,7 +136,7 @@ the plan files + git, never a separate registry:
    `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
    → the current plan on the branch you are on. `grep -E` anchors on the sanitized
    branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
+   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -145,7 +145,7 @@ the plan files + git, never a separate registry:
 
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
 Contract, Failure Modes, Implementation Tasks) and write the case file
-(`<plan-id>-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
+(`{branch_safe}-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
 as the acceptance standard for this requirement. The `## REVIEW REPORT` is only the
 thin status table, not the substance.
 
@@ -156,7 +156,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 ## Step 0 — Pre-flight
 
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
-created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch:
@@ -168,9 +168,9 @@ not by global recency (no backlog, no status registry).
   Sanitize it, then list the plans on this branch:
   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
   `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$"`
-  → plan ids on this branch, newest first (empty = none). `grep -E` anchors on the
+  → plan files on this branch, newest first (empty = none). `grep -E` anchors on the
   sanitized branch name before `-plan-` + a `YYYYMMDD-HHMMSS` datestamp tail, which
-  filters to THIS branch only AND naturally excludes per-plan case files (they end
+  filters to THIS branch only AND naturally excludes per-branch case files (they end
   in `-case.md`, not a datestamp). The branch is sanitized the same way it was at
   plan-creation time. Note: if two branches exist where one sanitized name is a
   suffix of the other (e.g. `auth` and `feature-auth`), the shorter name's grep
@@ -179,7 +179,7 @@ not by global recency (no backlog, no status registry).
   same project.
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
-  - **1 line** → use it. State "Working on: <plan-id>".
+  - **1 line** → use it. State "Working on: <plan-file>".
   - **2+ lines** (several plans on this branch — common when several were planned on
     main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
     (id + datetime) and let the user choose which to work on.
@@ -235,24 +235,24 @@ skill's own gate below (not here).
 
 ## Step 2 — Write the case file
 
-The case file is keyed to its plan: `<plan-id>-case.md` (the located plan's
-filename with `.md` replaced by `-case.md`), written flat in the project dir
-`~/.parax/projects/<slug>/`. This keying is mandatory — a bare `case.md` would
-collide across plans that share the project dir. **No grouping** — case are a flat
-sequence of `### S<n>` blocks. Each block has exactly Given + When + Then.
+The case file is keyed to the current branch: \`{branch_safe}-case.md\` (the
+sanitized branch name from LOCATE_PLAN), written flat in the project dir
+\`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
+collide across branches. **No grouping** — case are a flat
+sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.
 
-Before writing, read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` for the
+Before writing, read \`\${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md\` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
 (contract vs acceptance).
 
-**If `<plan-id>-case.md` already exists**: warn the user "a case file for this
-plan already exists — overwriting will replace all prior case." Ask for
+**If \`{branch_safe}-case.md\` already exists**: warn the user "a case file for this
+branch already exists — overwriting will replace all prior case." Ask for
 confirmation before overwriting. Do NOT silently overwrite prior work.
 
 Write fails (perm/disk) → report and STOP.
 
 ```markdown
-# Case — <plan-id>
+# Case — <plan-file>
 
 ### S1: <descriptive title in English>
 Given <precondition>
@@ -396,7 +396,7 @@ Before calling AskUserQuestion, verify every item:
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 
 1. **Validate structure.**
-   Verify structure by reading `~/.parax/projects/<slug>/<plan-id>-case.md`:
+   Verify structure by reading `~/.parax/projects/<slug>/{branch_safe}-case.md`:
    - Every scenario block has Given + When + Then (at minimum).
    - File is parseable markdown with one `### S<n>` block per scenario.
    - The case file missing or unreadable → re-write it in Step 2, then re-validate.
@@ -454,8 +454,8 @@ findings become ammunition for the challenge:
 unticked — an unticked box means the case file is not yet the acceptance standard.
 
 ```
-Case completion — <plan-id>
-Case completion — <plan-id>
+Case completion — <plan-file>
+Case completion — <plan-file>
 - [ ] Every Then makes a verifiable claim (LLM-check: scan for fuzzy phrases
   like "works correctly" / "successful" / "as expected" / "behaves as intended"
   / "it is fine" / "the result is valid" — reject them). This is a

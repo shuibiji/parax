@@ -36,9 +36,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1). The
-  plan id is the basename WITHOUT \`.md\` (\`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}\`);
-  the file is \`<plan-id>.md\` and the per-plan case file is \`<plan-id>-case.md\`
+- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1).
+  The filename convention is \`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
+  the per-branch case file is \`{branch_safe}-case.md\`.
 - Write the plan file directly at that path (a flat file in the project directory,
   NOT a bare \`plan.md\` in the cwd). Then Read it back and verify all 12 required
   \`## \` sections are present and non-empty — the LLM checks structure, no

@@ -87,12 +87,12 @@ skill and consumes specific artifacts (flat files) in the project dir
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan file (`<plan-id>.md`).
+- **plan** — the only writer of the plan file.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
-- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **case** — writes the per-plan case file.
+- **implement** — one plan = one branch.
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -138,7 +138,7 @@ the plan files + git, never a separate registry:
    `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
    → the current plan on the branch you are on. `grep -E` anchors on the sanitized
    branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
+   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -298,8 +298,8 @@ Otherwise, sanitize the current branch and list the plans on it:
 \`branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$(git branch --show-current)")\`
 \`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1\`
 (grep -E anchors on the sanitized branch name + a YYYYMMDD-HHMMSS datestamp,
-which filters to THIS branch only AND naturally excludes \`<plan-id>-case.md\` files)
-→ the latest plan id on this branch.
+which filters to THIS branch only AND naturally excludes \`{branch_safe}-case.md\` files)
+→ the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`
@@ -308,7 +308,7 @@ which filters to THIS branch only AND naturally excludes \`<plan-id>-case.md\` f
   the new requirement.
   - **Anything else** (no final review, final review has issues, reviews not all
     clean, commits after review) → **In-flight**. Ask via AskUserQuestion:
-    "An in-flight requirement exists: <plan-id>. Continue it, or start a new one
+    "An in-flight requirement exists: <plan-file>. Continue it, or start a new one
     (the new one becomes the latest)?"
     - **Continue** → EXIT plan; point the user at its next step.
     - **Start new** → Step 1.
@@ -346,7 +346,7 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
-# --glob '!*-case.md' / --exclude exclude per-plan case files (`<plan-id>-case.md`),
+# --glob '!*-case.md' / --exclude exclude per-plan case files (`{branch_safe}-case.md`),
 # which share the `-plan-` infix and would otherwise show up as keyword matches.
 if command -v rg >/dev/null 2>&1; then
   rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-case.md" 2>/dev/null
@@ -376,15 +376,15 @@ in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the ledger doesn't carry
-(`<plan-id>-case.md` presence, tagged commits). **Check strongest signal first**
+(`{branch_safe}-case.md` presence, branch divergence from base). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no `[plan-id]` commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
-| 2 | `[plan-id]` commits exist (via `git log --all --grep "[<plan-id>]" --fixed-strings`), not completed | **building** | `/implement`(resume) |
-| 3 | `<plan-id>-case.md` present in the project dir, no `[plan-id]` commits | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `<plan-id>-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD` differs from HEAD), not completed | **building** | `/implement`(resume) |
+| 3 | `{branch_safe}-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
+| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
@@ -394,16 +394,15 @@ route to `/autoplan` instead. Never send a plan with unresolved findings to
 case/implement.
 
 **Row 1 completion guard.** "Completed" means the final review is clean AND
-no new `[plan-id]` commits were made after that review. If commits post-date
+no new commits were made on this branch after that review. If commits post-date
 the clean review, the plan is **building** (row 2), not completed — stale
 clean reviews must not misclassify actively-changing plans.
 
-**`git log` for commit detection.** Use `--all` (search the whole repo), not a
-branch name — the branch segment in the plan-id is sanitized
-(`feature/Auth` → `feature-auth`) and may not match any real git ref.
+**Commit detection.** Check branch divergence: \`git merge-base origin/<base> HEAD\`
+differs from HEAD → the branch has commits; otherwise → no implementation yet.
 
 **Surface to the user.** For each genuinely related plan, state:
-plan-id, the branch key from the plan-id (sanitized — may differ from the real git
+the plan filename, its branch key (sanitized — may differ from the real git
 branch name; call it "plan branch key", not "branch"), Problem Statement
 summary(1 line), stage, and next command.
 
@@ -412,7 +411,7 @@ plans — do NOT use the same word for both. Unfinished = **Resume**(go back to
 that branch and pick it up). Done = **Build on**(create a new linked plan on
 the CURRENT branch).
 
-Also: if the Step 0 in-flight check already surfaced a plan-id, **exclude it**
+Also: if the Step 0 in-flight check already surfaced a plan file, **exclude it**
 from this list — the user already decided whether to continue it. Don't ask
 twice about the same plan.
 
@@ -431,7 +430,7 @@ twice about the same plan.
 - **1 match, Done**: "Related plan found: <id> (completed, plan branch key <key>).
   Build on it (new plan on current branch, linked), or start fresh?"
   - **Build on** → Step 1. The new plan.md will carry
-    `> Continues: <old-plan-id>` as its first line. Old plan is unchanged.
+    `> Continues: <old-plan-file>` as its first line. Old plan is unchanged.
   - **Start fresh** → Step 1.
 - **2+ matches** → numbered list, each choice labelled by its action:
   "Resume <id> (<stage>, plan branch key <key>)" for Unfinished,
@@ -795,9 +794,9 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 
 ### Write Rules (write → review; fail ⇒ delete)
 
-- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1). The
-  plan id is the basename WITHOUT `.md` (`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`);
-  the file is `<plan-id>.md` and the per-plan case file is `<plan-id>-case.md`
+- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.1).
+  The filename convention is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
+  the per-branch case file is `{branch_safe}-case.md`.
 - Write the plan file directly at that path (a flat file in the project directory,
   NOT a bare `plan.md` in the cwd). Then Read it back and verify all 12 required
   `## ` sections are present and non-empty — the LLM checks structure, no
@@ -813,7 +812,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 ### 6.1 Plan id + flat file
 
 The plan is keyed by the git branch you are on (the branch is read, never invented).
-Generate the plan id and write the file:
+Generate the filename and write the file:
 
 ```bash
 branch=$(git branch --show-current)
@@ -833,7 +832,7 @@ together; be on a feature branch if you want each requirement keyed apart.
 
 Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
 a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
-`> Continues: <OLD-PLAN-ID>` lineage line (only when this plan was spawned from Related
+`> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
 itself can edit any section directly in place; there is no supersede mechanism — one
 file, edited over time.
@@ -856,7 +855,7 @@ Only if this session produced a durable insight (see Capture learnings below).
 ### 6.4 Exit
 
 plan.md is validated. The plan file on disk is the artifact; downstream skills
-locate it by branch and detect its stage from review records + tagged commits.
+locate it by branch and detect its stage from review records + branch divergence.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 

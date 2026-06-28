@@ -29,10 +29,10 @@ Each checklist file lives at
 Adversarial Review → Detect diff scale, where \`baseResolved\` and
 \`diffLines\` are computed) determines how to run the same LOAD set:
 
-- **\`baseResolved: false\`** → this plan's diff is unresolvable (no tagged
-  commits), \`diffLines\` is an unreliable \`0\`. Selection already chose
+- **\`baseResolved: false\`** → the branch diff is unresolvable (not diverged
+  from base), \`diffLines\` is an unreliable \`0\`. Selection already chose
   LOAD-all (scope unknown); run parallel (treat as large diff).
-  Warn: "plan diff unresolvable — verify plan-id and whether tagged commits exist."
+  Warn: "branch not diverged from base — running full parallel review defensively."
 - **\`diffLines < 50\`** (base resolved) → sequential: Read each full checklist,
   check every item against the diff, cite file:line. No subagents.
 - **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
@@ -41,8 +41,8 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
   Each subagent's prompt:
 
   "Apply the review checklist below to the diff. Run
-  \`git log --grep '[<plan-id>]' --fixed-strings -p\`
-  (THIS PLAN's commits only), then check the diff against every item.
+  \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"\`
+  (all commits on this branch), then check the diff against every item.
   For each finding output one JSON object per line:
   \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\"}\`
   Required fields: severity, confidence, path, category, summary, checklist.

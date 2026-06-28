@@ -20,7 +20,7 @@ MIGRATION | CONFIG | DOCS). No actionable items → "Plan has no actionable item
 
 ### Classify how each item is verifiable
 
-- **DIFF-VERIFIABLE** — a code change here would show in this plan's commits (\`git log --grep "[<plan-id>]" --fixed-strings -p\`).
+- **DIFF-VERIFIABLE** — a code change here would show in the branch diff (\`git diff $(git merge-base origin/<base> HEAD)\`).
 - **CROSS-REPO** — names a path in a sibling repo; the current diff cannot prove it.
 - **EXTERNAL-STATE** — names state in an external system (DNS, env vars, a SaaS allowlist).
 
@@ -31,8 +31,8 @@ repo. "I don't want to check" is not "unreachable."
 
 ### Cross-reference against the diff
 
-Run \`git log --grep "[<plan-id>]" --fixed-strings -p\` and \`... --oneline\` (THIS PLAN's commits only,
-not the whole branch — sibling plans on the same branch must not count as this plan's delivery).
+Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" -p\`
+and \`git log "$DIFF_BASE"..HEAD --oneline\` (this branch's commits since diverging from base).
 For each item classify:
 - **DONE** — clear evidence it shipped; cite the file(s) in the diff or the verified path.
 - **PARTIAL** — some work exists but is incomplete (model created, controller missing).
@@ -48,7 +48,7 @@ UNVERIFIABLE (better to surface 5 manual confirmations than silently mark DONE).
 ### Output
 
 \`\`\`
-PLAN COMPLETION AUDIT — <plan-id>
+PLAN COMPLETION AUDIT — <plan-file>
   [DONE]         Create UserService — src/services/user.ts (+142)
   [PARTIAL]      Add validation — model validates, controller checks missing
   [NOT DONE]     Add caching layer — no cache changes in diff

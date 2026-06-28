@@ -40,8 +40,9 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 1. {{LOCATE_PLAN}}
 
 2. **Gate: is there an implementation to review?**
-   `git log --grep "[<plan-id>]" --fixed-strings` — are there tagged commits?
-   - None → STOP. "Nothing implemented yet — run /implement first."
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
+   — is there a diff against the base branch?
+   - Empty diff (branch not diverged) → STOP. "Nothing implemented yet — run /implement first."
 
 3. **Probe /codegraph.** Call `/codegraph` (it owns the probe).
    Available → use callers/impact/explore for the audit. Unavailable → degrade to
@@ -51,12 +52,12 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 1 — Assemble what to review
 
-- **The change**: this plan's commits only — `git log --grep "[<plan-id>]" --fixed-strings -p`
-  (NOT `git diff <base>...HEAD`, which on a branch carrying several plans would pull in the
-  sibling plans' changes). You MUST Read the FULL files the diff touches — not just the hunks,
-  and not a `head`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
+- **The change**: the branch diff — \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" -p\`
+  (all commits on this branch since diverging from base; one branch = one requirement).
+  You MUST Read the FULL files the diff touches — not just the hunks,
+  and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
-- **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/<plan-id>-case.md`
+- **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-case.md`
   (if present — the behaviours it must satisfy).
 - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
 - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
@@ -87,7 +88,7 @@ move to the verdict (Step 3) with any box unticked — an unticked box means the
 incomplete, and an incomplete audit may not APPROVE.
 
 ```
-Audit — <plan-id>
+Audit — <plan-file>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
@@ -236,7 +237,7 @@ shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — plan.md is never touched):
 
 ```markdown
-# Review — <plan-id>
+# Review — <plan-file>
 
 ## Review Report
 | Review | Status | Findings |

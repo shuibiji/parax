@@ -84,12 +84,12 @@ skill and consumes specific artifacts (flat files) in the project dir
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan file (`<plan-id>.md`).
+- **plan** — the only writer of the plan file.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
-- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **case** — writes the per-plan case file.
+- **implement** — one plan = one branch.
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -135,7 +135,7 @@ the plan files + git, never a separate registry:
    `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
    → the current plan on the branch you are on. `grep -E` anchors on the sanitized
    branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
+   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -155,8 +155,7 @@ Discover, never assume:
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
 and can be edited by reviews; the requirement's case file, when present, is the acceptance
-standard that drives the work. Progress is the tagged commits on the branch — no
-notes file.
+standard that drives the work. Progress is the branch diff — no notes file.
 
 ## Test Failure Ownership Triage
 
@@ -195,7 +194,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 ## Step 0 — Pre-flight
 
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
-created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch:
@@ -207,9 +206,9 @@ not by global recency (no backlog, no status registry).
   Sanitize it, then list the plans on this branch:
   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
   `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$"`
-  → plan ids on this branch, newest first (empty = none). `grep -E` anchors on the
+  → plan files on this branch, newest first (empty = none). `grep -E` anchors on the
   sanitized branch name before `-plan-` + a `YYYYMMDD-HHMMSS` datestamp tail, which
-  filters to THIS branch only AND naturally excludes per-plan case files (they end
+  filters to THIS branch only AND naturally excludes per-branch case files (they end
   in `-case.md`, not a datestamp). The branch is sanitized the same way it was at
   plan-creation time. Note: if two branches exist where one sanitized name is a
   suffix of the other (e.g. `auth` and `feature-auth`), the shorter name's grep
@@ -218,7 +217,7 @@ not by global recency (no backlog, no status registry).
   same project.
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
-  - **1 line** → use it. State "Working on: <plan-id>".
+  - **1 line** → use it. State "Working on: <plan-file>".
   - **2+ lines** (several plans on this branch — common when several were planned on
     main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
     (id + datetime) and let the user choose which to work on.
@@ -272,7 +271,7 @@ skill's own gate below (not here).
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
 
-3. **The case file** `~/.parax/projects/<slug>/<plan-id>-case.md` (if present): the BDD
+3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
@@ -321,7 +320,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - Build on the branch you are already on — implement does NOT create or switch branches.
   Sanity check: compare the BRANCH segment of the
-  plan id against the current branch, BOTH sanitized through the same function so the
+  plan file against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
   `current_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$current")`
@@ -330,11 +329,11 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   nod.
 
 ### 2.2 Detect progress (every entry — first run and resume)
-The progress record is the tagged commits + the tests, not a state file (nothing extra to keep
+The progress record is the branch diff + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `git log --grep "[<plan-id>]" --fixed-strings` → the tagged commits already on this branch.
-2. Read those commits' diffs + the existing tests, and judge against the case file which
+1. `DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"` → the branch diff.
+2. Read the branch diff + the existing tests, and judge against the case file which
    case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:
    | Scenario | Test file:line | Evidence | Coverage | Confidence |
@@ -381,9 +380,9 @@ Then build:
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
-  - Each scenario built + its verify green → one commit tagged `[<plan-id>]`.
+  - Each scenario built + its verify green → one commit.
 - **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
-  triangulation (generalise only on the 2nd example); commit each logical unit, tagged `[<plan-id>]`.
+  triangulation (generalise only on the 2nd example); commit each logical unit.
 - Honour the arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
@@ -425,10 +424,10 @@ findings become ammunition for the challenge:
 
 ## Step 3 — Exit
 
-When every scenario / logical unit is built, all `[<plan-id>]` commits are in, and verify is
-fully green, the implementation is complete. The tagged commits on the branch ARE the
+When every scenario / logical unit is built, all commits are in, and verify is
+fully green, the implementation is complete. The commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
-via the git-log progress detection (Step 2.2). Ready for /review.
+via the branch-diff progress detection (Step 2.2). Ready for /review.
 
 ## Next Steps (suggest + stop — never auto-invoke)
 
@@ -439,7 +438,7 @@ Before presenting, read the output preference:
 Present the matching options via AskUserQuestion, then STOP and let the user pick.
 Do NOT run the next skill yourself.
 
-The implementation is committed (one branch, commits tagged [<plan-id>]). Offer:
+The implementation is committed (one branch). Offer:
 - 1) /review — code-review this implementation (recommended)
 - 2) Next plan — pick the next one to implement
 - 3) Pause — leave it; the branch and commits just wait.

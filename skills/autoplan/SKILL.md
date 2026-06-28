@@ -84,12 +84,12 @@ skill and consumes specific artifacts (flat files) in the project dir
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan file (`<plan-id>.md`).
+- **plan** — the only writer of the plan file.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
-- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **case** — writes the per-plan case file.
+- **implement** — one plan = one branch.
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -135,7 +135,7 @@ the plan files + git, never a separate registry:
    `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
    → the current plan on the branch you are on. `grep -E` anchors on the sanitized
    branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
+   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -242,7 +242,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 ## Phase 0 — Intake
 
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
-created on (plan id = USER-BRANCH-DATETIME). Locate by the branch you are on now,
+created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan id was given → use it directly.
 - Otherwise → read the current branch:
@@ -254,9 +254,9 @@ not by global recency (no backlog, no status registry).
   Sanitize it, then list the plans on this branch:
   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
   `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$"`
-  → plan ids on this branch, newest first (empty = none). `grep -E` anchors on the
+  → plan files on this branch, newest first (empty = none). `grep -E` anchors on the
   sanitized branch name before `-plan-` + a `YYYYMMDD-HHMMSS` datestamp tail, which
-  filters to THIS branch only AND naturally excludes per-plan case files (they end
+  filters to THIS branch only AND naturally excludes per-branch case files (they end
   in `-case.md`, not a datestamp). The branch is sanitized the same way it was at
   plan-creation time. Note: if two branches exist where one sanitized name is a
   suffix of the other (e.g. `auth` and `feature-auth`), the shorter name's grep
@@ -265,7 +265,7 @@ not by global recency (no backlog, no status registry).
   same project.
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
-  - **1 line** → use it. State "Working on: <plan-id>".
+  - **1 line** → use it. State "Working on: <plan-file>".
   - **2+ lines** (several plans on this branch — common when several were planned on
     main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
     (id + datetime) and let the user choose which to work on.

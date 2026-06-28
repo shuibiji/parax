@@ -83,12 +83,12 @@ skill and consumes specific artifacts (flat files) in the project dir
 
 `plan → autoplan → case → implement → review`
 
-- **plan** — the only writer of the plan file (`<plan-id>.md`).
+- **plan** — the only writer of the plan file.
 - **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes per-plan behavior case (`<plan-id>-case.md`).
-- **implement** — one plan = one branch + commits tagged [<plan-id>].
+- **case** — writes the per-plan case file.
+- **implement** — one plan = one branch.
 - **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
@@ -134,7 +134,7 @@ the plan files + git, never a separate registry:
    `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
    → the current plan on the branch you are on. `grep -E` anchors on the sanitized
    branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `<plan-id>-case.md` files. Empty = nothing in flight here.
+   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).

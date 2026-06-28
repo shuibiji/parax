@@ -36,7 +36,7 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 ## Format contract (our machine shape — do not change)
 
-Case live in one per-plan case file (`<plan-id>-case.md`) in the project dir. The case file IS the
+Case live in one per-plan case file (`{branch_safe}-case.md`) in the project dir. The case file IS the
 acceptance standard — there is no separate numbered criteria list it points back to. The
 file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
 boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
@@ -141,4 +141,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat per-plan case-file (\`<plan-id>-case.md\`) artifact contract.
+Reconciled to this project's flat per-plan case-file (\`{branch_safe}-case.md\`) artifact contract.
