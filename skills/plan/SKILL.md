@@ -158,7 +158,12 @@ Discover, never assume:
 
 Turn a fuzzy request into a plan.md (a flat file in the project directory).
 Downstream reads it as a why-snapshot; execution truth lives in the
-implementation. No code is written here.
+implementation.
+
+**HARD GATE:** plan produces a flat plan file and nothing else. Do NOT write
+implementation code, invoke /implement, or take any build action. Reading
+existing code (Step 1) is allowed and required — your ONLY output artifact
+is the plan file.
 
 ## AskUserQuestion Format
 
