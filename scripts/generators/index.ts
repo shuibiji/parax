@@ -53,7 +53,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   ASK_USER_FORMAT: () => genAskUserFormat(),
   /** 从经验库检索相关历史记录,注入到技能上下文中。 */
   PRIOR_LEARNINGS: () =>
-    '_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill\'s domain). Note "Learning applied" when one informs a step.',
+    `_Prior learnings_: load relevant entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>\` (query = this skill's domain — e.g. \`plan\`, \`arch-review\`, \`implement\`). Use \`--limit 5\` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.`,
   /** 外部第二意见的派发逻辑和 prompt 组装。 */
   OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
   /** 当前分支上的 plan 定位逻辑(ls -t 取最新)。 */
@@ -62,7 +62,13 @@ export const RESOLVERS: Record<string, Resolver> = {
   WEB_VERIFY: (ctx) => genWebVerify(ctx),
   /** 经验捕获:提醒 LLM 将可复用发现写入经验库。 */
   CAPTURE_LEARNINGS: () =>
-    "_Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.",
+    `_Capture learnings_: if you found a durable, non-generic insight this session, log it:
+
+\`\`\`bash
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","files":["path/to/file"]\}'
+\`\`\`
+
+**Types:** \`pattern\` (reusable), \`pitfall\` (avoid), \`preference\` (user-stated, no decay), \`architecture\` (structural), \`tool\` (library/framework), \`operational\` (env/CLI/workflow), \`investigation\` (root cause finding). **Confidence:** 1-10. **Source:** \`observed\` | \`inferred\` | \`user-stated\` | \`cross-model\` — user-stated and cross-model never decay. Skip filler — one real insight > ten generic notes.`,
 
   /** codegraph 探测:可用性/新鲜度/语言支持。 */
   CODEGRAPH_PROBE: () => genCodegraphProbe(),
