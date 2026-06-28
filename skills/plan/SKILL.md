@@ -365,7 +365,7 @@ fi
 - **rg/grep exit ≥2, or command not found** → warn "Could not search prior
   plans — proceeding without dedup check." Do NOT block. Proceed to Step 1.
 - **≥1 file paths returned (exit 0)** → **filter first**: keep only paths whose
-  filename (basename, minus `.md`) matches the plan-id format
+  filename (basename, minus `.md`) matches the plan filename format
   (`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`). This gate ensures a stray file
   elsewhere is never mistaken for a plan. Discard non-matching paths silently.
 - Then read each remaining plan.md's `## Problem Statement` and
@@ -421,7 +421,7 @@ from this list — the user already decided whether to continue it. Don't ask
 twice about the same plan.
 
 - **0 genuinely related** → proceed silently to Step 1.
-- **Status unknown**(ledger unreadable, branch deleted, plan.md missing):
+- **Status unknown**(ledger unreadable, branch deleted, plan file missing):
   show the match as 🟡 informational only. **Only "Start fresh" is offered.**
 - **1 match, Unfinished**: "Related plan found: <id>, plan branch key <key>
   (<stage>). Resume it, or start fresh?"
@@ -814,7 +814,7 @@ Every heading is ALWAYS present — a section with nothing to say writes "none"
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete the plan file, zero traces. Any plan file that survives is validated
 
-### 6.1 Plan id + flat file
+### 6.1 Plan filename + flat file
 
 The plan is keyed by the git branch you are on (the branch is read, never invented).
 Generate the filename and write the file:
@@ -829,7 +829,7 @@ plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
 ```
 
-The plan id format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
+The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
