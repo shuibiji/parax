@@ -1,7 +1,7 @@
 /**
  * @fileoverview preamble 段:测试失败分诊(TIER3 重型工序+)。
  * 三步定式:取分支改动 → 逐条归类 → 按归属处置;不判定归属就不推进。
- * 改动范围用分支级 diff,不用 plan-id。
+ * 改动范围用分支级 diff,不用旧的提交标签方案。
  */
 export function genPreambleTriage(): string {
   return `## Test Failure Ownership Triage

@@ -8,7 +8,7 @@ export function genLocatePlan(): string {
   return `**Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan id was given → use it directly.
+- Dispatched, or a plan filename was given → use it directly.
 - Otherwise → read the current branch:
   \`branch=$(git branch --show-current)\`
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to

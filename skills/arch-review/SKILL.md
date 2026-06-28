@@ -178,7 +178,7 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan id was given → use it directly.
+- Dispatched, or a plan filename was given → use it directly.
 - Otherwise → read the current branch:
   `branch=$(git branch --show-current)`
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -739,6 +739,8 @@ of what the REPORT says.
 
 ## Next Steps
 
-Standalone review done. Next: /autoplan (summary) or /case (BDD scenarios).
+Standalone review done.
+- FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
+- PASS → Next: /autoplan (complete summary, recommended) or /case (BDD scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.

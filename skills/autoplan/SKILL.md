@@ -244,7 +244,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan id was given → use it directly.
+- Dispatched, or a plan filename was given → use it directly.
 - Otherwise → read the current branch:
   `branch=$(git branch --show-current)`
   - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
@@ -713,6 +713,8 @@ counts from the consensus tables.
 
 ## Next Steps
 
-Reviews written to plan.md. Next: /case (write BDD scenarios) or /implement (build it directly).
+Reviews written to plan.md.
+- FAIL → fix the problem in plan.md directly, then re-run this review.
+- PASS → Next: /case (write BDD scenarios, recommended) or /implement (build it directly).
 
 _Capture learnings_: if you found a durable, non-generic insight, log it via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> <json>` (validates type/key/confidence; dedup key+type). Skip filler.
