@@ -1,44 +1,46 @@
 /**
- * @fileoverview Step 2+3 提问三段式格式。
- * 产出:证据标准 + 🟢🔴🟡 + BAD/GOOD 示例结构。
+ * @fileoverview plan Step 2 动机澄清——三条必问,问"做什么",不问"怎么做"。
+ * 替代旧 11 题诊断池;技术排查(根因/复现/库选/测试覆盖/重构步骤/影响面)移到 arch-review。
  */
-
 export function genPlanQuestionFormat(): string {
-  return `## Question Format
+  return `Step 2 asks three questions that clarify WHAT to build. They are mandatory.
+Ask one at a time via AskUserQuestion. Push for specifics on each.
 
-Every question follows this structure. Do not skip any section.
+#### Q1: Why — What problem does this solve? What's the concrete pain?
 
-### Evidence Standard
+A good answer:
+  Names a specific scenario or past incident. "Every time I switch branches and need
+  a historical plan, I grep the directory by hand — 3-5 minutes, several times a week."
 
-Each question must define:
+A weak answer:
+  "The code is messy." / "UX could be better." / "It feels like we should."
+  Cannot name one concrete thing that happened.
 
-- **🟢 Pass**: what a specific, evidence-backed answer looks like
-- **🔴 Red flag**: what a vague, hand-waving, or unverified answer looks like
-- **🟡 Unverified premise**: user cannot answer → label it, DO NOT block. Write into Open Questions.
+If the ask is a solution ("add a cache"), push once:
+  "That sounds like an approach, not the problem. What's the real thing it solves?"
 
-### Example (BAD vs GOOD)
+#### Q2: Cost — What happens if we do nothing?
 
-Every question must include concrete BAD and GOOD examples showing the difference
-between a weak answer (accepted without challenge) and a strong one (specific,
-evidence-backed, pushed deeper).
+A good answer:
+  Quantifies the cost: time lost, errors caused, rework, people affected.
+  "Every cross-branch plan lookup costs 3-5 minutes of manual grep. Over a week, ~30 min."
 
-\`\`\`
-[Example]
-BAD: "..."  ← accepting the surface-level answer
-GOOD: "..." ← pushing for evidence, naming specific people/costs/events
-\`\`\`
+A weak answer:
+  "It's not great." / "We might need it later." / Cannot name a concrete cost.
 
-### Interaction Modes
+#### Q3: Scope — What's in this round, what's explicitly out, what must not be touched?
 
-1. **User is vague** → push for specificity. "You said X. A or B? Do you have data?"
-2. **User doesn't know** → give 2-3 concrete options with stance.
-   Each option: what scenario it fits / what scenario it doesn't / which one is recommended and why.
-3. **User is clear** → 🟢 advance to next gap.
+A good answer:
+  Concrete scope, explicit non-goals, clear red lines.
+  "This round: plan lookup only. Out: case and review lookup. Red line: existing
+  branch-keyed plan file resolution must not break."
 
-### Rules
+A weak answer:
+  "We'll do what we can." / States scope but draws no boundary. / Red lines unstated.
 
-- One question at a time. Wait for the answer before asking the next.
-- The direction of the next question is determined by the previous answer — NOT a checklist order.
-- Do not repeat questions the user already answered.
-- Do not ask more questions than the printed diagnostic questions that apply to this work.`;
+#### Common Exit
+
+- All three clear → Step 3 (falsification gate).
+- Answer is vague → push once for specifics. Still vague → mark unverified, do not block, continue.
+- Answers reveal no real problem → stop, record why, clean up.`;
 }

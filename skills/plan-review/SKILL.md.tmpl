@@ -108,6 +108,14 @@ A plan with zero premises is a wishlist, not an engineering plan.
   MUST cite the specific sentence(s) from plan.md that establish the problem.
   If the problem is inferred rather than observed, flag that explicitly.
 
+  **Falsification gate awareness:** if plan.md contains an evidence table from
+  plan Step 3 (the falsification gate), start there. Claims with SURVIVED verdict
+  already passed adversarial verification — do NOT re-verify them. Claims tagged
+  UNVERIFIABLE were deferred to the user as premise questions — check whether
+  the user's answers appear in the plan body. Focus your review on what the gate
+  COULD NOT verify: user-reported evidence quality, external claims, inferred
+  pain, and whether the direction conclusion follows from the evidence.
+
 - [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
   Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
   every claim in Problem and Approach is accounted for. Catch any premise Step 1

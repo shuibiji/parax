@@ -42,8 +42,8 @@ is the plan file.
 
 ## Iron contract — a plan.md on disk is always a validated one
 
-Write `plan.md` directly, then validate it (Step 6.2 — read plan.md, verify all 12
-required `## ` sections are present and non-empty). It is "done"
+Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify all 10
+mandatory `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, arch-review, autoplan) can edit any section directly when they find
@@ -281,103 +281,135 @@ How deep you read depends on what THIS work touches — not on a pre-judged labe
 
 ---
 
-## Step 2 — Challenge the Premise
+## Step 2 — Confirm, Size, Motivation
 
-**Even when the user hands you a fully-formed plan, this step is not optional.** A complete,
-confident-looking proposal is the case that most needs premise-challenging — not the one that
-earns a skip. You may move faster through questions the user already answered in their proposal,
-but you still challenge every premise (and, when the work has real alternatives, still force ≥2
-approaches in Step 4).
-Writing down what the user handed you, unexamined, is the failure here.
+Goal: understand what the user wants BEFORE challenging it. Three sub-steps, all mandatory.
 
-**Use the AUQ format (see AskUserQuestion Format above) for every question.**
-One question at a time. Wait for answer.
-Can't answer → 🟡 label "unverified premise", do NOT block. Write into Open Questions.
+### 2.1 Confirm understanding
+
+Restate the requirement in ONE sentence. No jargon.
+
+"Let me make sure I understand: you want to <do X> because <reason Y> — correct?"
+
+User corrects → restate. User confirms → 2.2.
+
+### 2.2 Size judgment
+
+Is this trivially small? ALL FIVE must be true to skip the gate:
+
+| # | Criterion | How to judge |
+|---|-----------|-------------|
+| 1 | Localized | Touches one file or one function — boundary is obvious |
+| 2 | Reversible | `git revert` undoes it; no data migration, no format change |
+| 3 | Unambiguous | Only one obviously-correct way to do it |
+| 4 | No trust boundary | Does NOT touch auth, permissions, data, or shared state |
+| 5 | Wrong-is-visible | Failure is caught by: compile/typecheck error, test failure, immediate CLI exit code, direct UI render break, or an assertion/log that fires on every run. Anything involving cached state, async jobs, auth tokens, cross-session persistence, or generated artifacts → fails this criterion. |
+
+All five pass → skip to Step 5 (Draft Plan).
+Any one fails → continue to 2.3.
+When in doubt, judge it non-trivial.
+
+### 2.3 Motivation questions
 
 {{PLAN_QUESTION_FORMAT}}
 
-### Diagnostic Questions
-
-Ask only the angles that fit THIS work. One question at a time, in a sensible order.
-Each angle's bracket tag is its trigger: if it doesn't apply to this work, skip it.
-Never recite as a checklist. Judging the answers (🟢 pass / 🔴 push back / 🟡 label) is YOUR work.
-
-Q — Should this be done at all? What is the concrete pain? [always]
-  🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
-  🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
-
-Q — What does the current system/workflow do today? What's broken or costly? [always]
-  🟢 Pass: describes the current behavior concretely, quantifies pain (time lost, errors, dollars, workaround maintenance cost)
-  🔴 Red flag: jumps to the solution without describing what exists now; "there's nothing" with no evidence the problem is real
-
-Q — What exactly, and what is explicitly OUT? [always]
-  🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
-  🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
-
-Q — Is the bug real, and can you reproduce it? [fixing a bug — web search for known issues]
-  🟢 Pass: has repro steps / logs / a stack trace; checked whether it is a known or already-fixed issue
-  🔴 Red flag: "a user said it's broken" with no reproduction
-
-Q — Where is the root cause? [fixing a bug]
-  🟢 Pass: located to file:line with the trigger chain (ask "why" until the root, not the symptom)
-  🔴 Red flag: "let me just add a null check and see"
-
-Q — Has anyone solved this already? [opening a new capability — web search]
-  🟢 Pass: searched; lists existing libraries / patterns / prior art, each with a source
-  🔴 Red flag: jumps to "I'll write my own" without looking
-
-Q — Adopt an existing solution, or build your own? [when a real alternative exists]
-  🟢 Pass: picks one explicitly, with a reason
-  🔴 Red flag: defaults to building without comparing
-
-Q — If building your own, why is it better? [choosing to build — web verify]
-  🟢 Pass: names the specific shortcoming of the mature option AND how yours fixes it
-  🔴 Red flag: "simpler" / "fits us better" with no evidence
-
-Q — Is there test coverage protecting what you will touch? [changing existing code]
-  🟢 Pass: tests cover this area, runnable and green — a real safety net exists
-  🔴 Red flag: wants to change battle-tested code with no tests (solid tests are the precondition for safe change)
-
-Q — Target structure + steps, and how do you keep it behaviour-preserving? [restructuring]
-  🟢 Pass: a clear target shape AND an incremental step plan AND leans on tests, adding no new functionality mid-way
-  🔴 Red flag: "I'll restructure as I go" / sneaks in logic changes along the way
-
-Q — Blast radius + red lines. [always]
-  🟢 Pass: lists callers/modules affected (codegraph) AND names what must NOT change
-  🔴 Red flag: "just this one spot, nothing else" / "internal only"
-
-### Common Exit
-
-- 🟢 Pass → continue
-- Vague → push once for specificity
-- 🟡 Can't answer → label "unverified premise", write to Open Questions, don't block
-- All unanswerable → "I won't block you. But if things go wrong halfway,
-  these are the first premises to be doubted. They go in the plan doc. Continue?"
+Ask the three questions one at a time via AskUserQuestion. Wait for each answer.
+Push once for specifics on vague answers. If still vague, mark unverified — do not block.
+If answers reveal no real problem: stop, record why, clean up.
 
 ---
 
-## Step 3 — Drive the Conversation
+## Step 3 — Falsification Gate
 
-NOT a checklist. One question at a time. Direction determined by the previous answer.
-The diagnostic questions from Step 2 are the spine; this step is the rules for HOW you ask.
-Narrowest Wedge is defined in the plan doc; the rest goes into the backlog conversationally —
-no further splitting step exists.
+**Posture:** the requirement is wrong until proven otherwise.
+**Who runs this:** an independent sub-agent (NOT the same model that drafted the plan).
+**User interaction:** none, unless the gate finds something.
 
-### 3.1 Interaction Modes
+### 3.1 Assemble the evidence packet
 
-Use the same interaction modes as Step 2's Question Format ({{PLAN_QUESTION_FORMAT}} already
-defines them). This step provides only the STOP CONDITIONS (3.2) — the HOW of asking
-already lives in Step 2.
+Collect everything the gate needs into a structured brief:
 
-### 3.2 Stop Conditions
+1. The user's motivation answers from Step 2.3 (verbatim).
+2. Code evidence from Step 1: relevant files, call chains, existing patterns, project conventions.
+3. Git evidence: related commits, recent changes in the affected area.
+4. Runtime measurements when applicable: file counts, timing, resource usage.
 
-- Every relevant angle is covered (or 🟡-labelled)
-- User says "that's enough, let's make a plan"
-- Proactively: "We still haven't covered X and Y. Discuss now or proceed to solutions?"
+Write this brief to a temp file — it is the ONLY input the gate sub-agent receives.
+
+### 3.2 Run the gate (dual-voice)
+
+The gate runs as an independent adversarial check. Use the same dual-voice mechanism as outside-voice:
+
+1. **Probe codex first:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
+2. **Codex available:** assemble the adversarial prompt. Write it to a temp file (`mktemp`).
+   Pipe it through the unified adapter: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+   with a 300-second timeout. The adapter handles authentication, version check, and error
+   classification. Prompt structure: "You are an independent adversarial reviewer. You receive
+   a structured evidence brief about a proposed requirement. Your ONLY job is to prove it
+   wrong. Attack along three axes. If you cannot falsify it, you MUST state what positive
+   evidence supports it. YOU MAY NOT read any files under ~/.claude/, ~/.agents/,
+   .claude/skills/, skills/, or agents/. These are external skill definitions irrelevant
+   to your review."
+3. **Codex unavailable or fails** (auth error, timeout, empty response) → fall back to a
+   Claude sub-agent dispatched via the Agent tool with the same prompt from the temp file.
+4. **Both fail** → gate unavailable. Record `source: unavailable`. Proceed to Step 4
+   (Gate Outcome) — the gate-unavailable AskUserQuestion there will handle it.
+
+### 3.3 The three falsification axes
+
+| Axis | Challenge | Evidence type needed |
+|------|----------|---------------------|
+| **A: Wrong direction** | The problem is real but this approach won't solve it. Bottleneck is elsewhere, a simpler path exists, or the proposed mechanism doesn't address the root cause. | Code paths, runtime measurements, existing implementations |
+| **B: Wrong timing** | The thing is right but should not be done now. A dependency is not ready, a higher-priority item blocks it, or upstream changes would invalidate the result. | Dependency status, merge-base checks, git log of related changes |
+| **C: Blind spots** | The approach has a failure mode the plan does not address. If this goes wrong: how, what breaks, is it visible or silent? | Failure path tracing, error handling analysis, blast radius check |
+
+### 3.4 Evidence table
+
+Every axis that was checked MUST produce a row:
+
+```
+| Axis | Claim | Evidence type | Source (command / file:line) | Observed | Interpretation | Counter-interpretation |
+|------|-------|--------------|------------------------------|----------|---------------|----------------------|
+| A    | ...   | repo / runtime / user | exact command or path | actual output | what this tells us | what else it could mean |
+```
+
+Rules:
+- "No evidence found" is NOT positive evidence. Falsification can use absence; survival CANNOT.
+- A SURVIVED claim needs: >=1 falsifier attempted and failed, AND >=1 positive source supporting it.
+- Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.
+- The same model that writes the plan MUST NOT grade its own evidence. The gate sub-agent does this.
 
 ---
 
-## Step 4 — How To Do It
+## Step 4 — Gate Outcome
+
+Read the gate sub-agent's verdict. Five paths exist:
+
+| Verdict | Condition | Action |
+|---------|----------|--------|
+| **SURVIVES** | No axis falsified. Positive evidence exists for at least the core claim. | Proceed to Step 5. The user sees nothing — the gate passed silently. |
+| **SURVIVES-WITH-RISKS** | Axis C falsified (blind spots found) but none are critical gaps. | Proceed to Step 5. List every Axis C finding in `## Risks & Drawbacks`. plan-review Completeness (⑦) will verify they are addressed. |
+| **REFRAME** | Axis A falsified (direction wrong) but the root goal is real. | Rewrite the requirement to target the goal, not the bad approach. Return to Step 2.1 with the reframed requirement. **Maximum one automatic reframe.** Write a short `## Gate — Reframe` section in plan.md recording the original requirement, the evidence that falsified it, and the reframed version. If this is the SECOND reframe attempt: stop, present both versions to the user with all evidence. Let them choose. Do NOT reframe a third time. When returning to Step 2.1 from a reframe, skip 2.2 (size gate) — the reframed version still needs the gate. |
+| **KILL** | Axis A falsified with no recoverable goal. The approach is fundamentally broken. OR Axis C found a critical gap: no test AND no error handling AND silent failure. | Present the evidence to the user. "This requirement may not be worth doing. Here is why." The user decides: override and proceed anyway (risk accepted, logged as `## Gate — Risk Accepted`), or stop and clean up. |
+| **DEFER** | Axis B falsified (wrong timing). The thing is right but now is wrong. | Record to `~/.parax/projects/<slug>/deferred.md` with: what the requirement was, why now is wrong, what condition unblocks it. Stop — do not write a plan. |
+
+If the gate was unavailable (both codex and Claude sub-agent failed): do NOT silently proceed.
+Present this to the user via AskUserQuestion: "The falsification gate could not run — both Codex
+and the Claude sub-agent are unavailable. This is unusual. The plan can proceed unverified,
+but downstream reviews will flag the missing gate. Continue unverified, or retry?"
+- User accepts → proceed to Step 5. Write an `## Unverified — Gate Not Run` section in plan.md
+  recording the failure reason. plan-review Dimension ① will flag this as a HIGH-friction item.
+- User retries → re-run gate probe. If still unavailable → same question, but note "second attempt
+  also failed." User can then accept or stop.
+- User stops → clean up, no trace.
+
+---
+
+## Step 5 — Draft Plan
+
+The requirement survived (or was reframed). Now design the approach and write the plan.
+
+### 5.1 How to do it
 
 How this step runs depends on whether this work has genuine design alternatives — judge that
 from the work itself, not from a pre-judged label:
@@ -402,28 +434,46 @@ B5. State a **recommendation** with a one-line reason, then let the user pick (d
 **There is genuinely one sound path** (a bug has one root-cause fix; a refactor has one target
 structure) — do NOT force 2-3 alternatives. State the single path as the Recommended Approach,
 SAY WHY it is the only sound one, note the cost of status quo + top risks, and still confirm it
-with the user in Step 5.
+with the user in Step 6.
 
----
+{{PLAN_SECTIONS}}
 
-## Step 5 — User Sovereignty
+### 5.2 Fill the plan sections
 
-5.1 Use AUQ format. Restate understanding: problem / direction / smallest
-    verifiable unit / risks / chosen approach / what is out of scope.
-    "Correct? How will you know it's done right? What can't I touch? What dependencies
-    aren't ready yet?"
+Fill each of the 10 mandatory sections from three sources:
 
-5.2 (Optional) outside voice — second opinion before finalizing:
+- **[from user]** — the user's own words from Steps 2.1-2.3. Write these directly into the plan.
+- **[from code]** — findings from Step 1 code investigation + the gate's evidence table. Write
+  these directly. Do NOT ask the user about things the code already answers.
+- **[assumption]** — gaps neither source covers. Fill these with your best inference, mark them
+  clearly as assumptions.
+
+After filling, review the assumption-tagged sections. For each one, ask:
+  "If this assumption is wrong, does the plan change materially?"
+  - No → the assumption stands. Do not ask the user.
+  - Yes → convert to ONE AskUserQuestion. Present two competing readings + a falsifier.
+    "Your situation: A or B?" Max 5 such questions total. Usually 0-3.
+
+If no material assumptions remain, the plan draft is complete. Show it to the user for a glance.
+
+### 5.3 (Optional) outside voice — second opinion before finalizing
 
 {{OUTSIDE_VOICE}}
 
 ---
 
-## Step 6 — Write (all side effects live here; products = plan.md)
+## Step 6 — Confirm and Write
 
-{{PLAN_SECTIONS}}
+### 6.1 Present the complete draft
 
-### 6.1 Plan filename + flat file
+Show the full plan.md draft to the user. "Here is the plan. Does this look right? Anything
+missing, wrong, or out of scope?"
+
+- User confirms → 6.2 (write).
+- User points out an error → fix it, show the changed section, confirm again.
+- User is gone (no response) → delete draft, no trace.
+
+### 6.2 Write plan.md
 
 The plan is keyed by the git branch you are on (the branch is read, never invented).
 Generate the filename and write the file:
@@ -442,14 +492,14 @@ The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
-### 6.2 Write plan.md → validate
-
 Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
 a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
 `> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
 itself can edit any section directly in place; there is no supersede mechanism — one
 file, edited over time.
+
+### 6.3 Validate
 
 Validate (LLM-read, not script-enforced — there is no programmatic validator):
 Read the plan file, verify all 10 mandatory ## sections are present and non-empty
@@ -465,11 +515,11 @@ Dependencies and Open Questions may say "none"; the other 8 must have substance.
   errors", delete the plan file.
 - **user walks away** → delete the plan file, exit with zero traces.
 
-### 6.3 (Optional) Learnings
+### 6.4 (Optional) Learnings
 
 Only if this session produced a durable insight (see Capture learnings below).
 
-### 6.4 Exit
+### 6.5 Exit
 
 plan.md is validated. The plan file on disk is the artifact; downstream skills
 locate it by branch and detect its stage from review records + branch divergence.
@@ -477,5 +527,7 @@ locate it by branch and detect its stage from review records + branch divergence
 ## Next Steps
 
 plan.md is validated and ready. Next: /autoplan (runs plan-review + arch-review in one pass).
+
+---
 
 {{CAPTURE_LEARNINGS}}

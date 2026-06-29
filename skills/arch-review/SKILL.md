@@ -274,6 +274,12 @@ doing the work behind it.
   **resolved** (no action) · **spike** (must investigate before coding) · **deferred** (known,
   non-blocking, recorded). A `## Open Questions` item that is blocking AND still unresolved is a
   finding — you cannot start coding on an open blocker.
+- [ ] **Falsification gate awareness:** if plan.md contains timing concerns the gate flagged as
+  deferred but the user chose to proceed anyway (KILL-override or gate-unavailable path with
+  accepted risk), tag them as **deferred (known, non-blocking, risk accepted)**. Do NOT flag a
+  user-accepted timing concern as a new finding. Flag only if the deferral condition has since
+  been met but the plan was not updated. Items the gate deferred to `deferred.md` (DEFER verdict
+  — no plan written) are outside this review's scope; they live in the deferral ledger.
 
 ### ④ Impact & failure modes
 - [ ] **Blast radius:** which callers/modules the change affects (codegraph callers/impact);
