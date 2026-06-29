@@ -20,7 +20,6 @@ import { genReviewAdversarialStep } from "./gen-review-adversarial-step.ts";
 import { genOutsideVoice } from "./gen-outside-voice.ts";
 import { genReviewCompletionAudit } from "./gen-review-completion-audit.ts";
 import { genReviewDashboard } from "./gen-review-dashboard.ts";
-import { genArchReviewReadinessCheck } from "./gen-arch-review-readiness-check.ts";
 import { genReviewCrossDedup } from "./gen-review-cross-dedup.ts";
 import { genReviewParallelChecklists } from "./gen-review-parallel-checklists.ts";
 import { genPreambleTriage } from "./preamble/gen-test-failure-triage.ts";
@@ -90,8 +89,6 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","ke
   REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
   /** 评审仪表盘:台账状态的汇总展示模板。 */
   REVIEW_DASHBOARD: () => genReviewDashboard(),
-  /** arch-review 的就绪检查:plan 是否已通过 plan-review。 */
-  ARCH_REVIEW_READINESS_CHECK: () => genArchReviewReadinessCheck(),
   /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
   TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
   /** 跨评审发现的去重:指纹匹配跳过已处理项。 */
