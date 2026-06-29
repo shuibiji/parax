@@ -97,7 +97,7 @@ No findings → note. Failure → silently skip.
 
 **Compute quality score.** After ALL findings are merged (checklists + adversarial patch),
 compute the PR quality score: each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
-\`quality_score = max(0, 10 - (critical * 2 + informational * 0.5))\`, cap at 10.
+\`quality_score = max(1, 10 - (critical * 2 + informational * 0.5))\`, cap at 10.
 Record this in the review ledger record's \`quality_score\` field.
 
 ### Record hit rates (for future runs)
