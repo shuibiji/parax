@@ -122,23 +122,6 @@ Routing rules:
 - review → invoke /parax:review
 - learn → invoke /parax:learn
 ```
-## Context Recovery
-
-On resume or after compaction, restore work state from the filesystem — state is
-the plan files + git, never a separate registry:
-
-1. **Which plan** —
-   `branch_raw=$(git branch --show-current)`
-   If empty (detached HEAD): warn the user, STOP — plans are branch-keyed.
-   Otherwise, sanitize and list plans on this branch:
-   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch_raw")`
-   `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
-   → the current plan on the branch you are on (glob filters to this branch;
-   case files end in -case.md, so naturally excluded). Empty = nothing in flight here.
-
-2. **What phase** — look at that plan's files + git:
-   - `plan.md` → planned (locked why-snapshot).
-
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -156,6 +139,7 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
+
 <!-- /PREAMBLE -->
 
 Review the plan.md and auto-decide it to an approved verdict. plan.md is the living design doc — reviews edit it directly; autoplan writes its results into the plan.md
@@ -432,9 +416,7 @@ tiebreakers: P5 + P3).
 
 Build the eng consensus table (same rules as Phase 1).
 
-**Phase 2 outputs:** architecture findings (written to plan body + scratch
-## Decision Audit Trail rows) · failure-modes / data-flow ·
-test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
+**Phase 2 outputs:** architecture findings (written to plan body + scratch Decision Audit Trail rows) · failure-modes / data-flow · test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ---
 
@@ -446,7 +428,7 @@ unified REVIEW REPORT's `### Decision Audit Trail` and removes this scratch head
 final plan.md carries only `## REVIEW REPORT` (no stray `## Decision Audit Trail` section):
 
 ```markdown
-## Decision Audit Trail
+### Decision Audit Trail
 | # | Phase | Decision | Classification | Principle | Rationale |
 |---|-------|----------|----------------|-----------|-----------|
 ```
@@ -475,6 +457,11 @@ Max 2 attempts, then proceed noting what's incomplete.
 ---
 
 ## Phase 3 — Final Approval Gate (user decides)
+
+Present the consolidated findings and all auto-decisions to the user. This is the only
+human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
+decisions and user challenges; mechanical decisions are auto-accepted unless the user
+objects. Use the AUQ format below for every question.
 
 ## AskUserQuestion Format
 

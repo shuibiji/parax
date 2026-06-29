@@ -76,6 +76,7 @@ problem with it?
 | Official issue | URL + issue number + key reply |
 
 No assumptions, no conclusions before asking. One question at a time.
+
 <!-- /PREAMBLE -->
 
 Warns before destructive bash commands. User can override each warning — this is a

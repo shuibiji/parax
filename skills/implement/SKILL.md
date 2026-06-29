@@ -122,23 +122,6 @@ Routing rules:
 - review → invoke /parax:review
 - learn → invoke /parax:learn
 ```
-## Context Recovery
-
-On resume or after compaction, restore work state from the filesystem — state is
-the plan files + git, never a separate registry:
-
-1. **Which plan** —
-   `branch_raw=$(git branch --show-current)`
-   If empty (detached HEAD): warn the user, STOP — plans are branch-keyed.
-   Otherwise, sanitize and list plans on this branch:
-   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch_raw")`
-   `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
-   → the current plan on the branch you are on (glob filters to this branch;
-   case files end in -case.md, so naturally excluded). Empty = nothing in flight here.
-
-2. **What phase** — look at that plan's files + git:
-   - `plan.md` → planned (locked why-snapshot).
-
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -156,6 +139,7 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
+
 <!-- /PREAMBLE -->
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map

@@ -246,9 +246,7 @@ tiebreakers: P5 + P3).
 
 Build the eng consensus table (same rules as Phase 1).
 
-**Phase 2 outputs:** architecture findings (written to plan body + scratch
-## Decision Audit Trail rows) · failure-modes / data-flow ·
-test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
+**Phase 2 outputs:** architecture findings (written to plan body + scratch Decision Audit Trail rows) · failure-modes / data-flow · test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
 
 ---
 
@@ -260,7 +258,7 @@ unified REVIEW REPORT's `### Decision Audit Trail` and removes this scratch head
 final plan.md carries only `## REVIEW REPORT` (no stray `## Decision Audit Trail` section):
 
 ```markdown
-## Decision Audit Trail
+### Decision Audit Trail
 | # | Phase | Decision | Classification | Principle | Rationale |
 |---|-------|----------|----------------|-----------|-----------|
 ```
@@ -289,6 +287,11 @@ Max 2 attempts, then proceed noting what's incomplete.
 ---
 
 ## Phase 3 — Final Approval Gate (user decides)
+
+Present the consolidated findings and all auto-decisions to the user. This is the only
+human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
+decisions and user challenges; mechanical decisions are auto-accepted unless the user
+objects. Use the AUQ format below for every question.
 
 {{ASK_USER_FORMAT}}
 

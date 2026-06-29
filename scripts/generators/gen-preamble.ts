@@ -9,7 +9,7 @@ import { genVoiceDirective } from "./preamble/gen-voice-directive.ts";
 import { genCompletionStatus } from "./preamble/gen-completion-status.ts";
 import { genPipelineRouting } from "./preamble/gen-pipeline-routing.ts";
 import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
-import { genContextRecovery } from "./preamble/gen-context-recovery.ts";
+
 import { genCompleteness } from "./preamble/gen-completeness.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
 
@@ -30,7 +30,6 @@ function tier2(tier: number): string {
     tier1(tier),
     genPipelineRouting(tier),
     genRoutingInjection(tier),
-    genContextRecovery(tier),
     genCompleteness(),
     genContextHealth(),
   ].join("\n");
@@ -46,5 +45,5 @@ function tier3(tier: number): string { return tier2(tier); }
  */
 export function genPreamble(tier: number): string {
   const body = tier === 3 ? tier3(tier) : tier === 2 ? tier2(tier) : tier1(tier);
-  return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n<!-- /PREAMBLE -->`;
+  return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }
