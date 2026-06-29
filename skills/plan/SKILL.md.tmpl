@@ -448,7 +448,10 @@ itself can edit any section directly in place; there is no supersede mechanism �
 file, edited over time.
 
 Validate (LLM-read, not script-enforced — there is no programmatic validator):
-Read the plan file, verify all 12 required ## sections are present and non-empty.
+Read the plan file, verify all 10 mandatory ## sections are present and non-empty
+(Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals, Premises,
+Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions).
+Dependencies and Open Questions may say "none"; the other 8 must have substance.
 - **pass + user's explicit nod** → done. The plan file is the living design doc;
   downstream reviews edit its body AND append a `## REVIEW REPORT` section at the
   end (delete-old-write-new).

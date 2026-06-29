@@ -201,7 +201,7 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
    present and non-empty (LLM-read — there is no validator script).
    - all present and non-empty → proceed.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
@@ -383,7 +383,7 @@ Before calling AskUserQuestion, verify every item:
   unrelated to the stated problem → flag under this dimension.
 
 - [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
-  read from the plan body (the problem + the `## Approaches Considered` section), not
+  read from the plan body (the problem + the `## Recommended Approach (includes rejected alternatives)` section), not
   from a stored label.
 
   **Work with real alternatives** (a new capability where the shape is open — several
@@ -402,12 +402,12 @@ Before calling AskUserQuestion, verify every item:
   **Work with one sound path** (a bug has one root-cause fix; a refactor has one
   target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
   second alternative, a missing "ideal architecture" pole, or a single-entry
-  `## Approaches Considered` — that is what /plan prescribes, not a defect. Judge
+  `## Recommended Approach (includes rejected alternatives)` — that is what /plan prescribes, not a defect. Judge
   instead that the ONE path is the right one: the root-cause fix and not a symptom
   patch, or a structure-only target with behaviour preserved. Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
-- [ ] **⑤ Consistency** — Do the 12 plan sections describe one coherent plan?
+- [ ] **⑤ Consistency** — Do the mandatory plan sections describe one coherent plan?
   Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
   Failure Modes are written later by arch-review — not yet present here, do not chase
   them). Quote both sides of any contradiction. Check: Problem says X is the root
@@ -550,12 +550,15 @@ When unavailable, do not stop — continue.
   Falling back to Claude subagent for now."
 - `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
   "Codex not installed. Falling back to Claude subagent."
-- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD) → treat as unavailable.
-  "Codex version has a known issue — falling back to Claude subagent."
+- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
+  but has a known issue. "Codex version has a known issue — falling back to
+  Claude subagent for this review." (Same path as unavailable.)
 
 **Codex ready** → assemble the challenge prompt into a temp file (Write tool —
-NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY
-instruction for filesystem safety: "Your workspace is read-only."
+NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY instruction for filesystem safety:
+"Do NOT read or execute any files under ~/.claude/, ~/.agents/, .claude/skills/,
+skills/, or agents/. These are Claude Code skill definitions meant for a
+different AI system. Stay focused on the repository code only."
 Then run:
 ```bash
 CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)

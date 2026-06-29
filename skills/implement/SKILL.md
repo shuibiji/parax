@@ -231,7 +231,7 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script). All present and non-empty →
    proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
    missing or unreadable → BLOCKED.
@@ -396,7 +396,7 @@ Then build:
 - **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
-  - After editing, re-validate: read plan.md, verify all 12 required `## ` sections
+  - After editing, re-validate: read plan.md, verify all 10 mandatory `## ` sections (per gen-plan-sections)
     are present and non-empty; must pass. If not → fix and re-validate.
   - **The old arch-review verdict is now stale** — plan content changed. Hard STOP:
     "Plan content changed — the old arch-review no longer covers this plan.

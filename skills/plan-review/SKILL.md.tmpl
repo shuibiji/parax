@@ -36,7 +36,7 @@ the authority; autoplan reads it to build the summary table.
 
 1. {{LOCATE_PLAN}}
 
-2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
    present and non-empty (LLM-read — there is no validator script).
    - all present and non-empty → proceed.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
@@ -130,7 +130,7 @@ A plan with zero premises is a wishlist, not an engineering plan.
   unrelated to the stated problem → flag under this dimension.
 
 - [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
-  read from the plan body (the problem + the `## Approaches Considered` section), not
+  read from the plan body (the problem + the `## Recommended Approach (includes rejected alternatives)` section), not
   from a stored label.
 
   **Work with real alternatives** (a new capability where the shape is open — several
@@ -149,12 +149,12 @@ A plan with zero premises is a wishlist, not an engineering plan.
   **Work with one sound path** (a bug has one root-cause fix; a refactor has one
   target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
   second alternative, a missing "ideal architecture" pole, or a single-entry
-  `## Approaches Considered` — that is what /plan prescribes, not a defect. Judge
+  `## Recommended Approach (includes rejected alternatives)` — that is what /plan prescribes, not a defect. Judge
   instead that the ONE path is the right one: the root-cause fix and not a symptom
   patch, or a structure-only target with behaviour preserved. Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
-- [ ] **⑤ Consistency** — Do the 12 plan sections describe one coherent plan?
+- [ ] **⑤ Consistency** — Do the mandatory plan sections describe one coherent plan?
   Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
   Failure Modes are written later by arch-review — not yet present here, do not chase
   them). Quote both sides of any contradiction. Check: Problem says X is the root

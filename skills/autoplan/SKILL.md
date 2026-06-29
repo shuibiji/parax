@@ -279,7 +279,7 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are present
+2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script). All present and non-empty →
    proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
    missing or unreadable → BLOCKED.

@@ -213,7 +213,7 @@ not by global recency (no backlog, no status registry).
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** Read plan.md; verify all 12 required `## ` sections are
+2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
    present and non-empty (LLM-read — there is no validator script).
    - all present and non-empty → proceed.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
@@ -401,12 +401,15 @@ When unavailable, do not stop — continue.
   Falling back to Claude subagent for now."
 - `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
   "Codex not installed. Falling back to Claude subagent."
-- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD) → treat as unavailable.
-  "Codex version has a known issue — falling back to Claude subagent."
+- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
+  but has a known issue. "Codex version has a known issue — falling back to
+  Claude subagent for this review." (Same path as unavailable.)
 
 **Codex ready** → assemble the challenge prompt into a temp file (Write tool —
-NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY
-instruction for filesystem safety: "Your workspace is read-only."
+NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY instruction for filesystem safety:
+"Do NOT read or execute any files under ~/.claude/, ~/.agents/, .claude/skills/,
+skills/, or agents/. These are Claude Code skill definitions meant for a
+different AI system. Stay focused on the repository code only."
 Then run:
 ```bash
 CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
