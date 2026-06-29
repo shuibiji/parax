@@ -160,17 +160,6 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
-## Project Environment Discovery
-
-Skills run inside the USER'S project — its stack is unknown at build time.
-Discover, never assume:
-
-- Read the project's build config (package.json / pyproject.toml / pom.xml /
-  build.gradle / Cargo.toml / go.mod / Gemfile / Makefile ...) to find the real
-  test / lint / typecheck commands.
-- Never guess a runner from habit. Still uncertain after reading → ask the user.
-- Prefer what the project already defines (script entries, CI config, Makefile
-  targets) over inventing a new command line.
 <!-- /PREAMBLE -->
 
 Turn a fuzzy request into a plan.md (a flat file in the project directory).

@@ -12,7 +12,6 @@ import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
 import { genContextRecovery } from "./preamble/gen-context-recovery.ts";
 import { genCompleteness } from "./preamble/gen-completeness.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
-import { genProjectEnv } from "./preamble/gen-project-env.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number): string {
@@ -37,10 +36,8 @@ function tier2(tier: number): string {
   ].join("\n");
 }
 
-/** 组装 TIER3(TIER2 + 重型工序段)。triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符,不进 preamble。 */
-function tier3(tier: number): string {
-  return [tier2(tier), genProjectEnv(tier)].join("\n");
-}
+/** 组装 TIER3(同 TIER2;triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符)。 */
+function tier3(tier: number): string { return tier2(tier); }
 
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,

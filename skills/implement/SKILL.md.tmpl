@@ -93,6 +93,8 @@ standard that drives the work. Progress is the branch diff — no notes file.
 
    {{CODEGRAPH_PROBE}}
 
+   **Discover the test command:** read the project's build config (package.json / pyproject.toml / etc.) to find the real test command. Never guess from habit; if uncertain, ask the user.
+
    - Available → use codegraph callers/callees/impact/explore for files the plan touches.
    - Unavailable → degrade to Glob + Read + grep. Findings from degraded sources → mark 🟡.
    - Degradation does NOT block — it just means less precision in code exploration.

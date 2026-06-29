@@ -157,17 +157,6 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
-## Project Environment Discovery
-
-Skills run inside the USER'S project — its stack is unknown at build time.
-Discover, never assume:
-
-- Read the project's build config (package.json / pyproject.toml / pom.xml /
-  build.gradle / Cargo.toml / go.mod / Gemfile / Makefile ...) to find the real
-  test / lint / typecheck commands.
-- Never guess a runner from habit. Still uncertain after reading → ask the user.
-- Prefer what the project already defines (script entries, CI config, Makefile
-  targets) over inventing a new command line.
 <!-- /PREAMBLE -->
 
 Build one reviewed requirement into code (or a deliverable). plan.md is the map
@@ -323,6 +312,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - codegraph source → mark "[source: codegraph]"
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
+
+   **Discover the test command:** read the project's build config (package.json / pyproject.toml / etc.) to find the real test command. Never guess from habit; if uncertain, ask the user.
 
    - Available → use codegraph callers/callees/impact/explore for files the plan touches.
    - Unavailable → degrade to Glob + Read + grep. Findings from degraded sources → mark 🟡.

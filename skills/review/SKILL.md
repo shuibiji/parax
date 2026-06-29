@@ -156,17 +156,6 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
-## Project Environment Discovery
-
-Skills run inside the USER'S project — its stack is unknown at build time.
-Discover, never assume:
-
-- Read the project's build config (package.json / pyproject.toml / pom.xml /
-  build.gradle / Cargo.toml / go.mod / Gemfile / Makefile ...) to find the real
-  test / lint / typecheck commands.
-- Never guess a runner from habit. Still uncertain after reading → ask the user.
-- Prefer what the project already defines (script entries, CI config, Makefile
-  targets) over inventing a new command line.
 <!-- /PREAMBLE -->
 
 Review one requirement's implementation against the standard it was built to:
@@ -558,6 +547,10 @@ that change behaviour use /tdd discipline; design holes fix the problem in plan.
 AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
 ASK findings block APPROVE until the user either approves a fix and it is verified, routes the
 work to /plan, or explicitly accepts skipping the finding.
+
+**Discover the test command.** Before running any test, read the project's build
+config (package.json / pyproject.toml / etc.) to find the real test command.
+Never guess from habit; if uncertain, ask the user.
 
 **Review repair loop.** When the user approves an ASK code fix, apply the /tdd discipline in this review session:
 1. RED — add or update the smallest failing test that proves the finding.
