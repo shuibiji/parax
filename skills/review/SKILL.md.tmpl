@@ -77,10 +77,6 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ---
 
-{{REVIEW_CROSS_DEDUP}}
-
----
-
 ## Step 2 — Audit
 
 **Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
@@ -92,11 +88,12 @@ Audit — <plan-file>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
-- [ ] 2.4 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
-- [ ] 2.5 Evidence gate: every finding cites file:line and the offending code
-- [ ] 2.6 TODOs cross-reference (or skipped — no TODOS.md)
-- [ ] 2.7 Documentation staleness check (or skipped — no root docs)
+- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching specialists
+- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
+- [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
+- [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
+- [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
+- [ ] 2.8 Documentation staleness check (or skipped — no root docs)
 ```
 
 ### 2.1 Acceptance (the hardest standard — do this first)
@@ -116,11 +113,39 @@ success criteria? Note in the verdict "no case — accepted against plan".
 Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
 is it a justified improvement, or a problematic departure? Flag departures for the user.
 
-### 2.3 Quality checklists
+### 2.3 Critical pass (main reviewer)
+
+Before dispatching specialists, apply the checklist categories against the diff yourself.
+This gives you diff orientation and identifies high-risk areas to brief specialists.
+Record findings the same way Step 2.5 will — every finding cites file:line.
+
+**Critical categories:**
+
+- **SQL safety**: any query changes? ORM escaping? raw queries?
+- **Race conditions**: shared state? concurrent access? locking?
+- **LLM trust boundary**: user input reaching prompts? output parsed as code?
+- **Shell injection**: dynamic commands? user input in bash?
+- **Enum completeness**: new enum values handled in all switch/case branches?
+  This category requires reading code OUTSIDE the diff. When the diff introduces a new
+  enum value, status, tier, or type constant, use Grep to find all files that reference
+  sibling values, then Read those files to check if the new value is handled. This is the
+  one category where within-diff review is insufficient.
+
+**Also apply the remaining informational categories** that are in the checklist:
+Async/Sync Mixing, Column/Field Name Safety, LLM Prompt Issues, Type Coercion,
+View/Frontend, Time Window Safety, Completeness Gaps, Distribution & CI/CD.
+
+### 2.4 Quality checklists
 
 {{REVIEW_PARALLEL_CHECKLISTS}}
 
-### 2.4 Fix-First Review
+---
+
+{{REVIEW_CROSS_DEDUP}}
+
+---
+
+### 2.5 Fix-First Review
 
 **Every finding gets action — not just critical ones.** For each finding, classify it before
 verdict. Review is not a read-only phase: simple fixes are repaired here; code-level fixes
@@ -160,7 +185,7 @@ with only architectural or design-only concerns do not receive a `test_stub` (sk
 `findings[]` with `action:"skipped"`, its fingerprint, and the file path so future reviews can
 deduplicate the same known risk.
 
-### 2.5 Evidence gate
+### 2.6 Evidence gate
 
 - Every finding MUST quote file:line and the offending code. **Cannot quote → unverified
   → drop it** (or mark confidence < 5, suppressed).
@@ -173,7 +198,7 @@ deduplicate the same known risk.
 
 ---
 
-### 2.6 TODOs cross-reference
+### 2.7 TODOs cross-reference
 
 Read \`TODOS.md\` in the repository root (if it exists). Cross-reference the PR against open TODOs:
 
@@ -185,7 +210,7 @@ If TODOS.md doesn't exist, skip this step silently.
 
 ---
 
-### 2.7 Documentation staleness check
+### 2.8 Documentation staleness check
 
 Cross-reference the diff against documentation files. For each \`.md\` file in the repo root
 (README.md, ARCHITECTURE.md, CONTRIBUTING.md, CLAUDE.md, etc.):
@@ -227,7 +252,7 @@ Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
 
 Present the verdict and a consolidated findings summary to the user — the findings were
-already classified and actioned per-finding through AskUserQuestion in Step 2.4, so do NOT
+already classified and actioned per-finding through AskUserQuestion in Step 2.5, so do NOT
 re-ask them here. Surface the verdict (and any user-facing decision it carries) via:
 
 {{ASK_USER_FORMAT}}

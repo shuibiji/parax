@@ -16,8 +16,6 @@ interface KeySpec {
 /** 偏好 key 的单一真相:默认值 + 闭集。新增偏好只往这里加一行。 */
 const CONFIG_KEYS: Record<string, KeySpec> = {
   explain_level: { default: "default", values: ["default", "terse"] },
-  auto_commit: { default: "off", values: ["on", "off"] },
-  auto_push: { default: "off", values: ["on", "off"] },
 };
 
 /** 展开开头的 ~ 为 $HOME。 */

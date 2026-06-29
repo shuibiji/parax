@@ -102,7 +102,7 @@ function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
 function searchLearnings(
   file: string,
   opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
-): Learning[] {
+): Array<Learning & { _effectiveConfidence: number }> {
   const now = opts.now ?? new Date();
   let list = loadLearnings(file);
   if (opts.type) {
@@ -136,7 +136,9 @@ function searchLearnings(
     }
     return bts - ats;
   });
-  return typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
+  const limited = typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
+  // 为每条结果注入有效置信度:搜索输出携带 _effectiveConfidence 供调用方展示
+  return limited.map((r) => ({ ...r, _effectiveConfidence: effectiveConfidence(r, now) }));
 }
 
 /* ---- dispatch ---- */

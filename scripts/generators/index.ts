@@ -30,6 +30,10 @@ export interface BuildContext {
   skillName: string;
   /** frontmatter 的 preamble-tier;未声明 = null(PREAMBLE resolver 会拒)。 */
   tier: number | null;
+  /** ${CLAUDE_PLUGIN_ROOT} 的值,避免硬编码;供生成器注入到 bash 块中。 */
+  pluginRootVar: string;
+  /** bin/ 目录的绝对路径前缀,等价于 ${CLAUDE_PLUGIN_ROOT}/bin/。 */
+  binDir: string;
 }
 
 /** 一个占位符的解析函数。 */
@@ -41,7 +45,7 @@ function resolvePreamble(ctx: BuildContext): string {
   if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 3) {
     throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-3)`);
   }
-  return genPreamble(ctx.tier);
+  return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir);
 }
 
 export const RESOLVERS: Record<string, Resolver> = {

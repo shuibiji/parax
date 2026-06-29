@@ -83,10 +83,9 @@ you are on. No backlog.
   Switch to a branch first: \`git checkout <branch>\` or \`git switch <branch>\`."
 
 Otherwise, sanitize the current branch and list the plans on it:
-\`branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$(git branch --show-current)")\`
+\`branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")\`
 `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
 (glob filters to this branch; case files end in -case.md, so naturally excluded)
-which filters to THIS branch only AND naturally excludes \`{branch_safe}-case.md\` files)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
@@ -481,8 +480,8 @@ Generate the filename and write the file:
 ```bash
 branch=$(git branch --show-current)
 user=$(git config user.name)
-branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
-user_safe=$(bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+user_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"

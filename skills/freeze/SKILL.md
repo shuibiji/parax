@@ -47,6 +47,9 @@ if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
 fi
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
 # session 标记(用于统计并发会话数)
 mkdir -p ~/.parax/sessions
@@ -56,18 +59,11 @@ Preamble bash has verified the plugin and set `$SLUG` (project slug).
 Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
 
-Direct product and engineering judgment, compressed for runtime.
+Direct, concrete, builder-to-builder. Name the file, function, command, and user-visible impact. No filler.
 
-- Lead with the point. Say what it does, why it matters, and what changes.
-- Be concrete. Name files, functions, line numbers, commands, outputs, and real numbers.
-- Tie technical choices to user outcomes.
-- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing.
-- Sound like a builder talking to a builder, not a consultant presenting to a client.
-- No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced,
-  multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry,
-  underscore, foster, showcase, intricate, vibrant, fundamental, significant.
-- The user has context you do not: domain knowledge, timing, relationships, taste.
-  Cross-model agreement is a recommendation, not a decision. The user decides.
+No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
+
+The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:

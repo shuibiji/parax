@@ -53,7 +53,7 @@ export function projectDir(slug: string): string {
 
 /**
  * git 分支名 → 小写 kebab。feature/Auth → feature-auth,空/全非安全 → "unknown"。
- * 消费方:SKILL.md 内联 require()(如 implement 消毒分支名)。
+ * 消费方:CLI `branch` 子命令(如 implement 的 locate 消毒分支名)。
  */
 export function sanitizeBranch(raw: string): string {
   const cleaned = raw
@@ -64,7 +64,15 @@ export function sanitizeBranch(raw: string): string {
 }
 
 function main(): void {
-  process.stdout.write(slugify(process.argv[2] ?? ""));
+  const cmd = process.argv[2] ?? "";
+  // 子命令:消毒分支名(等效 bash 的 tr -cd 硬消毒,这里暴露为 CLI)
+  if (cmd === "branch") {
+    const name = process.argv[3] ?? "";
+    process.stdout.write(sanitizeBranch(name));
+    return;
+  }
+  // 默认:slugify
+  process.stdout.write(slugify(cmd));
 }
 
 if (import.meta.main) {

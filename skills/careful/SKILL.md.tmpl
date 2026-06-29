@@ -65,7 +65,7 @@ the hook JSON payload, then calls `checkCareful()` in `bin/parax-hooks.ts`:
 - build-artifact whitelist match → `{}` (PASS, no warning)
 - unparseable command → `{}` (PASS, fail-open — never block normal work)
 
-The enforcement logic is pure (unit-tested via `bin/parax-hooks.ts`). The hook script
+The enforcement logic is pure — all checks live in `bin/parax-hooks.ts`. The hook script
 is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
 ## Notes

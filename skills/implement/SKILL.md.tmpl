@@ -111,7 +111,7 @@ standard that drives the work. Progress is the branch diff — no notes file.
   plan file against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
-  `current_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$current")`
+  `current_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$current")`
   Mismatch → soft warn ("you picked the plan for branch key <X> but you are on
   <Y> — switch, or confirm you mean to build here"), then proceed only on the user's
   nod.

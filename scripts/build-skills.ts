@@ -42,7 +42,12 @@ export function renderTemplate(
   skillName: string,
   host: HostConfig = getHostConfig("claude"),
 ): string {
-  const ctx: BuildContext = { skillName, tier: readTier(tmpl) };
+  const ctx: BuildContext = {
+    skillName,
+    tier: readTier(tmpl),
+    pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
+    binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
+  };
   const suppressed = new Set(host.suppressedMacros);
   const onePass = (input: string): string =>
     input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {

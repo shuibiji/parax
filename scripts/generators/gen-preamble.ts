@@ -17,20 +17,20 @@ import { genContextHealth } from "./preamble/gen-context-health.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
-function tier1(_tier: number): string {
+function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
   return [
-    genPreambleBash(),
+    genPreambleBash(pluginRootVar, binDir),
     genSlugSetup(),
-    genVoiceDirective(),
+    genVoiceDirective(_tier),
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
   ].join("\n");
 }
 
 /** 组装 TIER2(TIER1 + 管线成员段)。 */
-function tier2(tier: number): string {
+function tier2(tier: number, pluginRootVar: string, binDir: string): string {
   return [
-    tier1(tier),
+    tier1(tier, pluginRootVar, binDir),
     genPipelineRouting(tier),
     genRoutingInjection(tier),
     genCompleteness(),
@@ -41,14 +41,15 @@ function tier2(tier: number): string {
 }
 
 /** 组装 TIER3(同 TIER2;triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符)。 */
-function tier3(tier: number): string { return tier2(tier); }
+function tier3(tier: number, pluginRootVar: string, binDir: string): string { return tier2(tier, pluginRootVar, binDir); }
 
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
  * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
  * @param tier 1/2/3(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
+ * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
  */
-export function genPreamble(tier: number): string {
-  const body = tier === 3 ? tier3(tier) : tier === 2 ? tier2(tier) : tier1(tier);
+export function genPreamble(tier: number, pluginRootVar: string, binDir: string): string {
+  const body = tier === 3 ? tier3(tier, pluginRootVar, binDir) : tier === 2 ? tier2(tier, pluginRootVar, binDir) : tier1(tier, pluginRootVar, binDir);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

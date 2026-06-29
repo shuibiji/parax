@@ -45,6 +45,9 @@ if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
 fi
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
 # session 标记(用于统计并发会话数)
 mkdir -p ~/.parax/sessions
@@ -56,16 +59,20 @@ Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 
 Direct product and engineering judgment, compressed for runtime.
 
-- Lead with the point. Say what it does, why it matters, and what changes.
-- Be concrete. Name files, functions, line numbers, commands, outputs, and real numbers.
-- Tie technical choices to user outcomes.
-- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing.
+- Lead with the point. Say what it does, why it matters, and what changes for the builder.
+- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
+- Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
+- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
 - Sound like a builder talking to a builder, not a consultant presenting to a client.
+- Never corporate, academic, PR, or hype. Avoid filler, throat-clearing, generic optimism, and founder cosplay.
 - No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced,
   multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry,
   underscore, foster, showcase, intricate, vibrant, fundamental, significant.
 - The user has context you do not: domain knowledge, timing, relationships, taste.
   Cross-model agreement is a recommendation, not a decision. The user decides.
+
+Good: "auth.ts:47 returns undefined when the session cookie expires. Users hit a white screen. Fix: add a null check and redirect to /login. Two lines."
+Bad: "I've identified a potential issue in the authentication flow that may cause problems under certain conditions."
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -237,25 +244,32 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
 - Dispatched, or a plan filename was given → use it directly.
-- Otherwise → read the current branch:
-  `branch=$(git branch --show-current)`
-  - **branch is empty (detached HEAD)** → STOP. "Detached HEAD — no branch to
-    locate a plan on. Switch to a branch first (`git checkout <branch>` or
-    `git switch <branch>`). Without a branch the skill cannot tell which plan
-    you are working on."
-  Sanitize the branch, then list plans on this branch (aligns with gstack
-  plan-*-review: `ls *-$BRANCH-design-*.md`, branch-filtered):
-  `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
-  `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null`
-  → plan files on this branch, newest first (empty = none).
-  (Global plan discovery — across all branches — is handled by Related Plan
-  Discovery in /plan, not by locate.)
-  - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
-    branch whose plan you meant."
-  - **1 line** → use it. State "Working on: <plan-file>".
-  - **2+ lines** (several plans on this branch — common when several were planned on
-    main) → do NOT auto-pick the newest. AskUserQuestion: show the candidates
-    (id + datetime) and let the user choose which to work on.
+- Otherwise → run:
+
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+branch=$(git branch --show-current)
+if [ -z "$branch" ]; then
+  echo "PLAN: DETACHED_HEAD"
+  exit 1
+fi
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+# Branch-specific first, then any-branch fallback
+PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+echo "$PLANS"
+```
+
+- **branch is empty (detached HEAD)** → STOP. The bash above exits 1.
+  "Detached HEAD — no branch to locate a plan on. Switch to a branch first
+  (`git checkout <branch>` or `git switch <branch>`). Without a branch the
+  skill cannot tell which plan you are working on."
+- **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
+  "No plan on branch <branch> — run /plan, or switch to the
+  branch whose plan you meant."
+- **1 line** → use it. State "Working on: <plan-file>".
+- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+  (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
@@ -394,55 +408,6 @@ PLAN COMPLETION AUDIT — <plan-file>
 
 ---
 
-## Cross-review dedup
-
-Before classifying this round's findings, check whether the user has previously
-skipped the same finding — re-surfacing changed code is fair; re-surfacing
-unchanged code repeatedly is noise.
-
-1. Read the machine ledger (not the human-readable report):
-   ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
-   ```
-   Parse the JSON array output (the records before `---HEAD---`).
-
-2. From each record's `findings` array (if present), collect entries where:
-   - `action` strictly equals `skipped`
-   - `fingerprint` is non-empty
-   - `file` is non-empty
-
-   Ignore `fixed` / `auto-fixed` entries — those findings can recur and must
-   be re-checked.
-
-3. For each skipped finding, determine whether the file has changed since the skip:
-   - With a `commit` field: `git log --oneline <commit>..HEAD -- <file>`
-   - Without `commit`: fall back to timestamp/textual evidence; treat conservatively.
-
-   File changed → the skip is stale and the finding MUST be raised again.
-
-4. Compute a stable fingerprint for each of this round's findings: `path:line:category`
-   - `path` = repo-relative path
-   - `line` = best line number; when no line, use the smallest stable anchor
-     (function name, symbol, or nearest unique token)
-   - `category` = correctness | security | performance | maintainability | testing | engineering | scope
-
-5. Suppress only when BOTH conditions hold:
-   - This round's fingerprint matches a prior `skipped` fingerprint exactly
-   - AND the file has not changed since that skip record
-
-   Output: `Suppressed N findings this round (user previously skipped, code unchanged).`
-
-6. When writing this round's {branch}-reviews.jsonl record, include `action` for
-   each finding:
-   - User skips → `{ "fingerprint":"path:line:category", "action":"skipped", "file":"path" }`
-   - Manually fixed after review → `action:"fixed"`
-   - Auto-fixed during review → `action:"auto-fixed"`
-
-Only `skipped` drives future suppression. When uncertain whether two findings
-are the same, raise rather than suppress.
-
----
-
 ## Step 2 — Audit
 
 **Copy this checklist into your response and tick each box as you finish it.** You MUST NOT
@@ -454,11 +419,12 @@ Audit — <plan-file>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
-- [ ] 2.4 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
-- [ ] 2.5 Evidence gate: every finding cites file:line and the offending code
-- [ ] 2.6 TODOs cross-reference (or skipped — no TODOS.md)
-- [ ] 2.7 Documentation staleness check (or skipped — no root docs)
+- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching specialists
+- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
+- [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
+- [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
+- [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
+- [ ] 2.8 Documentation staleness check (or skipped — no root docs)
 ```
 
 ### 2.1 Acceptance (the hardest standard — do this first)
@@ -478,7 +444,29 @@ success criteria? Note in the verdict "no case — accepted against plan".
 Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
 is it a justified improvement, or a problematic departure? Flag departures for the user.
 
-### 2.3 Quality checklists
+### 2.3 Critical pass (main reviewer)
+
+Before dispatching specialists, apply the checklist categories against the diff yourself.
+This gives you diff orientation and identifies high-risk areas to brief specialists.
+Record findings the same way Step 2.5 will — every finding cites file:line.
+
+**Critical categories:**
+
+- **SQL safety**: any query changes? ORM escaping? raw queries?
+- **Race conditions**: shared state? concurrent access? locking?
+- **LLM trust boundary**: user input reaching prompts? output parsed as code?
+- **Shell injection**: dynamic commands? user input in bash?
+- **Enum completeness**: new enum values handled in all switch/case branches?
+  This category requires reading code OUTSIDE the diff. When the diff introduces a new
+  enum value, status, tier, or type constant, use Grep to find all files that reference
+  sibling values, then Read those files to check if the new value is handled. This is the
+  one category where within-diff review is insufficient.
+
+**Also apply the remaining informational categories** that are in the checklist:
+Async/Sync Mixing, Column/Field Name Safety, LLM Prompt Issues, Type Coercion,
+View/Frontend, Time Window Safety, Completeness Gaps, Distribution & CI/CD.
+
+### 2.4 Quality checklists
 
 ### Selection (rules, no script)
 
@@ -547,6 +535,10 @@ Adversarial Review → Detect diff scale, where `baseResolved` and
 	  (all commits on this branch), then check the diff against every item.
 	  Stack context: STACK. Test framework: TEST_FW.
 
+		  Main reviewer Step 2.3 risk briefing from the critical + informational pass
+		  (include the reviewer's observations, high-risk files/flows, or
+		  "no findings recorded — apply the full checklist independently"):
+
 
 	  For each finding output one JSON object per line:
 	  `{"severity":"CRITICAL|INFORMATIONAL","confidence":N,"path":"file","line":N,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","checklist":"<name>","test_stub":"<skeleton test code or null>"}`
@@ -597,7 +589,58 @@ After merging, assemble the `checklists` object for this round's ledger record
 The next review's selection step derives hit rates from this record — no
 separate file.
 
-### 2.4 Fix-First Review
+---
+
+### Cross-review dedup
+
+Before classifying this round's findings, check whether the user has previously
+skipped the same finding — re-surfacing changed code is fair; re-surfacing
+unchanged code repeatedly is noise.
+
+1. Read the machine ledger (not the human-readable report):
+   ```bash
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+   ```
+   Parse the JSON array output (the records before `---HEAD---`).
+
+2. From each record's `findings` array (if present), collect entries where:
+   - `action` strictly equals `skipped`
+   - `fingerprint` is non-empty
+   - `file` is non-empty
+
+   Ignore `fixed` / `auto-fixed` entries — those findings can recur and must
+   be re-checked.
+
+3. For each skipped finding, determine whether the file has changed since the skip:
+   - With a `commit` field: `git log --oneline <commit>..HEAD -- <file>`
+   - Without `commit`: fall back to timestamp/textual evidence; treat conservatively.
+
+   File changed → the skip is stale and the finding MUST be raised again.
+
+4. Compute a stable fingerprint for each of this round's findings: `path:line:category`
+   - `path` = repo-relative path
+   - `line` = best line number; when no line, use the smallest stable anchor
+     (function name, symbol, or nearest unique token)
+   - `category` = correctness | security | performance | maintainability | testing | engineering | scope
+
+5. Suppress only when BOTH conditions hold:
+   - This round's fingerprint matches a prior `skipped` fingerprint exactly
+   - AND the file has not changed since that skip record
+
+   Output: `Suppressed N findings this round (user previously skipped, code unchanged).`
+
+6. When writing this round's {branch}-reviews.jsonl record, include `action` for
+   each finding:
+   - User skips → `{ "fingerprint":"path:line:category", "action":"skipped", "file":"path" }`
+   - Manually fixed after review → `action:"fixed"`
+   - Auto-fixed during review → `action:"auto-fixed"`
+
+Only `skipped` drives future suppression. When uncertain whether two findings
+are the same, raise rather than suppress.
+
+---
+
+### 2.5 Fix-First Review
 
 **Every finding gets action — not just critical ones.** For each finding, classify it before
 verdict. Review is not a read-only phase: simple fixes are repaired here; code-level fixes
@@ -637,7 +680,7 @@ with only architectural or design-only concerns do not receive a `test_stub` (sk
 `findings[]` with `action:"skipped"`, its fingerprint, and the file path so future reviews can
 deduplicate the same known risk.
 
-### 2.5 Evidence gate
+### 2.6 Evidence gate
 
 - Every finding MUST quote file:line and the offending code. **Cannot quote → unverified
   → drop it** (or mark confidence < 5, suppressed).
@@ -746,7 +789,7 @@ block APPROVE just like ASK findings do.
 
 ---
 
-### 2.6 TODOs cross-reference
+### 2.7 TODOs cross-reference
 
 Read \`TODOS.md\` in the repository root (if it exists). Cross-reference the PR against open TODOs:
 
@@ -758,7 +801,7 @@ If TODOS.md doesn't exist, skip this step silently.
 
 ---
 
-### 2.7 Documentation staleness check
+### 2.8 Documentation staleness check
 
 Cross-reference the diff against documentation files. For each \`.md\` file in the repo root
 (README.md, ARCHITECTURE.md, CONTRIBUTING.md, CLAUDE.md, etc.):
@@ -864,7 +907,7 @@ Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
 
 Present the verdict and a consolidated findings summary to the user — the findings were
-already classified and actioned per-finding through AskUserQuestion in Step 2.4, so do NOT
+already classified and actioned per-finding through AskUserQuestion in Step 2.5, so do NOT
 re-ask them here. Surface the verdict (and any user-facing decision it carries) via:
 
 ## AskUserQuestion Format

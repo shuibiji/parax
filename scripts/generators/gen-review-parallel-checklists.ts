@@ -71,6 +71,10 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
 	  (all commits on this branch), then check the diff against every item.
 	  Stack context: STACK. Test framework: TEST_FW.
 
+		  Main reviewer Step 2.3 risk briefing from the critical + informational pass
+		  (include the reviewer's observations, high-risk files/flows, or
+		  "no findings recorded — apply the full checklist independently"):
+
 
 	  For each finding output one JSON object per line:
 	  \`{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\",\"test_stub\":\"<skeleton test code or null>\"}\`

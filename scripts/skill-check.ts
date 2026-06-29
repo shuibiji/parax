@@ -139,17 +139,17 @@ export function danglingGenerators(): string[] {
   return dangling;
 }
 
-/** 不变量:除 run.ts 外,任何模板/构建占位符不得直接调 `codex exec`。
- *  统一适配器 run.ts 是唯一的 codex 调用点;裸调会绕过探活/解析/认证加固。
- *  files = {path, content}[]。返回违规文件路径(含裸 codex exec 的非 run.ts 文件)。 */
+/** 不变量:除 parax-codex.ts 外,任何模板/构建占位符不得直接调 `codex exec`。
+ *  统一适配器 parax-codex.ts 是唯一的 codex 调用点;裸调会绕过探活/解析/认证加固。
+ *  files = {path, content}[]。返回违规文件路径(含裸 codex exec 的非适配器文件)。 */
 export function rawCodexExecOffenders(files: { path: string; content: string }[]): string[] {
   const out: string[] = [];
   for (const { path, content } of files) {
-    if (path.endsWith("run.ts")) {
+    if (path.endsWith("parax-codex.ts")) {
         continue;
       } // 适配器自身是唯一允许点
-    // 命中独立的 `codex exec`(命令调用),不误伤 "codex exec --json" 这类说明里对 run.ts 的描述?
-    // 仅匹配作为命令出现的 `codex exec`(行内反引号或 shell):直接搜子串即可,run.ts 已排除。
+    // 命中独立的 `codex exec`(命令调用),不误伤说明行(行内反引号或 shell 注释)。
+    // 仅匹配作为命令出现的 `codex exec`:直接搜子串即可,适配器已排除。
     if (/\bcodex exec\b/.test(content)) {
       out.push(path);
     }
@@ -298,14 +298,14 @@ function main(): void {
     note: wiringGaps.length ? wiringGaps.join(", ") : undefined,
   });
 
-  // ⑤d 不变量:除 run.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
+  // ⑤d 不变量:除 parax-codex.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
   const codexScanFiles: { path: string; content: string }[] = tmplEntries.map(
     (e) => ({ path: `skills/${e.skill}/SKILL.md.tmpl`, content: e.content }),
   );
   try { codexScanFiles.push({ path: "scripts/build-skills.ts", content: readFileSync(join(ROOT, "scripts/build-skills.ts"), "utf8") }); } catch { /* none */ }
   const rawExec = rawCodexExecOffenders(codexScanFiles);
   results.push({
-    name: "no raw codex exec outside run.ts (use the unified adapter)",
+    name: "no raw codex exec outside parax-codex.ts (use the unified adapter)",
     ok: rawExec.length === 0,
     note: rawExec.length ? `offenders: ${rawExec.join(", ")}` : undefined,
   });

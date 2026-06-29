@@ -49,6 +49,9 @@ if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
 fi
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
 # session 标记(用于统计并发会话数)
 mkdir -p ~/.parax/sessions
@@ -60,16 +63,20 @@ Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 
 Direct product and engineering judgment, compressed for runtime.
 
-- Lead with the point. Say what it does, why it matters, and what changes.
-- Be concrete. Name files, functions, line numbers, commands, outputs, and real numbers.
-- Tie technical choices to user outcomes.
-- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing.
+- Lead with the point. Say what it does, why it matters, and what changes for the builder.
+- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
+- Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
+- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
 - Sound like a builder talking to a builder, not a consultant presenting to a client.
+- Never corporate, academic, PR, or hype. Avoid filler, throat-clearing, generic optimism, and founder cosplay.
 - No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced,
   multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry,
   underscore, foster, showcase, intricate, vibrant, fundamental, significant.
 - The user has context you do not: domain knowledge, timing, relationships, taste.
   Cross-model agreement is a recommendation, not a decision. The user decides.
+
+Good: "auth.ts:47 returns undefined when the session cookie expires. Users hit a white screen. Fix: add a null check and redirect to /login. Two lines."
+Bad: "I've identified a potential issue in the authentication flow that may cause problems under certain conditions."
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -381,10 +388,9 @@ you are on. No backlog.
   Switch to a branch first: \`git checkout <branch>\` or \`git switch <branch>\`."
 
 Otherwise, sanitize the current branch and list the plans on it:
-\`branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$(git branch --show-current)")\`
+\`branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")\`
 `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
 (glob filters to this branch; case files end in -case.md, so naturally excluded)
-which filters to THIS branch only AND naturally excludes \`{branch_safe}-case.md\` files)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
@@ -952,8 +958,8 @@ Generate the filename and write the file:
 ```bash
 branch=$(git branch --show-current)
 user=$(git config user.name)
-branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")
-user_safe=$(bun -e "const {slugify}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(slugify(process.argv[1]||''))" "$user")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+user_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"

@@ -122,7 +122,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 3. **Read plan.md in full.**
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
-   from a prior arch-review pass would be resurrected by \`tasks.ts aggregate\`.
+   from a prior arch-review pass would be resurrected by the task aggregation step.
    Delete them now so only this run's fresh tasks are aggregated:
    \`rm -f ~/.parax/projects/<slug>/tasks-*.jsonl\`
 
@@ -148,8 +148,8 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
    - arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
      - RUN 6.1 (clean prior arch-review sections), 6.2 (write `## Implementation Contract`
        + `## Failure Modes` body sections), 6.3 (write `## Implementation Tasks` body +
-       `tasks.ts emit` the per-task JSONL) — these are plan-body substance the downstream
-       case/implement read, and Phase 3.1's `tasks.ts aggregate` needs the JSONL 6.3
+       the per-task JSONL emit step) — these are plan-body substance the downstream
+       case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
      - SKIP 6.4 (write `## REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
        unified REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").

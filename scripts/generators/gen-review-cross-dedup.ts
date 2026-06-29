@@ -4,7 +4,7 @@
  * 真相源 = {branch}-reviews.jsonl 的 findings[] 结构化评审记录;人读 md 不参与去重。
  */
 export function genReviewCrossDedup(): string {
-  return `## Cross-review dedup
+  return `### Cross-review dedup
 
 Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing

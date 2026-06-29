@@ -8,6 +8,10 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+  - Glob
 triggers:
   - search learnings
   - what have we learned
@@ -41,6 +45,9 @@ if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
 fi
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
 # session 标记(用于统计并发会话数)
 mkdir -p ~/.parax/sessions
@@ -50,18 +57,11 @@ Preamble bash has verified the plugin and set `$SLUG` (project slug).
 Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
 
-Direct product and engineering judgment, compressed for runtime.
+Direct, concrete, builder-to-builder. Name the file, function, command, and user-visible impact. No filler.
 
-- Lead with the point. Say what it does, why it matters, and what changes.
-- Be concrete. Name files, functions, line numbers, commands, outputs, and real numbers.
-- Tie technical choices to user outcomes.
-- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing.
-- Sound like a builder talking to a builder, not a consultant presenting to a client.
-- No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced,
-  multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry,
-  underscore, foster, showcase, intricate, vibrant, fundamental, significant.
-- The user has context you do not: domain knowledge, timing, relationships, taste.
-  Cross-model agreement is a recommendation, not a decision. The user decides.
+No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
+
+The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -121,7 +121,7 @@ The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 | Subcommand | Usage |
 |-----------|-------|
 | `search <slug> [query]` | Token-OR search over key + insight + files. Options: `--type <T>` to filter by type, `--limit N` to cap results. Returns matching records as JSON, sorted by effective confidence. |
-| `log <slug>` | Read a single-line JSON record from stdin, validate schema, and append to learnings.jsonl. |
+| `log <slug>` | Read a single-line JSON record from command-line argument or stdin, validate schema, and append to learnings.jsonl. |
 
 The remaining operations (stats, export, prune) are LLM-read — they have no
 dedicated subcommand. Read `learnings.jsonl` directly and compute:
@@ -130,11 +130,47 @@ dedicated subcommand. Read `learnings.jsonl` directly and compute:
 |-----------|-----|
 | stats | Read the file, count entries by type, compute average confidence, report distribution. |
 | export | Read the file, render as a markdown table with columns type/key/confidence/insight. |
-| prune | Read the file, filter out records with effective confidence ≤ 0 (or records older than N days per user request), write back the kept set. Report `{kept, removed}`. |
+| prune | See **Prune** section below. |
 | browse recent | Run `search` with an empty query (returns all, sorted by effective confidence). |
 
 Present results in a readable table. When a matching entry informs a step
 elsewhere, note "Prior learning applied: [key] (conf N, date)".
+
+## Prune
+
+Check learnings for staleness and contradictions.
+
+```bash
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search "$SLUG" --limit 100 2>/dev/null || echo "No learnings yet."
+```
+
+The search output is JSON — each record carries `_effectiveConfidence` computed
+with the standard decay formula (observed/inferred lose 1pt per 30 days).
+This is a **display signal** for user awareness, NOT an auto-delete trigger.
+
+For each learning in the output:
+
+1. **File existence check:** If the learning has a `files` field, check whether those
+   files still exist in the repo using Glob. If any referenced files are deleted, flag:
+   "STALE: [key] references deleted file [path]"
+
+2. **Contradiction check:** Look for learnings with the same `key` but different or
+   opposite `insight` values. Flag: "CONFLICT: [key] has contradicting entries --
+   [insight A] vs [insight B]"
+
+Present each flagged entry via AskUserQuestion:
+- A) Remove this learning
+- B) Keep it
+- C) Update it (I'll tell you what to change)
+
+For removals, read the learnings.jsonl file and remove the matching line, then write
+back. For updates, append a new entry with the corrected insight (append-only, the
+latest entry wins).
+
+Confidence decay is NEVER used to auto-delete — it only drives sort order and
+display in search results. Only items the user explicitly chooses to remove
+(via AskUserQuestion) are deleted.
 
 ## Manual add
 
@@ -144,8 +180,8 @@ investigation), a short key, the insight (one sentence), confidence (1-10),
 and optional related files. Then log it:
 
 ```bash
-# Pipe JSON via stdin to avoid single-quote escaping issues with apostrophes
-printf '%s\n' '{"type":"pattern","key":"<key>","insight":"<one sentence>","ts":"<ISO-8601>","confidence":<N>,"source":"user-stated"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug>
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log "$SLUG" '{"type":"pattern","key":"<key>","insight":"<one sentence>","ts":"<ISO-8601>","confidence":<N>,"source":"user-stated"}' || echo "Failed to log learning — check slug and JSON format, then retry"
 ```
 
 The `log` subcommand validates the JSON schema and appends via
