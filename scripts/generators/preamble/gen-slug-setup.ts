@@ -3,7 +3,7 @@
  * 一次注入搞定所有基础设施,不拆成多余文件。
  * 两个内容都是无条件注入、无关 tier 的通用桩,合在一起减少碎片。
  */
-export function genPreambleBootstrap(): string {
+export function genSlugSetup(): string {
   return `Self-check: verify \`\${CLAUDE_PLUGIN_ROOT}\` exists and contains a \`bin/\` directory.
 If not → stop. "Plugin not installed."
 Resolve the project slug ONCE at entry:

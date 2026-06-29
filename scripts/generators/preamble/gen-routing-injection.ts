@@ -4,7 +4,7 @@
  */
 const ROUTING_PHASES = ["plan", "autoplan", "case", "implement", "review", "learn"] as const;
 
-export function genPreambleRoutingSetup(_tier: number): string {
+export function genRoutingInjection(_tier: number): string {
   const routingRules = ROUTING_PHASES.map(
     (skill) => `- ${skill} → invoke /parax:${skill}`,
   ).join("\n");

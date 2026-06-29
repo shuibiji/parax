@@ -140,6 +140,23 @@ the plan files + git, never a separate registry:
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
 
+## Completeness
+
+AI makes completeness cheap, so the complete thing is the goal. Recommend full
+coverage (tests, edge cases, error paths). The only thing out of scope is genuinely
+unrelated work; flag that as separate scope, never as an excuse for a shortcut.
+
+When options differ in coverage, include `Completeness: X/10` (10 = all edge
+cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
+`Note: options differ in kind, not coverage — no completeness score.`
+Do not fabricate scores.
+## Context Health
+
+During long-running skill sessions, periodically write a brief `[PROGRESS]` summary:
+done, remaining, unexpected findings.
+
+If you are looping on the same diagnostic, same file, or the same failed approach,
+STOP and reassess. Progress summaries must NEVER mutate git state.
 <!-- /PREAMBLE -->
 
 Review the plan doc's approach and write findings directly to plan.md.

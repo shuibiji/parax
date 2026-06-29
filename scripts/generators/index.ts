@@ -23,7 +23,7 @@ import { genReviewDashboard } from "./gen-review-dashboard.ts";
 import { genArchReviewReadinessCheck } from "./gen-arch-review-readiness-check.ts";
 import { genReviewCrossDedup } from "./gen-review-cross-dedup.ts";
 import { genReviewParallelChecklists } from "./gen-review-parallel-checklists.ts";
-import { genPreambleTriage } from "./preamble/gen-triage.ts";
+import { genPreambleTriage } from "./preamble/gen-test-failure-triage.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {

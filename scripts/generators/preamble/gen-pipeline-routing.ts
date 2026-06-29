@@ -2,7 +2,7 @@
  * @fileoverview preamble 段:管线结构(TIER2 管线成员+)。
  * 管线成员需要知道自己在全链的位置:各阶段职责一句话 + 产物衔接。
  */
-export function genPreambleRouting(_tier: number): string {
+export function genPipelineRouting(_tier: number): string {
   return `## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding

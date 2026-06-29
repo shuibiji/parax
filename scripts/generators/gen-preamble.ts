@@ -3,22 +3,24 @@
  * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
  */
 
-import { genPreambleBootstrap } from "./preamble/gen-bootstrap.ts";
+import { genSlugSetup } from "./preamble/gen-slug-setup.ts";
 import { genSearchBeforeBuilding } from "./preamble/gen-search-before-building.ts";
-import { genPreambleVoice } from "./preamble/gen-voice.ts";
-import { genPreambleCompletionStatus } from "./preamble/gen-completion-status.ts";
-import { genPreambleRouting } from "./preamble/gen-routing.ts";
-import { genPreambleRoutingSetup } from "./preamble/gen-routing-setup.ts";
-import { genPreambleContextRecovery } from "./preamble/gen-context-recovery.ts";
-import { genPreambleProjectEnv } from "./preamble/gen-project-env.ts";
+import { genVoiceDirective } from "./preamble/gen-voice-directive.ts";
+import { genCompletionStatus } from "./preamble/gen-completion-status.ts";
+import { genPipelineRouting } from "./preamble/gen-pipeline-routing.ts";
+import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
+import { genContextRecovery } from "./preamble/gen-context-recovery.ts";
+import { genCompleteness } from "./preamble/gen-completeness.ts";
+import { genContextHealth } from "./preamble/gen-context-health.ts";
+import { genProjectEnv } from "./preamble/gen-project-env.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number): string {
   return [
     "<!-- preamble:env -->",
-    genPreambleBootstrap(),
-    genPreambleVoice(),
-    genPreambleCompletionStatus(_tier),
+    genSlugSetup(),
+    genVoiceDirective(),
+    genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
   ].join("\n");
 }
@@ -27,15 +29,17 @@ function tier1(_tier: number): string {
 function tier2(tier: number): string {
   return [
     tier1(tier),
-    genPreambleRouting(tier),
-    genPreambleRoutingSetup(tier),
-    genPreambleContextRecovery(tier),
+    genPipelineRouting(tier),
+    genRoutingInjection(tier),
+    genContextRecovery(tier),
+    genCompleteness(),
+    genContextHealth(),
   ].join("\n");
 }
 
 /** 组装 TIER3(TIER2 + 重型工序段)。triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符,不进 preamble。 */
 function tier3(tier: number): string {
-  return [tier2(tier), genPreambleProjectEnv(tier)].join("\n");
+  return [tier2(tier), genProjectEnv(tier)].join("\n");
 }
 
 /**
