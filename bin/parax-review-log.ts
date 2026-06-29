@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 台账读写薄壳。
+ * @fileoverview 评审记录读写薄壳。
  * write: 从 stdin 读 JSON,验 JSON.parse 后追加到 {branch}-reviews.jsonl。
  * read:  原始记录 + 当前 HEAD(下游散文自己判,此处不计算派生字段)。
  */
@@ -18,7 +18,7 @@ function safeBranch(): string {
   return name ? sanitizeBranch(name) : "unknown";
 }
 
-/** 台账文件路径。 */
+/** 评审记录文件路径。 */
 function reviewLogPath(slug: string): string {
   const dir = projectDir(slug);
   const branch = safeBranch();
@@ -56,7 +56,7 @@ function dispatch(cmd: string): number {
   }
 
   if (cmd === "read") {
-    // 原始台账记录 + 当前 HEAD。不算派生字段,下游散文自己判。
+    // 原始评审记录 + 当前 HEAD。不算派生字段,下游散文自己判。
     const records = readJsonl(reviewLogPath(slug));
     process.stdout.write(JSON.stringify(records));
     process.stdout.write("\n---HEAD---\n");

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 台账落盘指令——注入到评审 skill 模板。
+ * @fileoverview 评审记录落盘指令——注入到评审 skill 模板。
  * 评审逐发现确认后,先 Edit plan.md 正文再写 REVIEW REPORT(删旧写新),
  * 然后执行本指令写一条机器记录。reviews.jsonl 是下游门禁的真相源;
  * REVIEW REPORT 是人读仪表盘,不参与机器判定。
@@ -44,9 +44,12 @@ JSON fields:
     - \`checklists\` (object: \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
 
 Examples:
+
+\`\`\`bash
 echo '{"type":"plan-review","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"arch-review","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+\`\`\`
 
 \`status\` is determined directly from findings: blocking findings remain → issues_found,
 all clear → clean. The "VERDICT:" line in REVIEW REPORT is human-read text;

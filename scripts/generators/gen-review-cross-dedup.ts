@@ -1,7 +1,7 @@
 /**
  * @fileoverview 跨评审发现去重——注入到 review(代码路径)。
  * 同一分支反复评审时,用户上次主动跳过的发现且文件未再动,本轮不再打扰。
- * 真相源 = {branch}-reviews.jsonl 的 findings[] 结构化台账;人读 md 不参与去重。
+ * 真相源 = {branch}-reviews.jsonl 的 findings[] 结构化评审记录;人读 md 不参与去重。
  */
 export function genReviewCrossDedup(): string {
   return `## Cross-review dedup

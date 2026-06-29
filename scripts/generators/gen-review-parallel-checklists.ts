@@ -1,7 +1,7 @@
 /**
  * @fileoverview 并行清单审查——注入到 review 的清单审查步。
  * 脚本先确定性选清单(scope + 命中率),再按 diff 大小决定顺序/并行跑选中清单,
- * 合并去重,对抗补漏,最后把本轮清单命中写入 review 台账记录的 checklists 字段。
+ * 合并去重,对抗补漏,最后把本轮清单命中写入评审记录的 checklists 字段。
  */
 export function genReviewParallelChecklists(): string {
   return `### Selection (rules, no script)

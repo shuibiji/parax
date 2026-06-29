@@ -77,7 +77,7 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","ke
   PLAN_SECTIONS: () => genDocSections(),
   /** 置信度校准规则声明(高/中/低置信度的判据)。 */
   CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
-  /** 评审台账写入:记录类型/状态/发现的规范。 */
+  /** 评审记录写入:记录类型/状态/发现的规范。 */
   PARAX_REVIEW_LOG: () => genReviewLog(),
   /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
   REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
@@ -87,7 +87,7 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","ke
   REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
   /** 实现完成度审计:计划条目 vs 实际交付。 */
   REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
-  /** 评审仪表盘:台账状态的汇总展示模板。 */
+  /** 评审仪表盘:评审记录状态的汇总展示模板。 */
   REVIEW_DASHBOARD: () => genReviewDashboard(),
   /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
   TEST_FAILURE_TRIAGE: () => genPreambleTriage(),

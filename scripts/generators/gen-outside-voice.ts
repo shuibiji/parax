@@ -2,7 +2,7 @@
  * @fileoverview 外部第二意见——注入到 plan/plan-review/arch-review。
  * 主审外找独立 AI 挑一遍:外部声优先,不可用退至子代理。单声、轻量。
  * 双声并行 + 共识对比是 autoplan 的重型形态,单独跑不走那条路。
- * @param skillName 注入目标 skill;评审(plan-review/arch-review)写台账,plan 不写。
+ * @param skillName 注入目标 skill;评审(plan-review/arch-review)写评审记录,plan 不写。
  */
 export function genOutsideVoice(skillName: string): string {
   const isReview = skillName === "plan-review" || skillName === "arch-review";
@@ -10,7 +10,11 @@ export function genOutsideVoice(skillName: string): string {
     ? `
 
 **Ledger record.** After the challenge completes, append one machine record:
+
+\`\`\`bash
 echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+\`\`\`
+
 \`status\` = clean if no unresolved findings from the outside voice, issues_found otherwise.
 (When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)`
     : "";
