@@ -222,7 +222,6 @@ when adding a fresh capability that only hooks onto existing points.
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
   arch-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
-  case Step 2   — current-behaviour baseline (deeper on a restructure: characterization/invariant case)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
   audit (no plan doc)— callers/callees/impact + explore over the target area: map structure, coupling, blast radius directly

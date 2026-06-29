@@ -278,7 +278,7 @@ skill's own gate below (not here).
 
 
 
-## Step 2 — Technical Review of the Plan
+## Step 1 — Technical Review of the Plan
 
 These six dimensions clarify HOW to build the plan, so a developer can start coding without
 inventing the design. No new diff exists yet, so cite existing code (codegraph / Read) where the

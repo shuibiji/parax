@@ -326,6 +326,11 @@ skill's own gate below (not here).
    proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
    missing or unreadable → BLOCKED.
 
+2b. **Capture restore point.** Before any modification, copy plan.md to
+   `~/.parax/projects/<slug>/{branch_safe}-autoplan-restore-{datetime}.md`.
+   If autoplan goes wrong mid-flight, this restore point lets you recover the
+   pre-review plan state. Do NOT skip this step.
+
 3. **Read plan.md in full.**
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
