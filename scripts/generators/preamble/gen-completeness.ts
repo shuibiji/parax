@@ -1,6 +1,6 @@
 /**
  * @fileoverview preamble 段:穷尽原则(TIER2 管线成员+)。
- * 对齐上游 generateCompletenessSection,去掉了 ETHOS 引用。
+ * 选项打分规则:区分 coverage vs kind,禁止编造分数。
  */
 export function genCompleteness(): string {
   return `## Completeness

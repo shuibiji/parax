@@ -1,6 +1,6 @@
 /**
  * @fileoverview preamble 段:上下文健康(TIER2 管线成员+)。
- * 对齐上游 generateContextHealth,去掉了 /context-save 引用。
+ * 防死循环:长会话反复横跳时自检,progress 不碰 git。
  */
 export function genContextHealth(): string {
   return `## Context Health
