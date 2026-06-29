@@ -133,12 +133,11 @@ the plan files + git, never a separate registry:
 1. **Which plan** —
    `branch_raw=$(git branch --show-current)`
    If empty (detached HEAD): warn the user, STOP — plans are branch-keyed.
-   Otherwise, sanitize and grep for plans keyed to this branch:
+   Otherwise, sanitize and list plans on this branch:
    `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch_raw")`
-   `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1`
-   → the current plan on the branch you are on. `grep -E` anchors on the sanitized
-   branch name + a `YYYYMMDD-HHMMSS` datestamp, which filters to THIS branch AND
-   naturally excludes `{branch_safe}-case.md` files. Empty = nothing in flight here.
+   `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
+   → the current plan on the branch you are on (glob filters to this branch;
+   case files end in -case.md, so naturally excluded). Empty = nothing in flight here.
 
 2. **What phase** — look at that plan's files + git:
    - `plan.md` → planned (locked why-snapshot).
@@ -307,8 +306,8 @@ you are on. No backlog.
 
 Otherwise, sanitize the current branch and list the plans on it:
 \`branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$(git branch --show-current)")\`
-\`ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null | grep -E -- "-${branch_safe}-plan-[0-9]{8}-[0-9]{6}\.md$" | head -1\`
-(grep -E anchors on the sanitized branch name + a YYYYMMDD-HHMMSS datestamp,
+`ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
+(glob filters to this branch; case files end in -case.md, so naturally excluded)
 which filters to THIS branch only AND naturally excludes \`{branch_safe}-case.md\` files)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
