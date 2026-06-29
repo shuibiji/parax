@@ -1,17 +1,22 @@
 /**
- * @fileoverview 范围漂移检测 resolver——注入到 review/arch-review。
- * 审代码质量前先问:做的是不是请求的那件事,不多不少。真相源 = plan.md。
+ * @fileoverview 范围漂移检测——注入到 review。
+ * 审代码质量前先问:做的是不是请求的那件事,不多不少。意图源:plan.md→commit messages 回退链。
  */
 export function genReviewScopeDrift(): string {
   return `## Scope Drift Detection
 
-Before reviewing code quality, check: **did they build what plan.md asked — nothing more, nothing less?**
+Before reviewing code quality, check: **did they build what was requested — nothing more, nothing less?**
 
-1. Read plan.md for the **stated intent**: the Wedge, Approach, and Constraints sections.
-   These define what this requirement was supposed to accomplish and what it must not touch.
-2. Assemble the branch diff: \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"\`
-   (all commits on this branch since diverging from base).
-3. Compare the files changed against the stated intent, with skepticism:
+1. Identify the **stated intent** — what was this branch supposed to accomplish?
+   - **Primary:** read plan.md — Wedge, Approach, and Constraints sections.
+   - **Fallback (no plan.md):** read commit messages (\`git log origin/<base>..HEAD --oneline\`).
+   - If neither plan.md nor commits reveal intent, state "intent unresolvable" and proceed —
+     this is informational, not a blocker.
+
+2. Compare the files changed against the stated intent:
+   \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" --stat\`
+
+3. Evaluate with skepticism:
 
    **SCOPE CREEP — changes the plan did not ask for:**
    - Files changed that are unrelated to the Wedge.
@@ -26,12 +31,12 @@ Before reviewing code quality, check: **did they build what plan.md asked — no
 4. Output before the main review begins:
 \`\`\`
 Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]
-Intent:    <1-line summary of what plan.md requested>
+Intent:    <1-line summary of what was requested>
 Delivered: <1-line summary of what the diff actually does>
 [If drift: list each out-of-scope change]
-[If missing: list each unaddressed success criterion]
+[If missing: list each unaddressed requirement]
 \`\`\`
 
-5. This is **INFORMATIONAL** — it does not block the review by itself. Carry any creep or
+5. This is **INFORMATIONAL** — does not block the review. Carry any creep or
    gap into the findings table with its own confidence score, then proceed.`;
 }
