@@ -32,6 +32,11 @@ substitute. Follow the **failure fallback** below.
      double-prompt, so if it may have reached them, treat as pending, don't
      retry).
    - Then branch:
+     - \`spawned\` → auto-choose the recommended option. Never prose, never
+       BLOCKED — a spawned sub-agent has no human to read prose.
+       Exception (intentional SF deviation from gstack): for destructive /
+       irreversible choices, do NOT auto-choose. Instead, report the decision
+       to the parent session for explicit confirmation.
      - \`headless\` → \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
        (no human can answer).
      - \`interactive\` → **prose fallback** (below).
@@ -52,6 +57,20 @@ call.** Same information as the tool format below, different structure
 Layout: a \`D<N>\` title + a one-line note that AskUserQuestion failed and to
 reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
 the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+
+**Continuation — mapping a typed reply back to a brief.** Each brief carries a
+stable label (\`D<N>\`, or \`D<N>.k\` in a split chain). The user references it
+(e.g. "3.2: B"). A bare letter maps to the single most-recent UNANSWERED
+brief; if more than one is open (a split chain), do NOT guess — ask which
+\`D<N>.k\` it answers. Never apply a bare letter ambiguously across a chain.
+
+**One-way / destructive confirmations in prose.** When the decision is a one-way
+door (irreversible or destructive — delete, force-push, drop, overwrite),
+prose is a WEAKER gate than the tool, so make it stronger: require an
+explicit typed confirmation (the exact option letter or word), state
+plainly what is irreversible, and NEVER proceed on a vague, partial, or
+ambiguous reply — re-ask instead. Treat silence or "ok"/"sure" without the
+explicit choice as not-yet-confirmed.
 
 ### Format
 
@@ -76,17 +95,40 @@ Net: <one-line synthesis of what you're actually trading off>
 
 D-numbering: first question in a skill invocation is \`D1\`; increment yourself.
 
+### Handling 5+ options — split, never drop
+
+AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
+NOT drop or merge them. Pick a compliant shape:
+
+- **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
+  layout variants). One call, 5th surfaced only if first 4 don't fit.
+- **Split per-option** — for independent scope items. Default to this when
+  unsure.
+
+Per-option call shape: \`D<N>.k\` header (e.g. D3.1..D3.5), ELI10 per option,
+Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
+decision actions), and 4 buckets:
+**A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
+
+After the chain, fire \`D<N>.final\` to validate the assembled set (reprompt
+dependency conflicts) and confirm shipping it. Use \`D<N>.revise-<k>\` to
+revise one option without re-running the chain.
+
+For N>6, fire a \`D<N>.0\` meta-AskUserQuestion first (proceed / narrow / batch).
+
+question_ids for split chains: \`<skill>-split-<option-slug>\` (kebab-case ASCII,
+≤64 chars, \`-2\`/\`-3\` suffix on collision). Split chains are never
+AUTO_DECIDE-eligible — the user's option set is sacred.
+
 ### Self-check before emitting
 
-Before calling AskUserQuestion, verify every item:
-
+Before calling AskUserQuestion, verify:
 - [ ] D<N> header present
 - [ ] ELI10 paragraph present (stakes line too)
 - [ ] Recommendation line present with concrete reason
 - [ ] Completeness scored (coverage) OR kind-note present (kind)
 - [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
 - [ ] (recommended) label on one option (even for neutral-posture)
-- [ ] Dual-scale effort labels on effort-bearing options (human / CC)
 - [ ] Net line closes the decision
 - [ ] You are calling the tool, not writing prose — unless the documented failure
   fallback applies (then: prose with the mandatory triad — issue ELI10,

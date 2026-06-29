@@ -16,13 +16,36 @@ metadata:
 ---
 
 <!-- PREAMBLE (tier 1) -->
-<!-- preamble:env -->
-Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
-If not → stop. "Plugin not installed."
-Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan/case/review files
-(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+## Preamble (run first)
+
+```bash
+# 插件自检
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+fi
+
+# 项目 slug(跨 session 稳定键)
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo "SLUG: $SLUG"
+
+# 路由注入状态
+HAS_ROUTING="no"
+if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
+  HAS_ROUTING="yes"
+fi
+ROUTING_DECLINED="false"
+if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
+  ROUTING_DECLINED="true"
+fi
+echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+
+# session 标记(用于统计并发会话数)
+mkdir -p ~/.parax/sessions
+touch ~/.parax/sessions/"$PPID"
+```
+Preamble bash has verified the plugin and set `$SLUG` (project slug).
+Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.

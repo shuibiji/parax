@@ -3,6 +3,7 @@
  * 从独立段文件导入、逐个调用、按 preamble-tier 分层门控。内容住段文件,此处只组装。
  */
 
+import { genPreambleBash } from "./preamble/gen-preamble-bash.ts";
 import { genSlugSetup } from "./preamble/gen-slug-setup.ts";
 import { genSearchBeforeBuilding } from "./preamble/gen-search-before-building.ts";
 import { genVoiceDirective } from "./preamble/gen-voice-directive.ts";
@@ -11,12 +12,14 @@ import { genPipelineRouting } from "./preamble/gen-pipeline-routing.ts";
 import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
 
 import { genCompleteness } from "./preamble/gen-completeness.ts";
+import { genConfusionProtocol } from "./preamble/gen-confusion-protocol.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
+import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number): string {
   return [
-    "<!-- preamble:env -->",
+    genPreambleBash(),
     genSlugSetup(),
     genVoiceDirective(),
     genCompletionStatus(_tier),
@@ -31,6 +34,8 @@ function tier2(tier: number): string {
     genPipelineRouting(tier),
     genRoutingInjection(tier),
     genCompleteness(),
+    genConfusionProtocol(),
+    genWritingStyle(),
     genContextHealth(),
   ].join("\n");
 }

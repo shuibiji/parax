@@ -23,13 +23,36 @@ metadata:
 ---
 
 <!-- PREAMBLE (tier 2) -->
-<!-- preamble:env -->
-Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
-If not → stop. "Plugin not installed."
-Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan/case/review files
-(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+## Preamble (run first)
+
+```bash
+# 插件自检
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+fi
+
+# 项目 slug(跨 session 稳定键)
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo "SLUG: $SLUG"
+
+# 路由注入状态
+HAS_ROUTING="no"
+if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
+  HAS_ROUTING="yes"
+fi
+ROUTING_DECLINED="false"
+if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
+  ROUTING_DECLINED="true"
+fi
+echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+
+# session 标记(用于统计并发会话数)
+mkdir -p ~/.parax/sessions
+touch ~/.parax/sessions/"$PPID"
+```
+Preamble bash has verified the plugin and set `$SLUG` (project slug).
+Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -97,17 +120,18 @@ operation scope, missing critical context): stop immediately, state the ambiguit
 in one sentence, present 2-3 options with trade-offs, and ask the user.
 ## Routing Setup
 
-First run, once per project: if the project root CLAUDE.md has no
-`## Skill routing` section AND no marker file at
-`~/.parax/projects/{slug}/routing-declined` exists, offer
-(AskUserQuestion) to add the routing block.
+If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
+Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
 
-- Accept → append the block below to `./CLAUDE.md` (optionally git add + commit).
-- Decline → `touch ~/.parax/projects/{slug}/routing-declined`.
+Use AskUserQuestion:
 
-Skip silently if already present or declined.
+> parax works best when your project's CLAUDE.md includes skill routing rules.
 
-The routing block to append:
+Options:
+- A) Add routing rules to CLAUDE.md (recommended)
+- B) No thanks, I'll invoke skills manually
+
+If A: Append this section to the end of CLAUDE.md:
 
 ```markdown
 ## Skill routing
@@ -122,6 +146,12 @@ Routing rules:
 - review → invoke /parax:review
 - learn → invoke /parax:learn
 ```
+
+Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
+
+If B: `touch ~/.parax/projects/$SLUG/routing-declined`
+
+This only happens once per project. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -132,6 +162,26 @@ When options differ in coverage, include `Completeness: X/10` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
 `Note: options differ in kind, not coverage — no completeness score.`
 Do not fabricate scores.
+## Confusion Protocol
+
+For high-stakes ambiguity — architecture choices, data model decisions,
+destructive operation scope, missing critical context — STOP. Name the
+ambiguity in one sentence, present 2-3 concrete options with their
+tradeoffs, and ask the user to decide.
+
+Do NOT use for routine coding or obviously clear changes.
+## Writing Style
+
+Applies to AskUserQuestion, user replies, and findings throughout this skill.
+
+- Gloss curated jargon on first use per skill invocation — even if the user
+  pasted the term. One short sentence. The canonical term list for this repo:
+  idempotent, idempotency, race condition, deadlock, optimistic locking, CORS, CSRF, XSS, SQL injection, prompt injection, DDoS, SSR, CSR, hydration, virtual DOM, tree-shaking, code splitting, sharding, quorum, saga, outbox pattern, CAP theorem, consistent hashing, foreign key, composite index, OLTP, OLAP, tombstone, cascade delete, green-blue deploy, canary deploy, feature flag, kill switch, load balancer, memory leak, GC pause, stack overflow, dangling pointer, zero-copy, memoization, cold start, warm start, cache stampede, thundering herd, circuit breaker, bloom filter, eventual consistency, dead letter queue, fan-out, fan-in, backpressure, closure, hoisting, tail call, N+1 query, GIL, ORM, connection pool, write-ahead log, checksum, OAuth, JWT, API gateway, rate limiting, idempotency key, serialization, deserialization, cache invalidation, immutable, pure function, side effect, deterministic, latency, throughput, tail latency, p99, SLO, SLA, vector clock, CRDT, gossip protocol, leader election.
+- Use short sentences, concrete nouns, active voice.
+- Frame questions in outcome terms: what pain is avoided, what capability
+  unlocks, what user experience changes.
+- Close decisions with user impact: what the user sees, waits for, loses, or gains.
+- User-turn override wins: if the current message asks for terse / no explanations / just the answer, skip this section.
 ## Context Health
 
 During long-running skill sessions, periodically write a brief `[PROGRESS]` summary:
@@ -268,6 +318,11 @@ substitute. Follow the **failure fallback** below.
      double-prompt, so if it may have reached them, treat as pending, don't
      retry).
    - Then branch:
+     - `spawned` → auto-choose the recommended option. Never prose, never
+       BLOCKED — a spawned sub-agent has no human to read prose.
+       Exception (intentional SF deviation from gstack): for destructive /
+       irreversible choices, do NOT auto-choose. Instead, report the decision
+       to the parent session for explicit confirmation.
      - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
        (no human can answer).
      - `interactive` → **prose fallback** (below).
@@ -288,6 +343,20 @@ call.** Same information as the tool format below, different structure
 Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
 reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
 the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+
+**Continuation — mapping a typed reply back to a brief.** Each brief carries a
+stable label (`D<N>`, or `D<N>.k` in a split chain). The user references it
+(e.g. "3.2: B"). A bare letter maps to the single most-recent UNANSWERED
+brief; if more than one is open (a split chain), do NOT guess — ask which
+`D<N>.k` it answers. Never apply a bare letter ambiguously across a chain.
+
+**One-way / destructive confirmations in prose.** When the decision is a one-way
+door (irreversible or destructive — delete, force-push, drop, overwrite),
+prose is a WEAKER gate than the tool, so make it stronger: require an
+explicit typed confirmation (the exact option letter or word), state
+plainly what is irreversible, and NEVER proceed on a vague, partial, or
+ambiguous reply — re-ask instead. Treat silence or "ok"/"sure" without the
+explicit choice as not-yet-confirmed.
 
 ### Format
 
@@ -312,17 +381,40 @@ Net: <one-line synthesis of what you're actually trading off>
 
 D-numbering: first question in a skill invocation is `D1`; increment yourself.
 
+### Handling 5+ options — split, never drop
+
+AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
+NOT drop or merge them. Pick a compliant shape:
+
+- **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
+  layout variants). One call, 5th surfaced only if first 4 don't fit.
+- **Split per-option** — for independent scope items. Default to this when
+  unsure.
+
+Per-option call shape: `D<N>.k` header (e.g. D3.1..D3.5), ELI10 per option,
+Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
+decision actions), and 4 buckets:
+**A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
+
+After the chain, fire `D<N>.final` to validate the assembled set (reprompt
+dependency conflicts) and confirm shipping it. Use `D<N>.revise-<k>` to
+revise one option without re-running the chain.
+
+For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
+
+question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
+≤64 chars, `-2`/`-3` suffix on collision). Split chains are never
+AUTO_DECIDE-eligible — the user's option set is sacred.
+
 ### Self-check before emitting
 
-Before calling AskUserQuestion, verify every item:
-
+Before calling AskUserQuestion, verify:
 - [ ] D<N> header present
 - [ ] ELI10 paragraph present (stakes line too)
 - [ ] Recommendation line present with concrete reason
 - [ ] Completeness scored (coverage) OR kind-note present (kind)
 - [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
 - [ ] (recommended) label on one option (even for neutral-posture)
-- [ ] Dual-scale effort labels on effort-bearing options (human / CC)
 - [ ] Net line closes the decision
 - [ ] You are calling the tool, not writing prose — unless the documented failure
   fallback applies (then: prose with the mandatory triad — issue ELI10,

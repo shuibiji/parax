@@ -22,13 +22,36 @@ compatibility:
 ---
 
 <!-- PREAMBLE (tier 2) -->
-<!-- preamble:env -->
-Self-check: verify `${CLAUDE_PLUGIN_ROOT}` exists and contains a `bin/` directory.
-If not → stop. "Plugin not installed."
-Resolve the project slug ONCE at entry:
-`slug=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)")`
-and reuse it for every per-project store path: learnings + plan/case/review files
-(flat) under `~/.parax/projects/{slug}/`. The slug is the stable key across sessions.
+## Preamble (run first)
+
+```bash
+# 插件自检
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+fi
+
+# 项目 slug(跨 session 稳定键)
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo "SLUG: $SLUG"
+
+# 路由注入状态
+HAS_ROUTING="no"
+if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
+  HAS_ROUTING="yes"
+fi
+ROUTING_DECLINED="false"
+if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
+  ROUTING_DECLINED="true"
+fi
+echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+
+# session 标记(用于统计并发会话数)
+mkdir -p ~/.parax/sessions
+touch ~/.parax/sessions/"$PPID"
+```
+Preamble bash has verified the plugin and set `$SLUG` (project slug).
+Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
 
 Direct product and engineering judgment, compressed for runtime.
@@ -96,17 +119,18 @@ operation scope, missing critical context): stop immediately, state the ambiguit
 in one sentence, present 2-3 options with trade-offs, and ask the user.
 ## Routing Setup
 
-First run, once per project: if the project root CLAUDE.md has no
-`## Skill routing` section AND no marker file at
-`~/.parax/projects/{slug}/routing-declined` exists, offer
-(AskUserQuestion) to add the routing block.
+If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
+Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
 
-- Accept → append the block below to `./CLAUDE.md` (optionally git add + commit).
-- Decline → `touch ~/.parax/projects/{slug}/routing-declined`.
+Use AskUserQuestion:
 
-Skip silently if already present or declined.
+> parax works best when your project's CLAUDE.md includes skill routing rules.
 
-The routing block to append:
+Options:
+- A) Add routing rules to CLAUDE.md (recommended)
+- B) No thanks, I'll invoke skills manually
+
+If A: Append this section to the end of CLAUDE.md:
 
 ```markdown
 ## Skill routing
@@ -121,6 +145,12 @@ Routing rules:
 - review → invoke /parax:review
 - learn → invoke /parax:learn
 ```
+
+Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
+
+If B: `touch ~/.parax/projects/$SLUG/routing-declined`
+
+This only happens once per project. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -131,6 +161,26 @@ When options differ in coverage, include `Completeness: X/10` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
 `Note: options differ in kind, not coverage — no completeness score.`
 Do not fabricate scores.
+## Confusion Protocol
+
+For high-stakes ambiguity — architecture choices, data model decisions,
+destructive operation scope, missing critical context — STOP. Name the
+ambiguity in one sentence, present 2-3 concrete options with their
+tradeoffs, and ask the user to decide.
+
+Do NOT use for routine coding or obviously clear changes.
+## Writing Style
+
+Applies to AskUserQuestion, user replies, and findings throughout this skill.
+
+- Gloss curated jargon on first use per skill invocation — even if the user
+  pasted the term. One short sentence. The canonical term list for this repo:
+  idempotent, idempotency, race condition, deadlock, optimistic locking, CORS, CSRF, XSS, SQL injection, prompt injection, DDoS, SSR, CSR, hydration, virtual DOM, tree-shaking, code splitting, sharding, quorum, saga, outbox pattern, CAP theorem, consistent hashing, foreign key, composite index, OLTP, OLAP, tombstone, cascade delete, green-blue deploy, canary deploy, feature flag, kill switch, load balancer, memory leak, GC pause, stack overflow, dangling pointer, zero-copy, memoization, cold start, warm start, cache stampede, thundering herd, circuit breaker, bloom filter, eventual consistency, dead letter queue, fan-out, fan-in, backpressure, closure, hoisting, tail call, N+1 query, GIL, ORM, connection pool, write-ahead log, checksum, OAuth, JWT, API gateway, rate limiting, idempotency key, serialization, deserialization, cache invalidation, immutable, pure function, side effect, deterministic, latency, throughput, tail latency, p99, SLO, SLA, vector clock, CRDT, gossip protocol, leader election.
+- Use short sentences, concrete nouns, active voice.
+- Frame questions in outcome terms: what pain is avoided, what capability
+  unlocks, what user experience changes.
+- Close decisions with user impact: what the user sees, waits for, loses, or gains.
+- User-turn override wins: if the current message asks for terse / no explanations / just the answer, skip this section.
 ## Context Health
 
 During long-running skill sessions, periodically write a brief `[PROGRESS]` summary:
