@@ -454,9 +454,30 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 ### Selection (rules, no script)
 
+**Detect stack and scope** (for precise checklist selection):
+
+```bash
+# Stack detection — accumulate for multi-language projects
+STACK=""
+[ -f package.json ] && STACK="${STACK}node "
+{ [ -f requirements.txt ] || [ -f pyproject.toml ]; } && STACK="${STACK}python "
+[ -f Gemfile ] && STACK="${STACK}ruby "
+[ -f go.mod ] && STACK="${STACK}go "
+[ -f Cargo.toml ] && STACK="${STACK}rust "
+echo "STACK: ${STACK:-unknown}"
+# Test framework detection — accumulate for multi-framework projects
+TEST_FW=""
+{ [ -f jest.config.ts ] || [ -f jest.config.js ]; } && TEST_FW="${TEST_FW}jest "
+[ -f vitest.config.ts ] && TEST_FW="${TEST_FW}vitest "
+{ [ -f spec/spec_helper.rb ] || [ -f .rspec ]; } && TEST_FW="${TEST_FW}rspec "
+{ [ -f pytest.ini ] || [ -f conftest.py ]; } && TEST_FW="${TEST_FW}pytest "
+[ -f go.mod ] && TEST_FW="${TEST_FW}go-test "
+echo "TEST_FW: ${TEST_FW:-unknown}"
+```
+
 1. **Always**: testing, maintainability
 2. **Code change**: correctness, engineering
-3. **Scope hit**: security (auth/backend), performance (backend/frontend), data-migration (db)
+3. **Scope hit** (refine with STACK above): security (auth/backend), performance (backend/frontend), data-migration (db)
 4. **Gate skip**: if a checklist has 0 findings in 10+ dispatches, skip it.
    EXCEPTION: security and data-migration are insurance — never gate them.
 5. **Undetermined scope → LOAD all** (rather miss a checklist than miss a bug)
@@ -466,7 +487,8 @@ Read the ledger to compute per-checklist hit rates:
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
-Apply the rules above to decide the LOAD/SKIP table.
+Apply the rules above to decide the LOAD/SKIP table. Propagate STACK and TEST_FW to
+checklist subagents so they generate framework-accurate test stubs.
 
 ### Run LOADed checklists
 
@@ -520,6 +542,11 @@ boundaries, failure modes), output JSON. Tag findings with
 `"source":"adversarial-patch"` (NOT `"checklist":"adversarial"` — that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
+
+**Compute quality score.** After ALL findings are merged (checklists + adversarial patch),
+compute the PR quality score: each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
+`quality_score = max(0, 10 - (critical * 2 + informational * 0.5))`, cap at 10.
+Record this in the review ledger record's `quality_score` field.
 
 ### Record hit rates (for future runs)
 

@@ -24,19 +24,36 @@ When unavailable, do not stop — continue.
 
 **Choose one voice (run only one):**
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` → exit 0 = Codex available.
-- Codex available → run Codex:
-  \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review\`
+
+- **Codex available** → assemble the challenge prompt, write it to a temp file
+  (prevents shell injection from user-derived content), then run:
+  \`\`\`bash
+  CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
+  trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
+  cat > "$CODEX_PROMPT_FILE" <<'CEOF'
+  You are a brutally honest technical reviewer examining a plan and its review
+  results. The review has already run through multiple dimensions — your job is
+  NOT to repeat that. Find what it missed: logical gaps and unstated assumptions
+  that survived scrutiny, over-complexity (is there a simpler approach the
+  review was too deep to see?), feasibility risks taken for granted, missing
+  dependencies or sequencing issues, and whether this should be done at all.
+  Be direct. Be terse. No compliments. Just the problems.
+  CEOF
+  # Append the plan summary + primary review findings (the substance being challenged):
+  cat >> "$CODEX_PROMPT_FILE" <<'CEOF2'
+  <paste plan summary (Problem Statement + Wedge + key findings) and primary review results here>
+  CEOF2
+  cat "$CODEX_PROMPT_FILE" | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+  \`\`\`
   (Bash timeout 300000). The output is JSON — extract \`agent_text\` and paste
   it under \`CODEX SAYS:\`. If \`status\` is not "ok", treat as unavailable.
   \`source = "codex"\`.
-- Codex unavailable (probe exit != 0 / error / timeout) → fall back to a Claude
+
+- **Codex unavailable** (probe exit != 0 / error / timeout) → fall back to a Claude
   subagent (Agent tool, foreground, fresh context), same prompt.
   Paste results under \`OUTSIDE VOICE (Claude subagent):\`. \`source = "claude"\`.
-- Both unavailable → "Outside voice unavailable, continuing." \`source = "unavailable"\`.
 
-Challenge prompt: find what the review missed — implicit assumptions that survived
-review, over-complexity, feasibility risks taken for granted, missing dependencies,
-and even whether this should be done at all. Direct, brief, no flattery.
+- **Both unavailable** → "Outside voice unavailable, continuing." \`source = "unavailable"\`.
 
 **User decides.** Outside voice findings are advisory — each requires user
 confirmation before taking effect. For any point where the outside voice diverges
