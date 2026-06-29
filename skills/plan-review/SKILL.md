@@ -668,9 +668,10 @@ parax-review-log write validates the JSON before appending — malformed JSON is
 rejected instead of silently written as a bad line.
 
 JSON fields:
-- `type` = plan-review | arch-review | review
+- `type` = plan-review | arch-review | review | outside-voice | autoplan-voices
   - autoplan does not write its own record; each sub-review it dispatches writes
-    its own, tagged with `via:"autoplan"`.
+    its own, tagged with `via:"autoplan"`. `autoplan-voices` records dual-voice
+    consensus metadata (one per review phase).
 - `status` = clean (no blocking findings) | issues_found (blocking findings remain)
 - `ts` — ISO-8601 timestamp of the review (downstream gates use this for recency).
 - Required fields (phase gate + staleness detection):
