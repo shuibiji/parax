@@ -592,6 +592,10 @@ Q — Should this be done at all? What is the concrete pain? [always]
   🟢 Pass: points to a concrete source — issue / user feedback / log line / data / a real code smell; can name the cost of NOT doing it (for a bug, quantify the harm happening now: scope / frequency / severity)
   🔴 Red flag: "feels like we should" / "the code is messy" / "someone mentioned it" / "happens occasionally, probably fine"
 
+Q — What does the current system/workflow do today? What's broken or costly? [always]
+  🟢 Pass: describes the current behavior concretely, quantifies pain (time lost, errors, dollars, workaround maintenance cost)
+  🔴 Red flag: jumps to the solution without describing what exists now; "there's nothing" with no evidence the problem is real
+
 Q — What exactly, and what is explicitly OUT? [always]
   🟢 Pass: concrete behaviour/scope PLUS an explicit non-goal (what this round will NOT touch)
   🔴 Red flag: "build an X system" (vague) / states scope but draws no boundary
