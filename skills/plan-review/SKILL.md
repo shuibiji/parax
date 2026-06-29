@@ -543,30 +543,41 @@ context. A second pair of eyes scans everything — not a re-run of the review.
 When unavailable, do not stop — continue.
 
 **Choose one voice (run only one):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = Codex available.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:
+- `available: true` → Codex ready. Run the challenge.
+- `available: false` + `exitCode: 2` (AUTH_FAILED) → installed but not authed.
+  "Codex not authenticated. Run `codex login` to enable outside voice.
+  Falling back to Claude subagent for now."
+- `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
+  "Codex not installed. Falling back to Claude subagent."
+- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD) → treat as unavailable.
+  "Codex version has a known issue — falling back to Claude subagent."
 
-- **Codex available** → assemble the challenge prompt into a temp file (Write tool —
-  NOT an inline heredoc — to avoid shell injection), then run:
-  ```bash
-  CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
-  trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
-  cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
-  ```
-  (Bash timeout 300000). The output is JSON — extract `agent_text` and paste
-  it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
-  `source = "codex"`.
+**Codex ready** → assemble the challenge prompt into a temp file (Write tool —
+NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY
+instruction for filesystem safety: "Your workspace is read-only."
+Then run:
+```bash
+CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
+trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
+cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+```
+(Bash timeout 300000). The output is JSON — extract `agent_text` and paste
+it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
+`source = "codex"`.
 
-  The prompt content (written to the temp file BEFORE the pipe):
-  "You are a brutally honest technical reviewer. Examine the plan and its review
-  results below. Find what was missed: logical gaps, over-complexity, feasibility
-  risks, missing dependencies. One finding per line. Be terse. No compliments."
-  Followed by the plan's Problem Statement + Wedge + primary review findings.
+The prompt content (written to the temp file BEFORE the pipe):
+"CODEX_BOUNDARY: read-only workspace. You are a brutally honest technical reviewer.
+Examine the plan and its review results below. Find what was missed: logical gaps,
+over-complexity, feasibility risks, missing dependencies. One finding per line.
+Be terse. No compliments."
+Followed by the plan's Problem Statement + Wedge + primary review findings.
 
-- **Codex unavailable** (probe exit != 0 / error / timeout) → fall back to a Claude
-  subagent (Agent tool, foreground, fresh context), same prompt.
-  Paste results under `OUTSIDE VOICE (Claude subagent):`. `source = "claude"`.
+**Codex unavailable** → fall back to Claude subagent (Agent tool, foreground,
+fresh context), same prompt. Paste under `OUTSIDE VOICE (Claude subagent):`.
+`source = "claude"`.
 
-- **Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
+**Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
 
 **User decides.** Outside voice findings are advisory — each requires user
 confirmation before taking effect. For any point where the outside voice diverges

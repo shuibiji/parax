@@ -61,15 +61,26 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
   checklist subagents in one message (multiple Agent tool calls, foreground).
 
   Each subagent's prompt:
+	  "Load past learnings for this checklist domain:
+	  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <checklist-name> --type pitfall --limit 5\`
+	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
-  "Apply the review checklist below to the diff. Run
-  \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"\`
-  (all commits on this branch), then check the diff against every item.
-  For each finding output one JSON object per line:
-  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\"}\`
-  Required fields: severity, confidence, path, category, summary, checklist.
-  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 
+	  Apply the review checklist below to the diff. Run
+	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"\`
+	  (all commits on this branch), then check the diff against every item.
+	  Stack context: STACK. Test framework: TEST_FW.
+
+
+	  For each finding output one JSON object per line:
+	  \`{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\",\"test_stub\":\"<skeleton test code or null>\"}\`
+	  Required fields: severity, confidence, path, category, summary, checklist.
+	  Optional: line, fix, fingerprint, evidence, test_stub.
+	  If you can write a test that would catch this issue, include the skeleton
+	  in \`test_stub\` (use the detected test framework TEST_FW — minimal
+	  describe/it/test blocks, clear intent). Skip for architectural-only findings.
+	  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
+	  Output NOTHING else — no preamble, no summary.
   CHECKLIST: {checklist file content}"
 
   Subagent fails/times out → log and continue; partial results beat none.
