@@ -181,14 +181,13 @@ not by global recency (no backlog, no status registry).
     locate a plan on. Switch to a branch first (`git checkout <branch>` or
     `git switch <branch>`). Without a branch the skill cannot tell which plan
     you are working on."
-  Sanitize the branch, then list plans in two tiers (aligns with gstack: global
-  `ls`, not branch-filtered):
+  Sanitize the branch, then list plans on this branch (aligns with gstack
+  plan-*-review: `ls *-$BRANCH-design-*.md`, branch-filtered):
   `branch_safe=$(bun -e "const {sanitizeBranch}=require('${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts');process.stdout.write(sanitizeBranch(process.argv[1]||''))" "$branch")`
   `ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null`
-  → plan files on this branch, newest first.
-  If empty → fallback to any plan in the project:
-  `ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null`
-  (gstack does not filter by branch — plans are global per project).
+  → plan files on this branch, newest first (empty = none).
+  (Global plan discovery — across all branches — is handled by Related Plan
+  Discovery in /plan, not by locate.)
   - **0 lines** → STOP. "No plan on branch <branch> — run /plan, or switch to the
     branch whose plan you meant."
   - **1 line** → use it. State "Working on: <plan-file>".
