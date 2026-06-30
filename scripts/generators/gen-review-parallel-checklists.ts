@@ -9,7 +9,7 @@ export function genReviewParallelChecklists(): string {
 **Detect stack and scope** (for precise checklist selection):
 
 \`\`\`bash
-# Stack detection — accumulate for multi-language projects
+# Stack detection
 STACK=""
 [ -f package.json ] && STACK="\${STACK}node "
 { [ -f requirements.txt ] || [ -f pyproject.toml ]; } && STACK="\${STACK}python "
@@ -17,7 +17,7 @@ STACK=""
 [ -f go.mod ] && STACK="\${STACK}go "
 [ -f Cargo.toml ] && STACK="\${STACK}rust "
 echo "STACK: \${STACK:-unknown}"
-# Test framework detection — accumulate for multi-framework projects
+# Test framework detection
 TEST_FW=""
 { [ -f jest.config.ts ] || [ -f jest.config.js ]; } && TEST_FW="\${TEST_FW}jest "
 [ -f vitest.config.ts ] && TEST_FW="\${TEST_FW}vitest "
@@ -25,22 +25,41 @@ TEST_FW=""
 { [ -f pytest.ini ] || [ -f conftest.py ]; } && TEST_FW="\${TEST_FW}pytest "
 [ -f go.mod ] && TEST_FW="\${TEST_FW}go-test "
 echo "TEST_FW: \${TEST_FW:-unknown}"
+# Scope detection — classify what changed
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 \`\`\`
 
-1. **Always**: testing, maintainability
-2. **Code change**: correctness, engineering
-3. **Scope hit** (refine with STACK above): security (auth/backend), performance (backend/frontend), data-migration (db)
-4. **Gate skip**: if a checklist has 0 findings in 10+ dispatches, skip it.
-   EXCEPTION: security and data-migration are insurance — never gate them.
-5. **Undetermined scope → LOAD all** (rather miss a checklist than miss a bug)
-6. User can override: \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\` force-all
+### Select specialists
 
-Read the ledger to compute per-checklist hit rates:
+**Always-on (dispatch on every review with 50+ changed lines):**
+1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/testing.md\`
+2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/maintainability.md\`
+
+**If diffLines < 50:** Skip all specialists. Print: "Small diff — specialists skipped."
+
+**Conditional (dispatch if the matching scope signal is true):**
+3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
+4. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
+5. **Data Migration** — if SCOPE_MIGRATIONS=true
+6. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true
+7. **Engineering** — always (code structure/patterns review)
+
+### Adaptive gating
+
+Read the ledger to compute per-specialist hit rates:
 \`\`\`bash
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
-Apply the rules above to decide the LOAD/SKIP table. Propagate STACK and TEST_FW to
-checklist subagents so they generate framework-accurate test stubs.
+
+For each specialist that passed scope selection:
+- If 0 findings in 10+ dispatches: skip it ("auto-gated").
+- **NEVER gate:** security and data-migration — insurance, run even when silent.
+
+**Force flags:** \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-specialists\` force-all.
+
+Print the selection: "Dispatching N specialists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
+
+Propagate STACK, TEST_FW, and SCOPE_* signals to specialist subagents.
 
 ### Run LOADed checklists
 
