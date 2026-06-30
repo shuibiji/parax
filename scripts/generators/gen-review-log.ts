@@ -18,7 +18,7 @@ parax-review-log write validates the JSON before appending — malformed JSON is
 rejected instead of silently written as a bad line.
 
 JSON fields:
-- \`type\` = plan-review | arch-review | review | outside-voice | autoplan-voices
+- \`type\` = plan-review | arch-review | review | outside-voice | autoplan-voices | adversarial-review
   - autoplan does not write its own record; each sub-review it dispatches writes
     its own, tagged with \`via:"autoplan"\`. \`autoplan-voices\` records dual-voice
     consensus metadata (one per review phase).
@@ -36,26 +36,30 @@ JSON fields:
     - \`fingerprint\` = code findings: \`path:line:category\`; plan-level: \`plan.md:<section>:<dimension>\`
     - \`action\` = skipped | fixed | auto-fixed
     - \`file\` = repo-relative path or plan.md section name
+    - \`confidence\` = 1-10 integer (8-10 confirmed, 5-7 likely, 3-4 uncertain, 1-2 noise)
   - \`risk_accepted\` (object; only when user knowingly accepts a risk without fixing):
     \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding is real);
     this block records a gated acceptance so downstream sees controlled risk.
   - review-specific fields (consumed by dashboard + cross-review dedup):
-    - \`critical\` (number), \`informational\` (number), \`quality_score\` (number)
-    - \`checklists\` (object: \`name → {dispatched:bool, findings?:number, critical?:number, informational?:number}\`)
+    - \`critical\` (number), \`informational\` (number), \`quality_score\` (number, 1-10)
+    - \`specialists\` (object: \`name -> {dispatched:bool, findings?:number, critical?:number, informational?:number}\` — per-specialist stats for adaptive gating)
+    - \`source\` (string: "both" | "claude" — adversarial review voice count)
+    - \`gate\` (string: "pass" | "fail" | "skipped" | "informational" — adversarial codex gate)
 
 Examples:
 
 \`\`\`bash
 echo '{"type":"plan-review","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"arch-review","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts"}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"specialists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`
 
-\`status\` is determined directly from findings: blocking findings remain → issues_found,
-all clear → clean. The "VERDICT:" line in REVIEW REPORT is human-read text;
+\`status\` is determined directly from findings: blocking findings remain -> issues_found,
+all clear -> clean. The "VERDICT:" line in REVIEW REPORT is human-read text;
 jsonl's \`status\` is the machine criterion.
 
-Write fails → retry once. Still fails → stop and tell user the ledger was not
+Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
 of what the REPORT says.`;
