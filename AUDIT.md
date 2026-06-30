@@ -19,7 +19,7 @@
 | 11 | unfreeze | unfreeze | 忠实端口 |
 | 12 | codegraph | 无 | SF 独有 |
 | 13 | bdd | 无 | SF 独有 |
-| 14 | coding-standards | 无 | SF 独有 |
+| 14 | code-checklist | 无 | SF 独有 |
 | 15 | tdd | 无 | SF 独有 |
 
 ## 二、核心发现:每个 skill 自闭环状态
@@ -44,7 +44,7 @@
 | unfreeze | freeze-dir.txt | ✅ |
 | codegraph | MCP server | ✅ |
 | bdd | 无 | ✅ |
-| coding-standards | references/文件 | ✅ |
+| code-checklist | references/文件 | ✅ |
 | tdd | 项目构建配置 | ✅ |
 
 ## 三、差异分类汇总
