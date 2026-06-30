@@ -1,6 +1,6 @@
 /**
  * @fileoverview 改动范围分类:根据 git diff 的文件路径推断改动类型。
- * 输出 SCOPE_*=true|false 行,供 review specialist 选择逻辑消费。
+ * 输出 SCOPE_*=true|false 行,供 review checklist 选择逻辑消费。
  * 用法: bun parax-diff-scope.ts <base>   stdout=SCOPE_*=... 行
  */
 import { execFileSync } from "node:child_process";
@@ -17,7 +17,7 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     /\/(models|controllers|services|middleware|handlers|repositories)\//,
     /\bserver\.(ts|js|go|py|rb)$/,
     // 兜底:非前端的 TS/JS 全算后端(纯 TS/JS 工具文件不在任何路径规则下,
-    // 会漏掉整个 diff 分类,不触发 security/performance specialist)
+    // 会漏掉整个 diff 分类,不触发 security/performance checklist)
     /\.(ts|js|mjs|cjs|mts|cts)$/,
   ]],
   ["PROMPTS", [

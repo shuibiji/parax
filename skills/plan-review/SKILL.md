@@ -947,7 +947,7 @@ JSON fields:
     this block records a gated acceptance so downstream sees controlled risk.
   - review-specific fields (consumed by dashboard + cross-review dedup):
     - `critical` (number), `informational` (number), `quality_score` (number, 1-10)
-    - `specialists` (object: `name -> {dispatched:bool, findings?:number, critical?:number, informational?:number}` — per-specialist stats for adaptive gating)
+    - `checklists` (object: `name -> {dispatched:bool, findings?:number, critical?:number, informational?:number}` — per-checklist stats for adaptive gating). When reading old records, use `record.checklists`; fall back to `record.specialists` for pre-rename entries.
     - `source` (string: "both" | "claude" — adversarial review voice count)
     - `gate` (string: "pass" | "fail" | "skipped" | "informational" — adversarial codex gate)
 
@@ -956,7 +956,7 @@ Examples:
 ```bash
 echo '{"type":"plan-review","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"arch-review","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"specialists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 

@@ -748,7 +748,7 @@ Audit — <plan-file>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching specialists
+- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching checklists
 - [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
@@ -775,8 +775,8 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 ### 2.3 Critical pass (main reviewer)
 
-Before dispatching specialists, apply the checklist categories against the diff yourself.
-This gives you diff orientation and identifies high-risk areas to brief specialists.
+Before dispatching checklists, apply the categories against the diff yourself first.
+This gives you diff orientation and identifies high-risk areas to highlight for the subagents that will run each checklist.
 Record findings the same way Step 2.5 will — every finding cites file:line.
 
 **Critical categories:**
@@ -822,13 +822,13 @@ echo "TEST_FW: ${TEST_FW:-unknown}"
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 ```
 
-### Select specialists
+### Select checklists
 
-**Always-on (dispatch on every review with 50+ changed lines):**
+**Always-on (run on every review with 50+ changed lines):**
 1. **Testing** — read `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/testing.md`
 2. **Maintainability** — read `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/maintainability.md`
 
-**If diffLines < 50:** Skip all specialists. Print: "Small diff — specialists skipped."
+**If diffLines < 50:** Skip all checklists. Print: "Small diff — running inline, checklists skipped."
 
 **Conditional (dispatch if the matching scope signal is true):**
 3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
@@ -839,20 +839,20 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 
 ### Adaptive gating
 
-Read the ledger to compute per-specialist hit rates:
+Read the ledger to compute per-checklist hit rates (for each checklist, how many past dispatches found at least one finding):
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
-For each specialist that passed scope selection:
+For each checklist that passed scope selection:
 - If 0 findings in 10+ dispatches: skip it ("auto-gated").
 - **NEVER gate:** security and data-migration — insurance, run even when silent.
 
-**Force flags:** `--<name>` force-on, `--no-<name>` force-off, `--all-specialists` force-all.
+**Force flags:** `--<name>` force-on, `--no-<name>` force-off, `--all-checklists` force-all.
 
-Print the selection: "Dispatching N specialists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
+Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
-Propagate STACK, TEST_FW, and SCOPE_* signals to specialist subagents.
+Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so it has full awareness of the tech stack and what scope was detected.
 
 ### Run LOADed checklists
 
@@ -870,15 +870,15 @@ Adversarial Review → Detect diff scale, where `baseResolved` and
 - **`diffLines < 50`** (base resolved) → sequential: Read each full checklist,
   check every item against the diff, cite file:line. No subagents.
 - **`diffLines >= 50`** (base resolved) → parallel: launch all LOADed
-  specialist subagents in one message (multiple Agent tool calls, foreground).
+  checklist subagents in one message (multiple Agent tool calls, foreground).
 
   **Subagent configuration:**
   - Use `subagent_type: "general-purpose"`
-  - Do NOT use `run_in_background` — all specialists must complete before merge
-  - If any specialist subagent fails or times out, log and continue; partial results beat none
+  - Do NOT use `run_in_background` — all checklists must complete before merge
+  - If any checklist subagent fails or times out, log and continue; partial results beat none
 
   Each subagent's prompt:
-	  "Load past learnings for this checklist domain:
+	  "Load past learnings for this checklist's domain (<checklist-name>):
 	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <checklist-name> --type pitfall --limit 5`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
@@ -918,10 +918,10 @@ Merged findings enter the Fix-First loop alongside findings from other sources.
 
 ### Compute quality score
 
-After ALL findings are merged (critical pass + specialists + adversarial patch), compute the PR quality score:
+After ALL findings are merged (critical pass + checklists + adversarial patch), compute the PR quality score:
 `quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
 Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Cover ALL sources —
-not just specialists. Record this in the review ledger record's `quality_score` field.
+not just checklists. Record this in the review ledger record's `quality_score` field.
 
 ### Adversarial patch (conditional)
 
@@ -946,15 +946,15 @@ separate file.
 
 ---
 
-### Collect and merge specialist findings
+### Collect and merge checklist findings
 
-After all specialist subagents complete, collect their outputs.
+After all checklist subagents complete, collect their outputs.
 
 **Parse findings:**
-For each specialist's output:
-1. If output is "NO FINDINGS" — skip, this specialist found nothing
+For each checklist's output:
+1. If output is "NO FINDINGS" — skip, this checklist found nothing
 2. Otherwise, parse each line as a JSON object. Skip lines that are not valid JSON.
-3. Collect all parsed findings into a single list, tagged with their specialist name.
+3. Collect all parsed findings into a single list, tagged with their checklist name.
 
 **Confidence field (every finding carries it):**
 Each finding MUST have a `confidence` field: 1-10 integer. This is a required first-class field:
@@ -970,9 +970,9 @@ For each finding, compute its fingerprint:
 
 Group findings by fingerprint. For findings sharing the same fingerprint:
 - Keep the finding with the highest confidence score
-- Tag it: "MULTI-SPECIALIST CONFIRMED ({specialist1} + {specialist2})"
+- Tag it: "MULTI-CHECKLIST CONFIRMED ({checklist1} + {checklist2})"
 - Boost confidence by +1 (cap at 10)
-- Note the confirming specialists in the output
+- Note the confirming checklists in the output
 
 **Apply confidence gates:**
 - Confidence 7+: show normally in the findings output
@@ -980,9 +980,9 @@ Group findings by fingerprint. For findings sharing the same fingerprint:
 - Confidence 3-4: move to appendix (suppress from main findings)
 - Confidence 1-2: suppress entirely
 
-**Compile per-specialist stats:**
-After merging findings, compile a `specialists` object for the review log.
-For each dispatched specialist:
+**Compile per-checklist stats:**
+After merging findings, compile a `checklists` object for the review log.
+For each dispatched checklist:
 - `{"dispatched": true, "findings": N, "critical": N, "informational": N}`
 - If skipped by scope: `{"dispatched": false, "reason": "scope"}`
 - If skipped by gating: `{"dispatched": false, "reason": "gated"}`
