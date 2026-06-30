@@ -60,11 +60,8 @@ function main(): void {
                 defBranch = b;
                 break;
             }
-            if (git(["rev-parse", "--verify", b])) {
-                defBranch = b;
-                break;
-            }
         }
+        if (!defBranch) {defBranch = "main";}
     }
     if (!defBranch) {
         defBranch = "main";
