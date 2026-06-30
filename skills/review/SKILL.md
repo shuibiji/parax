@@ -562,7 +562,9 @@ Before reviewing code quality, check: **did they build what was requested — no
 2. Compare the files changed against the stated intent:
    `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
 
-3. Evaluate with skepticism:
+3. Evaluate with skepticism (incorporating plan completion results if available from the
+   completion audit step — NOT DONE items become MISSING REQUIREMENTS, items in the
+   diff that don't match any plan item become SCOPE CREEP):
 
    **SCOPE CREEP — changes the plan did not ask for:**
    - Files changed that are unrelated to the Wedge.
