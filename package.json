@@ -1,10 +1,19 @@
 {
   "name": "parax",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "PRD-driven, gated, traceable Claude Code skills plugin (clean rebuild of tailor).",
+  "description": "PRD-driven, gated, traceable Claude Code skills plugin.",
+  "files": [
+    "skills/",
+    "bin/",
+    "lib/",
+    "scripts/",
+    "setup.ts",
+    "tsconfig.json",
+    "eslint.config.mjs"
+  ],
   "scripts": {
+    "postinstall": "bun setup.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "check": "bun scripts/skill-check.ts"

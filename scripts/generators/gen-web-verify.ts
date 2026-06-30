@@ -4,43 +4,43 @@
  * 复用同一套隐私门 + 联网纪律(查前问、只用泛化词、引用 URL、查不到也标注、至多一搜)。
  * 各 skill 查的目标不同:评审查方案先例,用例查业界标准测试场景,实现查技术/库的现状。
  */
-import type { BuildContext } from "./index.ts";
+import type {BuildContext} from "./index.ts";
 
 /** 按 skill 输出"联网核实什么";不需要联网核实的 skill 返回空串。 */
 export function genWebVerify(ctx: BuildContext): string {
-  switch (ctx.skillName) {
-    case "plan-review":
-      return verify(
-        "the approach's maturity and precedent",
-        '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
-        "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
-      );
-    case "arch-review":
-      return verify(
-        "the libraries / patterns / architecture chosen",
-        '"<library> known CVE / deprecated" / "<pattern> anti-pattern"',
-        "Does the chosen stack have known security issues, deprecations, or well-documented anti-patterns? Is there a current better-supported option?",
-      );
-    case "case":
-      return verify(
-        "the standard test case for this kind of feature",
-        '"<feature type> test cases edge cases" / "<feature> case to test"',
-        "What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?",
-      );
-    case "implement":
-      return verify(
-        "the library / API / version chosen while writing the code",
-        '"<library> <version> current best practice" / "<API> deprecated breaking change"',
-        "Is this library/API current and non-deprecated? Right version & signature? A now-standard alternative? When a result raises doubt, surface it and ask the user before relying on it.",
-      );
-    default:
-      return "";
-  }
+    switch (ctx.skillName) {
+        case "plan-review":
+            return verify(
+                "the approach's maturity and precedent",
+                '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
+                "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
+            );
+        case "arch-review":
+            return verify(
+                "the libraries / patterns / architecture chosen",
+                '"<library> known CVE / deprecated" / "<pattern> anti-pattern"',
+                "Does the chosen stack have known security issues, deprecations, or well-documented anti-patterns? Is there a current better-supported option?",
+            );
+        case "case":
+            return verify(
+                "the standard test case for this kind of feature",
+                '"<feature type> test cases edge cases" / "<feature> case to test"',
+                "What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?",
+            );
+        case "implement":
+            return verify(
+                "the library / API / version chosen while writing the code",
+                '"<library> <version> current best practice" / "<API> deprecated breaking change"',
+                "Is this library/API current and non-deprecated? Right version & signature? A now-standard alternative? When a result raises doubt, surface it and ask the user before relying on it.",
+            );
+        default:
+            return "";
+    }
 }
 
 /** 拼一段联网核实文案:target = 核实对象;query = 搜索式示例;ask = 要回答的批判性问题。 */
 function verify(target: string, query: string, ask: string): string {
-  return `**Web-verify ${target}** (software/mixed only; skipped for document projects).
+    return `**Web-verify ${target}** (software/mixed only; skipped for document projects).
 
 Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
 findings become ammunition for the challenge:

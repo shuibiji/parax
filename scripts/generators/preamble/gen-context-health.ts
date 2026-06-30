@@ -3,7 +3,7 @@
  * 防死循环:长会话反复横跳时自检,progress 不碰 git。
  */
 export function genContextHealth(): string {
-  return `## Context Health
+    return `## Context Health
 
 During long-running skill sessions, periodically write a brief \`[PROGRESS]\` summary:
 done, remaining, unexpected findings.

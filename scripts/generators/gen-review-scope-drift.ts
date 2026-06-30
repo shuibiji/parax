@@ -3,7 +3,7 @@
  * 审代码质量前先问:做的是不是请求的那件事,不多不少。意图源:plan.md→commit messages 回退链。
  */
 export function genReviewScopeDrift(): string {
-  return `## Scope Drift Detection
+    return `## Scope Drift Detection
 
 Before reviewing code quality, check: **did they build what was requested — nothing more, nothing less?**
 

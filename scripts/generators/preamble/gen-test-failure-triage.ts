@@ -4,7 +4,7 @@
  * 改动范围用分支级 diff,不用旧的提交标签方案。
  */
 export function genPreambleTriage(): string {
-  return `## Test Failure Ownership Triage
+    return `## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership.
 

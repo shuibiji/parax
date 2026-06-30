@@ -3,7 +3,7 @@
  * 替代旧 11 题诊断池;技术排查(根因/复现/库选/测试覆盖/重构步骤/影响面)移到 arch-review。
  */
 export function genPlanQuestionFormat(): string {
-  return `Step 2 asks three questions that clarify WHAT to build. They are mandatory.
+    return `Step 2 asks three questions that clarify WHAT to build. They are mandatory.
 Ask one at a time via AskUserQuestion. Push for specifics on each.
 
 #### Q1: Why — What problem does this solve? What's the concrete pain?

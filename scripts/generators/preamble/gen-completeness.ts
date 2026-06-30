@@ -3,7 +3,7 @@
  * 选项打分规则:区分 coverage vs kind,禁止编造分数。
  */
 export function genCompleteness(): string {
-  return `## Completeness
+    return `## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
 coverage (tests, edge cases, error paths). The only thing out of scope is genuinely

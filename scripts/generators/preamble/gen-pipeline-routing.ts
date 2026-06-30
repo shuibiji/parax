@@ -3,7 +3,7 @@
  * 管线成员需要知道自己在全链的位置:各阶段职责一句话 + 产物衔接。
  */
 export function genPipelineRouting(_tier: number): string {
-  return `## Pipeline
+    return `## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir

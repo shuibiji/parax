@@ -3,7 +3,7 @@
  * 高歧义场景下停止猜测,呈现选项供用户决定。
  */
 export function genConfusionProtocol(): string {
-  return `## Confusion Protocol
+    return `## Confusion Protocol
 
 For high-stakes ambiguity — architecture choices, data model decisions,
 destructive operation scope, missing critical context — STOP. Name the

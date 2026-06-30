@@ -5,10 +5,10 @@
 const ROUTING_PHASES = ["plan", "autoplan", "case", "implement", "review", "learn"] as const;
 
 export function genRoutingInjection(_tier: number): string {
-  const routingRules = ROUTING_PHASES.map(
-    (skill) => `- ${skill} → invoke /parax:${skill}`,
-  ).join("\n");
-  return `## Routing Setup
+    const routingRules = ROUTING_PHASES.map(
+        (skill) => `- ${skill} → invoke /parax:${skill}`,
+    ).join("\n");
+    return `## Routing Setup
 
 If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`:
 Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.

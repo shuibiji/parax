@@ -25,20 +25,15 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-# 插件自检
 if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
   echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
 fi
 
-# 项目 slug(跨 session 稳定键)
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
-# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
-# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
 mkdir -p ~/.parax/projects/"$SLUG"
 
-# 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
@@ -53,13 +48,34 @@ _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
-# 项目 git 根目录:子代理派发时必须传这个——否则子代理 cwd 可能是
-# 插件仓库而非目标项目,plan 里相对路径引用的代码文件就无法解析
+# Project git root: subagents must receive this as their cwd — otherwise they
+# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-# stderr 已在 rev-parse 里吞掉,但某些 git 版本仍可能漏:fatal 信息无伤大雅
 echo "REPO_ROOT: $REPO_ROOT"
 
-# session 标记(用于统计并发会话数)
+_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
+echo "SESSION_KIND: $_SESSION_KIND"
+
+_REPO_MODE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-repo-mode.ts "$SLUG" 2>/dev/null || echo "unknown")
+echo "REPO_MODE: $_REPO_MODE"
+
+_ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
+echo "ACTIVATED: $_ACTIVATED"
+echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
+# First-run project detection: run the detector ONLY on the first-ever skill run
+# (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
+_FIRST_TASK=""
+if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
+  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+fi
+echo "FIRST_TASK: $_FIRST_TASK"
+
+_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
+
+# Session tracking (concurrent session count)
 mkdir -p ~/.parax/sessions
 touch ~/.parax/sessions/"$PPID"
 ```
@@ -115,6 +131,177 @@ problem with it?
 | Official issue | URL + issue number + key reply |
 
 No assumptions, no conclusions before asking. One question at a time.
+## First-run guidance (one-time)
+
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+
+```bash
+touch ~/.parax/.activated 2>/dev/null || true
+```
+
+If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch ~/.parax/.activated 2>/dev/null || true`.
+
+Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
+
+> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+
+Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
+
+Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
+## Upgrade check
+
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once:
+
+> parax v<old> is installed. v<new> is available. Run `npm update -g parax` to upgrade.
+
+Do NOT auto-upgrade. The update remains the user's responsibility. Continue with the current task after the heads-up.
+## AskUserQuestion Format
+
+### Tool resolution (read first)
+
+"AskUserQuestion" can resolve to two tools at runtime: the **host MCP variant**
+(e.g. `mcp__<host>__AskUserQuestion` — appears in your tool list when the host
+registers it) or the **native** Claude Code tool.
+
+**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.
+Hosts may disable native AUQ via `--disallowedTools AskUserQuestion` and route
+through their MCP variant; calling native there silently fails. Same
+questions/options shape; same decision-brief format applies.
+
+If AskUserQuestion is unavailable (no variant in your tool list) OR a call to it
+fails, do NOT silently auto-decide or write the decision to the plan file as a
+substitute. Follow the **failure fallback** below.
+
+### When AskUserQuestion is unavailable or a call fails
+
+1. **Genuine failure** — no variant in your tool list, OR the variant is present
+   but the call returns an error / missing result (MCP transport error, empty
+   result, host bug).
+   - If it was present and **errored** (not absent), retry the SAME call **once**
+     — but only if no answer could have surfaced (a missing-result error can
+     arrive after the user already saw the question; retrying would
+     double-prompt, so if it may have reached them, treat as pending, don't
+     retry).
+   - Then branch on `SESSION_KIND` (echoed by the preamble; empty/absent ⇒ `interactive`):
+     - `spawned` → auto-choose the recommended option. Never prose, never
+       BLOCKED — a spawned sub-agent has no human to read prose.
+       For destructive / irreversible choices, do NOT auto-choose. Instead, report the decision
+       to the parent session for explicit confirmation.
+     - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
+       (no human can answer).
+     - `interactive` → **prose fallback** (below).
+
+**Prose fallback — render the decision brief as a markdown message, not a tool
+call.** Same information as the tool format below, different structure
+(paragraphs, not ✅/❌ bullets). It MUST surface this triad:
+
+1. **A clear ELI10 of the issue itself** — plain English on what's being decided
+   and why it matters (the question, not per-choice), naming the stakes. Lead
+   with it.
+2. **Completeness scores per choice** — explicit `Completeness: X/10` on EACH
+   choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
+   options differ in kind not coverage, but never silently drop the score.
+3. **The recommendation and why** — a `Recommendation: <choice> because <reason>`
+   line plus the `(recommended)` marker on that choice.
+
+Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
+reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
+the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+
+**Continuation — mapping a typed reply back to a brief.** Each brief carries a
+stable label (`D<N>`, or `D<N>.k` in a split chain). The user references it
+(e.g. "3.2: B"). A bare letter maps to the single most-recent UNANSWERED
+brief; if more than one is open (a split chain), do NOT guess — ask which
+`D<N>.k` it answers. Never apply a bare letter ambiguously across a chain.
+
+**One-way / destructive confirmations in prose.** When the decision is a one-way
+door (irreversible or destructive — delete, force-push, drop, overwrite),
+prose is a WEAKER gate than the tool, so make it stronger: require an
+explicit typed confirmation (the exact option letter or word), state
+plainly what is irreversible, and NEVER proceed on a vague, partial, or
+ambiguous reply — re-ask instead. Treat silence or "ok"/"sure" without the
+explicit choice as not-yet-confirmed.
+
+### Format
+
+Every AskUserQuestion is a decision brief sent as tool_use, not prose:
+
+```
+D<N> — <one-line question title>
+Project/branch/task: <1 short grounding sentence>
+ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
+Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
+Recommendation: <choice> because <one-line reason>
+Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
+Pros / cons:
+A) <option label> (recommended)
+  ✅ <pro — concrete, observable, ≥40 chars>
+  ❌ <con — honest, ≥40 chars>
+B) <option label>
+  ✅ <pro>
+  ❌ <con>
+Net: <one-line synthesis of what you're actually trading off>
+```
+
+D-numbering: first question in a skill invocation is `D1`; increment yourself. This is a model-level instruction, not a runtime counter.
+
+ELI10 is always present, in plain English, not function names. Recommendation is ALWAYS present. Keep the `(recommended)` label; AUTO_DECIDE depends on it.
+
+Completeness: use `Completeness: N/10` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: `Note: options differ in kind, not coverage — no completeness score.`
+
+Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: `✅ No cons — this is a hard-stop choice`.
+
+Neutral posture: `Recommendation: <default> — this is a taste call, no strong preference either way`; `(recommended)` STAYS on the default option for AUTO_DECIDE.
+
+Effort both-scales: when an option involves effort, label both human-team and AI time, e.g. `(human: ~2 days / AI: ~15 min)`. Makes AI compression visible at decision time.
+
+Net line closes the tradeoff. Per-skill instructions may add stricter rules.
+
+### Handling 5+ options — split, never drop
+
+AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
+NOT drop or merge them. Pick a compliant shape:
+
+- **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
+  layout variants). One call, 5th surfaced only if first 4 don't fit.
+- **Split per-option** — for independent scope items. Default to this when
+  unsure.
+
+Per-option call shape: `D<N>.k` header (e.g. D3.1..D3.5), ELI10 per option,
+Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
+decision actions), and 4 buckets:
+**A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
+
+After the chain, fire `D<N>.final` to validate the assembled set (reprompt
+dependency conflicts) and confirm shipping it. Use `D<N>.revise-<k>` to
+revise one option without re-running the chain.
+
+For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
+
+question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
+≤64 chars, `-2`/`-3` suffix on collision). Split chains are never
+AUTO_DECIDE-eligible — the user's option set is sacred.
+
+### Self-check before emitting
+
+Before calling AskUserQuestion, verify:
+- [ ] D<N> header present
+- [ ] ELI10 paragraph present (stakes line too)
+- [ ] Recommendation line present with concrete reason
+- [ ] Completeness scored (coverage) OR kind-note present (kind)
+- [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
+- [ ] (recommended) label on one option (even for neutral-posture)
+- [ ] Net line closes the decision
+- [ ] You are calling the tool, not writing prose — unless the documented failure
+  fallback applies (then: prose with the mandatory triad — issue ELI10,
+  per-choice Completeness, Recommendation + `(recommended)` — and a "reply
+  with a letter" instruction, then STOP)
+- [ ] Dual-scale effort labels on effort-bearing options (human / AI)
+- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
+- [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
+- [ ] If you split, you checked dependencies between options before firing the chain
+- [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
+  
 ## Pipeline
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
@@ -205,6 +392,13 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
+## Repo Ownership — See Something, Say Something
+
+`REPO_MODE` controls how to handle issues outside your branch:
+- **`solo`** — You own everything. Investigate and offer to fix proactively.
+- **`collaborative`** / **`unknown`** — Flag via AskUserQuestion, don't fix (may be someone else's).
+
+Always flag anything that looks wrong — one sentence, what you noticed and its impact.
 
 <!-- /PREAMBLE -->
 
@@ -950,139 +1144,8 @@ Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first)
 
 Present the verdict and a consolidated findings summary to the user — the findings were
 already classified and actioned per-finding through AskUserQuestion in Step 2.5, so do NOT
-re-ask them here. Surface the verdict (and any user-facing decision it carries) via:
-
-## AskUserQuestion Format
-
-### Tool resolution (read first)
-
-"AskUserQuestion" can resolve to two tools at runtime: the **host MCP variant**
-(e.g. `mcp__<host>__AskUserQuestion` — appears in your tool list when the host
-registers it) or the **native** Claude Code tool.
-
-**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.
-Hosts may disable native AUQ via `--disallowedTools AskUserQuestion` and route
-through their MCP variant; calling native there silently fails. Same
-questions/options shape; same decision-brief format applies.
-
-If AskUserQuestion is unavailable (no variant in your tool list) OR a call to it
-fails, do NOT silently auto-decide or write the decision to the plan file as a
-substitute. Follow the **failure fallback** below.
-
-### When AskUserQuestion is unavailable or a call fails
-
-1. **Genuine failure** — no variant in your tool list, OR the variant is present
-   but the call returns an error / missing result (MCP transport error, empty
-   result, host bug).
-   - If it was present and **errored** (not absent), retry the SAME call **once**
-     — but only if no answer could have surfaced (a missing-result error can
-     arrive after the user already saw the question; retrying would
-     double-prompt, so if it may have reached them, treat as pending, don't
-     retry).
-   - Then branch:
-     - `spawned` → auto-choose the recommended option. Never prose, never
-       BLOCKED — a spawned sub-agent has no human to read prose.
-       Exception (intentional SF deviation from gstack): for destructive /
-       irreversible choices, do NOT auto-choose. Instead, report the decision
-       to the parent session for explicit confirmation.
-     - `headless` → `BLOCKED — AskUserQuestion unavailable`; stop and wait
-       (no human can answer).
-     - `interactive` → **prose fallback** (below).
-
-**Prose fallback — render the decision brief as a markdown message, not a tool
-call.** Same information as the tool format below, different structure
-(paragraphs, not ✅/❌ bullets). It MUST surface this triad:
-
-1. **A clear ELI10 of the issue itself** — plain English on what's being decided
-   and why it matters (the question, not per-choice), naming the stakes. Lead
-   with it.
-2. **Completeness scores per choice** — explicit `Completeness: X/10` on EACH
-   choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
-   options differ in kind not coverage, but never silently drop the score.
-3. **The recommendation and why** — a `Recommendation: <choice> because <reason>`
-   line plus the `(recommended)` marker on that choice.
-
-Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
-reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
-the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
-
-**Continuation — mapping a typed reply back to a brief.** Each brief carries a
-stable label (`D<N>`, or `D<N>.k` in a split chain). The user references it
-(e.g. "3.2: B"). A bare letter maps to the single most-recent UNANSWERED
-brief; if more than one is open (a split chain), do NOT guess — ask which
-`D<N>.k` it answers. Never apply a bare letter ambiguously across a chain.
-
-**One-way / destructive confirmations in prose.** When the decision is a one-way
-door (irreversible or destructive — delete, force-push, drop, overwrite),
-prose is a WEAKER gate than the tool, so make it stronger: require an
-explicit typed confirmation (the exact option letter or word), state
-plainly what is irreversible, and NEVER proceed on a vague, partial, or
-ambiguous reply — re-ask instead. Treat silence or "ok"/"sure" without the
-explicit choice as not-yet-confirmed.
-
-### Format
-
-Every AskUserQuestion is a decision brief sent as tool_use, not prose:
-
-```
-D<N> — <one-line question title>
-Project/branch/task: <1 short grounding sentence>
-ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
-Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
-Recommendation: <choice> because <one-line reason>
-Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
-Pros / cons:
-A) <option label> (recommended)
-  ✅ <pro — concrete, observable, ≥40 chars>
-  ❌ <con — honest, ≥40 chars>
-B) <option label>
-  ✅ <pro>
-  ❌ <con>
-Net: <one-line synthesis of what you're actually trading off>
-```
-
-D-numbering: first question in a skill invocation is `D1`; increment yourself.
-
-### Handling 5+ options — split, never drop
-
-AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
-NOT drop or merge them. Pick a compliant shape:
-
-- **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
-  layout variants). One call, 5th surfaced only if first 4 don't fit.
-- **Split per-option** — for independent scope items. Default to this when
-  unsure.
-
-Per-option call shape: `D<N>.k` header (e.g. D3.1..D3.5), ELI10 per option,
-Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
-decision actions), and 4 buckets:
-**A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
-
-After the chain, fire `D<N>.final` to validate the assembled set (reprompt
-dependency conflicts) and confirm shipping it. Use `D<N>.revise-<k>` to
-revise one option without re-running the chain.
-
-For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
-
-question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
-≤64 chars, `-2`/`-3` suffix on collision). Split chains are never
-AUTO_DECIDE-eligible — the user's option set is sacred.
-
-### Self-check before emitting
-
-Before calling AskUserQuestion, verify:
-- [ ] D<N> header present
-- [ ] ELI10 paragraph present (stakes line too)
-- [ ] Recommendation line present with concrete reason
-- [ ] Completeness scored (coverage) OR kind-note present (kind)
-- [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
-- [ ] (recommended) label on one option (even for neutral-posture)
-- [ ] Net line closes the decision
-- [ ] You are calling the tool, not writing prose — unless the documented failure
-  fallback applies (then: prose with the mandatory triad — issue ELI10,
-  per-choice Completeness, Recommendation + `(recommended)` — and a "reply
-  with a letter" instruction, then STOP)
-- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
+re-ask them here. Surface the verdict (and any user-facing decision it carries) via
+AskUserQuestion (format in the preamble).
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):

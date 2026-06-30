@@ -13,17 +13,17 @@
  * @param tier preamble-tier(1/2/3),来自注册表
  */
 export function genVoiceDirective(tier: number): string {
-  if (tier <= 1) {
-    return `## Voice
+    if (tier <= 1) {
+        return `## Voice
 
 Direct, concrete, builder-to-builder. Name the file, function, command, and user-visible impact. No filler.
 
 No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
 
 The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.`;
-  }
+    }
 
-  return `## Voice
+    return `## Voice
 
 Direct product and engineering judgment, compressed for runtime.
 

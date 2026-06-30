@@ -3,7 +3,7 @@
  */
 
 export function genSearchBeforeBuilding(): string {
-  return `## Search Before Building
+    return `## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
 it — answer: what's the source? Has anyone done this? Has anyone pointed out a

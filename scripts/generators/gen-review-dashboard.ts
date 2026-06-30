@@ -4,7 +4,7 @@
  * 闭环判据 = 最新 review 记录的 status,直接读原始记录(无派生字段);与 /plan 同一份评审记录。
  */
 export function genReviewDashboard(): string {
-  return `## Review Status
+    return `## Review Status
 
 After writing the review record, read the ledger and print a status table:
 

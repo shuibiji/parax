@@ -11,8 +11,12 @@ import { genCompletionStatus } from "./preamble/gen-completion-status.ts";
 import { genPipelineRouting } from "./preamble/gen-pipeline-routing.ts";
 import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
 
+import { genAskUserFormat } from "./preamble/gen-ask-user-format.ts";
 import { genCompleteness } from "./preamble/gen-completeness.ts";
 import { genConfusionProtocol } from "./preamble/gen-confusion-protocol.ts";
+import { genRepoModeSection } from "./preamble/gen-repo-mode-section.ts";
+import { genFirstRunGuidance } from "./preamble/gen-first-run-guidance.ts";
+import { genUpgradeCheck } from "./preamble/gen-upgrade-check.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 
@@ -24,6 +28,8 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
     genVoiceDirective(_tier),
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
+    genFirstRunGuidance(),
+    genUpgradeCheck(),
   ].join("\n");
 }
 
@@ -31,6 +37,7 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
 function tier2(tier: number, pluginRootVar: string, binDir: string): string {
   return [
     tier1(tier, pluginRootVar, binDir),
+    genAskUserFormat(),
     genPipelineRouting(tier),
     genRoutingInjection(tier),
     genCompleteness(),
@@ -40,8 +47,10 @@ function tier2(tier: number, pluginRootVar: string, binDir: string): string {
   ].join("\n");
 }
 
-/** 组装 TIER3(同 TIER2;triage 已独立为 {{TEST_FAILURE_TRIAGE}} 占位符)。 */
-function tier3(tier: number, pluginRootVar: string, binDir: string): string { return tier2(tier, pluginRootVar, binDir); }
+/** 组装 TIER3(TIER2 + repo-mode + search-before-building 保留于 T1 底座)。 */
+function tier3(tier: number, pluginRootVar: string, binDir: string): string {
+  return [tier2(tier, pluginRootVar, binDir), genRepoModeSection()].join("\n");
+}
 
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,

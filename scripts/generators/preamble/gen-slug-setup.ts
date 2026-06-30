@@ -4,6 +4,6 @@
  * 后续段引用 $SLUG 即可,无需重复计算。
  */
 export function genSlugSetup(): string {
-  return `Preamble bash has verified the plugin and set \`$SLUG\` (project slug).
+    return `Preamble bash has verified the plugin and set \`$SLUG\` (project slug).
 Use \`$SLUG\` for all per-project store paths: \`~/.parax/projects/$SLUG/\`.`;
 }

@@ -31,11 +31,10 @@ substitute. Follow the **failure fallback** below.
      arrive after the user already saw the question; retrying would
      double-prompt, so if it may have reached them, treat as pending, don't
      retry).
-   - Then branch:
+   - Then branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
      - \`spawned\` → auto-choose the recommended option. Never prose, never
        BLOCKED — a spawned sub-agent has no human to read prose.
-       Exception (intentional SF deviation from gstack): for destructive /
-       irreversible choices, do NOT auto-choose. Instead, report the decision
+       For destructive / irreversible choices, do NOT auto-choose. Instead, report the decision
        to the parent session for explicit confirmation.
      - \`headless\` → \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
        (no human can answer).
@@ -93,7 +92,19 @@ B) <option label>
 Net: <one-line synthesis of what you're actually trading off>
 \`\`\`
 
-D-numbering: first question in a skill invocation is \`D1\`; increment yourself.
+D-numbering: first question in a skill invocation is \`D1\`; increment yourself. This is a model-level instruction, not a runtime counter.
+
+ELI10 is always present, in plain English, not function names. Recommendation is ALWAYS present. Keep the \`(recommended)\` label; AUTO_DECIDE depends on it.
+
+Completeness: use \`Completeness: N/10\` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: \`Note: options differ in kind, not coverage — no completeness score.\`
+
+Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: \`✅ No cons — this is a hard-stop choice\`.
+
+Neutral posture: \`Recommendation: <default> — this is a taste call, no strong preference either way\`; \`(recommended)\` STAYS on the default option for AUTO_DECIDE.
+
+Effort both-scales: when an option involves effort, label both human-team and AI time, e.g. \`(human: ~2 days / AI: ~15 min)\`. Makes AI compression visible at decision time.
+
+Net line closes the tradeoff. Per-skill instructions may add stricter rules.
 
 ### Handling 5+ options — split, never drop
 
@@ -134,5 +145,10 @@ Before calling AskUserQuestion, verify:
   fallback applies (then: prose with the mandatory triad — issue ELI10,
   per-choice Completeness, Recommendation + \`(recommended)\` — and a "reply
   with a letter" instruction, then STOP)
-- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \\u-escaped`;
+- [ ] Dual-scale effort labels on effort-bearing options (human / AI)
+- [ ] Non-ASCII characters (CJK / accents) written directly, NOT \\u-escaped
+- [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
+- [ ] If you split, you checked dependencies between options before firing the chain
+- [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
+  `;
 }

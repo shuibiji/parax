@@ -3,7 +3,7 @@
  * 四档收尾状态 + 升级条件:每次 skill 收尾都给出机器可辨的结论,不许含糊收场。
  */
 export function genCompletionStatus(_tier: number): string {
-  return `## Completion Status Protocol
+    return `## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
 - **DONE** — completed with evidence.

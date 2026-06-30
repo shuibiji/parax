@@ -4,7 +4,7 @@
  * 不是它的替身。有发现却不走 AskUserQuestion 直接把发现倒进记录,正是要防的失败模式。
  */
 export function genAntiShortcut(): string {
-  return `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
+    return `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
 not a substitute for it. Finding issues and dumping them straight into that record —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
 clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict

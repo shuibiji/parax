@@ -255,9 +255,8 @@ Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first)
 
 Present the verdict and a consolidated findings summary to the user — the findings were
 already classified and actioned per-finding through AskUserQuestion in Step 2.5, so do NOT
-re-ask them here. Surface the verdict (and any user-facing decision it carries) via:
-
-{{ASK_USER_FORMAT}}
+re-ask them here. Surface the verdict (and any user-facing decision it carries) via
+AskUserQuestion (format in the preamble).
 
 **APPROVE** → write the review file (the human-readable report; the machine done-marker is the
 ledger row logged below, not this file):

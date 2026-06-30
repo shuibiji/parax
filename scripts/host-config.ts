@@ -11,31 +11,31 @@
  * 新 host 落地时按实际差异扩字段,不预先堆砌。
  */
 export interface HostConfig {
-  /** host 标识。 */
-  name: string;
-  /** 这个 host 要清空的宏:值 = RESOLVERS 注册表里的占位符名(如 "OUTSIDE_VOICE",不带花括号)。空 = 不抑制。 */
-  suppressedMacros: string[];
-  /** 渲染后的工具名替换:claude 工具名 → 这个 host 的对应名。空 = 不改。 */
-  toolRewrites: Record<string, string>;
+    /** host 标识。 */
+    name: string;
+    /** 这个 host 要清空的宏:值 = RESOLVERS 注册表里的占位符名(如 "OUTSIDE_VOICE",不带花括号)。空 = 不抑制。 */
+    suppressedMacros: string[];
+    /** 渲染后的工具名替换:claude 工具名 → 这个 host 的对应名。空 = 不改。 */
+    toolRewrites: Record<string, string>;
 }
 
 // claude:恒等配置(不抑制宏、不替换工具名),保证产出与单 host 时完全一致。
 const CLAUDE: HostConfig = {
-  name: "claude",
-  suppressedMacros: [],
-  toolRewrites: {},
+    name: "claude",
+    suppressedMacros: [],
+    toolRewrites: {},
 };
 
 // codex:占位。工具面与差异尚未确定;集成时填 suppressedMacros + toolRewrites。
 const CODEX: HostConfig = {
-  name: "codex",
-  suppressedMacros: [],
-  toolRewrites: {},
+    name: "codex",
+    suppressedMacros: [],
+    toolRewrites: {},
 };
 
-const HOSTS: Record<string, HostConfig> = { claude: CLAUDE, codex: CODEX };
+const HOSTS: Record<string, HostConfig> = {claude: CLAUDE, codex: CODEX};
 
 /** 取 host 配置;未知名回退 claude。 */
 export function getHostConfig(name: string): HostConfig {
-  return HOSTS[name] ?? CLAUDE;
+    return HOSTS[name] ?? CLAUDE;
 }

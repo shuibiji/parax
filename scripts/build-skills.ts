@@ -6,11 +6,11 @@
  * preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
  * 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
-import { getHostConfig, type HostConfig } from "./host-config.ts";
-import { RESOLVERS, type BuildContext } from "./generators/index.ts";
+import {getHostConfig, type HostConfig} from "./host-config.ts";
+import {RESOLVERS, type BuildContext} from "./generators/index.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
@@ -20,15 +20,17 @@ const MAX_PASSES = 6;
 
 /** 读 frontmatter 的 preamble-tier;未声明 → null(合法性由 PREAMBLE resolver 判)。 */
 function readTier(tmpl: string): number | null {
-  const m = tmpl.match(/^preamble-tier:\s*(\d+)/m);
-  return m ? Number(m[1]) : null;
+    const m = tmpl.match(/^preamble-tier:\s*(\d+)/m);
+    return m ? Number(m[1]) : null;
 }
 
 /** 渲染后按 host 改工具名(claude 恒等)。整串替换;codex 落地填值时如遇误伤再收紧匹配。 */
 function applyToolRewrites(text: string, host: HostConfig): string {
-  let out = text;
-  for (const [from, to] of Object.entries(host.toolRewrites)) {out = out.split(from).join(to);}
-  return out;
+    let out = text;
+    for (const [from, to] of Object.entries(host.toolRewrites)) {
+        out = out.split(from).join(to);
+    }
+    return out;
 }
 
 /**
@@ -38,56 +40,59 @@ function applyToolRewrites(text: string, host: HostConfig): string {
  * 天然免疫替换串里的 $ 序列;⑤ 多趟循环到稳定,趟后仍有 {{ 残留即抛错。
  */
 export function renderTemplate(
-  tmpl: string,
-  skillName: string,
-  host: HostConfig = getHostConfig("claude"),
+    tmpl: string,
+    skillName: string,
+    host: HostConfig = getHostConfig("claude"),
 ): string {
-  const ctx: BuildContext = {
-    skillName,
-    tier: readTier(tmpl),
-    pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
-    binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
-  };
-  const suppressed = new Set(host.suppressedMacros);
-  const onePass = (input: string): string =>
-    input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
-      if (suppressed.has(name)) {
-    return "";
-  }
-      const resolve = RESOLVERS[name];
-      if (!resolve) {
-    throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);}
-      return resolve(ctx);
-    });
+    const ctx: BuildContext = {
+        skillName,
+        tier: readTier(tmpl),
+        pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
+        binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
+    };
+    const suppressed = new Set(host.suppressedMacros);
+    const onePass = (input: string): string =>
+        input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
+            if (suppressed.has(name)) {
+                return "";
+            }
+            const resolve = RESOLVERS[name];
+            if (!resolve) {
+                throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);
+            }
+            return resolve(ctx);
+        });
 
-  let out = tmpl;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const next = onePass(out);
-    if (next === out) {break;}
-    out = next;
-  }
-  if (out.includes("{{")) {
-    const named = out.match(/\{\{(\w+)\}\}/g);
-    throw new Error(`unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`);
-  }
-  return applyToolRewrites(out, host);
+    let out = tmpl;
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+        const next = onePass(out);
+        if (next === out) {
+            break;
+        }
+        out = next;
+    }
+    if (out.includes("{{")) {
+        const named = out.match(/\{\{(\w+)\}\}/g);
+        throw new Error(`unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`);
+    }
+    return applyToolRewrites(out, host);
 }
 
 function main(): void {
-  // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
-  const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
-  const dirs = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
-  // 动态技能发现:目录下含 SKILL.md.tmpl 即为合法技能
-  let built = 0;
-  for (const d of dirs) {
-    const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
-    const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
-    writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
-    built++;
-  }
-  console.log(`built ${built} SKILL.md`);
+    // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
+    const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
+    const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true}).filter((d) => d.isDirectory());
+    // 动态技能发现:目录下含 SKILL.md.tmpl 即为合法技能
+    let built = 0;
+    for (const d of dirs) {
+        const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
+        const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
+        writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
+        built++;
+    }
+    console.log(`built ${built} SKILL.md`);
 }
 
 if (import.meta.main) {
-  main();
+    main();
 }

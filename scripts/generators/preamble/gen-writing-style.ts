@@ -4,29 +4,29 @@
  * 术语表内联(82 个通用 CS 词,去重),构建时展开。
  */
 function jargonList(): string {
-  return [
-    "idempotent", "idempotency", "race condition", "deadlock", "optimistic locking",
-    "CORS", "CSRF", "XSS", "SQL injection", "prompt injection", "DDoS",
-    "SSR", "CSR", "hydration", "virtual DOM", "tree-shaking", "code splitting",
-    "sharding", "quorum", "saga", "outbox pattern", "CAP theorem", "consistent hashing",
-    "foreign key", "composite index", "OLTP", "OLAP", "tombstone", "cascade delete",
-    "green-blue deploy", "canary deploy", "feature flag", "kill switch", "load balancer",
-    "memory leak", "GC pause", "stack overflow", "dangling pointer", "zero-copy",
-    "memoization", "cold start", "warm start", "cache stampede", "thundering herd",
-    "circuit breaker", "bloom filter", "eventual consistency",
-    "dead letter queue", "fan-out", "fan-in", "backpressure",
-    "closure", "hoisting", "tail call", "N+1 query",
-    "GIL", "ORM", "connection pool", "write-ahead log", "checksum",
-    "OAuth", "JWT", "API gateway", "rate limiting", "idempotency key",
-    "serialization", "deserialization", "cache invalidation",
-    "immutable", "pure function", "side effect", "deterministic",
-    "latency", "throughput", "tail latency", "p99", "SLO", "SLA",
-    "vector clock", "CRDT", "gossip protocol", "leader election",
-  ].join(", ");
+    return [
+        "idempotent", "idempotency", "race condition", "deadlock", "optimistic locking",
+        "CORS", "CSRF", "XSS", "SQL injection", "prompt injection", "DDoS",
+        "SSR", "CSR", "hydration", "virtual DOM", "tree-shaking", "code splitting",
+        "sharding", "quorum", "saga", "outbox pattern", "CAP theorem", "consistent hashing",
+        "foreign key", "composite index", "OLTP", "OLAP", "tombstone", "cascade delete",
+        "green-blue deploy", "canary deploy", "feature flag", "kill switch", "load balancer",
+        "memory leak", "GC pause", "stack overflow", "dangling pointer", "zero-copy",
+        "memoization", "cold start", "warm start", "cache stampede", "thundering herd",
+        "circuit breaker", "bloom filter", "eventual consistency",
+        "dead letter queue", "fan-out", "fan-in", "backpressure",
+        "closure", "hoisting", "tail call", "N+1 query",
+        "GIL", "ORM", "connection pool", "write-ahead log", "checksum",
+        "OAuth", "JWT", "API gateway", "rate limiting", "idempotency key",
+        "serialization", "deserialization", "cache invalidation",
+        "immutable", "pure function", "side effect", "deterministic",
+        "latency", "throughput", "tail latency", "p99", "SLO", "SLA",
+        "vector clock", "CRDT", "gossip protocol", "leader election",
+    ].join(", ");
 }
 
 export function genWritingStyle(): string {
-  return `## Writing Style
+    return `## Writing Style
 
 Applies to AskUserQuestion, user replies, and findings throughout this skill.
 
