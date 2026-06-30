@@ -35,6 +35,10 @@ fi
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
+# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
+mkdir -p ~/.parax/projects/"$SLUG"
+
 # 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
@@ -208,10 +212,10 @@ standard that drives the work. Progress is the branch diff — no notes file.
 When tests fail, do NOT immediately stop. First, determine ownership.
 
 1. **Get the files changed on this branch:**
-   `git diff origin/<base>...HEAD --name-only`
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --name-only`
    (<base> is the default branch — typically main or master; the preamble
-   already has branch context). If git can't reach the remote, fall back to:
-   `git diff HEAD --name-only`
+   already has branch context; degrades to the local base when there is no remote).
+   If no base ref resolves at all, fall back to: `git diff HEAD --name-only`
 
 2. **Classify each failure:**
    - **In-branch** — the failing test file was modified on this branch, OR the
@@ -378,7 +382,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 The progress record is the branch diff + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"` → the branch diff.
+1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"` → the branch diff (degrades to local base when no remote).
 2. Read the branch diff + the existing tests, and judge against the case file which
    case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:

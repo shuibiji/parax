@@ -18,6 +18,10 @@ fi
 SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
+# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
+mkdir -p ~/.parax/projects/"$SLUG"
+
 # 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then

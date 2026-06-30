@@ -35,6 +35,10 @@ fi
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
+# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
+mkdir -p ~/.parax/projects/"$SLUG"
+
 # 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
@@ -346,8 +350,9 @@ skill's own gate below (not here).
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
    from a prior arch-review pass would be resurrected by the task aggregation step.
-   Delete them now so only this run's fresh tasks are aggregated:
-   \`rm -f ~/.parax/projects/<slug>/tasks-*.jsonl\`
+   Delete them now so only this run's fresh tasks are aggregated (find avoids a
+   shell-glob abort when no task files exist — zsh errors on an unmatched glob):
+   \`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' -delete 2>/dev/null\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
@@ -741,8 +746,10 @@ On **A** or **B (after applying overrides)**:
 1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section AND
    the scratch `## Decision Audit Trail` heading.
 
-2. **Aggregate per-phase tasks** into the plan body. Run:
-   `jq -s '[.[]]' ~/.parax/projects/<slug>/tasks-*.jsonl`
+2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
+   glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
+   of jq trying to open a literal `tasks-*.jsonl` or blocking on stdin):
+   `TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null); [ -n "$TASK_FILES" ] && jq -s '[.[]]' $TASK_FILES || echo "_No tasks_"`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.

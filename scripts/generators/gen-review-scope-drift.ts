@@ -9,12 +9,12 @@ Before reviewing code quality, check: **did they build what was requested — no
 
 1. Identify the **stated intent** — what was this branch supposed to accomplish?
    - **Primary:** read plan.md — Wedge, Approach, and Constraints sections.
-   - **Fallback (no plan.md):** read commit messages (\`git log origin/<base>..HEAD --oneline\`).
+   - **Fallback (no plan.md):** read commit messages (\`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline\`; degrades to the local base when there is no remote).
    - If neither plan.md nor commits reveal intent, state "intent unresolvable" and proceed —
      this is informational, not a blocker.
 
 2. Compare the files changed against the stated intent:
-   \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" --stat\`
+   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat\`
 
 3. Evaluate with skepticism:
 

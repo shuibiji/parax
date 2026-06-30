@@ -9,10 +9,10 @@ export function genPreambleTriage(): string {
 When tests fail, do NOT immediately stop. First, determine ownership.
 
 1. **Get the files changed on this branch:**
-   \`git diff origin/<base>...HEAD --name-only\`
+   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --name-only\`
    (<base> is the default branch — typically main or master; the preamble
-   already has branch context). If git can't reach the remote, fall back to:
-   \`git diff HEAD --name-only\`
+   already has branch context; degrades to the local base when there is no remote).
+   If no base ref resolves at all, fall back to: \`git diff HEAD --name-only\`
 
 2. **Classify each failure:**
    - **In-branch** — the failing test file was modified on this branch, OR the

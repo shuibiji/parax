@@ -116,7 +116,7 @@ standard that drives the work. Progress is the branch diff — no notes file.
 The progress record is the branch diff + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"` → the branch diff.
+1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"` → the branch diff (degrades to local base when no remote).
 2. Read the branch diff + the existing tests, and judge against the case file which
    case are already covered.
 3. **Produce a structured coverage report** — one row per scenario:

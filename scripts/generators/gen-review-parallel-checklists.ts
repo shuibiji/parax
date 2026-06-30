@@ -67,7 +67,7 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
 
 
 	  Apply the review checklist below to the diff. Run
-	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE"\`
+	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"\`
 	  (all commits on this branch), then check the diff against every item.
 	  Stack context: STACK. Test framework: TEST_FW.
 

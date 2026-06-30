@@ -40,8 +40,10 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 1. {{LOCATE_PLAN}}
 
 2. **Gate: is there an implementation to review?**
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
-   — is there a diff against the base branch?
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
+   — is there a diff against the base branch? (Degrades to the LOCAL base branch when
+   there is no remote: a local-only repo has no `origin/<base>`, and an empty DIFF_BASE
+   would falsely read as "nothing implemented" and STOP.)
    - Empty diff (branch not diverged) → STOP. "Nothing implemented yet — run /implement first."
 
 3. **Probe /codegraph.** Use callers/impact/explore for the audit.
@@ -52,7 +54,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 1 — Assemble what to review
 
-- **The change**: the branch diff — \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" -p\`
+- **The change**: the branch diff — \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" -p\`
   (all commits on this branch since diverging from base; one branch = one requirement).
   You MUST Read the FULL files the diff touches — not just the hunks,
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling

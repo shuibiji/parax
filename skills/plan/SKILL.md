@@ -38,6 +38,10 @@ fi
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
+# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
+mkdir -p ~/.parax/projects/"$SLUG"
+
 # 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
@@ -388,9 +392,15 @@ you are on. No backlog.
   cannot be located by downstream skills (locate hard-stops on empty branch).
   Switch to a branch first: \`git checkout <branch>\` or \`git switch <branch>\`."
 
-Otherwise, sanitize the current branch and list the plans on it:
-\`branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")\`
-`ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1`
+Otherwise, sanitize the current branch and list the plans on it. The `setopt`
+line keeps zsh from aborting the pipeline when the glob matches nothing (bash has
+no such builtin and harmlessly skips it):
+
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1
+```
 (glob filters to this branch; case files end in -case.md, so naturally excluded)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
@@ -475,7 +485,7 @@ Supplement with filesystem + git for signals the ledger doesn't carry
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
 | 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
-| 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD` differs from HEAD), not completed | **building** | `/implement`(resume) |
+| 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
 | 3 | `{branch_safe}-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
 | 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
@@ -491,8 +501,10 @@ no new commits were made on this branch after that review. If commits post-date
 the clean review, the plan is **building** (row 2), not completed — stale
 clean reviews must not misclassify actively-changing plans.
 
-**Commit detection.** Check branch divergence: \`git merge-base origin/<base> HEAD\`
-differs from HEAD → the branch has commits; otherwise → no implementation yet.
+**Commit detection.** Check branch divergence: \`git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null\`
+differs from HEAD → the branch has commits; otherwise → no implementation yet. (Degrades to
+the local base when there is no remote — without the fallback a local-only repo yields an
+empty result that always reads as "diverged".)
 
 **Surface to the user.** For each genuinely related plan, state:
 the plan filename, its branch key (sanitized — may differ from the real git

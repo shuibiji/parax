@@ -20,7 +20,7 @@ MIGRATION | CONFIG | DOCS). No actionable items → "Plan has no actionable item
 
 ### Classify how each item is verifiable
 
-- **DIFF-VERIFIABLE** — a code change here would show in the branch diff (\`git diff $(git merge-base origin/<base> HEAD)\`).
+- **DIFF-VERIFIABLE** — a code change here would show in the branch diff (\`git diff $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)\`).
 - **CROSS-REPO** — names a path in a sibling repo; the current diff cannot prove it.
 - **EXTERNAL-STATE** — names state in an external system (DNS, env vars, a SaaS allowlist).
 
@@ -31,7 +31,7 @@ repo. "I don't want to check" is not "unreachable."
 
 ### Cross-reference against the diff
 
-Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" -p\`
+Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" -p\`
 and \`git log "$DIFF_BASE"..HEAD --oneline\` (this branch's commits since diverging from base).
 For each item classify:
 - **DONE** — clear evidence it shipped; cite the file(s) in the diff or the verified path.

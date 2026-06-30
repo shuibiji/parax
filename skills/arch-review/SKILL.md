@@ -36,6 +36,10 @@ fi
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# per-project 存储根:routing-declined / deferred.md / plan 文件等都落在此,
+# 后续步骤用裸 touch/重定向写入,先建好父目录,避免首次运行(目录尚不存在)写入即崩
+mkdir -p ~/.parax/projects/"$SLUG"
+
 # 路由注入状态
 HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
@@ -671,7 +675,9 @@ heading through to the next `## ` or end of file):
 - `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
 A re-run overwrites in place; this must never leave a second copy behind.
 	Also delete stale arch-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
-	resurrect tasks from prior runs: \`rm -f ~/.parax/projects/<slug>/tasks-arch-review-*.jsonl\`
+	resurrect tasks from prior runs (find avoids a shell-glob abort when none exist —
+	zsh errors on an unmatched glob):
+	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-arch-review-*.jsonl' -delete 2>/dev/null\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
