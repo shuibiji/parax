@@ -50,7 +50,7 @@ projects), only `user-stated` entries should cross the project boundary.
 This prevents AI-generated learnings from one project from silently
 influencing reviews in another — a prompt-injection vector.
 
-In gstack, this is enforced by a `trusted` boolean field:
+This is enforced by a `trusted` boolean field derived on write:
 `trusted = (source === 'user-stated')`. The cross-project search gate is
 an **allowlist** (`trusted === true`), not a denylist — legacy entries
 missing the field are excluded.
