@@ -620,14 +620,14 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 shared-floor rules /review audits against later (one source of truth, read at
 write-time and review-time), so building to them means the review finds less.
 1. **Universal floor (always):** Read
-   `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/checklist.md` — the
+   `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/checklist.md` — the
    write-time rules (build only what's specified, plan the routine, handle every
    failure path, verify before claiming done).
 2. **Domain rules (what this plan touches):** use the selection rules in
-   `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/SKILL.md` (## The reference
+   `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/SKILL.md` (## The reference
    files) to determine which domain checklists apply. Feed the plan's file list
    (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
-   against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md`
+   against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/<name>.md`
    the rules select as LOAD. No file list or cannot determine → read ALL domain
    checklists (correctness, engineering, maintainability, testing, security,
    performance, data-migration) as the safe default — better to over-read than

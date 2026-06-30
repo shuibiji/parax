@@ -32,8 +32,8 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 ### Select checklists
 
 **Always-on (run on every review with 50+ changed lines):**
-1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/testing.md\`
-2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/maintainability.md\`
+1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/testing.md\`
+2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/maintainability.md\`
 
 **If diffLines < 50:** Skip all checklists. Print: "Small diff — running inline, checklists skipped."
 
@@ -64,7 +64,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 ### Run LOADed checklists
 
 Each checklist file lives at
-\`\${CLAUDE_PLUGIN_ROOT}/skills/coding-standards/references/<name>.md\`
+\`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/<name>.md\`
 (/implement reads the same baseline at write time). The diff scale
 (\`diffLines\` from the adversarial step's diff detection — see
 Adversarial Review → Detect diff scale, where \`baseResolved\` and
