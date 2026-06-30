@@ -49,5 +49,28 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a \`commit\` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.`;
+- If all reviews match the current HEAD, do not display any staleness notes.
+
+### Persist Review Report
+
+After displaying the dashboard, write a structured review report TO the plan file:
+
+1. Read plan.md with the Read tool.
+2. Delete any existing \`## REVIEW REPORT\` section and everything after it.
+3. Append a new \`## REVIEW REPORT\` section as the LAST heading in the file.
+
+The report MUST contain:
+- A table with columns: Review | Runs | Last Run | Status
+- A VERDICT line summarizing the outcome
+- The staleness notes (if any) from above
+
+### Anti-shortcut clause
+
+**If you have ANY non-trivial finding in any review section, the path from finding
+to completion goes THROUGH AskUserQuestion.** Writing findings into the report
+and skipping the user confirmation step is a known failure mode — the model
+explores, finds issues, and dumps them into a deliverable rather than walking the
+user through them. Zero findings in every section is the only path that bypasses
+AskUserQuestion. If you find yourself wanting to write findings into the plan
+before asking, stop and call AskUserQuestion now.`;
 }

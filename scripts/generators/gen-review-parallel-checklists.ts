@@ -77,7 +77,12 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
 - **\`diffLines < 50\`** (base resolved) → sequential: Read each full checklist,
   check every item against the diff, cite file:line. No subagents.
 - **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
-  checklist subagents in one message (multiple Agent tool calls, foreground).
+  specialist subagents in one message (multiple Agent tool calls, foreground).
+
+  **Subagent configuration:**
+  - Use \`subagent_type: "general-purpose"\`
+  - Do NOT use \`run_in_background\` — all specialists must complete before merge
+  - If any specialist subagent fails or times out, log and continue; partial results beat none
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist domain:
@@ -118,6 +123,13 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
+### Compute quality score
+
+After ALL findings are merged (critical pass + specialists + adversarial patch), compute the PR quality score:
+\`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Cover ALL sources —
+not just specialists. Record this in the review ledger record's \`quality_score\` field.
+
 ### Adversarial patch (conditional)
 
 Triggers when \`baseResolved\` is false (diff scale unknown — run one to be safe)
@@ -128,11 +140,6 @@ boundaries, failure modes), output JSON. Tag findings with
 \`"source":"adversarial-patch"\` (NOT \`"checklist":"adversarial"\` — that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
-
-**Compute quality score.** After ALL findings are merged (checklists + adversarial patch),
-compute the PR quality score: each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
-\`quality_score = max(1, 10 - (critical * 2 + informational * 0.5))\`, cap at 10.
-Record this in the review ledger record's \`quality_score\` field.
 
 ### Record hit rates (for future runs)
 

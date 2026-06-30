@@ -870,7 +870,12 @@ Adversarial Review → Detect diff scale, where `baseResolved` and
 - **`diffLines < 50`** (base resolved) → sequential: Read each full checklist,
   check every item against the diff, cite file:line. No subagents.
 - **`diffLines >= 50`** (base resolved) → parallel: launch all LOADed
-  checklist subagents in one message (multiple Agent tool calls, foreground).
+  specialist subagents in one message (multiple Agent tool calls, foreground).
+
+  **Subagent configuration:**
+  - Use `subagent_type: "general-purpose"`
+  - Do NOT use `run_in_background` — all specialists must complete before merge
+  - If any specialist subagent fails or times out, log and continue; partial results beat none
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist domain:
@@ -911,6 +916,13 @@ Adversarial Review → Detect diff scale, where `baseResolved` and
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
+### Compute quality score
+
+After ALL findings are merged (critical pass + specialists + adversarial patch), compute the PR quality score:
+`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Cover ALL sources —
+not just specialists. Record this in the review ledger record's `quality_score` field.
+
 ### Adversarial patch (conditional)
 
 Triggers when `baseResolved` is false (diff scale unknown — run one to be safe)
@@ -921,11 +933,6 @@ boundaries, failure modes), output JSON. Tag findings with
 `"source":"adversarial-patch"` (NOT `"checklist":"adversarial"` — that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
-
-**Compute quality score.** After ALL findings are merged (checklists + adversarial patch),
-compute the PR quality score: each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
-`quality_score = max(1, 10 - (critical * 2 + informational * 0.5))`, cap at 10.
-Record this in the review ledger record's `quality_score` field.
 
 ### Record hit rates (for future runs)
 
@@ -1139,8 +1146,11 @@ Classify each finding: FIXABLE (you know how to fix → enters Fix-First pipelin
 INVESTIGATE (needs human judgment → surfaced as informational).
 
 End with one line: `Recommendation: <action> because <reason pointing to the single
-most actionable finding>`. The reason must reference a specific finding — generic
-'because it's safer' won't do."
+most actionable finding>`. Examples: `Recommendation: Fix the unbounded retry at
+queue.ts:78 because it'll DoS the worker pool under sustained 429s` or
+`Recommendation: Ship as-is because the strongest finding is a theoretical race
+that requires conditions we can't trigger in production`. The reason must point to
+a specific finding (or no-fix rationale). Generic 'because it's safer' won't do."
 
 Place findings under `ADVERSARIAL REVIEW (Claude subagent):` heading.
 Subagent fails/times out → "Claude adversarial subagent unavailable, continuing."
@@ -1442,6 +1452,29 @@ After displaying the dashboard, check if any existing reviews may be stale:
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
 - If all reviews match the current HEAD, do not display any staleness notes.
+
+### Persist Review Report
+
+After displaying the dashboard, write a structured review report TO the plan file:
+
+1. Read plan.md with the Read tool.
+2. Delete any existing `## REVIEW REPORT` section and everything after it.
+3. Append a new `## REVIEW REPORT` section as the LAST heading in the file.
+
+The report MUST contain:
+- A table with columns: Review | Runs | Last Run | Status
+- A VERDICT line summarizing the outcome
+- The staleness notes (if any) from above
+
+### Anti-shortcut clause
+
+**If you have ANY non-trivial finding in any review section, the path from finding
+to completion goes THROUGH AskUserQuestion.** Writing findings into the report
+and skipping the user confirmation step is a known failure mode — the model
+explores, finds issues, and dumps them into a deliverable rather than walking the
+user through them. Zero findings in every section is the only path that bypasses
+AskUserQuestion. If you find yourself wanting to write findings into the plan
+before asking, stop and call AskUserQuestion now.
 
 ## Next Steps
 

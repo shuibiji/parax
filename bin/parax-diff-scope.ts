@@ -16,10 +16,20 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     /\.(rb|py|go|rs|java|kt|php|ex)$/,
     /\/(models|controllers|services|middleware|handlers|repositories)\//,
     /\bserver\.(ts|js|go|py|rb)$/,
+    // 兜底:非前端的 TS/JS 全算后端(纯 TS/JS 工具文件不在任何路径规则下,
+    // 会漏掉整个 diff 分类,不触发 security/performance specialist)
+    /\.(ts|js|mjs|cjs|mts|cts)$/,
+  ]],
+  ["PROMPTS", [
+    /prompt_builder|generation_service|writer_service|designer_service/,
+    /evaluator|scorer|classifier_service|analyzer/,
+    /voice\.(rb|ts|js)|writing\.(rb|ts|js)|prompt\.(rb|ts|js)|token\.(rb|ts|js)/,
+    /\/(system_prompts|prompts)\//,
   ]],
   ["TESTS", [
-    /\/(test|tests|spec|__tests__)\//,
+    /\/(test|tests|spec|__tests__|cypress|e2e)\//,
     /\.(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
+    /_(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
   ]],
   ["DOCS", [
     /\.(md|mdx|rst|txt)$/,
@@ -38,10 +48,13 @@ const SCOPE_RULES: [string, RegExp[]][] = [
   ["API", [
     /\/(api|routes|endpoints|graphql)\//,
     /\bopenapi\.|\bswagger\./,
+    /\.(graphql|gql)$/,
+    /controller|route|endpoint/,
   ]],
   ["AUTH", [
     /\/(auth|login|session|oauth|sso)\//,
-    /\b(auth|authenticate|authorize)\.(ts|js|rb|py|go)$/,
+    /\b(auth|authenticate|authorize|permission|role|jwt|token)\.(ts|js|rb|py|go)$/,
+    /(auth|session|jwt|oauth|permission|role)/,
   ]],
 ];
 

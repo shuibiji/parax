@@ -34,6 +34,7 @@ JSON fields:
   - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
   - \`findings\` (array, for cross-review dedup):
     - \`fingerprint\` = code findings: \`path:line:category\`; plan-level: \`plan.md:<section>:<dimension>\`
+    - \`severity\` = CRITICAL | INFORMATIONAL (required for all findings)
     - \`action\` = skipped | fixed | auto-fixed
     - \`file\` = repo-relative path or plan.md section name
     - \`confidence\` = 1-10 integer (8-10 confirmed, 5-7 likely, 3-4 uncertain, 1-2 noise)

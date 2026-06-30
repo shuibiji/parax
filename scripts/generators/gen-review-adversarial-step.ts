@@ -66,8 +66,11 @@ Classify each finding: FIXABLE (you know how to fix → enters Fix-First pipelin
 INVESTIGATE (needs human judgment → surfaced as informational).
 
 End with one line: \`Recommendation: <action> because <reason pointing to the single
-most actionable finding>\`. The reason must reference a specific finding — generic
-'because it's safer' won't do."
+most actionable finding>\`. Examples: \`Recommendation: Fix the unbounded retry at
+queue.ts:78 because it'll DoS the worker pool under sustained 429s\` or
+\`Recommendation: Ship as-is because the strongest finding is a theoretical race
+that requires conditions we can't trigger in production\`. The reason must point to
+a specific finding (or no-fix rationale). Generic 'because it's safer' won't do."
 
 Place findings under \`ADVERSARIAL REVIEW (Claude subagent):\` heading.
 Subagent fails/times out → "Claude adversarial subagent unavailable, continuing."
