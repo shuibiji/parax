@@ -229,10 +229,14 @@ tiebreakers: P1 + P2).
 
 **Dual voices:** run the Claude subagent first (Agent tool, foreground), then codex.
 
-- **Claude subagent (outside voice):** "Read plan.md at `<path>`. You are an independent
-  reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
-  Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
-  what's wrong, severity, fix."
+- **Claude subagent (outside voice):** "Read plan.md at `<path>`.
+  (If REPO_ROOT is non-empty: "The project root is `<repo_root>`. Before reading any
+  files referenced in the plan, change to that directory — all relative paths in the
+  plan are relative to the project root." If REPO_ROOT is empty, omit those two
+  sentences — the project may not be in a git repo.)
+  You are an independent reviewer; you have NOT seen any prior review. Challenge:
+  premises stated or assumed? Right problem? Alternatives dismissed too fast?
+  6-month regret? For each finding: what's wrong, severity, fix."
 - **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
@@ -268,9 +272,14 @@ tiebreakers: P5 + P3).
   Auto-deciding a gap is NOT skipping the analysis.
 
 **Dual voices:** Claude subagent first, then codex (same mechanism as Phase 1).
-- **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
-  review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
-  Hidden complexity? For each finding: what's wrong, severity, fix."
+- **Claude subagent:** "Read plan.md at `<path>`.
+  (If REPO_ROOT is non-empty: "The project root is `<repo_root>`. Before reading any
+  files referenced in the plan, change to that directory — all relative paths in the
+  plan are relative to the project root." If REPO_ROOT is empty, omit those two
+  sentences.)
+  Independent senior engineer, no prior review seen. Architecture sound? Coupling?
+  Edge/error paths? Test gaps? Security surface? Hidden complexity? For each finding:
+  what's wrong, severity, fix."
 - **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the eng consensus table (same rules as Phase 1).

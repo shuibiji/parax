@@ -54,6 +54,12 @@ _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 
+# 项目 git 根目录:子代理派发时必须传这个——否则子代理 cwd 可能是
+# 插件仓库而非目标项目,plan 里相对路径引用的代码文件就无法解析
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+# stderr 已在 rev-parse 里吞掉,但某些 git 版本仍可能漏:fatal 信息无伤大雅
+echo "REPO_ROOT: $REPO_ROOT"
+
 # session 标记(用于统计并发会话数)
 mkdir -p ~/.parax/sessions
 touch ~/.parax/sessions/"$PPID"
