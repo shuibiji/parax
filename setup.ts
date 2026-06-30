@@ -1,6 +1,6 @@
 /**
  * @fileoverview parax 安装脚本:将 skills/ 下各技能 symlink 到 ~/.claude/skills/parax-{name}/。
- * 对标 gstack setup 的 link_claude_skill_dirs(),精简化:只做核心 symlink,无 Windows/agents/browser/sections。
+ * 精简化:只做核心 symlink,无 Windows/agents/browser/sections。
  * 用法: bun setup.ts
  */
 import { existsSync, readdirSync, readFileSync, symlinkSync, mkdirSync, unlinkSync } from "node:fs";
