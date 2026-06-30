@@ -18,6 +18,7 @@ hooks:
       hooks:
         - type: command
           command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful"
+          statusMessage: "Checking for destructive commands..."
 metadata:
   version: "1.0.0"
 ---

@@ -545,8 +545,6 @@ are worse, so the LLM should err toward "not related" in borderline cases.
 
 ## Step 1 — Code Investigation
 
-All facts come from codegraph or Read. LLM does not fabricate.
-
 **Codegraph Probe Rules**
 
 Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
@@ -754,22 +752,25 @@ Rules:
 
 ## Step 4 — Gate Outcome
 
-Read the gate sub-agent's verdict. Five paths exist:
+Read the gate sub-agent's verdict. Five paths exist.
+**Note:** plan.md does not exist yet (it is created in Step 6.2). Do NOT write any file
+in this step. Gate outcome sections referenced below are drafted here (held in context)
+and written into the plan file in Step 6.2.
 
 | Verdict | Condition | Action |
 |---------|----------|--------|
 | **SURVIVES** | No axis falsified. Positive evidence exists for at least the core claim. | Proceed to Step 5. The user sees nothing — the gate passed silently. |
 | **SURVIVES-WITH-RISKS** | Axis C falsified (blind spots found) but none are critical gaps. | Proceed to Step 5. List every Axis C finding in `## Risks & Drawbacks`. plan-review Completeness (⑦) will verify they are addressed. |
-| **REFRAME** | Axis A falsified (direction wrong) but the root goal is real. | Rewrite the requirement to target the goal, not the bad approach. Return to Step 2.1 with the reframed requirement. **Maximum one automatic reframe.** Write a short `## Gate — Reframe` section in plan.md recording the original requirement, the evidence that falsified it, and the reframed version. If this is the SECOND reframe attempt: stop, present both versions to the user with all evidence. Let them choose. Do NOT reframe a third time. When returning to Step 2.1 from a reframe, skip 2.2 (size gate) — the reframed version still needs the gate. |
-| **KILL** | Axis A falsified with no recoverable goal. The approach is fundamentally broken. OR Axis C found a critical gap: no test AND no error handling AND silent failure. | Present the evidence to the user. "This requirement may not be worth doing. Here is why." The user decides: override and proceed anyway (risk accepted, logged as `## Gate — Risk Accepted`), or stop and clean up. |
+| **REFRAME** | Axis A falsified (direction wrong) but the root goal is real. | Rewrite the requirement to target the goal, not the bad approach. Return to Step 2.1 with the reframed requirement. **Maximum one automatic reframe.** Draft a short `## Gate — Reframe` section (held in context; to be written into plan.md in Step 6.2) recording the original requirement, the evidence that falsified it, and the reframed version. Keep this drafted text in context across the reframe loop — do not lose it when returning to Step 2.1. If this is the SECOND reframe attempt: stop, present both versions to the user with all evidence. Let them choose. Do NOT reframe a third time. When returning to Step 2.1 from a reframe, skip 2.2 (size gate) — the reframed version still needs the gate. |
+| **KILL** | Axis A falsified with no recoverable goal. The approach is fundamentally broken. OR Axis C found a critical gap: no test AND no error handling AND silent failure. | Present the evidence to the user. "This requirement may not be worth doing. Here is why." The user decides: override and proceed anyway (risk accepted, draft a `## Gate — Risk Accepted` section to be written into plan.md in Step 6.2), or stop and clean up. |
 | **DEFER** | Axis B falsified (wrong timing). The thing is right but now is wrong. | Record to `~/.parax/projects/<slug>/deferred.md` with: what the requirement was, why now is wrong, what condition unblocks it. Stop — do not write a plan. |
 
 If the gate was unavailable (both codex and Claude sub-agent failed): do NOT silently proceed.
 Present this to the user via AskUserQuestion: "The falsification gate could not run — both Codex
 and the Claude sub-agent are unavailable. This is unusual. The plan can proceed unverified,
 but downstream reviews will flag the missing gate. Continue unverified, or retry?"
-- User accepts → proceed to Step 5. Write an `## Unverified — Gate Not Run` section in plan.md
-  recording the failure reason. plan-review Dimension ① will flag this as a HIGH-friction item.
+- User accepts → proceed to Step 5. Draft an `## Unverified — Gate Not Run` section (to be written
+  into plan.md in Step 6.2) recording the failure reason. plan-review Dimension ① will flag this as a HIGH-friction item.
 - User retries → re-run gate probe. If still unavailable → same question, but note "second attempt
   also failed." User can then accept or stop.
 - User stops → clean up, no trace.
@@ -881,8 +882,13 @@ If no material assumptions remain, the plan draft is complete. Show it to the us
 
 ## Outside Voice — Independent Challenge
 
-After the review section completes, run one challenge pass with an independent
-context. A second pair of eyes scans everything — not a re-run of the review.
+Run this ONLY after EVERY prior review step (the 6-dimension audit, Evidence Rules,
+Finding Format) is complete. Then run the Verdict Gate immediately afterward.
+Do NOT run outside voice after the 6-dimension audit alone — run it only when
+all review steps have produced their findings. Do NOT run it mid-review.
+
+Run one challenge pass with an independent context. A second pair of eyes scans
+everything — not a re-run of the review.
 
 When unavailable, do not stop — continue.
 
@@ -944,8 +950,9 @@ No divergence → "No divergence — outside voice agrees with primary review."
 
 ### 6.1 Present the complete draft
 
-Show the full plan.md draft to the user. "Here is the plan. Does this look right? Anything
-missing, wrong, or out of scope?"
+Show the full plan.md draft to the user — this includes any gate outcome sections drafted
+in Step 4 plus all 10 mandatory plan sections from Step 5. "Here is the plan. Does this
+look right? Anything missing, wrong, or out of scope?"
 
 - User confirms → 6.2 (write).
 - User points out an error → fix it, show the changed section, confirm again.
@@ -973,9 +980,11 @@ together; be on a feature branch if you want each requirement keyed apart.
 Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
 a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
 `> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
-Plan Discovery's "Build on" choice), then `## Problem Statement`. Reviews and /plan
-itself can edit any section directly in place; there is no supersede mechanism — one
-file, edited over time.
+Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
+(`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
+include them after the lineage line, before `## Problem Statement`. Then `## Problem Statement`.
+Reviews and /plan itself can edit any section directly in place; there is no supersede
+mechanism — one file, edited over time.
 
 ### 6.3 Validate
 

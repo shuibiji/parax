@@ -13,6 +13,14 @@ type LearningType = (typeof LEARNING_TYPES)[number];
 const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
 type LearningSource = (typeof LEARNING_SOURCES)[number];
 
+/**
+ * 经验记录。
+ * 注: 缺少 gstack 的 `trusted` 字段。gstack 在 log 时写入 trusted =
+ * source === 'user-stated',跨项目检索以此为门禁(allowlist,不是 denylist),
+ * 防止某项目 AI 生成的经验注入另一项目的评审。
+ * SF 目前没有跨项目检索,暂不需要写入 trusted。加上跨项目检索时,
+ * logLearning 必须补 trusted 推导,searchLearnings 必须补跨项目筛选。
+ */
 interface Learning {
   skill?: string;
   type: LearningType;

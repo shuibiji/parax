@@ -251,11 +251,38 @@ skill's own gate below (not here).
 
 3. **Read the plan doc** in full. This is the only artifact under review.
 
-4. **Probe the codebase.** You MUST call /codegraph before auditing the plan —
-   without it you cannot judge whether the proposed work already exists, is
-   half-built, or conflicts with existing code. These are key inputs to Direction
-   and Scope dimensions. Unavailable → degrade to Glob + Read + grep; mark findings
-   from degraded sources as 🟡. Degradation does NOT block.
+4. **Probe the codebase.** Without it you cannot judge whether the proposed work
+   already exists, is half-built, or conflicts with existing code. These are key
+   inputs to Direction and Scope dimensions.
+
+   **Codegraph Probe Rules**
+
+Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
+
+### Availability
+
+Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
+- Available (exit 0) → use all codegraph structured data
+- Stale (exit 2) → data may be behind the working tree; use existing data with caution;
+  cross-verify critical findings with Read
+- Unavailable (exit 1) → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
+
+### Degrade path
+
+| Priority | Tool | Degrade |
+|----------|------|---------|
+| Module structure | codegraph files | Glob top-level dirs + build files |
+| Related code | codegraph explore | Grep keywords + Read key files |
+| Caller relationships | codegraph callers | grep class/method name across project |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
+
+### Marking
+
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
 
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-review`
@@ -654,8 +681,13 @@ between Step 2 and Step 3 so its findings feed the verdict).
 
 ## Outside Voice — Independent Challenge
 
-After the review section completes, run one challenge pass with an independent
-context. A second pair of eyes scans everything — not a re-run of the review.
+Run this ONLY after EVERY prior review step (the 6-dimension audit, Evidence Rules,
+Finding Format) is complete. Then run the Verdict Gate immediately afterward.
+Do NOT run outside voice after the 6-dimension audit alone — run it only when
+all review steps have produced their findings. Do NOT run it mid-review.
+
+Run one challenge pass with an independent context. A second pair of eyes scans
+everything — not a re-run of the review.
 
 When unavailable, do not stop — continue.
 

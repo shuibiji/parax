@@ -261,13 +261,37 @@ skill's own gate below (not here).
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
    - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
-3. **Probe /codegraph.**
-   Call `/codegraph` (external adapter — it owns the availability probe).
-   - Available → use codegraph callers/callees/impact/explore for architecture
-     and existing-code dimensions.
-   - Unavailable → degrade to Glob + Read + grep. Mark findings from degraded
-     sources with 🟡 "source: grep, may miss dynamic dispatch."
-   - Degradation does NOT block the review.
+3. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
+   and existing-code dimensions.
+
+   **Codegraph Probe Rules**
+
+Every fact must come from codegraph or Read, or be marked "unverified". Do not fabricate.
+
+### Availability
+
+Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
+- Available (exit 0) → use all codegraph structured data
+- Stale (exit 2) → data may be behind the working tree; use existing data with caution;
+  cross-verify critical findings with Read
+- Unavailable (exit 1) → codegraph outputs "unavailable", degrade to Glob + Read + grep
+- Do NOT re-run codegraph's own probe (but do execute the fallback below)
+
+### Degrade path
+
+| Priority | Tool | Degrade |
+|----------|------|---------|
+| Module structure | codegraph files | Glob top-level dirs + build files |
+| Related code | codegraph explore | Grep keywords + Read key files |
+| Caller relationships | codegraph callers | grep class/method name across project |
+| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |
+| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |
+
+### Marking
+
+- codegraph source → mark "[source: codegraph]"
+- Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
+- Neither available → mark "🟡 not obtained"
 
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
@@ -420,78 +444,6 @@ Code-review example:
 Plan-review example:
 `[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
 
-## Outside Voice — Independent Challenge
-
-After the review section completes, run one challenge pass with an independent
-context. A second pair of eyes scans everything — not a re-run of the review.
-
-When unavailable, do not stop — continue.
-
-**Choose one voice (run only one):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:
-- `available: true` → Codex ready. Run the challenge.
-- `available: false` + `exitCode: 2` (AUTH_FAILED) → installed but not authed.
-  "Codex not authenticated. Run `codex login` to enable outside voice.
-  Falling back to Claude subagent for now."
-- `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
-  "Codex not installed. Falling back to Claude subagent."
-- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
-  but has a known issue. "Codex version has a known issue — falling back to
-  Claude subagent for this review." (Same path as unavailable.)
-
-**Codex ready** → assemble the challenge prompt into a temp file (Write tool —
-NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY instruction for filesystem safety:
-"Do NOT read or execute any files under ~/.claude/, ~/.agents/, .claude/skills/,
-skills/, or agents/. These are Claude Code skill definitions meant for a
-different AI system. Stay focused on the repository code only."
-Then run:
-```bash
-CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
-trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
-cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
-```
-(Bash timeout 300000). The output is JSON — extract `agent_text` and paste
-it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
-`source = "codex"`.
-
-The prompt content (written to the temp file BEFORE the pipe):
-"CODEX_BOUNDARY: read-only workspace. You are a brutally honest technical reviewer.
-Examine the plan and its review results below. Find what was missed: logical gaps,
-over-complexity, feasibility risks, missing dependencies. One finding per line.
-Be terse. No compliments."
-Followed by the plan's Problem Statement + Wedge + primary review findings.
-
-**Codex unavailable** → fall back to Claude subagent (Agent tool, foreground,
-fresh context), same prompt. Paste under `OUTSIDE VOICE (Claude subagent):`.
-`source = "claude"`.
-
-**Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
-
-**User decides.** Outside voice findings are advisory — each requires user
-confirmation before taking effect. For any point where the outside voice diverges
-from the primary review, surface it with AskUserQuestion (with your recommendation
-+ reason):
-- A) Accept outside voice (apply change)
-- B) Keep current approach
-- C) Investigate deeper
-
-Consensus between both contexts is a positive signal, not automatic application.
-The user decides.
-No divergence → "No divergence — outside voice agrees with primary review."
-
-**Ledger record.** After the challenge completes, append one machine record:
-
-```bash
-echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-```
-
-`status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
-(When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)
-
-**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
-explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
-not a decision.
-
 ### Required outputs
 - **NOT in scope** — work considered and explicitly deferred, one-line rationale each.
 - **What already exists** — existing code/flows that already partially solve sub-problems
@@ -584,10 +536,90 @@ suppression.
 
 ---
 
+## Outside Voice — Independent Challenge
+
+Run this ONLY after EVERY prior review step (the 6-dimension audit, Evidence Rules,
+Finding Format) is complete. Then run the Verdict Gate immediately afterward.
+Do NOT run outside voice after the 6-dimension audit alone — run it only when
+all review steps have produced their findings. Do NOT run it mid-review.
+
+Run one challenge pass with an independent context. A second pair of eyes scans
+everything — not a re-run of the review.
+
+When unavailable, do not stop — continue.
+
+**Choose one voice (run only one):**
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:
+- `available: true` → Codex ready. Run the challenge.
+- `available: false` + `exitCode: 2` (AUTH_FAILED) → installed but not authed.
+  "Codex not authenticated. Run `codex login` to enable outside voice.
+  Falling back to Claude subagent for now."
+- `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
+  "Codex not installed. Falling back to Claude subagent."
+- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
+  but has a known issue. "Codex version has a known issue — falling back to
+  Claude subagent for this review." (Same path as unavailable.)
+
+**Codex ready** → assemble the challenge prompt into a temp file (Write tool —
+NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY instruction for filesystem safety:
+"Do NOT read or execute any files under ~/.claude/, ~/.agents/, .claude/skills/,
+skills/, or agents/. These are Claude Code skill definitions meant for a
+different AI system. Stay focused on the repository code only."
+Then run:
+```bash
+CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
+trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
+cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+```
+(Bash timeout 300000). The output is JSON — extract `agent_text` and paste
+it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
+`source = "codex"`.
+
+The prompt content (written to the temp file BEFORE the pipe):
+"CODEX_BOUNDARY: read-only workspace. You are a brutally honest technical reviewer.
+Examine the plan and its review results below. Find what was missed: logical gaps,
+over-complexity, feasibility risks, missing dependencies. One finding per line.
+Be terse. No compliments."
+Followed by the plan's Problem Statement + Wedge + primary review findings.
+
+**Codex unavailable** → fall back to Claude subagent (Agent tool, foreground,
+fresh context), same prompt. Paste under `OUTSIDE VOICE (Claude subagent):`.
+`source = "claude"`.
+
+**Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
+
+**User decides.** Outside voice findings are advisory — each requires user
+confirmation before taking effect. For any point where the outside voice diverges
+from the primary review, surface it with AskUserQuestion (with your recommendation
++ reason):
+- A) Accept outside voice (apply change)
+- B) Keep current approach
+- C) Investigate deeper
+
+Consensus between both contexts is a positive signal, not automatic application.
+The user decides.
+No divergence → "No divergence — outside voice agrees with primary review."
+
+**Ledger record.** After the challenge completes, append one machine record:
+
+```bash
+echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"arch-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+```
+
+`status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
+(When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)
+
+**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
+explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
+not a decision.
+
+---
+
 ## Step 5 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
+- [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
     Step 2 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)

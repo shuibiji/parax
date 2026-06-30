@@ -357,10 +357,6 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
    **Discover the test command:** read the project's build config (package.json / pyproject.toml / etc.) to find the real test command. Never guess from habit; if uncertain, ask the user.
 
-   - Available → use codegraph callers/callees/impact/explore for files the plan touches.
-   - Unavailable → degrade to Glob + Read + grep. Findings from degraded sources → mark 🟡.
-   - Degradation does NOT block — it just means less precision in code exploration.
-
 ---
 
 ## Step 2 — Branch, detect progress, build

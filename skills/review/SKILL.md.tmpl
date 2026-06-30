@@ -44,9 +44,9 @@ Every finding cites `file:line` — "looks fine" is not a finding.
    — is there a diff against the base branch?
    - Empty diff (branch not diverged) → STOP. "Nothing implemented yet — run /implement first."
 
-3. **Probe /codegraph.** Call `/codegraph` (it owns the probe).
-   Available → use callers/impact/explore for the audit. Unavailable → degrade to
-   Glob + Read + grep, mark degraded findings 🟡. Degradation does NOT block.
+3. **Probe /codegraph.** Use callers/impact/explore for the audit.
+
+   {{CODEGRAPH_PROBE}}
 
 ---
 

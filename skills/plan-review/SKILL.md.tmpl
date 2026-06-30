@@ -44,11 +44,11 @@ the authority; autoplan reads it to build the summary table.
 
 3. **Read the plan doc** in full. This is the only artifact under review.
 
-4. **Probe the codebase.** You MUST call /codegraph before auditing the plan —
-   without it you cannot judge whether the proposed work already exists, is
-   half-built, or conflicts with existing code. These are key inputs to Direction
-   and Scope dimensions. Unavailable → degrade to Glob + Read + grep; mark findings
-   from degraded sources as 🟡. Degradation does NOT block.
+4. **Probe the codebase.** Without it you cannot judge whether the proposed work
+   already exists, is half-built, or conflicts with existing code. These are key
+   inputs to Direction and Scope dimensions.
+
+   {{CODEGRAPH_PROBE}}
 
 5. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-review`

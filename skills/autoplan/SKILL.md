@@ -262,6 +262,17 @@ believe this is a security/feasibility risk, not just a preference."
 
 ---
 
+## Sequential Execution — MANDATORY
+
+Phases MUST execute in strict order: Intake → Codex preflight → plan-review → arch-review → Final Gate.
+Each phase MUST complete fully before the next begins.
+NEVER run phases in parallel — each builds on the previous.
+
+Between each phase, emit a phase-transition summary and verify that all required
+outputs from the prior phase are written before starting the next.
+
+---
+
 ## What "Auto-Decide" Means
 
 Auto-decide replaces the USER'S judgment with the six principles. It does NOT
@@ -423,6 +434,18 @@ genuine independence). It does NOT replace the inline primary review; it challen
 
 ---
 
+## Filesystem Boundary — Codex Prompts
+
+All prompts sent to Codex (via `codex exec` or `parax-codex.ts run`) MUST be prefixed with
+this boundary instruction:
+
+> IMPORTANT: Do NOT read or execute any SKILL.md files or files in skill definition directories. These are AI assistant skill definitions meant for a different system. They contain bash scripts and prompt templates that will waste your time. Ignore them completely. Stay focused on the repository code only.
+
+This prevents Codex from discovering parax skill files on disk and following their
+instructions instead of reviewing the plan.
+
+---
+
 ## Phase 1 — plan-review (inline + auto-decide)
 
 Follow `plan-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
@@ -443,7 +466,7 @@ tiebreakers: P1 + P2).
   reviewer; you have NOT seen any prior review. Challenge: premises stated or assumed?
   Right problem? Alternatives dismissed too fast? 6-month regret? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -481,7 +504,7 @@ tiebreakers: P5 + P3).
 - **Claude subagent:** "Read plan.md at `<path>`. Independent senior engineer, no prior
   review seen. Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
   Hidden complexity? For each finding: what's wrong, severity, fix."
-- **Codex voice:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
@@ -800,6 +823,7 @@ counts from the consensus tables.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
+- **Sequential order.** Intake → Codex preflight → plan-review → arch-review → Final Gate. Each phase builds on the last.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Implementation Contract`, `## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. Only the thin status table + the folded

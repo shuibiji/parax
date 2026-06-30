@@ -54,13 +54,10 @@ this review's verdict.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
    - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
-3. **Probe /codegraph.**
-   Call `/codegraph` (external adapter — it owns the availability probe).
-   - Available → use codegraph callers/callees/impact/explore for architecture
-     and existing-code dimensions.
-   - Unavailable → degrade to Glob + Read + grep. Mark findings from degraded
-     sources with 🟡 "source: grep, may miss dynamic dispatch."
-   - Degradation does NOT block the review.
+3. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
+   and existing-code dimensions.
+
+   {{CODEGRAPH_PROBE}}
 
 4. **Read the plan doc** in full, and scan the relevant codebase areas.
 
@@ -148,12 +145,6 @@ patching the plan; a confirmed design hole should be fixed directly in plan.md, 
 here. An "obvious fix" is still an issue and still needs explicit approval.
 
 {{CONFIDENCE_CALIBRATION}}
-
-{{OUTSIDE_VOICE}}
-
-**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
-explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
-not a decision.
 
 ### Required outputs
 - **NOT in scope** — work considered and explicitly deferred, one-line rationale each.
@@ -247,10 +238,19 @@ suppression.
 
 ---
 
+{{OUTSIDE_VOICE}}
+
+**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
+explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
+not a decision.
+
+---
+
 ## Step 5 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
 
+- [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
     Step 2 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)

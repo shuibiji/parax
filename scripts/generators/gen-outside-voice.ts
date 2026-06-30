@@ -21,8 +21,13 @@ echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","s
 
   return `## Outside Voice — Independent Challenge
 
-After the review section completes, run one challenge pass with an independent
-context. A second pair of eyes scans everything — not a re-run of the review.
+Run this ONLY after EVERY prior review step (the 6-dimension audit, Evidence Rules,
+Finding Format) is complete. Then run the Verdict Gate immediately afterward.
+Do NOT run outside voice after the 6-dimension audit alone — run it only when
+all review steps have produced their findings. Do NOT run it mid-review.
+
+Run one challenge pass with an independent context. A second pair of eyes scans
+everything — not a re-run of the review.
 
 When unavailable, do not stop — continue.
 

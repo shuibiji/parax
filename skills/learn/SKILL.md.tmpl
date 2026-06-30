@@ -40,6 +40,25 @@ fix this before?"
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence/ts fields).
 
+### Trusted field (future cross-project gate)
+
+Each learning has a `source` field: `observed` (AI noticed a pattern),
+`user-stated` (human explicitly declared), `inferred` (AI deduced from
+context), or `cross-model` (from another model's output). When
+**cross-project search** is added (searching learnings from other parax
+projects), only `user-stated` entries should cross the project boundary.
+This prevents AI-generated learnings from one project from silently
+influencing reviews in another — a prompt-injection vector.
+
+In gstack, this is enforced by a `trusted` boolean field:
+`trusted = (source === 'user-stated')`. The cross-project search gate is
+an **allowlist** (`trusted === true`), not a denylist — legacy entries
+missing the field are excluded.
+
+SF does not yet have cross-project search, so the `trusted` field is not
+yet persisted. When cross-project search is added, `logLearning` must
+derive `trusted` at write time, and the search path must filter on it.
+
 ## Operations
 
 `bin/parax-learning.ts` provides two machine subcommands:
