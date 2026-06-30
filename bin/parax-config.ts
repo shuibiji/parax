@@ -17,6 +17,7 @@ interface KeySpec {
 const CONFIG_KEYS: Record<string, KeySpec> = {
   explain_level: { default: "default", values: ["default", "terse"] },
   repo_mode: { default: "unknown", values: ["solo", "collaborative", "unknown"] },
+  update_check: { default: "true", values: ["true", "false"] },
 };
 
 /** 展开开头的 ~ 为 $HOME。 */

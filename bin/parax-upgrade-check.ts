@@ -1,47 +1,235 @@
 /**
- * @fileoverview 版本更新检测:对比本地 package.json 与 npm registry 最新版本。
- * 输出 UPGRADE_AVAILABLE <installed> <latest> 或空(无更新/检测失败)。
- * 用法: bun parax-upgrade-check.ts   stdout=UPGRADE_AVAILABLE 行或空
+ * @fileoverview 版本更新检测:对比本地 package.json 与 npm registry,输出 3 种状态之一。
+ * JUST_UPGRADED <old> <new>  — 上次运行后升过级(marker 一次性)
+ * UPGRADE_AVAILABLE <old> <new> — 远端比本地新(受 snooze 抑制)
+ * (无输出) — 已最新 / snooze 期内 / 检测跳过 / 网络不可达
+ *
+ * 缓存 TTL 不对称:UP_TO_DATE=60min,UPGRADE_AVAILABLE=720min(持续提醒)。
+ * Snooze 递进:level 1=24h, 2=48h, 3+=7d。新版本号变动 → snooze 重置。
+ * 用法: bun parax-upgrade-check.ts [--force]   stdout=状态行或空
  */
 import {execFileSync} from "node:child_process";
-import {readFileSync, existsSync} from "node:fs";
+import {readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync} from "node:fs";
 import {join, dirname} from "node:path";
+import {homedir} from "node:os";
 import {fileURLToPath} from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
+const STATE_DIR = join(homedir(), ".parax");
+const CACHE_FILE = join(STATE_DIR, "last-update-check");
+const MARKER_FILE = join(STATE_DIR, "just-upgraded-from");
+const SNOOZE_FILE = join(STATE_DIR, "update-snoozed");
+const REMOTE_CMD_TIMEOUT = 10000;
 
-function main(): void {
-    if (!existsSync(PKG_PATH)) {
-        process.exit(0);
-    }
+/** 缓存条目:token + 本地版本 + 远端版本(UPGRADE_AVAILABLE 时) + 写时间戳。 */
+interface CacheEntry {
+    token: "UP_TO_DATE" | "UPGRADE_AVAILABLE";
+    local: string;
+    remote?: string;
+    ts: number; // Date.now() ms
+}
 
-    let installed: string;
+// ─── 缓存 TTL(分钟) ───
+const CACHE_TTL_UP_TO_DATE = 60;
+const CACHE_TTL_UPGRADE = 720;
+
+/** 本地版本号,从 package.json 读取。失败退空。 */
+function localVersion(): string {
     try {
-        installed = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
-        if (!installed) {
-            process.exit(0);
-        }
+        if (!existsSync(PKG_PATH)) {return "";}
+        const v = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
+        return typeof v === "string" ? v.trim() : "";
     } catch {
-        process.exit(0);
+        return "";
     }
+}
 
-    let latest: string;
+/** 远端版本号,从 npm registry 拉取。超时/失败/未发布退空。 */
+function remoteVersion(): string {
     try {
-        latest = execFileSync("npm", ["view", "parax", "version"], {
+        return execFileSync("npm", ["view", "parax", "version"], {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
-            timeout: 10000,
+            timeout: REMOTE_CMD_TIMEOUT,
         }).trim();
     } catch {
-        // npm view 失败(未发布/无网络/超时)→ 静默退出,不阻塞 preamble
+        return "";
+    }
+}
+
+/** 有意义的版本号(^数字+点+数字)。 */
+function looksLikeVersion(s: string): boolean {
+    return /^\d+\.\d[\d.]*$/.test(s);
+}
+
+/** semver 比较:remote > local 才返回 true。 */
+function remoteIsNewer(local: string, remote: string): boolean {
+    const a = local.split(".").map(Number);
+    const b = remote.split(".").map(Number);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        const an = a[i] ?? 0;
+        const bn = b[i] ?? 0;
+        if (bn > an) {return true;}
+        if (bn < an) {return false;}
+    }
+    return false; // 相等
+}
+
+// ─── Snooze ───
+// 格式: <version> <level> <epoch_seconds>
+
+function snoozeExpired(remoteVer: string): boolean {
+    if (!existsSync(SNOOZE_FILE)) {return true;}
+    try {
+        const raw = readFileSync(SNOOZE_FILE, "utf8").trim();
+        const [ver, lvlStr, epochStr] = raw.split(/\s+/);
+        if (!ver || !lvlStr || !epochStr) {return true;}
+        const level = parseInt(lvlStr, 10);
+        const epoch = parseInt(epochStr, 10);
+        if (isNaN(level) || isNaN(epoch)) {return true;}
+        // 新版本号 → 重置 snooze
+        if (ver !== remoteVer) {return true;}
+        const duration = level === 1 ? 86400 : level === 2 ? 172800 : 604800;
+        return (Math.floor(Date.now() / 1000) - epoch) >= duration;
+    } catch {
+        return true;
+    }
+}
+
+function writeSnooze(remoteVer: string, level: number): void {
+    try {
+        mkdirSync(STATE_DIR, {recursive: true});
+        writeFileSync(SNOOZE_FILE, `${remoteVer} ${level} ${Math.floor(Date.now() / 1000)}\n`);
+    } catch {
+        // 写入失败不阻塞
+    }
+}
+
+// ─── 缓存 ───
+
+function readCache(): CacheEntry | null {
+    try {
+        if (!existsSync(CACHE_FILE)) {return null;}
+        return JSON.parse(readFileSync(CACHE_FILE, "utf8")) as CacheEntry;
+    } catch {
+        return null;
+    }
+}
+
+function writeCache(entry: CacheEntry): void {
+    try {
+        mkdirSync(STATE_DIR, {recursive: true});
+        writeFileSync(CACHE_FILE, JSON.stringify(entry));
+    } catch {
+        // 写入失败不阻塞
+    }
+}
+
+function cacheMinutesOld(entry: CacheEntry): number {
+    return (Date.now() - entry.ts) / 60000;
+}
+
+// ─── 更新开关 ───
+
+function updateCheckEnabled(): boolean {
+    try {
+        const r = execFileSync("bun", [join(SCRIPT_DIR, "parax-config.ts"), "get", "update_check"], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            timeout: 5000,
+        }).trim();
+        return r !== "false";
+    } catch {
+        return true; // 配置不可达 → 默认开启
+    }
+}
+
+// ─── 主流程 ───
+
+function main(): void {
+    const force = process.argv[2] === "--force";
+    if (force) {
+        try {
+            unlinkSync(CACHE_FILE);
+        } catch { /* ok */
+        }
+        try {
+            unlinkSync(SNOOZE_FILE);
+        } catch { /* ok */
+        }
+    }
+
+    if (!updateCheckEnabled()) {
         process.exit(0);
     }
 
-    if (latest && installed !== latest) {
-        process.stdout.write(`UPGRADE_AVAILABLE ${installed} ${latest}\n`);
+    const local = localVersion();
+    if (!local || !looksLikeVersion(local)) {
+        process.exit(0);
     }
-    process.exit(0);
+
+    // Step 1: JUST_UPGRADED marker
+    if (existsSync(MARKER_FILE)) {
+        try {
+            const oldVer = readFileSync(MARKER_FILE, "utf8").trim();
+            unlinkSync(MARKER_FILE);
+            try {
+                unlinkSync(SNOOZE_FILE);
+            } catch { /* ok */
+            }
+            if (oldVer && looksLikeVersion(oldVer)) {
+                process.stdout.write(`JUST_UPGRADED ${oldVer} ${local}\n`);
+                // 不 exit——继续查远端(标记和升级检查是两件事)
+            }
+        } catch {
+            // marker 读失败 → 略过
+        }
+    }
+
+    // Step 2: 缓存命中
+    const cached = readCache();
+    if (cached && cached.local === local) {
+        const ageMin = cacheMinutesOld(cached);
+        if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
+            process.exit(0);
+        }
+        if (cached.token === "UPGRADE_AVAILABLE" && ageMin < CACHE_TTL_UPGRADE) {
+            if (cached.remote && !snoozeExpired(cached.remote)) {
+                process.exit(0); // snooze 期内
+            }
+            if (cached.remote && looksLikeVersion(cached.remote)) {
+                process.stdout.write(`UPGRADE_AVAILABLE ${local} ${cached.remote}\n`);
+            }
+            process.exit(0);
+        }
+    }
+
+    // Step 3: 慢路径——拉远端
+    const remote = remoteVersion();
+    if (!remote || !looksLikeVersion(remote)) {
+        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
+        process.exit(0);
+    }
+
+    if (local === remote) {
+        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
+        process.exit(0);
+    }
+
+    if (!remoteIsNewer(local, remote)) {
+        // 本地比远端新(dev/预发布版)→ 不提示降级
+        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
+        process.exit(0);
+    }
+
+    writeCache({token: "UPGRADE_AVAILABLE", local, remote, ts: Date.now()});
+
+    if (!snoozeExpired(remote)) {
+        process.exit(0);
+    }
+
+    process.stdout.write(`UPGRADE_AVAILABLE ${local} ${remote}\n`);
 }
 
 if (import.meta.main) {
