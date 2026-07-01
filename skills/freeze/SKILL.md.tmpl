@@ -8,11 +8,11 @@ allowed-tools:
   - Bash
   - Read
   - Write
+  - AskUserQuestion
 triggers:
   - freeze dir / lock dir
   - restrict writes
   - 冻结目录 / 只允许改
-preamble-tier: 1
 hooks:
   PreToolUse:
     - matcher: "Write|Edit"
@@ -22,8 +22,6 @@ hooks:
 metadata:
   version: "1.0.0"
 ---
-
-{{PREAMBLE}}
 
 Lock file edits to a specific directory. Any Write or Edit operation targeting a
 file outside the allowed path will be **blocked** (hard denial — user cannot override,
@@ -41,10 +39,10 @@ Use when asked to "freeze dir", "restrict edits to a directory", "lock dir",
 
 ## Setup
 
-Ask the user which directory to restrict edits to:
+Ask the user which directory to restrict edits to. Use AskUserQuestion:
 
 - Question: "Which directory should I restrict edits to? Write/Edit outside this path will be blocked."
-- Text input — the user types a path.
+- Text input (not multiple choice) — the user types a path.
 
 Once the user provides a directory path:
 

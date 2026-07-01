@@ -91,7 +91,7 @@ Audit — <plan-file>
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching checklists
-- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
+- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -235,7 +235,7 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 
 - [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
-- [ ] 0 findings across all checklists → verdict = **APPROVE**
+- [ ] 0 findings across ALL sources (critical pass + checklists + gap sweep + scope-drift + completion-audit + adversarial review) → verdict = **APPROVE**
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
 - [ ] ASK findings resolved by verified fix, /plan route, or user-accepted skip → verdict = **APPROVE**
 - [ ] ASK findings unresolved → verdict = **BLOCKED**
@@ -264,7 +264,7 @@ Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current ti
 shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — plan.md is never touched):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## REVIEW REPORT` section is written separately by the dashboard step, Step 5):
 
 ```markdown
 # Review — <plan-file>
@@ -298,7 +298,7 @@ echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_f
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
 - `quality_score` is the PR quality score (1-10), derived from review output.
-- `checklists` records per-checklist dispatch + count stats (parallel checklist rounds only; omit if none ran).
+- `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
 - Include `findings` only when there are per-finding actions to preserve.
 - This ledger row is the done-marker /plan reads to decide the requirement is closed. On APPROVE
   it MUST succeed: if the log still fails after one retry, the requirement is NOT recorded as done

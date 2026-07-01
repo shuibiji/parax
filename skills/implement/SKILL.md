@@ -13,6 +13,7 @@ allowed-tools:
   - Write
   - Edit
   - Agent
+  - AskUserQuestion
 triggers:
   - implement
   - build it

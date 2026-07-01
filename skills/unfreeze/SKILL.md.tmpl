@@ -10,12 +10,9 @@ allowed-tools:
 triggers:
   - unfreeze / unlock dir
   - 解冻 / 取消冻结
-preamble-tier: 1
 metadata:
   version: "1.0.0"
 ---
-
-{{PREAMBLE}}
 
 Remove the edit restriction set by `/freeze`, allowing Write/Edit to all directories
 again. Idempotent — no active freeze = no-op.

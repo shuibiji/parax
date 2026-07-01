@@ -751,7 +751,7 @@ Audit — <plan-file>
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching checklists
-- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line)
+- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -822,6 +822,16 @@ TEST_FW=""
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+# Diff scale — computed HERE so selection/run never depend on a later step
+DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
+  baseResolved=true
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
+else
+  baseResolved=false
+  diffLines=0
+fi
+echo "baseResolved: $baseResolved | diffLines: $diffLines"
 ```
 
 ### Select checklists
@@ -830,7 +840,19 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 1. **Testing** — read `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/testing.md`
 2. **Maintainability** — read `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/maintainability.md`
 
-**If diffLines < 50:** Skip all checklists. Print: "Small diff — running inline, checklists skipped."
+**If `baseResolved` is false** (base unresolved — `diffLines` is a fake 0): do NOT take the
+small-diff path. Scope is unknown, so LOAD all checklists and run parallel defensively (see the
+`baseResolved: false` branch under Run below). The `diffLines < 50` rule does NOT apply here.
+
+**Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
+(unless a checklist is force-flagged on — see Force flags below) — the main reviewer's critical
+pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
+Ledger record for this branch:
+- **No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely
+  (Step 4 "omit if none ran"): no per-checklist round happened.
+- **A checklist is force-flagged on and DOES run** → the object is present, so record the forced
+  one normally (`dispatched:true`) and record each checklist skipped for the small diff as
+  `{dispatched:false, reason:"small-diff"}`.
 
 **Conditional (dispatch if the matching scope signal is true):**
 3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
@@ -861,16 +883,16 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 Each checklist file lives at
 `${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/<name>.md`
 (/implement reads the same baseline at write time). The diff scale
-(`diffLines` from the adversarial step's diff detection — see
-Adversarial Review → Detect diff scale, where `baseResolved` and
-`diffLines` are computed) determines how to run the same LOAD set:
+(`baseResolved` and `diffLines`, computed in the Selection block above)
+determines how to run the same LOAD set:
 
 - **`baseResolved: false`** → the branch diff is unresolvable (not diverged
   from base), `diffLines` is an unreliable `0`. Selection already chose
   LOAD-all (scope unknown); run parallel (treat as large diff).
   Warn: "branch not diverged from base — running full parallel review defensively."
-- **`diffLines < 50`** (base resolved) → sequential: Read each full checklist,
-  check every item against the diff, cite file:line. No subagents.
+- **`diffLines < 50`** (base resolved) → checklists were skipped at Selection, so
+  normally nothing runs here; any that were force-flagged on run sequential: Read each
+  full checklist, check every item against the diff, cite file:line. No subagents.
 - **`diffLines >= 50`** (base resolved) → parallel: launch all LOADed
   checklist subagents in one message (multiple Agent tool calls, foreground).
 
@@ -918,76 +940,44 @@ Adversarial Review → Detect diff scale, where `baseResolved` and
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
-### Compute quality score
-
-After ALL findings are merged (critical pass + checklists + adversarial patch), compute the PR quality score:
-`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
-Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Cover ALL sources —
-not just checklists. Record this in the review ledger record's `quality_score` field.
-
-### Adversarial patch (conditional)
+### Gap sweep (conditional)
 
 Triggers when `baseResolved` is false (diff scale unknown — run one to be safe)
 OR `diffLines > 200` OR any checklist produces a CRITICAL finding.
 Launch one more subagent (foreground): give it the merged findings list + diff.
 Ask it to find what the checklists missed (cross-cutting concerns, integration
 boundaries, failure modes), output JSON. Tag findings with
-`"source":"adversarial-patch"` (NOT `"checklist":"adversarial"` — that
+`"source":"gap-sweep"` — use the `source` field, NOT `checklist` (that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
+
+### Compute quality score
+
+Compute this AFTER the gap sweep above, so every finding merged this round is counted
+(critical pass + checklists + gap sweep):
+`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Count the critical
+pass, checklists, and gap sweep findings (plus any scope-drift / completion-audit findings
+already surfaced). The always-run Adversarial Review comes later and feeds the verdict gate,
+not this score. Record this in the review ledger record's `quality_score` field.
 
 ### Record hit rates (for future runs)
 
 After merging, assemble the `checklists` object for this round's ledger record
 (written when the review record is appended to {branch}-reviews.jsonl):
 - Each LOADed checklist → `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
-- Each SKIPped checklist → `{ "dispatched": false }`
+- Each SKIPped checklist → `{ "dispatched": false, "reason": "scope" }` (failed scope selection)
+  or `{ "dispatched": false, "reason": "gated" }` (auto-gated on 0 findings in 10+ dispatches)
+  or `{ "dispatched": false, "reason": "small-diff" }` (small diff skipped the step, but another
+  checklist was force-flagged on so the object is present — see Select checklists above)
+  or `{ "dispatched": false, "reason": "forced-off" }` (user disabled it with `--no-<name>`
+  while other checklists ran). `dispatched:false` entries are skips, not dispatches, so none
+  of these affect adaptive hit rates.
 
 The next review's selection step derives hit rates from this record — no
 separate file.
 
 ---
-
-### Collect and merge checklist findings
-
-After all checklist subagents complete, collect their outputs.
-
-**Parse findings:**
-For each checklist's output:
-1. If output is "NO FINDINGS" — skip, this checklist found nothing
-2. Otherwise, parse each line as a JSON object. Skip lines that are not valid JSON.
-3. Collect all parsed findings into a single list, tagged with their checklist name.
-
-**Confidence field (every finding carries it):**
-Each finding MUST have a `confidence` field: 1-10 integer. This is a required first-class field:
-- 8-10: confirmed (reproducible, evidence-backed, clear exploit path)
-- 5-7: likely (strong signal but incomplete evidence)
-- 3-4: uncertain (plausible but could be false positive)
-- 1-2: noise (guess, vague feeling, no concrete evidence)
-
-**Fingerprint and deduplicate:**
-For each finding, compute its fingerprint:
-- If `fingerprint` field is present, use it
-- Otherwise: `{path}:{line}:{category}` (if line is present) or `{path}:{category}`
-
-Group findings by fingerprint. For findings sharing the same fingerprint:
-- Keep the finding with the highest confidence score
-- Tag it: "MULTI-CHECKLIST CONFIRMED ({checklist1} + {checklist2})"
-- Boost confidence by +1 (cap at 10)
-- Note the confirming checklists in the output
-
-**Apply confidence gates:**
-- Confidence 7+: show normally in the findings output
-- Confidence 5-6: show with caveat "Medium confidence — verify this is actually an issue"
-- Confidence 3-4: move to appendix (suppress from main findings)
-- Confidence 1-2: suppress entirely
-
-**Compile per-checklist stats:**
-After merging findings, compile a `checklists` object for the review log.
-For each dispatched checklist:
-- `{"dispatched": true, "findings": N, "critical": N, "informational": N}`
-- If skipped by scope: `{"dispatched": false, "reason": "scope"}`
-- If skipped by gating: `{"dispatched": false, "reason": "gated"}`
 
 ### Cross-review dedup
 
@@ -1315,7 +1305,7 @@ doing the work behind it.
 
 - [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
-- [ ] 0 findings across all checklists → verdict = **APPROVE**
+- [ ] 0 findings across ALL sources (critical pass + checklists + gap sweep + scope-drift + completion-audit + adversarial review) → verdict = **APPROVE**
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
 - [ ] ASK findings resolved by verified fix, /plan route, or user-accepted skip → verdict = **APPROVE**
 - [ ] ASK findings unresolved → verdict = **BLOCKED**
@@ -1344,7 +1334,7 @@ Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current ti
 shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "couldn't mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — plan.md is never touched):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## REVIEW REPORT` section is written separately by the dashboard step, Step 5):
 
 ```markdown
 # Review — <plan-file>
@@ -1378,7 +1368,7 @@ echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_f
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
 - `quality_score` is the PR quality score (1-10), derived from review output.
-- `checklists` records per-checklist dispatch + count stats (parallel checklist rounds only; omit if none ran).
+- `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
 - Include `findings` only when there are per-finding actions to preserve.
 - This ledger row is the done-marker /plan reads to decide the requirement is closed. On APPROVE
   it MUST succeed: if the log still fails after one retry, the requirement is NOT recorded as done

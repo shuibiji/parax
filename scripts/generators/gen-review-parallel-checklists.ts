@@ -1,7 +1,7 @@
 /**
  * @fileoverview 并行清单审查——注入到 review 的清单审查步。
  * 脚本先确定性选清单(scope + 命中率),再按 diff 大小决定顺序/并行跑选中清单,
- * 合并去重,对抗补漏,最后把本轮清单命中写入评审记录的 checklists 字段。
+ * 合并去重,补漏扫一遍(gap sweep),最后把本轮清单命中写入评审记录的 checklists 字段。
  */
 export function genReviewParallelChecklists(): string {
   return `### Selection (rules, no script)
@@ -27,6 +27,16 @@ TEST_FW=""
 echo "TEST_FW: \${TEST_FW:-unknown}"
 # Scope detection — classify what changed
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+# Diff scale — computed HERE so selection/run never depend on a later step
+DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
+  baseResolved=true
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
+else
+  baseResolved=false
+  diffLines=0
+fi
+echo "baseResolved: $baseResolved | diffLines: $diffLines"
 \`\`\`
 
 ### Select checklists
@@ -35,7 +45,19 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/testing.md\`
 2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/maintainability.md\`
 
-**If diffLines < 50:** Skip all checklists. Print: "Small diff — running inline, checklists skipped."
+**If \`baseResolved\` is false** (base unresolved — \`diffLines\` is a fake 0): do NOT take the
+small-diff path. Scope is unknown, so LOAD all checklists and run parallel defensively (see the
+\`baseResolved: false\` branch under Run below). The \`diffLines < 50\` rule does NOT apply here.
+
+**Else if \`diffLines < 50\`** (base resolved — a genuine small diff): Skip all checklists
+(unless a checklist is force-flagged on — see Force flags below) — the main reviewer's critical
+pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
+Ledger record for this branch:
+- **No checklist runs** (nothing force-flagged) → OMIT the \`checklists\` object entirely
+  (Step 4 "omit if none ran"): no per-checklist round happened.
+- **A checklist is force-flagged on and DOES run** → the object is present, so record the forced
+  one normally (\`dispatched:true\`) and record each checklist skipped for the small diff as
+  \`{dispatched:false, reason:"small-diff"}\`.
 
 **Conditional (dispatch if the matching scope signal is true):**
 3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
@@ -66,16 +88,16 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 Each checklist file lives at
 \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/<name>.md\`
 (/implement reads the same baseline at write time). The diff scale
-(\`diffLines\` from the adversarial step's diff detection — see
-Adversarial Review → Detect diff scale, where \`baseResolved\` and
-\`diffLines\` are computed) determines how to run the same LOAD set:
+(\`baseResolved\` and \`diffLines\`, computed in the Selection block above)
+determines how to run the same LOAD set:
 
 - **\`baseResolved: false\`** → the branch diff is unresolvable (not diverged
   from base), \`diffLines\` is an unreliable \`0\`. Selection already chose
   LOAD-all (scope unknown); run parallel (treat as large diff).
   Warn: "branch not diverged from base — running full parallel review defensively."
-- **\`diffLines < 50\`** (base resolved) → sequential: Read each full checklist,
-  check every item against the diff, cite file:line. No subagents.
+- **\`diffLines < 50\`** (base resolved) → checklists were skipped at Selection, so
+  normally nothing runs here; any that were force-flagged on run sequential: Read each
+  full checklist, check every item against the diff, cite file:line. No subagents.
 - **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
   checklist subagents in one message (multiple Agent tool calls, foreground).
 
@@ -123,30 +145,39 @@ Adversarial Review → Detect diff scale, where \`baseResolved\` and
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
-### Compute quality score
-
-After ALL findings are merged (critical pass + checklists + adversarial patch), compute the PR quality score:
-\`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
-Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Cover ALL sources —
-not just checklists. Record this in the review ledger record's \`quality_score\` field.
-
-### Adversarial patch (conditional)
+### Gap sweep (conditional)
 
 Triggers when \`baseResolved\` is false (diff scale unknown — run one to be safe)
 OR \`diffLines > 200\` OR any checklist produces a CRITICAL finding.
 Launch one more subagent (foreground): give it the merged findings list + diff.
 Ask it to find what the checklists missed (cross-cutting concerns, integration
 boundaries, failure modes), output JSON. Tag findings with
-\`"source":"adversarial-patch"\` (NOT \`"checklist":"adversarial"\` — that
+\`"source":"gap-sweep"\` — use the \`source\` field, NOT \`checklist\` (that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
+
+### Compute quality score
+
+Compute this AFTER the gap sweep above, so every finding merged this round is counted
+(critical pass + checklists + gap sweep):
+\`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Count the critical
+pass, checklists, and gap sweep findings (plus any scope-drift / completion-audit findings
+already surfaced). The always-run Adversarial Review comes later and feeds the verdict gate,
+not this score. Record this in the review ledger record's \`quality_score\` field.
 
 ### Record hit rates (for future runs)
 
 After merging, assemble the \`checklists\` object for this round's ledger record
 (written when the review record is appended to {branch}-reviews.jsonl):
 - Each LOADed checklist → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
-- Each SKIPped checklist → \`{ "dispatched": false }\`
+- Each SKIPped checklist → \`{ "dispatched": false, "reason": "scope" }\` (failed scope selection)
+  or \`{ "dispatched": false, "reason": "gated" }\` (auto-gated on 0 findings in 10+ dispatches)
+  or \`{ "dispatched": false, "reason": "small-diff" }\` (small diff skipped the step, but another
+  checklist was force-flagged on so the object is present — see Select checklists above)
+  or \`{ "dispatched": false, "reason": "forced-off" }\` (user disabled it with \`--no-<name>\`
+  while other checklists ran). \`dispatched:false\` entries are skips, not dispatches, so none
+  of these affect adaptive hit rates.
 
 The next review's selection step derives hit rates from this record — no
 separate file.`;

@@ -11,7 +11,6 @@ triggers:
   - be careful
   - safety mode / prod mode
   - 小心一点 / 安全模式
-preamble-tier: 1
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -22,8 +21,6 @@ hooks:
 metadata:
   version: "1.0.0"
 ---
-
-{{PREAMBLE}}
 
 Warns before destructive bash commands. User can override each warning — this is a
 soft guard (unlike /freeze which hard-denies). Always active once installed.

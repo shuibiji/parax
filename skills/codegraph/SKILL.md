@@ -10,6 +10,7 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - AskUserQuestion
 triggers:
   - codegraph
   - code structure
