@@ -7,7 +7,6 @@ description: |
 allowed-tools:
   - Bash
   - Read
-  - Write
   - AskUserQuestion
 triggers:
   - freeze dir / lock dir

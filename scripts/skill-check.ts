@@ -199,6 +199,26 @@ export function preambleWiringGaps(tmpls: { skill: string; content: string }[]):
     return out;
 }
 
+/** preamble-tier ⟹ AskUserQuestion:声明了 preamble-tier 的 skill,frontmatter 的 allowed-tools
+ *  必须授权 AskUserQuestion。preamble 注入的升级检查会调 AUQ;声明了 tier 却不授权 = 运行时
+ *  说要用这个工具却没给权限。只看 frontmatter,避免正文提及误判。返回违规 skill 名。 */
+export function preambleAuqGaps(tmpls: { skill: string; content: string }[]): string[] {
+    const out: string[] = [];
+    for (const {skill, content} of tmpls) {
+        const fm = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+        if (!/^preamble-tier:\s*\d/m.test(fm)) {
+            continue;
+        }
+        // 只认 allowed-tools 列表块里的授权:抽 allowed-tools: 到下一个顶层键之间的缩进列表项,
+        // 再查 AskUserQuestion——避免 description/triggers 里的字样蒙混过关。
+        const block = fm.match(/^allowed-tools:\n((?:[ \t]+-.*\n?)*)/m)?.[1] ?? "";
+        if (!/^[ \t]+-\s*AskUserQuestion\s*$/m.test(block)) {
+            out.push(skill);
+        }
+    }
+    return out;
+}
+
 /** skill 文档里引用的 bin/lib/scripts 文件若不存在即违规(防"文档指向幽灵文件"漂移)。
  *  只认明确路径 token(bin|lib|scripts)/<名>.ts;花括号展开(sf-x-{a,b}.ts)是简写,跳过不查。
  *  fileExists(相对仓根路径) 由调用方注入,便于纯测。 */
@@ -308,6 +328,14 @@ function main(): void {
         name: "preamble wiring (tier ⟺ exactly one {{PREAMBLE}})",
         ok: wiringGaps.length === 0,
         note: wiringGaps.length ? wiringGaps.join(", ") : undefined,
+    });
+
+    // ⑤d″ preamble-tier ⟹ AskUserQuestion:带 preamble 的 skill 必授权 AUQ(升级检查会调它)。
+    const auqGaps = preambleAuqGaps(tmplEntries);
+    results.push({
+        name: "preamble-tier grants AskUserQuestion",
+        ok: auqGaps.length === 0,
+        note: auqGaps.length ? `missing AUQ: ${auqGaps.join(", ")}` : undefined,
     });
 
     // ⑤d 不变量:除 parax-codex.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。

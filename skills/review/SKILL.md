@@ -899,7 +899,8 @@ determines how to run the same LOAD set:
   **Subagent configuration:**
   - Use `subagent_type: "general-purpose"`
   - Do NOT use `run_in_background` — all checklists must complete before merge
-  - If any checklist subagent fails or times out, log and continue; partial results beat none
+  - If any checklist subagent fails or times out, log and continue; partial results beat none.
+    Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
@@ -928,7 +929,8 @@ determines how to run the same LOAD set:
 	  Output NOTHING else — no preamble, no summary.
   CHECKLIST: {checklist file content}"
 
-  Subagent fails/times out → log and continue; partial results beat none.
+  Subagent fails/times out → log and continue; partial results beat none. Record it
+  `{dispatched:false, reason:"error"}` (see Record hit rates) — never `dispatched:true, findings:0`.
 
 ### Merge findings
 
@@ -971,8 +973,12 @@ After merging, assemble the `checklists` object for this round's ledger record
   or `{ "dispatched": false, "reason": "small-diff" }` (small diff skipped the step, but another
   checklist was force-flagged on so the object is present — see Select checklists above)
   or `{ "dispatched": false, "reason": "forced-off" }` (user disabled it with `--no-<name>`
-  while other checklists ran). `dispatched:false` entries are skips, not dispatches, so none
-  of these affect adaptive hit rates.
+  while other checklists ran)
+  or `{ "dispatched": false, "reason": "error" }` (dispatched but the subagent failed or timed
+  out, so it produced no result). `dispatched:false` entries are skips, not dispatches, so none
+  of these affect adaptive hit rates — in particular a failed/timed-out run must NOT be logged as
+  `dispatched:true, findings:0`, which would wrongly count as a real 0-finding dispatch and could
+  auto-gate the checklist later.
 
 The next review's selection step derives hit rates from this record — no
 separate file.

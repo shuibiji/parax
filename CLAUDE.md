@@ -27,10 +27,10 @@ following gstack's pattern. No `track` header — each skill detects its own sco
 - All control statements use braces (`curly: all`, enforced by ESLint).
 - File layout, fixed order: `@fileoverview` → imports → types → module consts →
   functions → `dispatch` → `main()` last. ALL types and consts come before ANY
-  function (machine-enforced by `repo-check.ts` "declaration order"). Within the
+  function (machine-enforced by `skill-check.ts` "declaration order"). Within the
   function block, public/exported first, then helpers, in call order. Exception: a
   type derived from a const (`type T = typeof C[number]`) stays paired with that
-  const. Declaration order is machine-enforced by `scripts/repo-check.ts`.
+  const. Declaration order is machine-enforced by `scripts/skill-check.ts`.
 
 
 ---
