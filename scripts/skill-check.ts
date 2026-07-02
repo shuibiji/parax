@@ -242,6 +242,22 @@ export function docFileRefOffenders(
     return out;
 }
 
+/** 构建产物里出现 `<base>` 占位符的 skill,必须同时含基线探测命令的真实调用行
+ *  (`bun …bin/parax-base-branch.ts`)。`<base>` 是运行时由模型代入的值;没有探测段
+ *  提供值,命令里就是一个没人填的空,diff/merge-base 会拿错基线或直接失败。
+ *  只认调用形态,不认散文里顺带提一句路径。返回违规 skill 名。 */
+export function basePlaceholderGaps(
+    skills: { skill: string; content: string }[],
+): string[] {
+    const out: string[] = [];
+    for (const {skill, content} of skills) {
+        if (content.includes("<base>") && !/\bbun .*bin\/parax-base-branch\.ts/.test(content)) {
+            out.push(skill);
+        }
+    }
+    return out;
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
     return Bun.spawnSync(cmd, {cwd: ROOT, stdout: "inherit", stderr: "inherit"}).exitCode === 0;
@@ -369,6 +385,14 @@ function main(): void {
         name: "flow conformance (skill→command matrix)",
         ok: gaps.length === 0,
         note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+    });
+
+    // ⑥a′ 基线占位符提供者:构建产物用了 <base> 的 skill 必须带基线探测命令调用。
+    const baseGaps = basePlaceholderGaps(skillEntries);
+    results.push({
+        name: "base placeholder has provider (<base> ⟹ parax-base-branch call)",
+        ok: baseGaps.length === 0,
+        note: baseGaps.length ? `offenders: ${baseGaps.join(", ")}` : undefined,
     });
 
     // ⑥b 文档文件引用:skill 文档里提到的 bin/lib/scripts/*.ts 必须真实存在(防幽灵引用)。

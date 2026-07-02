@@ -426,8 +426,8 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 
 1. **Get the files changed on this branch:**
    `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --name-only`
-   (<base> is the default branch — typically main or master; the preamble
-   already has branch context; degrades to the local base when there is no remote).
+   (substitute <base> with the BASE_BRANCH detected in "Detect platform and
+   base branch"; degrades to the local base when there is no remote).
    If no base ref resolves at all, fall back to: `git diff HEAD --name-only`
 
 2. **Classify each failure:**
@@ -451,6 +451,27 @@ When tests fail, do NOT immediately stop. First, determine ownership.
      then re-run the tests to confirm green.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+
+## Detect platform and base branch
+
+Before any diff-based step, detect the git hosting platform and determine which
+branch this work targets (the PR/MR target branch, or the repo's default branch
+when no PR/MR exists):
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
+```
+
+The command tries, in order: the open PR/MR's target branch (gh/glab), the
+repo's default branch (gh/glab API), `git symbolic-ref refs/remotes/origin/HEAD`,
+`origin/main`, `origin/master`. If all fail, it falls back to `main`.
+It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
+
+In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
+`git merge`, PR/MR creation command, and any other command that takes the
+base branch, substitute the printed `BASE_BRANCH` wherever the instructions
+say "the base branch" or write `<base>`. Keep `PLATFORM` for any later step
+that talks to the hosting platform (gh/glab).
 
 ---
 

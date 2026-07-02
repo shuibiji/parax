@@ -57,22 +57,14 @@ name first (do NOT leave `<base>` literal — an unresolved base makes `merge-ba
 the diff, and therefore the review gate, meaningless):
 
 ```bash
-CAND=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's#refs/remotes/origin/##')
-BASE=""
-for c in "$CAND" main master trunk develop; do
-  [ -z "$c" ] && continue
-  if git rev-parse --verify "origin/$c" >/dev/null 2>&1 || git rev-parse --verify "$c" >/dev/null 2>&1; then
-    BASE="$c"; break
-  fi
-done
-echo "base: ${BASE:-UNRESOLVED}"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
 ```
 
-Only accept a base that actually exists (verified above). If it prints `UNRESOLVED` — no
-`origin/HEAD` and none of main/master/trunk/develop resolve — STOP and ask the user for the
-base branch (e.g. `/codex review --base <name>`); do NOT run a review against an unscoped
-diff, or the `has_p1` gate is meaningless. Otherwise substitute the resolved `$BASE` for
-`<base>` everywhere in the prompts below.
+The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,
+then git-native inference (`origin/HEAD` → `origin/main` → `origin/master`), and falls
+back to `main` if nothing resolves. Substitute the printed `BASE_BRANCH` for `<base>`
+everywhere in the prompts below. The user can always override with an explicit base
+(e.g. `/codex review --base <name>`).
 
 ## Step 1 — Pick the mode
 
