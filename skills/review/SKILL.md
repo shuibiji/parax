@@ -1482,6 +1482,12 @@ After displaying the dashboard, write a structured review report TO the plan fil
 
 The report MUST contain:
 - A table with columns: Review | Runs | Last Run | Status
+- An optional **CODEX:** line below the table (only when a codex voice ran — an
+  `adversarial-review` record with source `"both"`, an `outside-voice` record
+  with source `"codex"`, or an `autoplan-voices` record whose source starts with
+  `"codex"`) — one-line summary of the codex findings
+- An optional **CROSS-MODEL:** line (only when both Claude and codex voices exist) —
+  overlap analysis; omit both optional lines when empty
 - A VERDICT line summarizing the outcome
 - The staleness notes (if any) from above
 

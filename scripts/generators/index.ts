@@ -92,8 +92,8 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","ke
     REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
     /** 实现完成度审计:计划条目 vs 实际交付。 */
     REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
-    /** 评审仪表盘:评审记录状态的汇总展示模板。 */
-    REVIEW_DASHBOARD: () => genReviewDashboard(),
+    /** 评审仪表盘:评审记录状态的汇总展示模板;落盘段仅 review 宿主。 */
+    REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
     TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
     /** 跨评审发现的去重:指纹匹配跳过已处理项。 */

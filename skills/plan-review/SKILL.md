@@ -969,7 +969,8 @@ JSON fields:
   - review-specific fields (consumed by dashboard + cross-review dedup):
     - `critical` (number), `informational` (number), `quality_score` (number, 1-10)
     - `checklists` (object: `name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}` — per-checklist stats for adaptive gating; `reason` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run). When reading old records, use `record.checklists`; fall back to `record.specialists` for pre-rename entries.
-    - `source` (string: "both" | "claude" — adversarial review voice count)
+    - `source` (string — which voices produced the record; per type:
+      adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable")
     - `gate` (string: "pass" | "fail" | "skipped" | "informational" — adversarial codex gate)
 
 Examples:
@@ -989,6 +990,54 @@ Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
 of what the REPORT says.
+
+## Review Status
+
+After writing the review record, read the ledger and print a status table:
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+```
+
+Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
+ignore records older than 7 days.
+
+```
++====================================================================+
+|                         REVIEW STATUS                              |
++====================================================================+
+| Review        | Runs | Last Run            | Status    | Stage     |
+|---------------|------|---------------------|-----------|-----------|
+| plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
+| arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
+| adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
++====================================================================+
+| VERDICT: DONE — review clean, requirement closed                  |
++====================================================================+
+```
+
+**Closure judgment (the endpoint is /review, there is no /ship).**
+Read directly from the parsed ledger records — no derived fields, no pre-computed
+verdict. Judge from the raw records:
+- **DONE** — the most recent `review` record has `status: "clean"`
+  (no blocking findings), no self-contradiction, within 7 days.
+- **IN PROGRESS** — no clean `review` record yet (most recent `review`
+  is absent or not `clean`). List what reviews the plan still needs:
+  plan-review / arch-review (plan stage, always required); review (closure).
+- **OPEN ISSUES** — most recent `review` record is `issues_found`, or
+  is `clean` but the findings array still contains unresolved items:
+  blocking findings remain.
+
+**Staleness detection:**
+After displaying the dashboard, check if any existing reviews may be stale:
+- For each review entry that has a `commit` field: compare it against current HEAD.
+  If different, count elapsed commits: `git rev-list --count <stored-commit>..HEAD`.
+  Display: "Note: {type} review from {date} may be stale — {N} commits since review."
+- For entries without a `commit` field (legacy entries): display "Note: {type}
+  review from {date} has no commit tracking — consider re-running for accurate
+  staleness detection."
+- If all reviews match the current HEAD, do not display any staleness notes.
 
 ## Completion
 

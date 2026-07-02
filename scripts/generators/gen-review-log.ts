@@ -44,7 +44,8 @@ JSON fields:
   - review-specific fields (consumed by dashboard + cross-review dedup):
     - \`critical\` (number), \`informational\` (number), \`quality_score\` (number, 1-10)
     - \`checklists\` (object: \`name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}\` — per-checklist stats for adaptive gating; \`reason\` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run). When reading old records, use \`record.checklists\`; fall back to \`record.specialists\` for pre-rename entries.
-    - \`source\` (string: "both" | "claude" — adversarial review voice count)
+    - \`source\` (string — which voices produced the record; per type:
+      adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable")
     - \`gate\` (string: "pass" | "fail" | "skipped" | "informational" — adversarial codex gate)
 
 Examples:

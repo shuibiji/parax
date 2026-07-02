@@ -1,9 +1,41 @@
 /**
- * @fileoverview 评审状态速览——注入到 review/arch-review。
+ * @fileoverview 评审状态速览——注入到 review/plan-review/arch-review。
  * 评审写完后读评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
+ * 报告落盘段只随 review 注入:plan-review/arch-review 自带报告写入步,再注入会重复写。
  */
-export function genReviewDashboard(): string {
-  return `## Review Status
+export function genReviewDashboard(skillName: string): string {
+    const persist = skillName === "review" ? `
+
+### Persist Review Report
+
+After displaying the dashboard, write a structured review report TO the plan file:
+
+1. Read plan.md with the Read tool.
+2. Delete any existing \`## REVIEW REPORT\` section and everything after it.
+3. Append a new \`## REVIEW REPORT\` section as the LAST heading in the file.
+
+The report MUST contain:
+- A table with columns: Review | Runs | Last Run | Status
+- An optional **CODEX:** line below the table (only when a codex voice ran — an
+  \`adversarial-review\` record with source \`"both"\`, an \`outside-voice\` record
+  with source \`"codex"\`, or an \`autoplan-voices\` record whose source starts with
+  \`"codex"\`) — one-line summary of the codex findings
+- An optional **CROSS-MODEL:** line (only when both Claude and codex voices exist) —
+  overlap analysis; omit both optional lines when empty
+- A VERDICT line summarizing the outcome
+- The staleness notes (if any) from above
+
+### Anti-shortcut clause
+
+**If you have ANY non-trivial finding in any review section, the path from finding
+to completion goes THROUGH AskUserQuestion.** Writing findings into the report
+and skipping the user confirmation step is a known failure mode — the model
+explores, finds issues, and dumps them into a deliverable rather than walking the
+user through them. Zero findings in every section is the only path that bypasses
+AskUserQuestion. If you find yourself wanting to write findings into the plan
+before asking, stop and call AskUserQuestion now.` : "";
+
+    return `## Review Status
 
 After writing the review record, read the ledger and print a status table:
 
@@ -49,28 +81,5 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a \`commit\` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.
-
-### Persist Review Report
-
-After displaying the dashboard, write a structured review report TO the plan file:
-
-1. Read plan.md with the Read tool.
-2. Delete any existing \`## REVIEW REPORT\` section and everything after it.
-3. Append a new \`## REVIEW REPORT\` section as the LAST heading in the file.
-
-The report MUST contain:
-- A table with columns: Review | Runs | Last Run | Status
-- A VERDICT line summarizing the outcome
-- The staleness notes (if any) from above
-
-### Anti-shortcut clause
-
-**If you have ANY non-trivial finding in any review section, the path from finding
-to completion goes THROUGH AskUserQuestion.** Writing findings into the report
-and skipping the user confirmation step is a known failure mode — the model
-explores, finds issues, and dumps them into a deliverable rather than walking the
-user through them. Zero findings in every section is the only path that bypasses
-AskUserQuestion. If you find yourself wanting to write findings into the plan
-before asking, stop and call AskUserQuestion now.`;
+- If all reviews match the current HEAD, do not display any staleness notes.${persist}`;
 }

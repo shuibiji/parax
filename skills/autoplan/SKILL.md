@@ -859,10 +859,11 @@ On **A** or **B (after applying overrides)**:
 2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
    glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
    of jq trying to open a literal `tasks-*.jsonl` or blocking on stdin):
-   `TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null); [ -n "$TASK_FILES" ] && jq -s '[.[]]' $TASK_FILES || echo "_No tasks_"`
+   `TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null); if ! command -v jq >/dev/null 2>&1; then echo "_jq not installed — install jq to aggregate task lists. Skipping._"; elif [ -n "$TASK_FILES" ]; then echo "$TASK_FILES" | xargs jq -s '[.[]]'; else echo "_No tasks_"; fi`
    and write its output into plan.md as the `## Implementation Tasks` section
    (place before `## REVIEW REPORT`). If the aggregator returns "_No tasks_",
-   write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`.
+   write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`
+   (likewise, if it prints the jq-missing note, write that note as the section body).
 
 3. **Append the thin `## REVIEW REPORT`** at the end of plan.md:
 
