@@ -74,18 +74,23 @@ function probeCodexBinary(
 
 function probeCodexAuth(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
-    authFileCheck: () => boolean = () => existsSync(`${process.env.HOME ?? "/root"}/.codex/auth.json`),
+    // CODEX_HOME 覆盖 codex 状态目录(默认 ~/.codex);认它才不会误判设了 CODEX_HOME 的用户未认证。
+    authFileCheck: () => boolean = () =>
+        existsSync(`${process.env["CODEX_HOME"]?.trim() || `${process.env.HOME ?? "/root"}/.codex`}/auth.json`),
 ): CheckResult {
-    if (env["CODEX_API_KEY"] || env["OPENAI_API_KEY"]) {
-        return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth configured (not live-verified)"};
+    // env key 先去空白:全空白的 key 不算配置(否则会假装已认证、真跑才炸)。
+    if ((env["CODEX_API_KEY"] ?? "").trim() || (env["OPENAI_API_KEY"] ?? "").trim()) {
+        return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth via API key (stable — no re-login across restarts)"};
     }
     if (authFileCheck()) {
-        return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth configured (not live-verified)"};
+        // 登录 token 存在≠仍有效:access token 会过期、靠 refresh 续;能否续成功只有真跑才知道。
+        // 故探活只确认"配了认证",不保证活着——死 token 只会在运行时暴露为 auth_failed。
+        return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth via login token (present, not live-verified — a dead token surfaces only at run time)"};
     }
     return {
         available: false,
         exitCode: CHECK_RESULT.AUTH_FAILED,
-        reason: "no auth: set CODEX_API_KEY / OPENAI_API_KEY or run codex login"
+        reason: "no auth: run `codex login`, or set OPENAI_API_KEY / CODEX_API_KEY (no re-login)"
     };
 }
 
@@ -172,8 +177,13 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
 
     const has_content = assistant_messages > 0;
     const agent_text = contents.join("\n");
-    const textNoFences = agent_text.replace(/```[\s\S]*?```/g, "");
-    const has_p1 = /\[P1\]/.test(textNoFences);
+    // 软门宁可误报 FAIL(用户瞥一眼逐字输出即可)也不能漏判 PASS(静默放过真正的严重发现),
+    // 所以三条都偏保守:① 不剥围栏——整篇被 ``` 包住时剥了会全漏;② 不锚位置——发现可写成
+    // "先描述后标记"(- foo [P1]),锚行首会漏;③ 只窄删 "no [P1]" 短语本身、不吃整行,否则同
+    // 行后面的真发现会被误删,且只吃同行空白([ \t],不含换行,否则会跨行吞掉下一行行首的
+    // 真发现)。删掉否定短语后,原文任意位置出现 [P1] 即判有严重发现。
+    const textForGate = agent_text.replace(/\bno[ \t]+\[P1\]/gi, "");
+    const has_p1 = /\[P1\]/.test(textForGate);
 
     let has_recommendation = false;
     let has_because = false;
@@ -300,6 +310,8 @@ function dispatch(cmd: string): number {
             const mode = process.argv[3] ?? "consult";
             const prompt = readFileSync("/dev/stdin", "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
+            // 运行时认证失败的补救话术按认证模式分:API key 被拒 → 换 key;登录 token 死 → 重登。
+            const hasApiKey = !!((process.env["CODEX_API_KEY"] ?? "").trim() || (process.env["OPENAI_API_KEY"] ?? "").trim());
 
             const p = probeCodex();
             if (!p.available || p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
@@ -377,7 +389,11 @@ function dispatch(cmd: string): number {
                     has_p1: a.has_p1,
                     auth_failed: a.auth_failed,
                     exit_code: exitCode,
-                    reason: status
+                    reason: status !== "auth_failed"
+                        ? status
+                        : hasApiKey
+                            ? "codex auth failed at run time — the API key (CODEX_API_KEY/OPENAI_API_KEY) was rejected; check or replace it"
+                            : "codex auth failed at run time (login token likely expired) — run `codex login`, or set OPENAI_API_KEY / CODEX_API_KEY to avoid re-login"
                 }),
             );
             return status === "ok" ? 0 : 1;
