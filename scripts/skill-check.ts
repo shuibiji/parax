@@ -9,6 +9,24 @@ import {scanOrphanExports} from "./orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(本表就是唯一事实源)。
+// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
+// 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
+export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
+    learn: ["learning.ts"],
+};
+
+// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格编号。
+// 注释 = 业务逻辑本身怎样就写怎样,不带任何追加/变更记录。规格编号(I数字/SC-N/CN-N/S步骤/P档)
+// 只准出现在代码的字符串字面量(契约示例数据),不准进注释——本扫描只看注释,故能安全硬禁。
+const COMMENT_BANS: RegExp[] = [
+    /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|porcelain|\btailor\b/i, // 外部项目引用
+    /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
+    /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
+    /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号:I数字 / SC-N / CN-N / S步骤号
+    /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字(codex 的 [P1] 标记除外)
+];
+
 /** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
 // 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. slug" 这种提及骗到。
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
@@ -16,13 +34,6 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
     const INFRA_BINS = new Set(["parax-config", "parax-hooks"]);
     return binNames.filter((name) => !INFRA_BINS.has(name) && !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
-
-// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(契约即下方 SKILL_REQUIRED_CALLS,本文件就是唯一事实源)。
-// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
-// 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
-export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-    learn: ["learning.ts"],
-};
 
 /** 纯逻辑:返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。
  *  getContent(skill) 返回该 skill 的 SKILL.md 文本(缺文件→"")。 */
@@ -41,17 +52,6 @@ export function missingRequiredCalls(
     }
     return gaps;
 }
-
-// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格编号。
-// 注释 = 业务逻辑本身怎样就写怎样,不带任何追加/变更记录。规格编号(I数字/SC-N/CN-N/S步骤/P档)
-// 只准出现在代码的字符串字面量(契约示例数据),不准进注释——本扫描只看注释,故能安全硬禁。
-const COMMENT_BANS: RegExp[] = [
-    /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|porcelain|\btailor\b/i, // 外部项目引用
-    /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
-    /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
-    /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号:I数字 / SC-N / CN-N / S步骤号
-    /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字(codex 的 [P1] 标记除外)
-];
 
 /** 扫一份源码的注释行,返回命中三禁的注释(只看注释,不看代码 / 字符串字面量)。 */
 export function commentBanHits(text: string): string[] {
@@ -460,10 +460,11 @@ function main(): void {
         note: dangling.length ? dangling.join(", ") : undefined,
     });
 
-    // ⑩ 顶层声明顺序:bin/lib 每个 .ts 的类型/常量都必须在函数之前。
+    // ⑩ 顶层声明顺序:bin/lib/scripts 每个 .ts 的类型/常量都必须在函数之前。
+    // scripts/ 带子目录(generators/preamble),必须递归;bin/lib 今天平铺,递归对其无副作用。
     const declFiles: { path: string; content: string }[] = [];
-    for (const d of ["bin", "lib"]) {
-        for (const f of readdirSync(join(ROOT, d)) as string[]) {
+    for (const d of ["bin", "lib", "scripts"]) {
+        for (const f of readdirSync(join(ROOT, d), {recursive: true}) as string[]) {
             if (f.endsWith(".ts")) {
                 declFiles.push({path: `${d}/${f}`, content: readFileSync(join(ROOT, d, f), "utf8")});
             }

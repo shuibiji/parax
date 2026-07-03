@@ -3,7 +3,7 @@
  * 设计基于行业 5 项目交叉矩阵。
  * 方案书是活的:评审可编辑、可追加。
  */
-export function genDocSections(): string {
+export function genPlanSections(): string {
   return `### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,

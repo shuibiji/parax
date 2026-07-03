@@ -9,7 +9,7 @@ import {genPreamble} from "./gen-preamble.ts";
 import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
 import {genCodegraphProbe} from "./gen-codegraph-probe.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
-import {genDocSections} from "./gen-plan-sections.ts";
+import {genPlanSections} from "./gen-plan-sections.ts";
 import {genLocatePlan} from "./gen-locate-plan.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
 import {genWebVerify} from "./gen-web-verify.ts";
@@ -42,15 +42,6 @@ export interface BuildContext {
 /** 一个占位符的解析函数。 */
 export type Resolver = (ctx: BuildContext) => string;
 
-/** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",
- *  这里管"声明的值本身合法"——非法值在构建期就死,不静默取整。 */
-function resolvePreamble(ctx: BuildContext): string {
-    if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
-        throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
-    }
-    return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir);
-}
-
 export const RESOLVERS: Record<string, Resolver> = {
     /** 开场白:通用前置检查 + 环境配置,按 preamble-tier 组装。 */
     PREAMBLE: resolvePreamble,
@@ -76,7 +67,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** plan 阶段的诊断问题池(需求澄清角度)。 */
     PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
     /** plan.md 必需的 10 个章节模板。 */
-    PLAN_SECTIONS: () => genDocSections(),
+    PLAN_SECTIONS: () => genPlanSections(),
     /** 置信度校准规则声明(高/中/低置信度的判据)。 */
     CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
     /** 评审记录写入:记录类型/状态/发现的规范。 */
@@ -98,3 +89,13 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 并行清单审查的派发逻辑和质量门。 */
     REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
 };
+
+/** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",
+ *  这里管"声明的值本身合法"——非法值在构建期就死,不静默取整。
+ *  function 声明有变量提升,上方注册表引用它是合法的。 */
+function resolvePreamble(ctx: BuildContext): string {
+    if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
+        throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
+    }
+    return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir);
+}
