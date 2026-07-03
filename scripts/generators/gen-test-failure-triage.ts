@@ -1,10 +1,10 @@
 /**
- * @fileoverview preamble 段:测试失败分诊(TIER3 重型工序+)。
+ * @fileoverview 测试失败归属分诊——注入到 implement/review。
  * 四步定式:取分支改动 → 逐条归类 → 按归属与协作模式处置 → 执行所选动作。
  * 归属不明一律按本分支算;预存在失败的处置选项由 preamble 的 REPO_MODE 决定:
  * solo 直接三选,collaborative 多一条"查最后改动人并开 issue 指派"的路。
  */
-export function genPreambleTriage(): string {
+export function genTestFailureTriage(): string {
     return `## Test Failure Ownership Triage
 
 When tests fail, do NOT immediately stop. First, determine ownership.

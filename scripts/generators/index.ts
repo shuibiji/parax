@@ -23,7 +23,7 @@ import {genReviewCompletionAudit} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
 import {genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
-import {genPreambleTriage} from "./preamble/gen-test-failure-triage.ts";
+import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
 import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
 
@@ -92,7 +92,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 评审仪表盘:评审记录状态的汇总展示模板;落盘段仅 review 宿主。 */
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
-    TEST_FAILURE_TRIAGE: () => genPreambleTriage(),
+    TEST_FAILURE_TRIAGE: () => genTestFailureTriage(),
     /** 跨评审发现的去重:指纹匹配跳过已处理项。 */
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /** 并行清单审查的派发逻辑和质量门。 */
