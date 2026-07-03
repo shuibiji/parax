@@ -13,7 +13,7 @@ import {genDocSections} from "./gen-plan-sections.ts";
 import {genLocatePlan} from "./gen-locate-plan.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
 import {genWebVerify} from "./gen-web-verify.ts";
-import {genConfidenceCalibration} from "./gen-confidence.ts";
+import {genConfidenceCalibration} from "./gen-confidence-calibration.ts";
 import {genReviewLog} from "./gen-review-log.ts";
 import {genReviewScopeDrift} from "./gen-review-scope-drift.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
