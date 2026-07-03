@@ -23,8 +23,8 @@ The report MUST contain:
 - A table with columns: Review | Runs | Last Run | Status
 - An optional **CODEX:** line below the table (only when a codex voice ran — an
   \`adversarial-review\` record with source \`"both"\`, an \`outside-voice\` record
-  with source \`"codex"\`, or an \`autoplan-voices\` record whose source starts with
-  \`"codex"\`) — one-line summary of the codex findings
+  with source \`"codex"\`, an \`autoplan-voices\` record whose source starts with
+  \`"codex"\`, or a \`codex-review\` record) — one-line summary of the codex findings
 - An optional **CROSS-MODEL:** line (only when both Claude and codex voices exist) —
   overlap analysis; omit both optional lines when empty
 - A VERDICT line summarizing the outcome
@@ -49,7 +49,8 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 
 Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
-ignore records older than 7 days.
+ignore records older than 7 days. \`codex-review\` records are advisory, not a pipeline
+phase — they get no table row; they surface through the CODEX line (persist section below).
 
 \`\`\`
 +====================================================================+

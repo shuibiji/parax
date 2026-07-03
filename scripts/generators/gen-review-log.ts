@@ -18,7 +18,10 @@ parax-review-log write validates the JSON before appending — malformed JSON is
 rejected instead of silently written as a bad line.
 
 JSON fields:
-- \`type\` = plan-review | arch-review | review | outside-voice | autoplan-voices | adversarial-review
+- \`type\` = plan-review | arch-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
+  - codex-review is the one type whose \`findings\`/\`findings_fixed\` are NUMBERS
+    (marker counts), not the finding-object array below — consumers iterating
+    \`findings\` arrays must skip codex-review records.
   - autoplan does not write its own record; each sub-review it dispatches writes
     its own, tagged with \`via:"autoplan"\`. \`autoplan-voices\` records dual-voice
     consensus metadata (one per review phase).

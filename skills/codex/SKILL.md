@@ -10,6 +10,7 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Edit
   - AskUserQuestion
 triggers:
   - codex review / second opinion
@@ -120,8 +121,19 @@ GATE: PASS | FAIL
 GATE: FAIL → AskUserQuestion: A) investigate and fix the `[P1]` findings now (recommended)
 B) note them and continue. Then surface Codex's own `Recommendation:` line.
 
-This is advisory: the `/review` pipeline owns the requirement's verdict and ledger — a
-standalone `/codex review` does NOT write a review record or change the pipeline gate.
+This is advisory: the `/review` pipeline owns the requirement's verdict — a standalone
+`/codex review` never changes the pipeline gate. It DOES leave a trace: persist one
+ledger record so the dashboard and the plan file can see that a codex review ran:
+
+```bash
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"via":"standalone","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write "$SLUG"
+```
+
+Substitute: status = "clean" if GATE PASS, "issues_found" if FAIL; findings = count of
+`[P1]` + `[P2]` markers in `agent_text` (a NUMBER — this record type carries counts,
+not the finding-object array other record types use); findings_fixed = how many were
+addressed before finishing (0 if the user chose to continue).
 
 ## Step 3 — Challenge mode
 
@@ -177,9 +189,72 @@ then surface its `Recommendation:` line.
 Each consult is independent — Codex does not remember earlier turns (the adapter runs a fresh
 session per call). Put everything it needs into this one prompt.
 
+## Plan file report (every mode, after the mode completes)
+
+Update the plan file so review status is visible to anyone reading the plan.
+
+1. Detect the plan for this branch:
+
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+branch=$(git branch --show-current)
+if [ -z "$branch" ]; then echo "NO_PLAN"; else
+  branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+  PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+  echo "${PLANS:-NO_PLAN}"
+fi
+```
+
+If it prints `NO_PLAN` (detached HEAD or no plan on this branch), skip this section
+silently — not every codex run has a plan behind it. One line → that is the plan.
+2+ lines → do NOT auto-pick the newest; AskUserQuestion which plan this codex run
+belongs to (same rule as plan location everywhere else). If this codex run already
+worked against a specific plan (consult mode read one), use that same file — skip
+the question.
+
+2. Read the plan file. Find the `## REVIEW REPORT` section and its
+   `| Review | Status | Findings |` table:
+   - Table exists → add or replace the single row
+     `| Codex Review | <PASS|FAIL|advisory> | <N> |` (Edit tool; row-level change,
+     do NOT touch other rows or the VERDICT/unresolved lines).
+   - No `## REVIEW REPORT` section yet → append one at the END of the file:
+
+```markdown
+## REVIEW REPORT
+
+| Review | Status | Findings |
+|--------|--------|----------|
+| Codex Review | <PASS|FAIL|advisory> | <N> |
+
+VERDICT: CODEX <PASS|FAIL|advisory> — standalone second opinion, does not gate the pipeline
+
+NO UNRESOLVED DECISIONS
+```
+
+   (review mode: PASS/FAIL from the gate; challenge/consult: `advisory` with the
+   findings count.) If an Edit fails (concurrent change), re-read the plan and retry once.
+   A later pipeline review (plan-review/arch-review/review) rewrites this section
+   delete-old-write-new and may supersede the Codex Review row — that is fine; the
+   ledger record is the trace of record, and /review's dashboard re-surfaces codex
+   evidence from it.
+
+3. **Exit self-check (BLOCKING).** Before declaring this skill done, when a plan file
+   was found: re-read the plan file and confirm the Codex Review row is present and
+   `## REVIEW REPORT` is still the LAST `## ` heading; if THIS run appended the minimal
+   report (owns the whole section), also confirm its final non-whitespace line is
+   `NO UNRESOLVED DECISIONS`; run
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"` once (derive `$SLUG`
+   as in the block above) and confirm the record written in the mode step above is
+   present (matching type and commit — review mode writes `codex-review`;
+   challenge/consult write none, so this ledger check short-circuits for them).
+   Any item fails → do the missing work; do NOT declare done.
+
 ## Rules
 
-- **Read-only.** This skill never modifies files; the adapter runs Codex in a read-only sandbox.
+- **Repo read-only.** The adapter runs Codex in a read-only sandbox, and this skill never
+  modifies repository files. Its only writes are the plan file's Codex Review row and the
+  ledger record (both outside the repo, under `~/.parax/`).
 - **Verbatim first, synthesis after.** Show Codex's full output, then add your own take — never
   replace its words with a summary.
 - **Signal, not decision.** Cross-model agreement is a recommendation; the user decides.

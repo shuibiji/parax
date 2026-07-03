@@ -17,7 +17,8 @@ unchanged code repeatedly is noise.
    \`\`\`
    Parse the JSON array output (the records before \`---HEAD---\`).
 
-2. From each record's \`findings\` array (if present), collect entries where:
+2. From each record's \`findings\` array (if present; skip \`codex-review\` records —
+   their \`findings\` field is a marker count, not an array), collect entries where:
    - \`action\` strictly equals \`skipped\`
    - \`fingerprint\` is non-empty
    - \`file\` is non-empty
