@@ -24,6 +24,7 @@ import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
 import {genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
 import {genPreambleTriage} from "./preamble/gen-test-failure-triage.ts";
+import {genPriorLearnings} from "./gen-prior-learnings.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -57,8 +58,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     BASE_BRANCH_DETECT: () => genBaseBranchDetect(),
 
     /** 从经验库检索相关历史记录,注入到技能上下文中。 */
-    PRIOR_LEARNINGS: () =>
-        `_Prior learnings_: load relevant entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>\` (query = this skill's domain — e.g. \`plan\`, \`arch-review\`, \`implement\`). Use \`--limit 5\` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.`,
+    PRIOR_LEARNINGS: () => genPriorLearnings(),
     /** 外部第二意见的派发逻辑和 prompt 组装。 */
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
     /** 当前分支上的 plan 定位逻辑(ls -t 取最新);零计划分支按 skill 分流。 */
