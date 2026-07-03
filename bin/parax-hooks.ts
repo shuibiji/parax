@@ -20,6 +20,9 @@ const RM_WHITELIST = [
     ".turbo",
 ];
 
+/** freeze 状态文件路径:文件存在即已冻结,内容为冻结边界目录。 */
+const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
+
 function freezeDecision(
     boundary: string | null,
     filePath: string | null,
@@ -101,8 +104,9 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
                 // 含 .. 路径遍历,不安全
                 return "ASK";
             }
-            if (/[$`{}*?~]/.test(t)) {
-                // shell 展开符,无法静态判定
+            if (/[$\x60{}*?~]/.test(t)) {
+                // shell 展开符,无法静态判定。\x60 即反引号:写成转义是为了保持全文件反引号
+                // 成对(声明顺序扫描按反引号成对剥模板串,落单反引号会让文件被判不可扫描)。
                 return "ASK";
             }
             const head = t.replace(/^\.?\//, "").split("/")[0]!;
@@ -148,9 +152,6 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
 }
 
 /* ---- dispatch ---- */
-
-
-const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
 
 function readFreezeState(): { frozen: boolean; boundary: string | null } {
     if (!existsSync(FREEZE_STATE)) {

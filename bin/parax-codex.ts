@@ -178,7 +178,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     const has_content = assistant_messages > 0;
     const agent_text = contents.join("\n");
     // 软门宁可误报 FAIL(用户瞥一眼逐字输出即可)也不能漏判 PASS(静默放过真正的严重发现),
-    // 所以三条都偏保守:① 不剥围栏——整篇被 ``` 包住时剥了会全漏;② 不锚位置——发现可写成
+    // 所以三条都偏保守:① 不剥围栏——整篇被三反引号围栏包住时剥了会全漏;② 不锚位置——发现可写成
     // "先描述后标记"(- foo [P1]),锚行首会漏;③ 只窄删 "no [P1]" 短语本身、不吃整行,否则同
     // 行后面的真发现会被误删,且只吃同行空白([ \t],不含换行,否则会跨行吞掉下一行行首的
     // 真发现)。删掉否定短语后,原文任意位置出现 [P1] 即判有严重发现。

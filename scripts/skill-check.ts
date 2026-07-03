@@ -123,11 +123,18 @@ export function commentBanHits(text: string): string[] {
 // 顶层声明顺序:类型/常量必须全在函数之前。判据 = "第一个顶层 function 之后不得再出现
 // 顶层 interface/type/const"。这堵的是"常量/类型散落在函数之间或之后"这类可读性漂移。
 // 扫描前先剥块注释/行注释/模板字符串,避免其中的词被误当成顶层声明。
+// 模板串按反引号成对剥离;反引号总数为奇数的文件配对必然错位、硬扫会把真代码当字符串吞掉,
+// 所以直接判"不可扫描"报红,绝不带病扫描出假绿。
 export function declarationOrderOffenders(files: { path: string; content: string }[]): string[] {
     const offenders: string[] = [];
     for (const {path, content} of files) {
-        const stripped = content
-            .replace(/\/\*[\s\S]*?\*\//g, "")
+        const noBlockComments = content.replace(/\/\*[\s\S]*?\*\//g, "");
+        const ticks = (noBlockComments.match(/\x60/g) ?? []).length;
+        if (ticks % 2 !== 0) {
+            offenders.push(`${path}(odd backtick count ${ticks} — unscannable; write lone backticks as \\x60)`);
+            continue;
+        }
+        const stripped = noBlockComments
             .replace(/`[\s\S]*?`/g, "``")
             .replace(/\/\/.*$/gm, "");
         let seenFn = false;
