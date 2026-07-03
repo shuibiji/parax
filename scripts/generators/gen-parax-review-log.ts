@@ -4,7 +4,7 @@
  * 然后执行本指令写一条机器记录。reviews.jsonl 是下游门禁的真相源;
  * REVIEW REPORT 是人读仪表盘,不参与机器判定。
  */
-export function genReviewLog(): string {
+export function genParaxReviewLog(): string {
   return `### Ledger write
 
 After writing REVIEW REPORT, append one machine record to

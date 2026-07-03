@@ -14,7 +14,7 @@ import {genLocatePlan} from "./gen-locate-plan.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
 import {genWebVerify} from "./gen-web-verify.ts";
 import {genConfidenceCalibration} from "./gen-confidence-calibration.ts";
-import {genReviewLog} from "./gen-review-log.ts";
+import {genParaxReviewLog} from "./gen-parax-review-log.ts";
 import {genReviewScopeDrift} from "./gen-review-scope-drift.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
 import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
@@ -80,7 +80,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 置信度校准规则声明(高/中/低置信度的判据)。 */
     CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
     /** 评审记录写入:记录类型/状态/发现的规范。 */
-    PARAX_REVIEW_LOG: () => genReviewLog(),
+    PARAX_REVIEW_LOG: () => genParaxReviewLog(),
     /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
     /** 反走捷径提醒:列出常见偷懒模式及其后果。 */
