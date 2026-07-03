@@ -72,4 +72,5 @@ bun scripts/build-skills.ts   # 由 .tmpl 重建 SKILL.md
 
 干净重建的 PRD 驱动流水线。机制上对照 [gstack](https://github.com/garrytan/gstack) 的原文实现
 (双声音/codex、评审编排、判决台账、路由注入、preamble 分段组装等),只抄用得上的机制、不照搬
-其浏览器/部署形态。parax 是全 TypeScript、可测、零运行时 shell 的目标产物。
+其浏览器/部署形态,也不做面向团队协作的机制——例如 gstack 按 solo/collaborative 分流的仓库归属
+探测(repo-mode),parax 作为单人维护的产物有意舍弃。parax 是全 TypeScript、可测、零运行时 shell 的目标产物。

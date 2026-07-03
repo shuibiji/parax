@@ -58,9 +58,6 @@ _SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null 
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_REPO_MODE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-repo-mode.ts "$SLUG" 2>/dev/null || echo "unknown")
-echo "REPO_MODE: $_REPO_MODE"
-
 _ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
 _FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
 echo "ACTIVATED: $_ACTIVATED"

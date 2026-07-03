@@ -18,12 +18,12 @@ triggers:
   - implement
   - build it
   - 编码 / 实现
-preamble-tier: 3
+preamble-tier: 2
 metadata:
   version: "2.0.0"
 ---
 
-<!-- PREAMBLE (tier 3) -->
+<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -58,9 +58,6 @@ echo "REPO_ROOT: $REPO_ROOT"
 _SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
-
-_REPO_MODE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-repo-mode.ts "$SLUG" 2>/dev/null || echo "unknown")
-echo "REPO_MODE: $_REPO_MODE"
 
 _ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
 _FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
@@ -410,13 +407,6 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
-## Repo Ownership — See Something, Say Something
-
-`REPO_MODE` controls how to handle issues outside your branch:
-- **`solo`** — You own everything. Investigate and offer to fix proactively.
-- **`collaborative`** / **`unknown`** — Flag via AskUserQuestion, don't fix (may be someone else's).
-
-Always flag anything that looks wrong — one sentence, what you noticed and its impact.
 
 <!-- /PREAMBLE -->
 
@@ -458,27 +448,14 @@ must fix their own broken tests before shipping.
 
 ### T3 — Handle pre-existing failures
 
-Check `REPO_MODE` from the preamble output.
-
-**If REPO_MODE is `solo`** — use AskUserQuestion (follow the AUQ format from
-the preamble), one question per failure group:
+Use AskUserQuestion (follow the AUQ format from the preamble), one question per
+failure group:
 - Title: "N pre-existing test failures — not from your changes"
-- List each failure with file:line and brief error description; note that this
-  is a solo repo, so the user is the only one who will fix these.
+- List each failure with file:line and a brief error description.
 - Options: A) Investigate and fix now (human ~2-4h / CC ~15min) —
   B) Add as P0 TODO, fix after this branch lands — C) Skip — I know about
   this, ship anyway.
 - Recommendation: A (fix now while the context is fresh), Completeness: 9/10.
-
-**If REPO_MODE is `collaborative` or `unknown`** — use AskUserQuestion, one
-question per failure group:
-- Title: "N pre-existing test failures — not from your changes"
-- List each failure with file:line and brief error description; note that this
-  is a collaborative repo — these may be someone else's responsibility.
-- Options: A) Investigate and fix now anyway — B) Blame + assign an issue to
-  the author — C) Add as P0 TODO — D) Skip, ship anyway.
-- Recommendation: B (assign it to whoever broke it so the right person fixes
-  it), Completeness: 9/10.
 
 ### T4 — Execute the chosen action
 
@@ -494,38 +471,6 @@ If **"Add as P0 TODO"**:
 - The entry must include: a title, the error output, which branch it was
   noticed on, and priority P0.
 - Continue with the workflow — treat the pre-existing failure as non-blocking.
-
-If **"Blame + assign an issue"** (collaborative only):
-- Find who likely broke it. Check BOTH the failing test file AND the production
-  code it tests:
-  ```bash
-  # Who last touched the failing test?
-  git log --format="%an (%ae)" -1 -- <failing-test-file>
-  # Who last touched the production code the test covers? (often the actual breaker)
-  git log --format="%an (%ae)" -1 -- <source-file-under-test>
-  ```
-  If these are different people, prefer the production code author — they
-  likely introduced the regression.
-- Create an issue assigned to that person, using the PLATFORM printed by the
-  base-branch detection step:
-  - **If github:**
-    ```bash
-    gh issue create \
-      --title "Pre-existing test failure: <test-name>" \
-      --body "Found failing on branch <current-branch>. Failure is pre-existing.\n\n**Error:**\n\`\`\`\n<first 10 lines>\n\`\`\`\n\n**Last modified by:** <author>\n**Noticed by:** parax on <date>" \
-      --assignee "<github-username>"
-    ```
-  - **If gitlab:**
-    ```bash
-    glab issue create \
-      -t "Pre-existing test failure: <test-name>" \
-      -d "Found failing on branch <current-branch>. Failure is pre-existing.\n\n**Error:**\n\`\`\`\n<first 10 lines>\n\`\`\`\n\n**Last modified by:** <author>\n**Noticed by:** parax on <date>" \
-      -a "<gitlab-username>"
-    ```
-- If neither CLI is available, or the assignee flag fails (user not in the
-  org, etc.), create the issue without an assignee and note in the body who
-  should look at it.
-- Continue with the workflow.
 
 If **"Skip"**:
 - Continue with the workflow.

@@ -14,7 +14,6 @@ import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
 import { genAskUserFormat } from "./preamble/gen-ask-user-format.ts";
 import { genCompleteness } from "./preamble/gen-completeness.ts";
 import { genConfusionProtocol } from "./preamble/gen-confusion-protocol.ts";
-import { genRepoModeSection } from "./preamble/gen-repo-mode-section.ts";
 import { genFirstRunGuidance } from "./preamble/gen-first-run-guidance.ts";
 import { genUpgradeCheck } from "./preamble/gen-upgrade-check.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
@@ -47,18 +46,13 @@ function tier2(tier: number, pluginRootVar: string, binDir: string): string {
   ].join("\n");
 }
 
-/** 组装 TIER3(TIER2 + repo-mode + search-before-building 保留于 T1 底座)。 */
-function tier3(tier: number, pluginRootVar: string, binDir: string): string {
-  return [tier2(tier, pluginRootVar, binDir), genRepoModeSection()].join("\n");
-}
-
 /**
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
  * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
- * @param tier 1/2/3(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
+ * @param tier 1/2(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
  * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
  */
 export function genPreamble(tier: number, pluginRootVar: string, binDir: string): string {
-  const body = tier === 3 ? tier3(tier, pluginRootVar, binDir) : tier === 2 ? tier2(tier, pluginRootVar, binDir) : tier1(tier, pluginRootVar, binDir);
+  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir) : tier1(tier, pluginRootVar, binDir);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

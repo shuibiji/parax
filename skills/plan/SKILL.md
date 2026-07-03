@@ -20,12 +20,12 @@ triggers:
   - plan this feature
   - break down the requirement
   - 规划 / 需求拆解
-preamble-tier: 3
+preamble-tier: 2
 metadata:
   version: "3.0.0"
 ---
 
-<!-- PREAMBLE (tier 3) -->
+<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -60,9 +60,6 @@ echo "REPO_ROOT: $REPO_ROOT"
 _SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
-
-_REPO_MODE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-repo-mode.ts "$SLUG" 2>/dev/null || echo "unknown")
-echo "REPO_MODE: $_REPO_MODE"
 
 _ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
 _FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
@@ -412,13 +409,6 @@ done, remaining, unexpected findings.
 
 If you are looping on the same diagnostic, same file, or the same failed approach,
 STOP and reassess. Progress summaries must NEVER mutate git state.
-## Repo Ownership — See Something, Say Something
-
-`REPO_MODE` controls how to handle issues outside your branch:
-- **`solo`** — You own everything. Investigate and offer to fix proactively.
-- **`collaborative`** / **`unknown`** — Flag via AskUserQuestion, don't fix (may be someone else's).
-
-Always flag anything that looks wrong — one sentence, what you noticed and its impact.
 
 <!-- /PREAMBLE -->
 

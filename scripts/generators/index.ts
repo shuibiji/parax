@@ -45,8 +45,8 @@ export type Resolver = (ctx: BuildContext) => string;
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",
  *  这里管"声明的值本身合法"——非法值在构建期就死,不静默取整。 */
 function resolvePreamble(ctx: BuildContext): string {
-    if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 3) {
-        throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-3)`);
+    if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
+        throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
     return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir);
 }
