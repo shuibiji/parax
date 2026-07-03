@@ -220,7 +220,7 @@ export function preambleAuqGaps(tmpls: { skill: string; content: string }[]): st
 }
 
 /** skill 文档里引用的 bin/lib/scripts 文件若不存在即违规(防"文档指向幽灵文件"漂移)。
- *  只认明确路径 token(bin|lib|scripts)/<名>.ts;花括号展开(sf-x-{a,b}.ts)是简写,跳过不查。
+ *  只认明确路径 token(bin|lib|scripts)/<名>.ts;花括号展开(parax-x-{a,b}.ts)是简写,跳过不查。
  *  fileExists(相对仓根路径) 由调用方注入,便于纯测。 */
 export function docFileRefOffenders(
     docs: { skill: string; content: string }[],
@@ -285,7 +285,7 @@ function main(): void {
         note: dirty ? "skills/ changed after rebuild — was stale; review & commit" : undefined,
     });
 
-    // ⑤ 死命令:每个 bin/*.ts 是否被某个 skill 真实调用(不限 sf- 前缀)。
+    // ⑤ 死命令:每个 bin/*.ts 是否被某个 skill 真实调用(不限文件名前缀)。
     const binNames = readdirSync(join(ROOT, "bin"))
         .filter((f) => f.endsWith(".ts"))
         .map((f) => f.replace(/\.ts$/, ""));
