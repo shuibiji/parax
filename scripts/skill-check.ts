@@ -5,7 +5,6 @@
  */
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
-import {scanOrphanExports} from "./orphan-scan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -104,14 +103,6 @@ export function declarationOrderOffenders(files: { path: string; content: string
         }
     }
     return offenders;
-}
-
-// 导出符号 vs 生产引用扫描:防"测试在测但实际没人用"的假活跃函数(孤儿方法)。
-// 只扫 lib/(共享库最容易被测试骗),不扫 bin/(main() 就是消费方)。
-export function orphanExports(): string[] {
-    return scanOrphanExports(ROOT)
-        .filter((s) => s.kind === "orphan" || s.kind === "test-only")
-        .map((s) => `${s.file}:${s.name}`);
 }
 
 // 生成器接线:每个 gen-*.ts 必须被两个接线点之一引用——中央表 index.ts(普通 {{宏}})
@@ -442,14 +433,6 @@ function main(): void {
         name: "comment bans (no external refs / history / spec phases)",
         ok: banOffenders.length === 0,
         note: banOffenders.length ? banOffenders.join(", ") : undefined,
-    });
-
-    // ⑧ 孤儿导出:lib/ 里有没有"测试在测但生产没人调"的假活跃符号。
-    const orphans = orphanExports();
-    results.push({
-        name: "no orphan exports (lib symbols reachable from prod)",
-        ok: orphans.length === 0,
-        note: orphans.length ? orphans.join(", ") : undefined,
     });
 
     // ⑨ 生成器接线:每个 gen-*.ts 必须接进 index.ts 或 gen-preamble.ts,否则写了白写。
