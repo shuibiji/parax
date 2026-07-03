@@ -150,6 +150,8 @@ Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
 
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
+
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once via AskUserQuestion:
@@ -334,6 +336,8 @@ On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
 in one sentence, present 2-3 options with trade-offs, and ask the user.
 ## Routing Setup
+
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
@@ -653,8 +657,8 @@ Before reviewing code quality, check: **did they build what was requested — no
 
 1. Identify the **stated intent** — what was this branch supposed to accomplish?
    - **Primary:** read plan.md — Wedge, Approach, and Constraints sections.
-   - **Fallback (no plan.md):** read commit messages (`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline`; degrades to the local base when there is no remote).
-   - If neither plan.md nor commits reveal intent, state "intent unresolvable" and proceed —
+   - **Fallback (no plan.md):** read commit messages (`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline`; degrades to the local base when there is no remote), `TODOS.md` (if it exists), and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
+   - If no source reveals intent, state "intent unresolvable" and proceed —
      this is informational, not a blocker.
 
 2. Compare the files changed against the stated intent:
@@ -708,7 +712,7 @@ Read plan.md. Extract every item that describes work to be done. Look for:
 - Context/Background sections
 - Questions and open items (marked with ?, "TBD", "TODO: decide")
 - Review report sections
-- Explicitly deferred items ("Out of scope:", "NOT in scope:", "P2:", "P3:")
+- Explicitly deferred items ("Future:", "Out of scope:", "NOT in scope:", "P2:", "P3:", "P4:")
 
 **Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."
 
@@ -792,7 +796,10 @@ Plan completion results augment the Scope Drift step. If a plan file is found:
 
 - **NOT DONE items** become additional evidence for **MISSING REQUIREMENTS** in the scope drift report.
 - **Items in the diff that don't match any plan item** become evidence for **SCOPE CREEP** detection.
-- **HIGH-impact discrepancies** surface via AskUserQuestion.
+- **HIGH-impact discrepancies** trigger AskUserQuestion — show the investigation
+  findings, then offer: A) Stop and implement the missing items now,
+  B) Continue anyway — record each as a P1 TODO in TODOS.md,
+  C) These items were intentionally dropped — remove from scope.
 
 Update the scope drift output to include plan file context:
 
@@ -830,7 +837,7 @@ Plan: {plan file path}
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
   as an ASK finding; a core item NOT DONE blocks APPROVE until the user decides (implement
-  now, or explicitly drop from scope).
+  now, defer as a P1 TODO in TODOS.md, or explicitly drop from scope).
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
   carries into the verdict as an open finding.
@@ -1208,6 +1215,10 @@ fi
   Pass 1 still runs.
 - `baseResolved: true` and `diffLines >= 200`: run all three passes.
 
+**User override:** if the user explicitly requested "full review", "structured
+review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
+to be available per the Pass 2 probe).
+
 ### Pass 1 — Claude Adversarial Subagent (always run)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
@@ -1265,7 +1276,7 @@ empty response → note and fall back to single voice.
 
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
-(`baseResolved: false` or `diffLines >= 200`) AND Codex available:
+(`baseResolved: false` or `diffLines >= 200` or the user override above) AND Codex available:
 `<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:
@@ -1279,9 +1290,10 @@ GATE FAIL → AskUserQuestion:
 Select A: handle findings, re-run review to confirm.
 Select B: carry findings into the verdict.
 
-Skip this pass ONLY when `baseResolved: true` AND `diffLines < 200` — small diffs
-are covered by Pass 1+2. When base is unresolved (`diffLines` is a fake 0), the
-skip branch must not fire.
+Skip this pass ONLY when `baseResolved: true` AND `diffLines < 200` AND the
+user did not request it (see User override above) — small diffs are covered by
+Pass 1+2. When base is unresolved (`diffLines` is a fake 0), the skip branch
+must not fire.
 
 ### Cross-model synthesis
 
@@ -1590,7 +1602,7 @@ Verdict APPROVED → requirement closed. BLOCKED → fix unresolved findings fir
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","files":["path/to/file"]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"review","files":["path/to/file"]}'
 ```
 
-**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. Skip filler — one real insight > ten generic notes.
+**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10 — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance for future recall) — keep it as is. Skip filler — one real insight > ten generic notes.

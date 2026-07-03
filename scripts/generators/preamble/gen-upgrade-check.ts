@@ -5,6 +5,8 @@
 export function genUpgradeCheck(): string {
   return `## Upgrade check
 
+If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
+
 If the preamble output shows \`JUST_UPGRADED <from> <to>\`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
 If the preamble output shows \`UPGRADE_AVAILABLE <old> <new>\`: inform the user once via AskUserQuestion:

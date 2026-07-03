@@ -151,6 +151,8 @@ Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
 
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
+
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once via AskUserQuestion:
@@ -335,6 +337,8 @@ On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
 in one sentence, present 2-3 options with trade-offs, and ask the user.
 ## Routing Setup
+
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
@@ -572,7 +576,7 @@ call relationships with Read/grep."
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","files":["path/to/file"]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"codegraph","files":["path/to/file"]}'
 ```
 
-**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. Skip filler — one real insight > ten generic notes.
+**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10 — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance for future recall) — keep it as is. Skip filler — one real insight > ten generic notes.

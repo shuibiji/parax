@@ -32,6 +32,10 @@ fi
   Pass 1 still runs.
 - \`baseResolved: true\` and \`diffLines >= 200\`: run all three passes.
 
+**User override:** if the user explicitly requested "full review", "structured
+review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
+to be available per the Pass 2 probe).
+
 ### Pass 1 — Claude Adversarial Subagent (always run)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
@@ -89,7 +93,7 @@ empty response → note and fall back to single voice.
 
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
-(\`baseResolved: false\` or \`diffLines >= 200\`) AND Codex available:
+(\`baseResolved: false\` or \`diffLines >= 200\` or the user override above) AND Codex available:
 \`<full diff context> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review\`
 
 The Codex output JSON has a \`has_p1\` boolean field and a \`status\` field — check:
@@ -103,9 +107,10 @@ GATE FAIL → AskUserQuestion:
 Select A: handle findings, re-run review to confirm.
 Select B: carry findings into the verdict.
 
-Skip this pass ONLY when \`baseResolved: true\` AND \`diffLines < 200\` — small diffs
-are covered by Pass 1+2. When base is unresolved (\`diffLines\` is a fake 0), the
-skip branch must not fire.
+Skip this pass ONLY when \`baseResolved: true\` AND \`diffLines < 200\` AND the
+user did not request it (see User override above) — small diffs are covered by
+Pass 1+2. When base is unresolved (\`diffLines\` is a fake 0), the skip branch
+must not fire.
 
 ### Cross-model synthesis
 

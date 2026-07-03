@@ -10,6 +10,8 @@ export function genRoutingInjection(_tier: number): string {
     ).join("\n");
     return `## Routing Setup
 
+If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
+
 If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`:
 Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
 

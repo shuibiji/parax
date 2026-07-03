@@ -139,6 +139,8 @@ Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
 
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
+
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once via AskUserQuestion:

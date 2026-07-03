@@ -24,7 +24,7 @@ Read plan.md. Extract every item that describes work to be done. Look for:
 - Context/Background sections
 - Questions and open items (marked with ?, "TBD", "TODO: decide")
 - Review report sections
-- Explicitly deferred items ("Out of scope:", "NOT in scope:", "P2:", "P3:")
+- Explicitly deferred items ("Future:", "Out of scope:", "NOT in scope:", "P2:", "P3:", "P4:")
 
 **Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."
 
@@ -108,7 +108,10 @@ Plan completion results augment the Scope Drift step. If a plan file is found:
 
 - **NOT DONE items** become additional evidence for **MISSING REQUIREMENTS** in the scope drift report.
 - **Items in the diff that don't match any plan item** become evidence for **SCOPE CREEP** detection.
-- **HIGH-impact discrepancies** surface via AskUserQuestion.
+- **HIGH-impact discrepancies** trigger AskUserQuestion — show the investigation
+  findings, then offer: A) Stop and implement the missing items now,
+  B) Continue anyway — record each as a P1 TODO in TODOS.md,
+  C) These items were intentionally dropped — remove from scope.
 
 Update the scope drift output to include plan file context:
 
@@ -146,7 +149,7 @@ Plan: {plan file path}
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
   as an ASK finding; a core item NOT DONE blocks APPROVE until the user decides (implement
-  now, or explicitly drop from scope).
+  now, defer as a P1 TODO in TODOS.md, or explicitly drop from scope).
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
   carries into the verdict as an open finding.`;

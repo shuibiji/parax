@@ -64,15 +64,15 @@ export const RESOLVERS: Record<string, Resolver> = {
     LOCATE_PLAN: () => genLocatePlan(),
     /** 联网验证的调用规范和结果解读。 */
     WEB_VERIFY: (ctx) => genWebVerify(ctx),
-    /** 经验捕获:提醒 LLM 将可复用发现写入经验库。 */
-    CAPTURE_LEARNINGS: () =>
+    /** 经验捕获:提醒 LLM 将可复用发现写入经验库;skill 来源名构建期烤死。 */
+    CAPTURE_LEARNINGS: (ctx) =>
         `_Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","files":["path/to/file"]\}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '\{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"${ctx.skillName}","files":["path/to/file"]\}'
 \`\`\`
 
-**Types:** \`pattern\` (reusable), \`pitfall\` (avoid), \`preference\` (user-stated, no decay), \`architecture\` (structural), \`tool\` (library/framework), \`operational\` (env/CLI/workflow), \`investigation\` (root cause finding). **Confidence:** 1-10. **Source:** \`observed\` | \`inferred\` | \`user-stated\` | \`cross-model\` — user-stated and cross-model never decay. Skip filler — one real insight > ten generic notes.`,
+**Types:** \`pattern\` (reusable), \`pitfall\` (avoid), \`preference\` (user-stated, no decay), \`architecture\` (structural), \`tool\` (library/framework), \`operational\` (env/CLI/workflow), \`investigation\` (root cause finding). **Confidence:** 1-10 — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** \`observed\` | \`inferred\` | \`user-stated\` | \`cross-model\` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance for future recall) — keep it as is. Skip filler — one real insight > ten generic notes.`,
 
     /** codegraph 探测:可用性/新鲜度/语言支持。 */
     CODEGRAPH_PROBE: () => genCodegraphProbe(),

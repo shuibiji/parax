@@ -154,6 +154,8 @@ Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
 
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
+
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once via AskUserQuestion:
@@ -338,6 +340,8 @@ On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
 in one sentence, present 2-3 options with trade-offs, and ask the user.
 ## Routing Setup
+
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
@@ -1029,15 +1033,19 @@ trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
 cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
 ```
 (Bash timeout 300000). The output is JSON — extract `agent_text` and paste
-it under `CODEX SAYS:`. If `status` is not "ok", treat as unavailable.
-`source = "codex"`.
+it under `CODEX SAYS:`. On success, `source = "codex"`. If `status` is not
+"ok", fall back to the Claude subagent below — same path as unavailable; the
+record then takes that path's source ("claude" or "unavailable"), never "codex".
 
 The prompt content (written to the temp file BEFORE the pipe):
 "CODEX_BOUNDARY: read-only workspace. You are a brutally honest technical reviewer.
 Examine the plan and its review results below. Find what was missed: logical gaps,
-over-complexity, feasibility risks, missing dependencies. One finding per line.
+over-complexity, feasibility risks, missing dependencies, and strategic
+miscalibration (is this the right thing to build at all?). One finding per line.
 Be terse. No compliments."
 Followed by the plan's Problem Statement + Wedge + primary review findings.
+(If the embedded plan content exceeds 30KB, truncate to the first 30KB and note
+"Plan truncated for size.")
 
 **Codex unavailable** → fall back to Claude subagent (Agent tool, foreground,
 fresh context), same prompt. Paste under `OUTSIDE VOICE (Claude subagent):`.
@@ -1052,6 +1060,7 @@ from the primary review, surface it with AskUserQuestion (with your recommendati
 - A) Accept outside voice (apply change)
 - B) Keep current approach
 - C) Investigate deeper
+- D) Record as a TODO in TODOS.md for later
 
 Consensus between both contexts is a positive signal, not automatic application.
 The user decides.
@@ -1133,7 +1142,7 @@ plan.md is validated and ready. Next: /autoplan (runs plan-review + arch-review 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","files":["path/to/file"]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"plan","files":["path/to/file"]}'
 ```
 
-**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. Skip filler — one real insight > ten generic notes.
+**Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10 — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance for future recall) — keep it as is. Skip filler — one real insight > ten generic notes.
