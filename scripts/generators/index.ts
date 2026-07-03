@@ -11,6 +11,7 @@ import {genCodegraphProbe} from "./gen-codegraph-probe.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
 import {genDocSections} from "./gen-plan-sections.ts";
 import {genLocatePlan} from "./gen-locate-plan.ts";
+import {genBenefitsFrom} from "./gen-benefits-from.ts";
 import {genWebVerify} from "./gen-web-verify.ts";
 import {genConfidenceCalibration} from "./gen-confidence.ts";
 import {genReviewLog} from "./gen-review-log.ts";
@@ -60,8 +61,10 @@ export const RESOLVERS: Record<string, Resolver> = {
         `_Prior learnings_: load relevant entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>\` (query = this skill's domain — e.g. \`plan\`, \`arch-review\`, \`implement\`). Use \`--limit 5\` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.`,
     /** 外部第二意见的派发逻辑和 prompt 组装。 */
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
-    /** 当前分支上的 plan 定位逻辑(ls -t 取最新)。 */
-    LOCATE_PLAN: () => genLocatePlan(),
+    /** 当前分支上的 plan 定位逻辑(ls -t 取最新);零计划分支按 skill 分流。 */
+    LOCATE_PLAN: (ctx) => genLocatePlan(ctx.skillName),
+    /** 缺前置产物时的提议:当场跑 /plan 接着评审,或干净停下。 */
+    BENEFITS_FROM: () => genBenefitsFrom(),
     /** 联网验证的调用规范和结果解读。 */
     WEB_VERIFY: (ctx) => genWebVerify(ctx),
     /** 经验捕获:提醒 LLM 将可复用发现写入经验库;skill 来源名构建期烤死。 */
