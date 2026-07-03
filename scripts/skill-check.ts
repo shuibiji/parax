@@ -1,10 +1,30 @@
 /**
  * @fileoverview 仓库一致性检查(dev 工具)。把提交前要手敲的几条合成一条:bun run check。
- * 多项一致性关:测试 / 类型 / lint / 构建+名册对账 / SKILL.md 同步 / 无死命令 / 流程符合性。
+ * 两段名册:工具链门(TOOL_GATES,子进程跑)先行,仓库事实门(FACT_GATES,读盘判定)随后;
+ * 每道门一个函数,共享读物住 CheckContext。
  * 触发:手动(提交前);将来有 CI 时由 workflow 调。非 hook、非后台。
  */
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+
+/** 一道门禁的判定结果。 */
+interface GateResult {
+    name: string;
+    ok: boolean;
+    note?: string;
+}
+
+/** 事实门共享的仓库读物:main 在工具链门跑完后读一次,各门按需取用,不重复扫盘。 */
+interface CheckContext {
+    /** bin/ 下全部命令名(去 .ts 后缀)。 */
+    binNames: string[];
+    /** 各 skill 的构建产物 SKILL.md 文本(缺文件 → 空串占位)。 */
+    skillEntries: { skill: string; content: string }[];
+    /** 各 skill 的模板源 SKILL.md.tmpl 文本(无模板的目录不收)。 */
+    tmplEntries: { skill: string; content: string }[];
+    /** bin/lib/scripts 全部 .ts 源码(递归),带仓根相对路径。 */
+    tsFiles: { path: string; content: string }[];
+}
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -24,6 +44,30 @@ const COMMENT_BANS: RegExp[] = [
     /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
     /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号:I数字 / SC-N / CN-N / S步骤号
     /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字(codex 的 [P1] 标记除外)
+];
+
+/** 工具链门名册:子进程跑的检查,名册序即执行序。构建门会重写 skills/ 产物,
+ *  同步门紧随其后对比工作区——两者的先后是硬依赖,不可调换。 */
+const TOOL_GATES: (() => GateResult)[] = [
+    gateTypecheck,
+    gateLint,
+    gateBuild,
+    gateSkillMdSync,
+];
+
+/** 仓库事实门名册:读盘文本下判定的检查,消费 CheckContext,在工具链门全跑完后执行。 */
+const FACT_GATES: ((ctx: CheckContext) => GateResult)[] = [
+    gateDeadCommands,
+    gateTopLevelVersion,
+    gatePreambleWiring,
+    gatePreambleAuq,
+    gateRawCodexExec,
+    gateFlowConformance,
+    gateBasePlaceholder,
+    gateDocFileRefs,
+    gateCommentBans,
+    gateGeneratorsWired,
+    gateDeclarationOrder,
 ];
 
 /** 纯逻辑:bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
@@ -249,6 +293,217 @@ export function basePlaceholderGaps(
     return out;
 }
 
+/* ---- 门禁实现:每道门一个函数,产出 GateResult;宽约束的纯逻辑住上方导出函数 ---- */
+
+/** 读一次仓库事实,构造事实门共享的 CheckContext。
+ *  必须在工具链门(尤其构建门)全跑完后调用:构建会重写 skills/ 产物,
+ *  先读会拿到陈旧文本,事实门就会对着旧产物下结论。 */
+function buildContext(): CheckContext {
+    const binNames = readdirSync(join(ROOT, "bin"))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => f.replace(/\.ts$/, ""));
+    const skillsDir = join(ROOT, "skills");
+    const skillDirs = readdirSync(skillsDir, {withFileTypes: true}).filter((d) => d.isDirectory());
+    const skillEntries = skillDirs.map((d) => {
+        try {
+            return {skill: d.name, content: readFileSync(join(skillsDir, d.name, "SKILL.md"), "utf8")};
+        } catch {
+            return {skill: d.name, content: ""};
+        }
+    });
+    const tmplEntries: { skill: string; content: string }[] = [];
+    for (const d of skillDirs) {
+        try {
+            tmplEntries.push({skill: d.name, content: readFileSync(join(skillsDir, d.name, "SKILL.md.tmpl"), "utf8")});
+        } catch { /* 无模板的目录不收 */
+        }
+    }
+    // scripts/ 带子目录(generators/preamble),必须递归;bin/lib 平铺,递归对其无副作用。
+    const tsFiles: { path: string; content: string }[] = [];
+    for (const dir of ["bin", "lib", "scripts"]) {
+        for (const f of readdirSync(join(ROOT, dir), {recursive: true}) as string[]) {
+            if (f.endsWith(".ts")) {
+                tsFiles.push({path: `${dir}/${f}`, content: readFileSync(join(ROOT, dir, f), "utf8")});
+            }
+        }
+    }
+    return {binNames, skillEntries, tmplEntries, tsFiles};
+}
+
+/** 类型检查门。 */
+function gateTypecheck(): GateResult {
+    return {name: "typecheck (tsc --noEmit)", ok: run(["bunx", "tsc", "--noEmit"])};
+}
+
+/** lint 门:目前只强制一条 curly:all(所有控制语句带大括号),见 eslint.config.mjs。 */
+function gateLint(): GateResult {
+    return {name: "lint (eslint)", ok: run(["bunx", "eslint", "."])};
+}
+
+/** 构建门:build 内部已含名册对账 + 无残留占位符两道关;退出码即结论。 */
+function gateBuild(): GateResult {
+    return {name: "build + SC-6 reconcile", ok: run(["bun", "scripts/build-skills.ts"])};
+}
+
+/** 同步门:build 后 skills/ 若有改动 = 之前提交的是陈旧 SKILL.md(忘了 rebuild)。 */
+function gateSkillMdSync(): GateResult {
+    const dirty = quiet(["git", "diff", "--quiet", "--", "skills/"]) !== 0;
+    return {
+        name: "SKILL.md in sync with .tmpl",
+        ok: !dirty,
+        note: dirty ? "skills/ changed after rebuild — was stale; review & commit" : undefined,
+    };
+}
+
+/** 死命令门:每个 bin/*.ts 必须被某个 skill 真实调用(不限文件名前缀)。 */
+function gateDeadCommands(ctx: CheckContext): GateResult {
+    const dead = deadCommands(ctx.binNames, ctx.skillEntries.map((e) => e.content));
+    return {
+        name: "no dead commands",
+        ok: dead.length === 0,
+        note: dead.length ? `dead: ${dead.join(", ")}` : undefined,
+    };
+}
+
+/** frontmatter 卫生门:任何 skill 顶层 version 字段都不允许(应在 metadata 下)。 */
+function gateTopLevelVersion(ctx: CheckContext): GateResult {
+    const offenders = topLevelVersionOffenders(ctx.skillEntries);
+    return {
+        name: "no top-level version in frontmatter (use metadata.version)",
+        ok: offenders.length === 0,
+        note: offenders.length ? `offenders: ${offenders.join(", ")}` : undefined,
+    };
+}
+
+/** preamble 接线门:tier 声明与 {{PREAMBLE}} 占位符必须成对且 token 恰一个。 */
+function gatePreambleWiring(ctx: CheckContext): GateResult {
+    const gaps = preambleWiringGaps(ctx.tmplEntries);
+    return {
+        name: "preamble wiring (tier ⟺ exactly one {{PREAMBLE}})",
+        ok: gaps.length === 0,
+        note: gaps.length ? gaps.join(", ") : undefined,
+    };
+}
+
+/** preamble 授权门:带 preamble 的 skill 必授权 AskUserQuestion(升级检查会调它)。 */
+function gatePreambleAuq(ctx: CheckContext): GateResult {
+    const gaps = preambleAuqGaps(ctx.tmplEntries);
+    return {
+        name: "preamble-tier grants AskUserQuestion",
+        ok: gaps.length === 0,
+        note: gaps.length ? `missing AUQ: ${gaps.join(", ")}` : undefined,
+    };
+}
+
+/** codex 收口门:除 parax-codex.ts 外不得裸调 codex exec(统一走适配器)。
+ *  扫描面 = 模板源 + 构建引擎,刻意收窄:其余 .ts 里出现该词多为门禁名/说明文案,扫全量会误伤。 */
+function gateRawCodexExec(ctx: CheckContext): GateResult {
+    const files: { path: string; content: string }[] = ctx.tmplEntries.map(
+        (e) => ({path: `skills/${e.skill}/SKILL.md.tmpl`, content: e.content}),
+    );
+    const engine = ctx.tsFiles.find((f) => f.path === "scripts/build-skills.ts");
+    if (engine) {
+        files.push(engine);
+    }
+    const offenders = rawCodexExecOffenders(files);
+    return {
+        name: "no raw codex exec outside parax-codex.ts (use the unified adapter)",
+        ok: offenders.length === 0,
+        note: offenders.length ? `offenders: ${offenders.join(", ")}` : undefined,
+    };
+}
+
+/** 流程符合性门:主链 skill 必须仍真实调用其契约命令(防散文化/脱钩漂移),契约表 = SKILL_REQUIRED_CALLS。 */
+function gateFlowConformance(ctx: CheckContext): GateResult {
+    const getContent = (skill: string): string =>
+        ctx.skillEntries.find((e) => e.skill === skill)?.content ?? "";
+    const gaps = missingRequiredCalls(SKILL_REQUIRED_CALLS, getContent);
+    return {
+        name: "flow conformance (skill→command matrix)",
+        ok: gaps.length === 0,
+        note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+    };
+}
+
+/** 基线占位符门:构建产物用了 <base> 的 skill 必须带基线探测命令的真实调用。 */
+function gateBasePlaceholder(ctx: CheckContext): GateResult {
+    const gaps = basePlaceholderGaps(ctx.skillEntries);
+    return {
+        name: "base placeholder has provider (<base> ⟹ parax-base-branch call)",
+        ok: gaps.length === 0,
+        note: gaps.length ? `offenders: ${gaps.join(", ")}` : undefined,
+    };
+}
+
+/** 文档引用门:skill 文档里提到的 bin/lib/scripts/*.ts 必须真实存在(防幽灵引用)。 */
+function gateDocFileRefs(ctx: CheckContext): GateResult {
+    const gaps = docFileRefOffenders(ctx.skillEntries, (p) => existsSync(join(ROOT, p)));
+    return {
+        name: "doc file refs exist (no phantom bin/lib paths)",
+        ok: gaps.length === 0,
+        note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
+    };
+}
+
+/** 注释三禁门:bin/lib/scripts 全部 .ts 的注释 + .tmpl 正文,命中违禁 token 即红。
+ *  本文件定义禁令清单、必然含违禁词,跳过自检;.tmpl 正文只禁外部引用 + 历史痕迹
+ *  (规格编号是模板的合法教学内容,不禁)。 */
+function gateCommentBans(ctx: CheckContext): GateResult {
+    const offenders: string[] = [];
+    for (const {path, content} of ctx.tsFiles) {
+        if (path === "scripts/skill-check.ts") {
+            continue;
+        }
+        const hits = commentBanHits(content);
+        if (hits.length) {
+            offenders.push(`${path}(${hits.length})`);
+        }
+    }
+    const TMPL_BANS = COMMENT_BANS.slice(0, 2);
+    const skillsDir = join(ROOT, "skills");
+    if (existsSync(skillsDir)) {
+        for (const f of readdirSync(skillsDir, {recursive: true}) as string[]) {
+            if (!f.endsWith(".tmpl")) {
+                continue;
+            }
+            const raw = readFileSync(join(skillsDir, f), "utf8");
+            // 去 frontmatter(--- 到 ---)和围栏块,剩下的是模板正文
+            const body = raw.replace(/^---[\s\S]*?---\n/m, "").replace(/```[\s\S]*?```/g, "");
+            for (const line of body.split("\n")) {
+                if (TMPL_BANS.some((re) => re.test(line))) {
+                    offenders.push(`skills/${f}`);
+                    break;
+                }
+            }
+        }
+    }
+    return {
+        name: "comment bans (no external refs / history / spec phases)",
+        ok: offenders.length === 0,
+        note: offenders.length ? offenders.join(", ") : undefined,
+    };
+}
+
+/** 生成器接线门:每个 gen-*.ts 必须接进 index.ts 或 gen-preamble.ts,否则写了白写。 */
+function gateGeneratorsWired(): GateResult {
+    const dangling = danglingGenerators();
+    return {
+        name: "generators wired (every gen-*.ts reachable from index.ts or gen-preamble.ts)",
+        ok: dangling.length === 0,
+        note: dangling.length ? dangling.join(", ") : undefined,
+    };
+}
+
+/** 声明顺序门:bin/lib/scripts 每个 .ts 的类型/常量都必须在函数之前。 */
+function gateDeclarationOrder(ctx: CheckContext): GateResult {
+    const offenders = declarationOrderOffenders(ctx.tsFiles);
+    return {
+        name: "declaration order (types & consts before functions)",
+        ok: offenders.length === 0,
+        note: offenders.length ? offenders.join(", ") : undefined,
+    };
+}
+
 /** 跑一条子命令,继承 stdio,返回是否 exit 0。 */
 function run(cmd: string[]): boolean {
     return Bun.spawnSync(cmd, {cwd: ROOT, stdout: "inherit", stderr: "inherit"}).exitCode === 0;
@@ -260,207 +515,16 @@ function quiet(cmd: string[]): number {
 }
 
 function main(): void {
-    const results: { name: string; ok: boolean; note?: string }[] = [];
-
-    results.push({name: "typecheck (tsc --noEmit)", ok: run(["bunx", "tsc", "--noEmit"])});
-    // lint:目前只强制一条 curly:all(所有控制语句带大括号),见 eslint.config.mjs。
-    results.push({name: "lint (eslint)", ok: run(["bunx", "eslint", "."])});
-    // build 内部已含名册对账 + 无残留占位符两道关;退出码即结论。
-    results.push({name: "build + SC-6 reconcile", ok: run(["bun", "scripts/build-skills.ts"])});
-
-    // ④ build 后 skills/ 若有改动 = 之前提交的是陈旧 SKILL.md(忘了 rebuild)。
-    const dirty = quiet(["git", "diff", "--quiet", "--", "skills/"]) !== 0;
-    results.push({
-        name: "SKILL.md in sync with .tmpl",
-        ok: !dirty,
-        note: dirty ? "skills/ changed after rebuild — was stale; review & commit" : undefined,
-    });
-
-    // ⑤ 死命令:每个 bin/*.ts 是否被某个 skill 真实调用(不限文件名前缀)。
-    const binNames = readdirSync(join(ROOT, "bin"))
-        .filter((f) => f.endsWith(".ts"))
-        .map((f) => f.replace(/\.ts$/, ""));
-    const skillsDir = join(ROOT, "skills");
-    const skillContents = readdirSync(skillsDir, {withFileTypes: true})
-        .filter((d) => d.isDirectory())
-        .map((d) => {
-            try {
-                return readFileSync(join(skillsDir, d.name, "SKILL.md"), "utf8");
-            } catch {
-                return "";
-            }
-        });
-    const dead = deadCommands(binNames, skillContents);
-    results.push({
-        name: "no dead commands",
-        ok: dead.length === 0,
-        note: dead.length ? `dead: ${dead.join(", ")}` : undefined
-    });
-
-    // 带名字的 skill 正文(读构建产物 SKILL.md),供 adapter 段落 / 顶层 version 两道关用。
-    const skillEntries = readdirSync(skillsDir, {withFileTypes: true})
-        .filter((d) => d.isDirectory())
-        .map((d) => {
-            try {
-                return {skill: d.name, content: readFileSync(join(skillsDir, d.name, "SKILL.md"), "utf8")};
-            } catch {
-                return {skill: d.name, content: ""};
-            }
-        });
-
-    // ⑤c frontmatter 卫生:任何 skill 顶层 version 字段都不允许(应在 metadata 下)。
-    const verOffenders = topLevelVersionOffenders(skillEntries);
-    results.push({
-        name: "no top-level version in frontmatter (use metadata.version)",
-        ok: verOffenders.length === 0,
-        note: verOffenders.length ? `offenders: ${verOffenders.join(", ")}` : undefined,
-    });
-
-    // tmpl 源文本(带 skill 名),供 preamble 接线 / 裸 codex exec 两道关用。
-    const tmplEntries: { skill: string; content: string }[] = [];
-    for (const d of readdirSync(skillsDir, {withFileTypes: true})) {
-        if (!d.isDirectory()) {
-            continue;
-        }
-        const tmpl = join(skillsDir, d.name, "SKILL.md.tmpl");
-        try {
-            tmplEntries.push({skill: d.name, content: readFileSync(tmpl, "utf8")});
-        } catch { /* none */
-        }
+    const results: GateResult[] = [];
+    for (const gate of TOOL_GATES) {
+        results.push(gate());
+    }
+    // 事实读取必须晚于构建门,理由见 buildContext 的说明
+    const ctx = buildContext();
+    for (const gate of FACT_GATES) {
+        results.push(gate(ctx));
     }
 
-    // ⑤d′ preamble 接线:tier 声明与 {{PREAMBLE}} 占位符必须成对且 token 恰一个。
-    const wiringGaps = preambleWiringGaps(tmplEntries);
-    results.push({
-        name: "preamble wiring (tier ⟺ exactly one {{PREAMBLE}})",
-        ok: wiringGaps.length === 0,
-        note: wiringGaps.length ? wiringGaps.join(", ") : undefined,
-    });
-
-    // ⑤d″ preamble-tier ⟹ AskUserQuestion:带 preamble 的 skill 必授权 AUQ(升级检查会调它)。
-    const auqGaps = preambleAuqGaps(tmplEntries);
-    results.push({
-        name: "preamble-tier grants AskUserQuestion",
-        ok: auqGaps.length === 0,
-        note: auqGaps.length ? `missing AUQ: ${auqGaps.join(", ")}` : undefined,
-    });
-
-    // ⑤d 不变量:除 parax-codex.ts 外不得裸调 codex exec(统一走适配器)。扫模板源 + 构建占位符源。
-    const codexScanFiles: { path: string; content: string }[] = tmplEntries.map(
-        (e) => ({path: `skills/${e.skill}/SKILL.md.tmpl`, content: e.content}),
-    );
-    try {
-        codexScanFiles.push({
-            path: "scripts/build-skills.ts",
-            content: readFileSync(join(ROOT, "scripts/build-skills.ts"), "utf8")
-        });
-    } catch { /* none */
-    }
-    const rawExec = rawCodexExecOffenders(codexScanFiles);
-    results.push({
-        name: "no raw codex exec outside parax-codex.ts (use the unified adapter)",
-        ok: rawExec.length === 0,
-        note: rawExec.length ? `offenders: ${rawExec.join(", ")}` : undefined,
-    });
-
-    // ⑥ 流程符合性:主链 skill 是否仍调用其契约命令(防散文化/脱钩漂移)。
-    const getContent = (skill: string): string => {
-        try {
-            return readFileSync(join(skillsDir, skill, "SKILL.md"), "utf8");
-        } catch {
-            return "";
-        }
-    };
-    const gaps = missingRequiredCalls(SKILL_REQUIRED_CALLS, getContent);
-    results.push({
-        name: "flow conformance (skill→command matrix)",
-        ok: gaps.length === 0,
-        note: gaps.length ? gaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
-    });
-
-    // ⑥a′ 基线占位符提供者:构建产物用了 <base> 的 skill 必须带基线探测命令调用。
-    const baseGaps = basePlaceholderGaps(skillEntries);
-    results.push({
-        name: "base placeholder has provider (<base> ⟹ parax-base-branch call)",
-        ok: baseGaps.length === 0,
-        note: baseGaps.length ? `offenders: ${baseGaps.join(", ")}` : undefined,
-    });
-
-    // ⑥b 文档文件引用:skill 文档里提到的 bin/lib/scripts/*.ts 必须真实存在(防幽灵引用)。
-    const refGaps = docFileRefOffenders(skillEntries, (p) => existsSync(join(ROOT, p)));
-    results.push({
-        name: "doc file refs exist (no phantom bin/lib paths)",
-        ok: refGaps.length === 0,
-        note: refGaps.length ? refGaps.map((g) => `${g.skill}:[${g.missing.join(",")}]`).join("; ") : undefined,
-    });
-
-    // ⑦ 注释三禁:递归扫 bin/lib/scripts/test 全部 .ts 的注释,有违禁 token 即红。
-    // 必须递归:子目录(如 scripts/generators/)不递归就是盲区,禁令名存实亡。
-    const banOffenders: string[] = [];
-    for (const d of ["bin", "lib", "scripts"]) {
-        for (const f of readdirSync(join(ROOT, d), {recursive: true}) as string[]) {
-            if (!f.endsWith(".ts")) {
-                continue;
-            }
-            if (d === "scripts" && f === "skill-check.ts") {
-                continue; // 本文件定义禁令清单,必然含这些词,跳过自检
-            }
-            const hits = commentBanHits(readFileSync(join(ROOT, d, f), "utf8"));
-            if (hits.length) {
-                banOffenders.push(`${d}/${f}(${hits.length})`);
-            }
-        }
-    }
-    // .tmpl 正文禁外部项目引用 + 历史痕迹(规格编号是合法教学内容,不禁)
-    const TMPL_BANS = COMMENT_BANS.slice(0, 2); // 只取外部引用 + 历史痕迹,不取规格编号
-    if (existsSync(skillsDir)) {
-        for (const f of readdirSync(skillsDir, {recursive: true}) as string[]) {
-            if (!f.endsWith(".tmpl")) {
-                continue;
-            }
-            const raw = readFileSync(join(skillsDir, f), "utf8");
-            // 去 frontmatter(--- 到 ---)和围栏块,剩下的是模板正文
-            const body = raw.replace(/^---[\s\S]*?---\n/m, "").replace(/```[\s\S]*?```/g, "");
-            for (const line of body.split("\n")) {
-                if (TMPL_BANS.some((re) => re.test(line))) {
-                    banOffenders.push(`skills/${f}`);
-                    break;
-                }
-            }
-        }
-    }
-    results.push({
-        name: "comment bans (no external refs / history / spec phases)",
-        ok: banOffenders.length === 0,
-        note: banOffenders.length ? banOffenders.join(", ") : undefined,
-    });
-
-    // ⑨ 生成器接线:每个 gen-*.ts 必须接进 index.ts 或 gen-preamble.ts,否则写了白写。
-    const dangling = danglingGenerators();
-    results.push({
-        name: "generators wired (every gen-*.ts reachable from index.ts or gen-preamble.ts)",
-        ok: dangling.length === 0,
-        note: dangling.length ? dangling.join(", ") : undefined,
-    });
-
-    // ⑩ 顶层声明顺序:bin/lib/scripts 每个 .ts 的类型/常量都必须在函数之前。
-    // scripts/ 带子目录(generators/preamble),必须递归;bin/lib 今天平铺,递归对其无副作用。
-    const declFiles: { path: string; content: string }[] = [];
-    for (const d of ["bin", "lib", "scripts"]) {
-        for (const f of readdirSync(join(ROOT, d), {recursive: true}) as string[]) {
-            if (f.endsWith(".ts")) {
-                declFiles.push({path: `${d}/${f}`, content: readFileSync(join(ROOT, d, f), "utf8")});
-            }
-        }
-    }
-    const declOffenders = declarationOrderOffenders(declFiles);
-    results.push({
-        name: "declaration order (types & consts before functions)",
-        ok: declOffenders.length === 0,
-        note: declOffenders.length ? declOffenders.join(", ") : undefined,
-    });
-
-    // 汇总
     process.stdout.write("\n=== check ===\n");
     for (const r of results) {
         process.stdout.write(`  [${r.ok ? "✓" : "✗"}] ${r.name}${r.note ? ` — ${r.note}` : ""}\n`);

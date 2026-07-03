@@ -18,21 +18,6 @@ const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 // 内联展开再含 token 的形态;有界防自产自销的死循环。
 const MAX_PASSES = 6;
 
-/** 读 frontmatter 的 preamble-tier;未声明 → null(合法性由 PREAMBLE resolver 判)。 */
-function readTier(tmpl: string): number | null {
-    const m = tmpl.match(/^preamble-tier:\s*(\d+)/m);
-    return m ? Number(m[1]) : null;
-}
-
-/** 渲染后按 host 改工具名(claude 恒等)。整串替换;codex 落地填值时如遇误伤再收紧匹配。 */
-function applyToolRewrites(text: string, host: HostConfig): string {
-    let out = text;
-    for (const [from, to] of Object.entries(host.toolRewrites)) {
-        out = out.split(from).join(to);
-    }
-    return out;
-}
-
 /**
  * 解析一个 tmpl → SKILL.md 内容。
  * 引擎契约:① 占位符由正则在模板里自发现,不靠构建器枚举清单;② 被 host 抑制的
@@ -76,6 +61,21 @@ export function renderTemplate(
         throw new Error(`unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`);
     }
     return applyToolRewrites(out, host);
+}
+
+/** 读 frontmatter 的 preamble-tier;未声明 → null(合法性由 PREAMBLE resolver 判)。 */
+function readTier(tmpl: string): number | null {
+    const m = tmpl.match(/^preamble-tier:\s*(\d+)/m);
+    return m ? Number(m[1]) : null;
+}
+
+/** 渲染后按 host 改工具名(claude 恒等)。整串替换;codex 落地填值时如遇误伤再收紧匹配。 */
+function applyToolRewrites(text: string, host: HostConfig): string {
+    let out = text;
+    for (const [from, to] of Object.entries(host.toolRewrites)) {
+        out = out.split(from).join(to);
+    }
+    return out;
 }
 
 function main(): void {
