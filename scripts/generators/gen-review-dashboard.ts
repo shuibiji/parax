@@ -50,7 +50,8 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 
 Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
 ignore records older than 7 days. \`codex-review\` records are advisory, not a pipeline
-phase — they get no table row; they surface through the CODEX line (persist section below).
+phase — they get no table row here; /review's persisted report re-surfaces them via
+its CODEX line.
 
 \`\`\`
 +====================================================================+

@@ -556,8 +556,11 @@ Say to the user via AskUserQuestion:
 > not per-product — it captures the thinking behind this specific change."
 
 Options:
-- A) Run /plan now (we'll pick up the review right after)
+- A) Run /plan now (recommended — we'll pick up the review right after)
 - B) Stop for now — I'll create the plan myself and re-run this review
+
+Recommendation: A. Exception: in spawned/headless sessions choose B — an
+unattended run must not walk /plan's interactive questions.
 
 If they choose A:
 
@@ -565,7 +568,9 @@ Say: "Running /plan inline. Once the plan is ready, I'll pick up the review
 right where we left off."
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
-produce the plan. When it completes, re-run the plan location check above.
+produce the plan — skip plan's Preamble block (already in your context) and
+its Next Steps section (this review, not /autoplan, is the next step here).
+When it completes, re-run the plan location check above.
 
 If a plan is now found, read it and continue the review from the step after
 the location check. If none was produced (the user may have cancelled),
@@ -1065,8 +1070,9 @@ VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from ledger) plus arch-review. Verdict
-line is top-anchored. The unresolved-decisions count is the final non-whitespace
+The table includes plan-review status (from ledger) plus arch-review; when the
+ledger has no plan-review record yet (e.g. this review ran right after an inline
+/plan), write `| Plan Review | not run | — |`. Verdict line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
 
@@ -1080,7 +1086,8 @@ do the missing work — do NOT declare the review complete:
    prose that mentions the review does NOT count. Not the last heading →
    re-run the 6.1 delete + 6.4 append flow once.
 3. Confirm the report has the Review | Status | Findings table (plan-review row
-   from the ledger plus the arch-review row) and the top-anchored VERDICT line.
+   from the ledger — or the `not run` row when the ledger has none — plus the
+   arch-review row) and the top-anchored VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the
    `<N> UNRESOLVED DECISIONS` count line (0 if all resolved; >0 lists each with
    its accepted-risk rationale). BLOCKING — trailing prose after the count line,
@@ -1141,10 +1148,16 @@ JSON fields:
     this block records a gated acceptance so downstream sees controlled risk.
   - review-specific fields (consumed by dashboard + cross-review dedup):
     - `critical` (number), `informational` (number), `quality_score` (number, 1-10)
-    - `checklists` (object: `name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}` — per-checklist stats for adaptive gating; `reason` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run). When reading old records, use `record.checklists`; fall back to `record.specialists` for pre-rename entries.
+    - `checklists` (object: `name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}` — per-checklist stats for adaptive gating; `reason` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run). When reading old records, use `record.checklists`; legacy records may carry the same stats under `record.specialists` — fall back to that key when `checklists` is absent.
     - `source` (string — which voices produced the record; per type:
-      adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable")
-    - `gate` (string: "pass" | "fail" | "skipped" | "informational" — adversarial codex gate)
+      adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable";
+      autoplan-voices "codex+subagent" | "codex-only" | "subagent-only" | "unavailable")
+    - `phase` (string — outside-voice / autoplan-voices: which review phase the
+      voices ran for, "plan-review" | "arch-review")
+    - `consensus_confirmed` / `consensus_disagree` (numbers — autoplan-voices:
+      cross-voice agreement counts)
+    - `gate` (string — adversarial-review: "pass" | "fail" | "skipped" | "informational";
+      codex-review: "pass" | "fail" (review mode) | "advisory" (challenge/consult))
 
 Examples:
 
@@ -1174,7 +1187,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 
 Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
 ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
-phase — they get no table row; they surface through the CODEX line (persist section below).
+phase — they get no table row here; /review's persisted report re-surfaces them via
+its CODEX line.
 
 ```
 +====================================================================+

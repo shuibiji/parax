@@ -92,8 +92,8 @@ Audit — <plan-file>
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
-- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching checklists
-- [ ] 2.4 Quality checklists: dispatched parallel checklists (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
+- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
+- [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -119,7 +119,7 @@ is it a justified improvement, or a problematic departure? Flag departures for t
 
 ### 2.3 Critical pass (main reviewer)
 
-Before dispatching checklists, apply the categories against the diff yourself first.
+Before dispatching the checklist subagents, apply the categories against the diff yourself first.
 This gives you diff orientation and identifies high-risk areas to highlight for the subagents that will run each checklist.
 Record findings the same way Step 2.5 will — every finding cites file:line.
 

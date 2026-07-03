@@ -677,8 +677,11 @@ Say to the user via AskUserQuestion:
 > not per-product — it captures the thinking behind this specific change."
 
 Options:
-- A) Run /plan now (we'll pick up the review right after)
+- A) Run /plan now (recommended — we'll pick up the review right after)
 - B) Stop for now — I'll create the plan myself and re-run this review
+
+Recommendation: A. Exception: in spawned/headless sessions choose B — an
+unattended run must not walk /plan's interactive questions.
 
 If they choose A:
 
@@ -686,7 +689,9 @@ Say: "Running /plan inline. Once the plan is ready, I'll pick up the review
 right where we left off."
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
-produce the plan. When it completes, re-run the plan location check above.
+produce the plan — skip plan's Preamble block (already in your context) and
+its Next Steps section (this review, not /autoplan, is the next step here).
+When it completes, re-run the plan location check above.
 
 If a plan is now found, read it and continue the review from the step after
 the location check. If none was produced (the user may have cancelled),

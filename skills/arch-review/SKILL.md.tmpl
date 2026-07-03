@@ -421,8 +421,9 @@ VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from ledger) plus arch-review. Verdict
-line is top-anchored. The unresolved-decisions count is the final non-whitespace
+The table includes plan-review status (from ledger) plus arch-review; when the
+ledger has no plan-review record yet (e.g. this review ran right after an inline
+/plan), write `| Plan Review | not run | — |`. Verdict line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
 
@@ -436,7 +437,8 @@ do the missing work — do NOT declare the review complete:
    prose that mentions the review does NOT count. Not the last heading →
    re-run the 6.1 delete + 6.4 append flow once.
 3. Confirm the report has the Review | Status | Findings table (plan-review row
-   from the ledger plus the arch-review row) and the top-anchored VERDICT line.
+   from the ledger — or the `not run` row when the ledger has none — plus the
+   arch-review row) and the top-anchored VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the
    `<N> UNRESOLVED DECISIONS` count line (0 if all resolved; >0 lists each with
    its accepted-risk rationale). BLOCKING — trailing prose after the count line,

@@ -153,7 +153,8 @@ Build the adversarial prompt (append the user's focus, e.g. "security", if they 
 
 `status` != `"ok"` → report and STOP. Otherwise present `agent_text` verbatim under
 `CODEX (challenge):`, then surface its `Recommendation:` line. No pass/fail gate — challenge
-is advisory.
+is advisory. Persist a ledger record exactly as in Step 2, with `"gate":"advisory"`,
+`findings` = count of findings Codex raised (0 if none), and status accordingly.
 
 ## Step 4 — Consult mode
 
@@ -184,7 +185,9 @@ Prompt shape:
 
 `status` != `"ok"` → report and STOP. Otherwise present `agent_text` verbatim under
 `CODEX (consult):`, note any point where your own read differs ("I disagree on X because Y"),
-then surface its `Recommendation:` line.
+then surface its `Recommendation:` line. Persist a ledger record exactly as in Step 2,
+with `"gate":"advisory"`, `findings` = count of findings Codex raised (0 for a plain
+question answered with no findings), and status accordingly.
 
 Each consult is independent — Codex does not remember earlier turns (the adapter runs a fresh
 session per call). Put everything it needs into this one prompt.
@@ -218,6 +221,10 @@ the question.
    - Table exists → add or replace the single row
      `| Codex Review | <PASS|FAIL|advisory> | <N> |` (Edit tool; row-level change,
      do NOT touch other rows or the VERDICT/unresolved lines).
+   - Section exists but its table has a DIFFERENT column shape (e.g. /review's
+     persisted `Review | Runs | Last Run | Status` table) → do not touch the
+     table; add or replace a single `**CODEX:** <PASS|FAIL|advisory> — <N> findings`
+     line directly below it. NEVER append a second `## REVIEW REPORT` section.
    - No `## REVIEW REPORT` section yet → append one at the END of the file:
 
 ```markdown
@@ -240,15 +247,17 @@ NO UNRESOLVED DECISIONS
    evidence from it.
 
 3. **Exit self-check (BLOCKING).** Before declaring this skill done, when a plan file
-   was found: re-read the plan file and confirm the Codex Review row is present and
-   `## REVIEW REPORT` is still the LAST `## ` heading; if THIS run appended the minimal
+   was found: re-read the plan file and confirm the codex evidence this run wrote is
+   present in whichever form step 2 used (the `| Codex Review |` row, or the
+   `**CODEX:**` line under a different-shaped table) and `## REVIEW REPORT` is still
+   the LAST `## ` heading; if THIS run appended the minimal
    report (owns the whole section), also confirm its final non-whitespace line is
    `NO UNRESOLVED DECISIONS`; run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"` once (derive `$SLUG`
-   as in the block above) and confirm the record written in the mode step above is
-   present (matching type and commit — review mode writes `codex-review`;
-   challenge/consult write none, so this ledger check short-circuits for them).
-   Any item fails → do the missing work; do NOT declare done.
+   as in the block above) and confirm the `codex-review` record written by the mode
+   step is present (matching commit — every mode writes one: review with pass/fail,
+   challenge/consult with advisory). Any item fails → do the missing work; do NOT
+   declare done.
 
 ## Rules
 
