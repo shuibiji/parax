@@ -6,7 +6,6 @@ This file is for Claude Code working inside the `parax` repository.
 
 parax: a PRD-driven, traceable Claude Code skills plugin with a
 fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
-A clean rebuild of `../tailor`'s business logic following best practices.
 
 **Scope (honest):** parax runs the full pipeline (plan→autoplan→scenarios→implement→review)
 for every plan. Each review (plan-review, arch-review) always runs and adapts its
@@ -21,7 +20,7 @@ following gstack's pattern. No `track` header — each skill detects its own sco
 - Comments use TSDoc (`/** */`): one-line purpose; `@param`/`@returns` where they add
   value; note side effects. Inline comments explain *why*, never restate code. Skip
   comments on trivial code.
-- Comments must NOT contain: external-project references ("对标 gstack/tailor"),
+- Comments must NOT contain: external-project references ("对标 gstack"),
   history/fix/review traces ("修复/review/已退役/codex 回弹/原方案"), or spec IDs
   (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
 - All control statements use braces (`curly: all`, enforced by ESLint).
