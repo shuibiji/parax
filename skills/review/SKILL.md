@@ -1553,9 +1553,14 @@ After displaying the dashboard, check if any existing reviews may be stale:
 
 After displaying the dashboard, write a structured review report TO the plan file:
 
-1. Read plan.md with the Read tool.
-2. Delete any existing `## REVIEW REPORT` section and everything after it.
+1. Read plan.md with the Read tool. Search for `## REVIEW REPORT` anywhere.
+2. If found, delete the entire existing section — from the heading through the
+   next `## ` heading or end of file, whichever comes first. Mid-file deletion
+   is intentional, not a special case; never delete beyond the section. If the
+   Edit fails (e.g. a concurrent edit changed the content), re-read and retry once.
 3. Append a new `## REVIEW REPORT` section as the LAST heading in the file.
+4. Verify with the Read tool that `## REVIEW REPORT` is the last `## ` heading;
+   if it isn't, repeat steps 2-3 once.
 
 The report MUST contain:
 - A table with columns: Review | Runs | Last Run | Status

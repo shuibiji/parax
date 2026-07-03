@@ -292,7 +292,11 @@ AskUserQuestion now — recognize the pattern.
 
 ### 4.1 Delete old REVIEW REPORT
 
-**Read plan.md** in full. Search for `## REVIEW REPORT`. If found, delete it.
+**Read plan.md** in full. Search for `## REVIEW REPORT` anywhere in the file.
+If found, delete the entire existing section — from the heading through the
+next `## ` heading or end of file, whichever comes first. Mid-file deletion is
+intentional, not a special case; never delete beyond the section. If the Edit
+fails (e.g. a concurrent edit changed the content), re-read plan.md and retry once.
 
 ### 4.2 Edit plan body sections directly
 
@@ -323,10 +327,37 @@ deferred) — thin reference data, kept inside the status table, NOT a `###` sub
 Deep substance (premises revised, constraints added, wedge narrowed) was edited
 directly into the plan body in step 4.2.
 
-### 4.4 Verify + log
+When open items were knowingly accepted under risk, replace the final line with
+an `UNRESOLVED DECISIONS` block — one bullet per open item, the last bullet is
+the file's final line.
 
-- **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
-- **Log the ledger record** (see Persist decision below).
+### 4.4 Verify + log (BLOCKING)
+
+Before declaring the review complete, run this self-check. If any item fails,
+do the missing work — do NOT declare the review complete:
+
+1. Read plan.md with the Read tool (after your most recent write to it).
+2. Confirm the LAST `## ` heading in the file is `## REVIEW REPORT`. In-body
+   prose that mentions the review does NOT count — only the structured section
+   satisfies this check. Not the last heading → re-run the 4.1 delete +
+   4.3 append flow once.
+3. Confirm the report has the Review | Status | Findings table and a VERDICT line.
+4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
+   status: the exact line `NO UNRESOLVED DECISIONS`, or the last bullet of a
+   final `UNRESOLVED DECISIONS` block. BLOCKING, no "if applicable" escape —
+   trailing prose after the status, or a missing status, each FAILS the gate.
+5. **Log the ledger record** (see Ledger write below), then read it back:
+   run the ledger read command once and confirm the record you just wrote is
+   present (matching type and commit). An unlogged review equals an un-run review.
+
+Failing this gate and declaring the review complete anyway is a contract
+violation — the user will see a plan whose review report is missing or stale,
+and will (correctly) reject it.
+
+Self-deception failure mode to watch for: feeling "done" after editing review
+substance into the plan body (step 4.2). The body prose is not the report. The
+report is the separate, structured, table-bearing section that must be the
+file's terminal heading.
 
 ---
 

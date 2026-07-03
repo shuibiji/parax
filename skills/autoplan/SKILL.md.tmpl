@@ -174,7 +174,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
        unified REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
    - plan-review's "Edit plan body / Write REVIEW REPORT" step: follow the body edits,
      SKIP the REVIEW REPORT write (autoplan writes the unified one in Phase 3.1).
-   - the "### Persist decision" / Review Log block (autoplan logs in Completion, via:"autoplan")
+   - the "### Ledger write" / Review Log block (autoplan logs in Completion, via:"autoplan")
    - Completion / Exit / Review Report scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
@@ -385,7 +385,10 @@ Options:
 On **A** or **B (after applying overrides)**:
 
 1. **Read plan.md** in full. Delete any existing `## REVIEW REPORT` section AND
-   the scratch `## Decision Audit Trail` heading.
+   the scratch `## Decision Audit Trail` section — match each heading through
+   the next `## ` heading or end of file, whichever comes first (a stray
+   mid-file copy gets just its own section deleted, never the content after
+   it). If the Edit fails, re-read plan.md and retry once.
 
 2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
    glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
@@ -420,13 +423,19 @@ VERDICT: <PLAN + ENG verdict>
 NO UNRESOLVED DECISIONS
 ```
 
+When open items were knowingly accepted under risk (overrides in B), replace
+the final line with an `UNRESOLVED DECISIONS` block — one bullet per open item,
+the last bullet is the file's final line.
+
 Decision Audit Trail rows are folded into this report at the agent's discretion
 (they are forensic, not consumer-facing). The thin REPORT has NO `### Premise
 Gate`, `### Scope Negotiation`, `### Findings`, or `### Implementation Contract`
 subsections — that substance lives in plan body sections (Implementation Contract,
 Failure Modes, Implementation Tasks) written by each review phase directly.
 
-4. **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
+4. **Verify.** Read plan.md back: confirm `## REVIEW REPORT` is the LAST `## `
+   heading and its final non-whitespace line is the unresolved-decisions status.
+   If not, repeat the delete-then-append once.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
 

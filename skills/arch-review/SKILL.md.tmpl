@@ -297,11 +297,14 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 **Read plan.md** in full. On re-run, arch-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
-heading through to the next `## ` or end of file):
+heading through to the next `## ` or end of file). If an Edit fails (e.g. a
+concurrent edit changed the content), re-read plan.md and retry once:
 - `## Implementation Contract`
 - `## Failure Modes`
 - `## Implementation Tasks`
-- `## REVIEW REPORT` (delete through end of file — it is always the last `## ` section)
+- `## REVIEW REPORT` (through the next `## ` heading or end of file, whichever
+  comes first — if a stray copy sits mid-file, delete just that section, never
+  the content after it)
 A re-run overwrites in place; this must never leave a second copy behind.
 	Also delete stale arch-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
 	resurrect tasks from prior runs (find avoids a shell-glob abort when none exist —
@@ -421,10 +424,33 @@ line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
 
-### 6.5 Verify + log
+### 6.5 Verify + log (BLOCKING)
 
-- **Verify.** Read plan.md. Confirm `## REVIEW REPORT` is the last `## ` heading.
-- **Log the ledger record** (see Persist decision below).
+Before declaring the review complete, run this self-check. If any item fails,
+do the missing work — do NOT declare the review complete:
+
+1. Read plan.md with the Read tool (after your most recent write to it).
+2. Confirm the LAST `## ` heading in the file is `## REVIEW REPORT`. In-body
+   prose that mentions the review does NOT count. Not the last heading →
+   re-run the 6.1 delete + 6.4 append flow once.
+3. Confirm the report has the Review | Status | Findings table (plan-review row
+   from the ledger plus the arch-review row) and the top-anchored VERDICT line.
+4. Confirm the report's FINAL non-whitespace line is the
+   `<N> UNRESOLVED DECISIONS` count line (0 if all resolved; >0 lists each with
+   its accepted-risk rationale). BLOCKING — trailing prose after the count line,
+   or a missing count line, each FAILS the gate.
+5. **Log the ledger record** (see Ledger write below), then read it back:
+   run the ledger read command once and confirm the record you just wrote is
+   present (matching type and commit). An unlogged review equals an un-run review.
+
+Failing this gate and declaring the review complete anyway is a contract
+violation — the user will see a plan whose review report is missing or stale,
+and will (correctly) reject it.
+
+Self-deception failure mode to watch for: feeling "done" after writing the
+Implementation Contract / Failure Modes / Implementation Tasks body sections.
+The body sections are not the report. The report is the separate status table
+that must be the file's terminal heading.
 
 ---
 
