@@ -19,6 +19,9 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     // 兜底:非前端的 TS/JS 全算后端(纯 TS/JS 工具文件不在任何路径规则下,
     // 会漏掉整个 diff 分类,不触发 security/performance checklist)
     /\.(ts|js|mjs|cjs|mts|cts)$/,
+    // 兜底:其余系统/后端语言源码同样算后端——否则这些语言的改动
+    // 不命中任何范围信号,correctness/security 等代码维度整个不触发
+    /\.(c|cc|cpp|h|hpp|cs|swift|m|mm|sh|bash|zsh|ps1|pl|lua|scala|clj|hs|dart|r|jl)$/,
   ]],
   ["PROMPTS", [
     /prompt_builder|generation_service|writer_service|designer_service/,

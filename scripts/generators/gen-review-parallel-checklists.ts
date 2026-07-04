@@ -64,7 +64,8 @@ Ledger record for this branch:
 4. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
 5. **Data Migration** — if SCOPE_MIGRATIONS=true
 6. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true
-7. **Engineering** — always (code structure/patterns review)
+7. **API Contract** (\`api-contract\`) — if SCOPE_API=true
+8. **Engineering** — always (code structure/patterns review)
 
 ### Adaptive gating
 

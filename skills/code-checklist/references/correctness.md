@@ -23,6 +23,7 @@ offending code. Skip items the diff does not touch.
 
 - **Incorrect comparison** — wrong comparison or an inverted condition. [CWE-697]
 - **Wrong operator** — the wrong operator changes the logic (`&` vs `&&`, `=` vs `==`, `<` vs `<=`). [CWE-480]
+- **Missing default case** — a switch/match/multi-branch expression with no default branch, so an unhandled value falls through silently. [CWE-478]
 
 ## Concurrency
 
