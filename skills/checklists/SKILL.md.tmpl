@@ -41,10 +41,10 @@ ISTQB) and that traceability is the point.
 |------|-----------------|---------|
 | `references/checklist.md` | always — the universal write-time rules | implement |
 | `references/correctness.md` | any code change | review · implement |
-| `references/engineering.md` | any code change | review · implement |
+| `references/engineering.md` | always | review · implement |
 | `references/maintainability.md` | always | review · implement |
 | `references/testing.md` | always | review · implement |
-| `references/security.md` | the change touches auth / backend | review · implement |
+| `references/security.md` | touches auth, or a >100-line backend diff | review · implement |
 | `references/performance.md` | the change touches backend / frontend | review · implement |
 | `references/data-migration.md` | the change touches the database | review · implement |
 | `references/api-contract.md` | the change touches an API / public interface | review · implement |
@@ -53,9 +53,9 @@ The write-time/review-time selection is deterministic, not guesswork:
 
 | Rule | Domain checklist | LOAD when |
 |------|-----------------|-----------|
-| Always | testing, maintainability | every change |
-| Code change | correctness, engineering | any code file touched |
-| Scope hit | security | touches auth/backend |
+| Always | testing, maintainability, engineering | every change |
+| Code change | correctness | any code file touched |
+| Scope hit | security | touches auth, or a >100-line backend diff |
 | Scope hit | performance | touches backend/frontend |
 | Scope hit | data-migration | touches database |
 | Scope hit | api-contract | touches api / public interface |
