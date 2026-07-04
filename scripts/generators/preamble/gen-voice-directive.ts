@@ -8,7 +8,7 @@
 
 /**
  * 按 tier 生成 Voice 段。
- * T1: 精简,utility skill 用(freeze/careful/unfreeze/learn/tdd/code-checklist/bdd)。
+ * T1: 精简,utility skill 用(freeze/careful/unfreeze/learn/tdd/checklists/bdd)。
  * T2+: 完整,管线 skill 用,含 Good/Bad 例句和完整判断语气。
  * @param tier preamble-tier(1/2/3),来自注册表
  */

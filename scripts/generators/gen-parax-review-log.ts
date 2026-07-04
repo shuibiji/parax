@@ -46,7 +46,7 @@ JSON fields:
     this block records a gated acceptance so downstream sees controlled risk.
   - review-specific fields (consumed by dashboard + cross-review dedup):
     - \`critical\` (number), \`informational\` (number), \`quality_score\` (number, 1-10)
-    - \`checklists\` (object: \`name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}\` — per-checklist stats for adaptive gating; \`reason\` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run). When reading old records, use \`record.checklists\`; legacy records may carry the same stats under \`record.specialists\` — fall back to that key when \`checklists\` is absent.
+    - \`checklists\` (object: \`name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}\` — per-checklist stats for adaptive gating; \`reason\` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run).
     - \`source\` (string — which voices produced the record; per type:
       adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable";
       autoplan-voices "codex+subagent" | "codex-only" | "subagent-only" | "unavailable")

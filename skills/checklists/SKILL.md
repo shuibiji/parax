@@ -1,5 +1,5 @@
 ---
-name: code-checklist
+name: checklists
 description: |
   Shared coding-standard floor for the whole pipeline: the universal checklist
   the implementer follows WHILE writing code, and the domain checklists the

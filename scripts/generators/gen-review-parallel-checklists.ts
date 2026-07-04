@@ -42,8 +42,8 @@ echo "baseResolved: $baseResolved | diffLines: $diffLines"
 ### Select checklists
 
 **Always-on (run on every review with 50+ changed lines):**
-1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/testing.md\`
-2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/maintainability.md\`
+1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/testing.md\`
+2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/maintainability.md\`
 
 **If \`baseResolved\` is false** (base unresolved — \`diffLines\` is a fake 0): do NOT take the
 small-diff path. Scope is unknown, so LOAD all checklists and run parallel defensively (see the
@@ -87,7 +87,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 ### Run LOADed checklists
 
 Each checklist file lives at
-\`\${CLAUDE_PLUGIN_ROOT}/skills/code-checklist/references/<name>.md\`
+\`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md\`
 (/implement reads the same baseline at write time). The diff scale
 (\`baseResolved\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
