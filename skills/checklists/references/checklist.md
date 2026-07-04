@@ -15,8 +15,7 @@ less, the right way — and show evidence, never assert it.
 These are the universal rules: they hold on every task regardless of what you
 build. Domain-specific rules (security, performance, data migration, and the
 like) are loaded separately by the skill when the diff touches that domain — they
-are not repeated here. For test construction specifics, read
-@../../tdd/testing-anti-patterns.md.
+are not repeated here.
 
 ## The Iron Laws
 
@@ -149,8 +148,7 @@ Small rules that keep a routine honest:
 
 ## Rule 7: Tests verify real behavior
 
-- Tests assert what the code does, not what a mock does. (Full anti-pattern set:
-  @../../tdd/testing-anti-patterns.md.)
+- Tests assert what the code does, not what a mock does.
 - Cover the task's edge cases — the boundaries you named in Rule 2.
 - Tests are **F.I.R.S.T.**: Fast, Independent (no shared state, any order),
   Repeatable (same result every run), Self-validating (pass/fail, no manual

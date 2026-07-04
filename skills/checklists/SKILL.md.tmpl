@@ -65,7 +65,7 @@ The write-time/review-time selection is deterministic, not guesswork:
 - Undetermined scope → LOAD all 8 domain checklists (safer to over-read than miss a rule).
 - Selector unavailable → LOAD all as safe default (say so).
 
-The roster it reads IS this \`references/\` directory.
+The roster it reads IS this `references/` directory.
 
 ## Standalone use
 
