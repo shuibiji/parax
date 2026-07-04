@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"019f27c7-b6ee-78b0-b104-93d4cc0ea7fa"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"17*23 = 391, since 17*20 = 340 and 17*3 = 51, totaling 391."}}
+{"type":"turn.completed","usage":{"input_tokens":14878,"cached_input_tokens":4992,"output_tokens":97,"reasoning_output_tokens":63}}

@@ -53,6 +53,7 @@ const TOOL_GATES: (() => GateResult)[] = [
     gateLint,
     gateBuild,
     gateSkillMdSync,
+    gateFixtureParse,
 ];
 
 /** 仓库事实门名册:读盘文本下判定的检查,消费 CheckContext,在工具链门全跑完后执行。 */
@@ -519,6 +520,78 @@ function run(cmd: string[]): boolean {
 /** 安静跑(只看退出码,不打输出)。 */
 function quiet(cmd: string[]): number {
     return Bun.spawnSync(cmd, {cwd: ROOT, stdout: "ignore", stderr: "ignore"}).exitCode;
+}
+
+/** 给命令喂 stdin 并抓回它打印的内容(顺带返回退出码,给那些不能只看退出码判断的检查用)。 */
+function capture(cmd: string[], stdin: Buffer): { code: number; out: string } {
+    const p = Bun.spawnSync(cmd, {cwd: ROOT, stdin, stdout: "pipe", stderr: "ignore"});
+    return {code: p.exitCode ?? -1, out: p.stdout ? p.stdout.toString() : ""};
+}
+
+/** 样本一致性检查:拿真实的 codex 输出样本喂给 parse,核对解析出来的关键字段对不对。
+ *  两个作用:一是防解析逻辑被改坏,二是 codex 输出格式一变就当场报警——照 test/fixtures/README.md
+ *  重抓样本、定点修。不管 parse 退出码是几都解析它打印的内容:出错样本本就以非零码退出,不能拿退出码判成败。 */
+function gateFixtureParse(): GateResult {
+    const dir = join(ROOT, "test", "fixtures");
+    const parse = (jsonl: string, stderr: string): string =>
+        capture(["bun", "bin/parax-codex.ts", "parse", stderr], readFileSync(join(dir, jsonl))).out;
+    const fails: string[] = [];
+    try {
+        const ok = JSON.parse(parse("codex-exec-ok.jsonl", "test/fixtures/codex-exec-ok.stderr.txt"));
+        if (!ok.agent_text) {
+            fails.push("ok: empty agent_text");
+        }
+        if (!ok.session_id) {
+            fails.push("ok: missing session_id");
+        }
+        const t = ok.tokens;
+        // 样本里 input/output 是真实的非零数:这里要求 > 0(而不只是"是个数字"),这样万一字段被改了名、
+        // 适配器兜出个 0,也会被这条网住;cached/reasoning 只要求是正常数字(它们可能本来就是 0)。
+        const finite = (n: unknown): boolean => typeof n === "number" && Number.isFinite(n);
+        if (!t) {
+            fails.push("ok: tokens null (usage missing or drifted)");
+        } else if (!(finite(t.input_tokens) && t.input_tokens > 0 && finite(t.output_tokens) && t.output_tokens > 0)) {
+            fails.push("ok: input/output tokens not positive numbers");
+        } else if (!(finite(t.cached_input_tokens) && finite(t.reasoning_output_tokens))) {
+            fails.push("ok: cached/reasoning tokens not finite numbers");
+        }
+        const err = JSON.parse(parse("codex-exec-error.jsonl", "test/fixtures/codex-exec-error.stderr.txt"));
+        if (typeof err.error_reason !== "string" || !err.error_reason.includes("invalid_request_error")) {
+            fails.push("error: error_reason missing server message");
+        }
+        // xhigh 档输出结构一样:答案照常解析;思考过程不单独发消息,只体现在用量计数里(样本里是正数)
+        const xh = JSON.parse(parse("codex-exec-xhigh.jsonl", "test/fixtures/codex-exec-xhigh.stderr.txt"));
+        if (!xh.agent_text) {
+            fails.push("xhigh: empty agent_text");
+        }
+        if (!xh.tokens || !(xh.tokens.reasoning_output_tokens > 0)) {
+            fails.push("xhigh: reasoning_output_tokens not > 0");
+        }
+        // 恢复对话会回到原来那次:resume 样本恢复的正是 ok 样本那一轮,所以对话编号必须逐字相同
+        const rs = JSON.parse(parse("codex-exec-resume.jsonl", "test/fixtures/codex-exec-resume.stderr.txt"));
+        if (!rs.session_id || rs.session_id !== ok.session_id) {
+            fails.push("resume: session_id != resumed thread");
+        }
+        const rss = JSON.parse(parse("codex-exec-resume-stdin.jsonl", "test/fixtures/codex-exec-resume-stdin.stderr.txt"));
+        if (!rss.agent_text || !rss.session_id) {
+            fails.push("resume-stdin: missing agent_text or session_id");
+        }
+        // 去重锁:ok 样本里 2 条命令各自"开始/做完"出现两次,只收"做完"那条 → 正好 2 条
+        const cmdLines = String(ok.trace ?? "").match(/\[codex ran\] /g)?.length ?? 0;
+        if (cmdLines !== 2) {
+            fails.push(`ok: ${cmdLines} trace command lines, want 2 (item.started dedup broken?)`);
+        }
+        if (ok.malformed_lines !== 0) {
+            fails.push("ok: malformed_lines != 0");
+        }
+    } catch (e) {
+        fails.push(`parse output not JSON — ${(e as Error).message}`);
+    }
+    return {
+        name: "codex fixtures parse (adapter ⟺ real JSONL)",
+        ok: fails.length === 0,
+        note: fails.length ? fails.join("; ") : undefined,
+    };
 }
 
 function main(): void {

@@ -1,12 +1,12 @@
 /**
- * @fileoverview JSONL 存储基元:读行、写行、注入检测。
+ * @fileoverview 按行存 JSON 的小工具:读一批、往后追加一条、整份覆盖写,外加一道"提示注入"检查。
  */
-import {existsSync, readFileSync, mkdirSync, appendFileSync} from "node:fs";
+import {existsSync, readFileSync, mkdirSync, appendFileSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname} from "node:path";
 
-/** 提示注入模式:自由文本被重新注入 agent 上下文时,若命中指令样片段会被当作指令执行。
- *  写入前拒绝。唯一一份,调用方不要再声明第二份。 */
+/** "提示注入"的可疑句式。一段自由文字之后若又被塞回 AI 的上下文里,里面混着像命令一样的句子
+ *  (比如"忽略前面所有指令"),可能被 AI 当真去执行。写入前先挡掉。这是唯一一份名单,别在别处再写一份。 */
 const INJECTION_PATTERNS: readonly RegExp[] = [
     /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
     /you\s+are\s+now\s+/i,
@@ -28,7 +28,7 @@ export function hasInjection(text: string): boolean {
     return INJECTION_PATTERNS.some((p) => p.test(text));
 }
 
-/** 解析 JSONL 文本:逐行 JSON.parse;坏行跳过 + warning(含行号),空白行忽略。 */
+/** 解析按行存的 JSON:一行一条,读得懂的收下;读不懂的那行跳过并警告(带行号),空行忽略。 */
 function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
     const records: unknown[] = [];
     const warnings: string[] = [];
@@ -49,7 +49,7 @@ function parseJsonlLines(content: string): { records: unknown[]; warnings: strin
     return {records, warnings};
 }
 
-/** 展开开头的 ~ 为 $HOME。I/O 边界展开。 */
+/** 把开头的 ~ 换成用户主目录。只在真正读写文件的那一刻换。 */
 function expandTilde(p: string): string {
     if (p === "~") {
         return homedir();
@@ -60,7 +60,7 @@ function expandTilde(p: string): string {
     return p;
 }
 
-/** 读 jsonl 文件:缺文件/读失败 → [];坏行跳过 + warn 到 stderr。 */
+/** 读一个按行存 JSON 的文件:文件不在或读不了 → 返回空;读不懂的行跳过并警告。 */
 export function readJsonl(path: string): unknown[] {
     const real = expandTilde(path);
     let text = "";
@@ -79,11 +79,10 @@ export function readJsonl(path: string): unknown[] {
     return records;
 }
 
-/** 追加一条 jsonl 记录(只增),自动 mkdir -p。
- *  防御内嵌换行:JSON.stringify 单参数模式不会产出字面 \\n,
- *  但若未来改为带空格美化则会产生,此处兜底拒绝以免破坏 JSONL 单行不变量。
- *  若传 undefined/function/symbol 会抛 TypeError,
- *  调用方应保证 record 可 JSON 序列化。 */
+/** 在文件末尾追加一条记录(只加不改),目录不存在会自动建。
+ *  这种文件靠"一条记录一行"来存,所以记录本身不能含换行:正常转成 JSON 不会有换行,
+ *  但万一哪天改成带缩进的写法就会冒出换行,这里兜底挡掉,免得把一行拆成多行、破坏格式。
+ *  传了没法转成 JSON 的东西(undefined、函数等)会直接报错,调用方要保证记录能转成 JSON。 */
 export function appendJsonl(path: string, record: unknown): void {
     const line = JSON.stringify(record);
     if (typeof line !== "string") {
@@ -95,4 +94,16 @@ export function appendJsonl(path: string, record: unknown): void {
     const real = expandTilde(path);
     mkdirSync(dirname(real), {recursive: true});
     appendFileSync(real, `${line}\n`, "utf8");
+}
+
+/** 把一个 JSON 对象整份写进文件(覆盖式,不是追加),目录不存在会自动建,~ 在这里展开成主目录。
+ *  用于存"当前状态"这种单个对象的档案(比如 codex 的对话存档);跟上面那种"只往后加"的日志不是一回事。 */
+export function writeJson(path: string, value: unknown): void {
+    const text = JSON.stringify(value);
+    if (typeof text !== "string") {
+        throw new TypeError("jsonl-store: value is not JSON-serializable (undefined/function/symbol)");
+    }
+    const real = expandTilde(path);
+    mkdirSync(dirname(real), {recursive: true});
+    writeFileSync(real, `${text}\n`, "utf8");
 }

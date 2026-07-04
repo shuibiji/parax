@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"019f27c7-b6ee-78b0-b104-93d4cc0ea7fa"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Earlier, you asked me to multiply 17*23."}}
+{"type":"turn.completed","usage":{"input_tokens":29884,"cached_input_tokens":9984,"output_tokens":113,"reasoning_output_tokens":63}}
