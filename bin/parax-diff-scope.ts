@@ -23,12 +23,6 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     // 不命中任何范围信号,correctness/security 等代码维度整个不触发
     /\.(c|cc|cpp|h|hpp|cs|swift|m|mm|sh|bash|zsh|ps1|pl|lua|scala|clj|hs|dart|r|jl)$/,
   ]],
-  ["PROMPTS", [
-    /prompt_builder|generation_service|writer_service|designer_service/,
-    /evaluator|scorer|classifier_service|analyzer/,
-    /voice\.(rb|ts|js)|writing\.(rb|ts|js)|prompt\.(rb|ts|js)|token\.(rb|ts|js)/,
-    /\/(system_prompts|prompts)\//,
-  ]],
   ["TESTS", [
     /\/(test|tests|spec|__tests__|cypress|e2e)\//,
     /\.(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,

@@ -25,6 +25,7 @@ diff.)
 ## Input validation (untrusted data enters)
 
 - **Unvalidated input** — data crossing a trust boundary used without validation; validation failure not rejected. [CWE-20]
+- **Unvalidated LLM/AI output** — values, URLs, text, or structured data from a model used downstream (DB or vector-store write, retrieval context, outbound request, rendered output, code) without validation or sanitization; treat model output as untrusted input. [OWASP LLM05:2025; CWE-1426]
 - **Mass assignment** — request fields bulk-bound to an object without controlling which attributes are settable. [CWE-915]
 
 ## Access control & authentication (the code guards a resource)
