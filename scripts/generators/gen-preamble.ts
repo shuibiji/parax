@@ -20,13 +20,15 @@ import { genContextHealth } from "./preamble/gen-context-health.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 import { genQuestionTuning } from "./preamble/gen-question-tuning.ts";
 import { genPlanMode } from "./preamble/gen-plan-mode.ts";
+import { genModelOverlay } from "./preamble/gen-model-overlay.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
-function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
+function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: string): string {
   return [
     genPreambleBash(pluginRootVar, binDir),
     genPlanMode(),
     genSlugSetup(),
+    genModelOverlay(model),
     genVoiceDirective(_tier),
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
@@ -36,9 +38,9 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
 }
 
 /** 组装 TIER2(TIER1 + 管线成员段)。 */
-function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string): string {
+function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string): string {
   return [
-    tier1(tier, pluginRootVar, binDir),
+    tier1(tier, pluginRootVar, binDir, model),
     genAskUserFormat(),
     genPipelineRouting(tier),
     genRoutingInjection(tier),
@@ -57,7 +59,7 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
  * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
  * @param skillName skill 目录名,烘进 TIER2 提问日志调用的 skill 字段
  */
-export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string): string {
-  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName) : tier1(tier, pluginRootVar, binDir);
+export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string): string {
+  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName, model) : tier1(tier, pluginRootVar, binDir, model);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

@@ -11,6 +11,24 @@ import {join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
 import {getHostConfig, type HostConfig} from "./host-config.ts";
 import {RESOLVERS, type BuildContext} from "./generators/index.ts";
+import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
+
+/** --model CLI 参数:指定模型 family,选择对应的 model-overlays/{model}.md。未传 → undefined → 不注入。 */
+const MODEL_ARG = process.argv.find(a => a.startsWith('--model'));
+const MODEL_VALUE: string | undefined = (() => {
+  if (!MODEL_ARG) { return undefined; }
+  const val = MODEL_ARG.includes('=') ? MODEL_ARG.split('=')[1] : process.argv[process.argv.indexOf(MODEL_ARG) + 1];
+  if (!val || val.startsWith('-')) {
+    console.error(`build-skills: --model requires a value. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
+    process.exit(1);
+  }
+  const resolved = resolveModel(val);
+  if (!resolved) {
+    console.error(`build-skills: unknown model '${val}'. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
+    process.exit(1);
+  }
+  return resolved;
+})();
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 
@@ -34,6 +52,7 @@ export function renderTemplate(
         tier: readTier(tmpl),
         pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
         binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
+        model: MODEL_VALUE,
     };
     const suppressed = new Set(host.suppressedMacros);
     const onePass = (input: string): string =>

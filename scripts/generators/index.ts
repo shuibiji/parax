@@ -38,6 +38,8 @@ export interface BuildContext {
     pluginRootVar: string;
     /** bin/ 目录的绝对路径前缀,等价于 ${CLAUDE_PLUGIN_ROOT}/bin/。 */
     binDir: string;
+    /** 模型 family(来自 --model CLI 参数);未传 = undefined → 不注入模型补丁段。 */
+    model?: string;
 }
 
 /** 一个占位符的解析函数。 */
@@ -102,5 +104,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir, ctx.skillName);
+    return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir, ctx.skillName, ctx.model);
 }

@@ -10,6 +10,7 @@
     "hooks/",
     "hosts/",
     "lib/",
+    "model-overlays/",
     "scripts/",
     "setup.ts",
     "tsconfig.json",
