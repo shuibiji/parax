@@ -27,12 +27,27 @@ JSON fields:
     consensus metadata (one per review phase).
 - \`status\` = clean (no blocking findings) | issues_found (blocking findings remain)
 - \`ts\` — ISO-8601 timestamp of the review (downstream gates use this for recency).
+- \`plan\` (review records) — \`"<plan-file basename>"\` (pipeline review tied to a
+  specific plan) | \`"none"\` (standalone review — no plan existed; records audit trail
+  but does NOT represent requirement closure). Absent → legacy: if the branch has
+  exactly ONE plan, treat as that plan's record with a warn for all record types
+  (plan-review/arch-review/review — legacy closure records must not become invisible);
+  otherwise (0 or 2+ plans) → the record's closure verdict is unverifiable —
+  warn and do NOT count it toward any plan's completion.
 - Required fields (phase gate + staleness detection):
   - \`commit\` — current HEAD short sha (\`git rev-parse --short HEAD\`).
   - \`via\` — \`"standalone"\` (invoked directly) | \`"autoplan"\` (dispatched by autoplan).
 - Staleness detection: downstream compares the record's \`commit\` against current
   HEAD (\`git rev-list --count <stored-commit>..HEAD\`). Records with no \`commit\`
   field are treated as legacy — warn but do not block.
+- \`plan_sha\` (plan-review / arch-review records) — first 16 hex chars of
+  \`shasum -a 256 <plan-file>\`, computed AFTER all plan edits of that review.
+  The plan file lives outside git, so \`commit\` alone cannot detect a plan edited
+  after its review — downstream recomputes the shasum and compares: mismatch →
+  the plan changed since the review → treat the review as stale (re-run it).
+  \`via:"autoplan"\` runs write the SAME final hash on both phase records — the
+  plan state autoplan hands downstream is the staleness anchor, not per-phase
+  intermediates. Records without \`plan_sha\` are legacy — warn but do not block.
 - Optional (mirror REVIEW REPORT so jsonl is the complete machine ledger):
   - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
   - \`findings\` (array, for cross-review dedup):
@@ -60,9 +75,9 @@ JSON fields:
 Examples:
 
 \`\`\`bash
-echo '{"type":"plan-review","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"arch-review","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"arch-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`
 

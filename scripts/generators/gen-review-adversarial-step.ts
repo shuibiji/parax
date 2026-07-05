@@ -1,42 +1,54 @@
 /**
  * @fileoverview 对抗审查——注入到 review,在裁决闸之前跑。
- * 每个 diff 过对抗:Claude 子代理(必跑) + 外部双声 + 大 diff 结构化评审。
+ * 每个分支 diff 过对抗:Claude 子代理 + 外部双声 + 大 diff 结构化评审;
+ * 无分支 diff(base == HEAD)则无可扫,不派任何 pass。
  * 行数不是跳过依据——5 行鉴权改动也可能致命。发现喂给裁决,不另立判决。
  * 护栏:子代理 prompt 收窄(摘要模式)/落盘 review log。
  */
 export function genReviewAdversarialStep(): string {
-  return `## Adversarial Review (always run)
+  return `## Adversarial Review (every branch diff)
 
-Every diff passes a Claude adversarial sweep; when Codex is available, dual-voice.
-Runs before the verdict gate — findings feed into the verdict, not after it.
+Every branch diff passes a Claude adversarial sweep; when Codex is available,
+dual-voice. No branch diff → nothing to sweep, no pass runs (see Detect diff
+scale below). Runs before the verdict gate — findings feed into the verdict,
+not after it.
 
 ### Detect diff scale
 
 \`\`\`bash
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
-  baseResolved=true
-  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
-else
-  baseResolved=false
+if [ -z "$DIFF_BASE" ]; then
+  baseState=unresolvable
   diffLines=0
+elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
+  baseState=no-branch-diff
+  diffLines=0
+else
+  baseState=resolved
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
 fi
+echo "baseState: $baseState | diffLines: $diffLines"
 \`\`\`
 
 (Branch-level diff against base — all commits on this branch since diverging.)
 
-- Branch not diverged from base → diff is empty, treat as large diff: run all three
-  passes. Warn: "branch not diverged from base or diff unresolvable — running full
+- \`baseState: unresolvable\` → merge-base failed, diff scale unknown: treat as large
+  diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
-- \`baseResolved: true\` and \`diffLines < 200\`: skip Pass 3 (Codex structured review).
+- \`baseState: no-branch-diff\` → base == HEAD: there is NO branch diff to sweep.
+  In pipeline mode Step 0 already STOPs this run; in standalone mode the
+  critical pass (Step 2.3) is the coverage for worktree-only reviews.
+  Dispatch no pass.
+- \`baseState: resolved\` and \`diffLines < 200\`: skip Pass 3 (Codex structured review).
   Pass 1 still runs.
-- \`baseResolved: true\` and \`diffLines >= 200\`: run all three passes.
+- \`baseState: resolved\` and \`diffLines >= 200\`: run all three passes.
 
 **User override:** if the user explicitly requested "full review", "structured
 review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
-to be available per the Pass 2 probe).
+to be available per the Pass 2 probe). The override applies only when a branch
+diff exists — \`no-branch-diff\` remains unforceable (nothing to review).
 
-### Pass 1 — Claude Adversarial Subagent (always run)
+### Pass 1 — Claude Adversarial Subagent (runs whenever a branch diff exists)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
 structural bias, so it catches the primary reviewer's blind spots.
@@ -93,7 +105,7 @@ empty response → note and fall back to single voice.
 
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
-(\`baseResolved: false\` or \`diffLines >= 200\` or the user override above) AND Codex available:
+(\`baseState: unresolvable\` or \`diffLines >= 200\` or the user override above) AND Codex available:
 \`<full diff context> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review\`
 
 The Codex output JSON has a \`has_p1\` boolean field and a \`status\` field — check:
@@ -107,10 +119,10 @@ GATE FAIL → AskUserQuestion:
 Select A: handle findings, re-run review to confirm.
 Select B: carry findings into the verdict.
 
-Skip this pass ONLY when \`baseResolved: true\` AND \`diffLines < 200\` AND the
+Skip this pass ONLY when \`baseState: resolved\` AND \`diffLines < 200\` AND the
 user did not request it (see User override above) — small diffs are covered by
-Pass 1+2. When base is unresolved (\`diffLines\` is a fake 0), the skip branch
-must not fire.
+Pass 1+2. When the base is unresolvable (\`diffLines\` is a fake 0), the skip
+branch must not fire.
 
 ### Cross-model synthesis
 
@@ -124,6 +136,9 @@ FIXABLE / CONFIRMED findings enter the verdict gate. Unresolved adversarial find
 block APPROVE just like ASK findings do.
 
 ### Persist
+
+**If no pass ran** (\`baseState: no-branch-diff\` — nothing to sweep): do NOT write an
+adversarial record. There was no review to audit.
 
 After all passes complete, write the adversarial result to the review ledger so downstream
 skills (dashboard, gate) can programmatically verify that adversarial review ran:

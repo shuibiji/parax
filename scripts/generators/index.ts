@@ -22,7 +22,7 @@ import {genOutsideVoice} from "./gen-outside-voice.ts";
 import {genReviewCompletionAudit} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
-import {genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
+import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
 import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
@@ -88,6 +88,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /** 并行清单审查的派发逻辑和质量门。 */
     REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
+    /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
+    CHECKLIST_SELECTION: () => genChecklistSelection(),
 };
 
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",

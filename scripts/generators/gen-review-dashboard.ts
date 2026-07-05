@@ -8,7 +8,8 @@ export function genReviewDashboard(skillName: string): string {
 
 ### Persist Review Report
 
-After displaying the dashboard, write a structured review report TO the plan file:
+**Pipeline mode** (plan.md found): after displaying the dashboard, write a structured
+review report TO the plan file:
 
 1. Read plan.md with the Read tool. Search for \`## REVIEW REPORT\` anywhere.
 2. If found, delete the entire existing section — from the heading through the
@@ -18,6 +19,10 @@ After displaying the dashboard, write a structured review report TO the plan fil
 3. Append a new \`## REVIEW REPORT\` section as the LAST heading in the file.
 4. Verify with the Read tool that \`## REVIEW REPORT\` is the last \`## \` heading;
    if it isn't, repeat steps 2-3 once.
+
+**Standalone mode** (no plan.md): skip — there is no plan file to persist into.
+The review-{branch_safe}-{ts}.md file from Step 4 + the ledger record are the
+complete standalone audit trail.
 
 The report MUST contain:
 - A table with columns: Review | Runs | Last Run | Status
@@ -71,14 +76,28 @@ its CODEX line.
 **Closure judgment (the endpoint is /review, there is no /ship).**
 Read directly from the parsed ledger records — no derived fields, no pre-computed
 verdict. Judge from the raw records:
-- **DONE** — the most recent \`review\` record has \`status: "clean"\`
+- Step 1: Scope records to the current plan. For \`review\` records: keep only those
+  whose \`plan\` field matches the current plan's basename (standalone records with
+  \`plan: "none"\` and records from different plans are excluded). For \`plan-review\`
+  / \`arch-review\` records: keep only those whose \`plan\` field matches the current
+  plan's basename AND whose \`plan_sha\` matches \`shasum -a 256 <plan-file> | cut -c1-16\`
+  (both must match — the plan basename prevents cross-plan misattribution, and
+  the sha confirms the reviewed content is still current).
+- Step 2: Take the MOST RECENT (by \`ts\`) record per type FROM the scoped set.
+- **DONE** — the most recent scoped \`review\` record has \`status: "clean"\`
   (no blocking findings), no self-contradiction, within 7 days.
-- **IN PROGRESS** — no clean \`review\` record yet (most recent \`review\`
-  is absent or not \`clean\`). List what reviews the plan still needs:
+- **IN PROGRESS** — no clean \`review\` record in the scoped set (most recent
+  scoped \`review\` is absent or not \`clean\`). List what reviews the plan still needs:
   plan-review / arch-review (plan stage, always required); review (closure).
-- **OPEN ISSUES** — most recent \`review\` record is \`issues_found\`, or
+- **OPEN ISSUES** — most recent scoped \`review\` record is \`issues_found\`, or
   is \`clean\` but the findings array still contains unresolved items:
   blocking findings remain.
+- **STANDALONE REVIEW** — the RAW (pre-filter) \`type: "review"\` records are non-empty
+  AND every one of them has \`plan: "none"\` (no plan existed for any review on this
+  branch). Render "VERDICT: STANDALONE REVIEW — review ran without a plan;
+  requirement NOT closed." (Stale plan-bound records that were filtered out by
+  mismatched \`plan_sha\` or wrong basename are NOT standalone — they are IN PROGRESS
+  with stale notes.)
 
 **Staleness detection:**
 After displaying the dashboard, check if any existing reviews may be stale:
@@ -88,5 +107,9 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a \`commit\` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.${persist}`;
+- For plan-review / arch-review entries that carry \`plan_sha\`: recompute
+  \`shasum -a 256 <plan-file> | cut -c1-16\` and compare. Mismatch → display:
+  "Note: {type} review from {date} is stale — the plan was edited after it."
+- If all reviews match the current HEAD (and \`plan_sha\`, where present, matches
+  the plan file), do not display any staleness notes.${persist}`;
 }

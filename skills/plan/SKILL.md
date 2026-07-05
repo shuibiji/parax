@@ -331,7 +331,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -494,8 +496,20 @@ no such builtin and harmlessly skips it):
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+# 碰撞守卫:键相等或后缀嵌套的分支,glob 会把外分支的计划误认成本分支的——先硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"; exit 1
+fi
 ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1
 ```
+`KEY_COLLISION` printed → STOP: "Branches <list> collide around key <branch_safe> —
+rename one (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
 (glob filters to this branch; case files end in -case.md, so naturally excluded)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
@@ -579,17 +593,27 @@ Supplement with filesystem + git for signals the ledger doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `arch-review` records) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
 | 3 | `{branch_safe}-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
-| 5 | Most recent review record has `status: "issues_found"` (reviews ran, findings open) | **needs re-review** | `/autoplan` |
+| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 5 | Most recent review record has `status: "issues_found"` AND `plan` field matches this plan's basename (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
-**Row 4 verdict check.** Most recent review `status: "clean"` → `/case` then `/implement`.
-If the ledger shows any `unresolved > 0` among the latest review records,
-route to `/autoplan` instead. Never send a plan with unresolved findings to
-case/implement.
+**Row 4 verdict check.** Most recent review `status: "clean"` AND `plan` matches
+this plan's basename → `/case` then `/implement`. Records with `plan: "none"`
+(standalone reviews) or a different plan basename NEVER satisfy any Row — they
+are not about this plan. If the ledger shows any `unresolved > 0` among the
+latest review records with matching plan, route to `/autoplan` instead. Never
+send a plan with unresolved findings to case/implement.
+
+**Scope ledger records to the selected plan FIRST, then pick the newest.**
+For ALL Rows (1-6): filter ledger records to those whose \`plan\` field
+matches the selected plan's basename (or, for legacy records without \`plan\`,
+treat as matching only when this branch has exactly one plan — warn).
+Records with
+\`plan: "none"\` (standalone reviews) or a non-matching basename are invisible to
+ALL Rows — they are not about this plan.
 
 **Row 1 completion guard.** "Completed" means the final review is clean AND
 no new commits were made on this branch after that review. If commits post-date
@@ -1077,13 +1101,32 @@ Generate the filename and write the file:
 
 ```bash
 branch=$(git branch --show-current)
+# detached HEAD 的键会退化成 "unknown",建出串档的孤儿计划——先硬停
+if [ -z "$branch" ]; then
+  echo "PLAN: DETACHED_HEAD"; exit 1
+fi
 user=$(git config user.name)
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——建档前硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"; exit 1
+fi
 user_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
 ```
+
+`PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch first;
+the plan is keyed by branch." `KEY_COLLISION` printed → STOP: "Branches <list>
+collide around key <branch_safe> — rename one (`git branch -m <old> <new>`) so
+each requirement keys apart, then re-run."
 
 The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up

@@ -56,14 +56,27 @@ this review's verdict.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
    - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
-3. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
+3. **Plan-content probe (STANDALONE runs only — skip when dispatched by
+   autoplan, whose inline plan-review just edited the plan and logs later).**
+   Read the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`);
+   find the most recent `plan-review` record whose `plan` field matches the located
+   plan's basename (legacy without `plan`: treat as matching only when this branch
+   has exactly one plan — warn). If it carries `plan_sha`, compare it against
+   `shasum -a 256 <plan-file> | cut -c1-16` BEFORE editing anything.
+   - Mismatch → the plan changed after plan-review outside any review; this
+     review only audits technical dimensions and would launder the edit. STOP:
+     "plan changed since plan-review — run /plan-review (or /autoplan) first."
+   - Match, or no plan-review record / no `plan_sha` (legacy) → proceed
+     (legacy → note it).
+
+4. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
    and existing-code dimensions.
 
    {{CODEGRAPH_PROBE}}
 
-4. **Read the plan doc** in full, and scan the relevant codebase areas.
+5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
-5. **Load prior learnings.**
+6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> arch-review`
 
 ---

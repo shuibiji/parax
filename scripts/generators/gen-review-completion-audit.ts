@@ -11,6 +11,11 @@ file being touched is not proof — the specific functionality described must be
 
 ### Extract actionable items
 
+**If no plan.md exists on this branch (standalone review mode — no plan to complete
+against): skip the completion audit entirely. Print "No plan file — skipping completion
+audit." and emit nothing to the Verdict Gate (aligned with the plan-optional
+review skips item extraction).**
+
 Read plan.md. Extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** \`- [ ] ...\` or \`- [x] ...\`

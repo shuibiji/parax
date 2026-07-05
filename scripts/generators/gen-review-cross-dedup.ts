@@ -23,6 +23,11 @@ unchanged code repeatedly is noise.
    - \`fingerprint\` is non-empty
    - \`file\` is non-empty
 
+   For each collected skipped finding, ALSO note its PARENT record's \`plan\` field
+   (from the ledger row that contains the \`findings\` array — e.g. \`record.plan\`).
+   The finding's suppression scope is the parent record's plan context, not an
+   intrinsic field on the finding itself.
+
    Ignore \`fixed\` / \`auto-fixed\` entries — those findings can recur and must
    be re-checked.
 
@@ -38,9 +43,13 @@ unchanged code repeatedly is noise.
      (function name, symbol, or nearest unique token)
    - \`category\` = correctness | security | performance | maintainability | testing | engineering | scope
 
-5. Suppress only when BOTH conditions hold:
+5. Suppress only when ALL of these conditions hold:
    - This round's fingerprint matches a prior \`skipped\` fingerprint exactly
    - AND the file has not changed since that skip record
+   - AND the prior skip record's \`plan\` context matches this round's plan context:
+     a skip from a standalone review (\`plan: "none"\`) does NOT suppress a finding
+     in a plan-bound review, and vice versa. Two standalone reviews on the same
+     branch DO cross-suppress (same \`"none"\` context).
 
    Output: \`Suppressed N findings this round (user previously skipped, code unchanged).\`
 

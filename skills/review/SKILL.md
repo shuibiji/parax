@@ -1,10 +1,14 @@
 ---
 name: review
 description: |
-  Code-review phase, last in the pipeline. Review a requirement's implementation
-  against its plan.md and its case file; an APPROVE verdict closes the
-  requirement (done). Reviews the implementation, not the plan.
-  Use when asked to "review the code", "code review".
+  Code-review phase, last in the pipeline. Two modes:
+  - **Pipeline** — review a requirement's implementation against its plan.md and
+    case file; an APPROVE verdict closes the requirement (done).
+  - **Standalone** — no plan on the branch (reference-aligned, diff-first); reviews
+    the implementation against the branch diff only; verdict records audit trail
+    but closes nothing.
+  Reviews the implementation, not the plan.
+  Use when asked to "review the code", "code review", "check my diff".
 allowed-tools:
   - Bash
   - Read
@@ -15,6 +19,7 @@ allowed-tools:
 triggers:
   - review the code
   - code review
+  - check my diff
   - 代码评审
 preamble-tier: 2
 metadata:
@@ -327,7 +332,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -408,10 +415,15 @@ STOP and reassess. Progress summaries must NEVER mutate git state.
 
 <!-- /PREAMBLE -->
 
-Review one requirement's implementation against the standard it was built to:
-its plan.md (the boundaries) and its case file (the acceptance bar).
-The verdict closes the requirement: APPROVE = done; BLOCKED = unresolved ASK finding.
-Code-level fixes can be completed inside review with /tdd discipline; design holes → fix directly in plan.md.
+Review one requirement's implementation against the standard it was built to.
+**Pipeline mode** (plan.md found): review against the plan (boundaries) and its
+case file (acceptance bar); APPROVE verdict closes the requirement (done).
+**Standalone mode** (no plan.md — reference-aligned: diff-first, no requirement
+closure): review against the branch diff only; verdict is the review result
+(clean / issues_found), records audit trail, closes nothing.
+Code-level fixes can be completed inside review with /tdd discipline;
+pipeline design holes → fix directly in plan.md; standalone design holes →
+surface as findings, route to /plan.
 Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Test Failure Ownership Triage
@@ -506,7 +518,19 @@ that talks to the hosting platform (gh/glab).
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → use it directly.
+- Dispatched, or a plan filename was given → verify BEFORE using it (a given
+  filename does not skip the branch probe):
+  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
+     apply to this path too (a key collision means the filename's branch key
+     cannot be trusted to identify one branch). Ignore its plan listing here;
+     only the guards.
+  2. Compare the filename's BRANCH segment against the current branch, both
+     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
+     mismatch → STOP. A foreign plan is NOT usable from this branch even with
+     consent: the ledger and the case file are keyed to the CURRENT branch, so
+     the records would land on the wrong requirement. Say: "plan <file> is keyed
+     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+     if the branch was renamed, rename the plan file's branch segment to match."
 - Otherwise → run:
 
 ```bash
@@ -517,9 +541,22 @@ if [ -z "$branch" ]; then
   exit 1
 fi
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# Branch-specific first, then any-branch fallback
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"
+  exit 1
+fi
+# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
+FALLBACK=false
 PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
+echo "FALLBACK: $FALLBACK"
 echo "$PLANS"
 ```
 
@@ -527,22 +564,44 @@ echo "$PLANS"
   "Detached HEAD — no branch to locate a plan on. Switch to a branch first
   (`git checkout <branch>` or `git switch <branch>`). Without a branch the
   skill cannot tell which plan you are working on."
-- **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
-  "No plan on branch <branch> — run /plan, or switch to the
-  branch whose plan you meant."
-- **1 line** → use it. State "Working on: <plan-file>".
-- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
+  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
+  both), so their plan/ledger/case archives would silently co-mingle.
+  "Branches <list> collide around key <branch_safe> — rename one
+  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
+- **0 lines** (no plan on this branch and no any-branch fallback) →
+  **Standalone review mode.** "No plan on branch <branch> — standalone review:
+  diff-first; no acceptance bar, no requirement closure. Proceed."
+- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
+  belong to OTHER branches) → a foreign plan is NOT usable from this branch
+  (same reason as the filename rule above: ledger + case file are keyed to the
+  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
+  then treat as 0 lines → standalone review mode (the rule above).
+- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
+  this branch) → count only the plan-file lines after the FALLBACK echo.
+  **1 plan** → use it. State "Working on: <plan-file>".
+  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
   (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
 2. **Gate: is there an implementation to review?**
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
-   — is there a diff against the base branch? (Degrades to the LOCAL base branch when
-   there is no remote: a local-only repo has no `origin/<base>`, and an empty DIFF_BASE
-   would falsely read as "nothing implemented" and STOP.)
-   - Empty diff (branch not diverged) → STOP. "Nothing implemented yet — run /implement first."
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
+   Three outcomes — do NOT conflate the first two:
+   - `DIFF_BASE` empty (merge-base failed — the base itself is unresolvable; the command
+     already degrades to the LOCAL base branch first, so this means neither resolved) →
+     NOT "nothing implemented". Warn "diff base unresolvable — proceeding; the checklist
+     round runs defensively" and continue.
+   - `DIFF_BASE` equals `git rev-parse HEAD` (branch not diverged — no branch diff) →
+     **Pipeline mode:** STOP. "Nothing implemented yet — run /implement first."
+     **Standalone mode** (Step 0 located no plan): the branch may carry unstaged worktree
+     changes not yet committed — warn "branch not diverged from base; only unstaged changes
+     (if any) are reviewed" and continue. Note: checklist subagents and adversarial review
+     skip when there is no branch diff to dispatch against (the three-state baseState
+     logic in those steps respects the no-branch-diff guard); the main reviewer's critical
+     pass (Step 2.3) covers worktree-only standalone reviews.
+   - Otherwise → `git diff "$DIFF_BASE" --stat` shows the implementation; proceed.
 
 3. **Probe /codegraph.** Use callers/impact/explore for the audit.
 
@@ -584,15 +643,21 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   You MUST Read the FULL files the diff touches — not just the hunks,
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
-- **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-case.md`
-  (if present — the behaviours it must satisfy).
-- **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
-- **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-  arch-review record exists, read its substance from the plan.md BODY sections —
-  `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
-  (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
-  The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
-  records exist, warn — the implementation was built without prior review.)
+- **Pipeline mode** (plan.md found):
+  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-case.md`
+    (if present — the behaviours it must satisfy).
+  - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
+  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
+    arch-review record exists, read its substance from the plan.md BODY sections —
+    `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
+    (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
+    The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
+    records exist, warn — the implementation was built without prior review.)
+- **Standalone mode** (no plan.md — diff-first, reference-aligned):
+  - Acceptance bar → none (no plan, no case).
+  - Boundaries → none (no plan, no Wedge/Constraints).
+  - Prior findings → read the ledger only (forensic/dedup/adaptive data); arch-review
+    substance is inaccessible without a plan — skip it.
 
 ---
 
@@ -602,24 +667,26 @@ Before reviewing code quality, check: **did they build what was requested — no
 
 1. Identify the **stated intent** — what was this branch supposed to accomplish?
    - **Primary:** read plan.md — Wedge, Approach, and Constraints sections.
-   - **Fallback (no plan.md):** read commit messages (`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline`; degrades to the local base when there is no remote), `TODOS.md` (if it exists), and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
+   - **Fallback (no plan file — standalone review):** read commit messages (`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline`; degrades to the local base when there is no remote), `TODOS.md` (if it exists), and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
    - If no source reveals intent, state "intent unresolvable" and proceed —
      this is informational, not a blocker.
 
 2. Compare the files changed against the stated intent:
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --stat`
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "") && git diff "$DIFF_BASE" --stat`
+   (If DIFF_BASE is empty — base is unresolvable — the diff is unavailable;
+   state "diff unresolvable" and proceed with commit-message analysis only.)
 
 3. Evaluate with skepticism (incorporating plan completion results if available from the
    completion audit step — NOT DONE items become MISSING REQUIREMENTS, items in the
    diff that don't match any plan item become SCOPE CREEP):
 
-   **SCOPE CREEP — changes the plan did not ask for:**
-   - Files changed that are unrelated to the Wedge.
-   - New features or refactors not mentioned in Approach.
-   - "While I was in there..." changes that expand blast radius beyond Constraints.
+   **SCOPE CREEP — changes outside the stated intent:**
+   - Files changed that are unrelated to the stated goal.
+   - New features or refactors not mentioned in the intent source.
+   - "While I was in there..." changes that expand blast radius beyond the stated scope.
 
-   **MISSING REQUIREMENTS — plan goals not delivered:**
-   - Success criteria from plan.md not addressed in the diff.
+   **MISSING REQUIREMENTS — stated goals not delivered:**
+   - Success criteria from the stated intent not addressed in the diff.
    - Test coverage gaps for stated requirements.
    - Partial implementations (started but not finished).
 
@@ -643,6 +710,11 @@ Before judging code quality, confirm every actionable item in plan.md actually s
 file being touched is not proof — the specific functionality described must be present.
 
 ### Extract actionable items
+
+**If no plan.md exists on this branch (standalone review mode — no plan to complete
+against): skip the completion audit entirely. Print "No plan file — skipping completion
+audit." and emit nothing to the Verdict Gate (aligned with the plan-optional
+review skips item extraction).**
 
 Read plan.md. Extract every item that describes work to be done. Look for:
 
@@ -796,19 +868,21 @@ move to the verdict (Step 3) with any box unticked — an unticked box means the
 incomplete, and an incomplete audit may not APPROVE.
 
 ```
-Audit — <plan-file>
+Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview)
-- [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none
-- [ ] 2.2 Boundaries: checked against plan Wedge + Constraints
+- [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none; standalone → skip (no plan/case)
+- [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
-- [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned
+- [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned; standalone ASK-design → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
 - [ ] 2.8 Documentation staleness check (or skipped — no root docs)
 ```
 
 ### 2.1 Acceptance (the hardest standard — do this first)
+
+**Standalone mode:** No plan, no case → skip. Note: "No plan/case — acceptance deferred."
 
 **Case file present** → for EACH scenario, judge against the diff + tests:
 - Is it actually implemented? Does the behaviour match its Given/When/Then?
@@ -822,13 +896,17 @@ success criteria? Note in the verdict "no case — accepted against plan".
 
 ### 2.2 Boundaries
 
+**Standalone mode:** No plan → skip. Note: "No plan — no Wedge/Constraints to check."
+
 Against plan.md: did the implementation stay inside the Wedge + Constraints? A deviation —
 is it a justified improvement, or a problematic departure? Flag departures for the user.
 
 ### 2.3 Critical pass (main reviewer)
 
 Before dispatching the checklist subagents, apply the categories against the diff yourself first.
-This gives you diff orientation and identifies high-risk areas to highlight for the subagents that will run each checklist.
+This gives you diff orientation; on a small diff this pass IS the checklist coverage.
+Your findings feed Fix-First and the verdict gate — do NOT pass them to the checklist
+subagents: each subagent runs with fresh context, no prior review bias.
 Record findings the same way Step 2.5 will — every finding cites file:line.
 
 **Critical categories:**
@@ -874,14 +952,17 @@ echo "TEST_FW: ${TEST_FW:-unknown}"
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
-  baseResolved=true
-  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
-else
-  baseResolved=false
+if [ -z "$DIFF_BASE" ]; then
+  baseState=unresolvable
   diffLines=0
+elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
+  baseState=no-branch-diff
+  diffLines=0
+else
+  baseState=resolved
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
 fi
-echo "baseResolved: $baseResolved | diffLines: $diffLines"
+echo "baseState: $baseState | diffLines: $diffLines"
 ```
 
 ### Select checklists
@@ -889,10 +970,17 @@ echo "baseResolved: $baseResolved | diffLines: $diffLines"
 **Always-on (run on every review with 50+ changed lines):**
 1. **Testing** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/testing.md`
 2. **Maintainability** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/maintainability.md`
+3. **Engineering** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/engineering.md`
 
-**If `baseResolved` is false** (base unresolved — `diffLines` is a fake 0): do NOT take the
-small-diff path. Scope is unknown, so LOAD all checklists and run parallel defensively (see the
-`baseResolved: false` branch under Run below). The `diffLines < 50` rule does NOT apply here.
+**If `baseState` is `unresolvable`** (merge-base failed — scope unknown, `diffLines` is a
+fake 0): do NOT take the small-diff path. LOAD all checklists and run parallel defensively (see
+the `unresolvable` branch under Run below). The `diffLines < 50` rule does NOT apply here.
+
+**If `baseState` is `no-branch-diff`** (base == HEAD — the branch has no commits, so there is
+NO branch diff to review): dispatch NOTHING (force flags included — an empty diff has nothing to
+check) and OMIT the `checklists` object. Pipeline mode: Step 0 already STOPs this
+run; standalone mode: the critical pass (Step 2.3) is the coverage for worktree-only
+reviews — no subagents dispatch against an empty branch diff.
 
 **Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main reviewer's critical
@@ -905,12 +993,11 @@ Ledger record for this branch:
   `{dispatched:false, reason:"small-diff"}`.
 
 **Conditional (dispatch if the matching scope signal is true):**
-3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
-4. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
-5. **Data Migration** — if SCOPE_MIGRATIONS=true
-6. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true
-7. **API Contract** (`api-contract`) — if SCOPE_API=true
-8. **Engineering** — always (code structure/patterns review)
+4. **Correctness** (`correctness`) — if SCOPE_BACKEND=true OR SCOPE_API=true
+5. **Security** (`security`) — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100
+6. **Performance** (`performance`) — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
+7. **Data Migration** (`data-migration`) — if SCOPE_MIGRATIONS=true
+8. **API Contract** (`api-contract`) — if SCOPE_API=true
 
 ### Adaptive gating
 
@@ -924,6 +1011,14 @@ For each checklist that passed scope selection:
 - **NEVER gate:** security and data-migration — insurance, run even when silent.
 
 **Force flags:** `--<name>` force-on, `--no-<name>` force-off, `--all-checklists` force-all.
+Apply them as the LAST selection step, after scope + gating:
+- `--no-<name>` REMOVES the checklist from the LOAD set even if scope/always selected it →
+  record `{dispatched:false, reason:"forced-off"}`.
+- `--<name>` / `--all-checklists` ADDS the checklist(s) even if scope skipped, gating skipped,
+  or the small-diff rule skipped the round (a forced checklist runs sequential there — see Run).
+  Exception: `no-branch-diff` — an empty diff cannot be forced.
+- Precedence when combined: an explicit `--no-<name>` beats `--all-checklists` and `--<name>`
+  (e.g. `--all-checklists --no-security` = run everything except security).
 
 Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
@@ -934,13 +1029,16 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 Each checklist file lives at
 `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
 (/implement reads the same baseline at write time). The diff scale
-(`baseResolved` and `diffLines`, computed in the Selection block above)
+(`baseState` and `diffLines`, computed in the Selection block above)
 determines how to run the same LOAD set:
 
-- **`baseResolved: false`** → the branch diff is unresolvable (not diverged
-  from base), `diffLines` is an unreliable `0`. Selection already chose
-  LOAD-all (scope unknown); run parallel (treat as large diff).
-  Warn: "branch not diverged from base — running full parallel review defensively."
+- **`baseState: unresolvable`** → merge-base failed, `diffLines` is an
+  unreliable `0`. Selection already chose LOAD-all (scope unknown); run
+  parallel (treat as large diff).
+  Warn: "diff base unresolvable — running full parallel review defensively."
+- **`baseState: no-branch-diff`** → nothing runs. Pipeline: Step 0 already STOPs
+  this; standalone: the critical pass (Step 2.3) covers worktree-only reviews
+  — no subagents dispatch against an empty branch diff.
 - **`diffLines < 50`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
   full checklist, check every item against the diff, cite file:line. No subagents.
@@ -950,6 +1048,9 @@ determines how to run the same LOAD set:
   **Subagent configuration:**
   - Use `subagent_type: "general-purpose"`
   - Do NOT use `run_in_background` — all checklists must complete before merge
+  - Each subagent has fresh context — no prior review bias. Do NOT include the
+    main reviewer's Step 2.3 findings or any other prior conclusions in the prompt;
+    the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
 
@@ -962,15 +1063,11 @@ determines how to run the same LOAD set:
 	  Apply the review checklist below to the diff. Run
 	  `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"`
 	  (all commits on this branch), then check the diff against every item.
-	  Stack context: STACK. Test framework: TEST_FW.
-
-		  Main reviewer Step 2.3 risk briefing from the critical + informational pass
-		  (include the reviewer's observations, high-risk files/flows, or
-		  "no findings recorded — apply the full checklist independently"):
-
+	  Stack context: {STACK}. Test framework: {TEST_FW}.
+	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
 	  For each finding output one JSON object per line:
-	  `{"severity":"CRITICAL|INFORMATIONAL","confidence":N,"path":"file","line":N,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","checklist":"<name>","test_stub":"<skeleton test code or null>"}`
+	  `{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\",\"test_stub\":\"<skeleton test code or null>\"}`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, fingerprint, evidence, test_stub.
 	  If you can write a test that would catch this issue, include the skeleton
@@ -993,26 +1090,28 @@ determines how to run the same LOAD set:
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
+### Compute quality score
+
+Compute this at merge time, from THIS checklist round's merged findings ONLY.
+The critical pass, gap sweep, scope-drift, completion-audit, and adversarial
+review are separate sources — they feed Fix-First and the verdict gate, never
+this score:
+`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
+**No checklist round ran** (small diff with nothing force-flagged,
+`no-branch-diff`, or nothing selected) → `quality_score = 10.0`.
+Record this in the review ledger record's `quality_score` field.
+
 ### Gap sweep (conditional)
 
-Triggers when `baseResolved` is false (diff scale unknown — run one to be safe)
-OR `diffLines > 200` OR any checklist produces a CRITICAL finding.
+Triggers when `baseState` is `unresolvable` (diff scale unknown — run one to
+be safe) OR `diffLines > 200` OR any checklist produces a CRITICAL finding.
 Launch one more subagent (foreground): give it the merged findings list + diff.
 Ask it to find what the checklists missed (cross-cutting concerns, integration
 boundaries, failure modes), output JSON. Tag findings with
 `"source":"gap-sweep"` — use the `source` field, NOT `checklist` (that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
-
-### Compute quality score
-
-Compute this AFTER the gap sweep above, so every finding merged this round is counted
-(critical pass + checklists + gap sweep):
-`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))`
-Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Count the critical
-pass, checklists, and gap sweep findings (plus any scope-drift / completion-audit findings
-already surfaced). The always-run Adversarial Review comes later and feeds the verdict gate,
-not this score. Record this in the review ledger record's `quality_score` field.
 
 ### Record hit rates (for future runs)
 
@@ -1054,6 +1153,11 @@ unchanged code repeatedly is noise.
    - `fingerprint` is non-empty
    - `file` is non-empty
 
+   For each collected skipped finding, ALSO note its PARENT record's `plan` field
+   (from the ledger row that contains the `findings` array — e.g. `record.plan`).
+   The finding's suppression scope is the parent record's plan context, not an
+   intrinsic field on the finding itself.
+
    Ignore `fixed` / `auto-fixed` entries — those findings can recur and must
    be re-checked.
 
@@ -1069,9 +1173,13 @@ unchanged code repeatedly is noise.
      (function name, symbol, or nearest unique token)
    - `category` = correctness | security | performance | maintainability | testing | engineering | scope
 
-5. Suppress only when BOTH conditions hold:
+5. Suppress only when ALL of these conditions hold:
    - This round's fingerprint matches a prior `skipped` fingerprint exactly
    - AND the file has not changed since that skip record
+   - AND the prior skip record's `plan` context matches this round's plan context:
+     a skip from a standalone review (`plan: "none"`) does NOT suppress a finding
+     in a plan-bound review, and vice versa. Two standalone reviews on the same
+     branch DO cross-suppress (same `"none"` context).
 
    Output: `Suppressed N findings this round (user previously skipped, code unchanged).`
 
@@ -1090,13 +1198,14 @@ are the same, raise rather than suppress.
 
 **Every finding gets action — not just critical ones.** For each finding, classify it before
 verdict. Review is not a read-only phase: simple fixes are repaired here; code-level fixes
-that change behaviour use /tdd discipline; design holes fix the problem in plan.md directly.
+that change behaviour use /tdd discipline; pipeline design holes fix the problem in plan.md
+directly; standalone design holes surface as findings (no plan.md exists to edit — route to /plan).
 
 | Classification | Criteria | Action |
 |---------------|----------|--------|
 | **AUTO-FIX** | Typo, dead import, formatting, obvious rename, missing null check | Fix in place immediately. Note the fix. |
 | **ASK — code fix** | Behavioral bug, missing edge case, failing acceptance, test gap with a clear code-level fix | AskUserQuestion. If the user approves fixing now, run the /tdd methodology here: RED test, verify RED, GREEN implementation, verify GREEN, REFACTOR if needed. |
-| **ASK — design hole** | Architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | AskUserQuestion. If confirmed, fix the problem in plan.md directly. Do not patch around the plan. |
+| **ASK — design hole** | Architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | **Pipeline:** AskUserQuestion. If confirmed, fix the problem in plan.md directly. Do not patch around the plan. **Standalone:** surface with "no plan exists — consider /plan"; record as an unresolved finding (no plan.md to edit). |
 | **SKIP** | User explicitly accepts the risk and chooses not to fix this finding in this review | Treat it as resolved by user risk acceptance; record it as `action:"skipped"` in the APPROVE log. |
 
 AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
@@ -1114,8 +1223,9 @@ Never guess from habit; if uncertain, ask the user.
 4. Verify GREEN — rerun the same test and the relevant wider gate.
 5. REFACTOR — clean only what this fix touched, then rerun the affected gate if changed.
 
-**Design hole route.** If the finding means the plan/case are wrong or incomplete, stop
-code repair and fix the problem in plan.md directly.
+**Design hole route.** Pipeline: If the finding means the plan/case are wrong or incomplete, stop
+code repair and fix the problem in plan.md directly. Standalone: No plan.md exists — surface
+the finding as ASK, record it, and route the user to /plan.
 
 **Test stub override.** Any finding that has a `test_stub` field (generated by a checklist
 subagent) is reclassified as ASK — code fix unless it is clearly a design hole. Present the
@@ -1135,38 +1245,49 @@ deduplicate the same known risk.
 
 ---
 
-## Adversarial Review (always run)
+## Adversarial Review (every branch diff)
 
-Every diff passes a Claude adversarial sweep; when Codex is available, dual-voice.
-Runs before the verdict gate — findings feed into the verdict, not after it.
+Every branch diff passes a Claude adversarial sweep; when Codex is available,
+dual-voice. No branch diff → nothing to sweep, no pass runs (see Detect diff
+scale below). Runs before the verdict gate — findings feed into the verdict,
+not after it.
 
 ### Detect diff scale
 
 ```bash
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
-  baseResolved=true
-  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
-else
-  baseResolved=false
+if [ -z "$DIFF_BASE" ]; then
+  baseState=unresolvable
   diffLines=0
+elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
+  baseState=no-branch-diff
+  diffLines=0
+else
+  baseState=resolved
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
 fi
+echo "baseState: $baseState | diffLines: $diffLines"
 ```
 
 (Branch-level diff against base — all commits on this branch since diverging.)
 
-- Branch not diverged from base → diff is empty, treat as large diff: run all three
-  passes. Warn: "branch not diverged from base or diff unresolvable — running full
+- `baseState: unresolvable` → merge-base failed, diff scale unknown: treat as large
+  diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
-- `baseResolved: true` and `diffLines < 200`: skip Pass 3 (Codex structured review).
+- `baseState: no-branch-diff` → base == HEAD: there is NO branch diff to sweep.
+  In pipeline mode Step 0 already STOPs this run; in standalone mode the
+  critical pass (Step 2.3) is the coverage for worktree-only reviews.
+  Dispatch no pass.
+- `baseState: resolved` and `diffLines < 200`: skip Pass 3 (Codex structured review).
   Pass 1 still runs.
-- `baseResolved: true` and `diffLines >= 200`: run all three passes.
+- `baseState: resolved` and `diffLines >= 200`: run all three passes.
 
 **User override:** if the user explicitly requested "full review", "structured
 review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
-to be available per the Pass 2 probe).
+to be available per the Pass 2 probe). The override applies only when a branch
+diff exists — `no-branch-diff` remains unforceable (nothing to review).
 
-### Pass 1 — Claude Adversarial Subagent (always run)
+### Pass 1 — Claude Adversarial Subagent (runs whenever a branch diff exists)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
 structural bias, so it catches the primary reviewer's blind spots.
@@ -1223,7 +1344,7 @@ empty response → note and fall back to single voice.
 
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
-(`baseResolved: false` or `diffLines >= 200` or the user override above) AND Codex available:
+(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available:
 `<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:
@@ -1237,10 +1358,10 @@ GATE FAIL → AskUserQuestion:
 Select A: handle findings, re-run review to confirm.
 Select B: carry findings into the verdict.
 
-Skip this pass ONLY when `baseResolved: true` AND `diffLines < 200` AND the
+Skip this pass ONLY when `baseState: resolved` AND `diffLines < 200` AND the
 user did not request it (see User override above) — small diffs are covered by
-Pass 1+2. When base is unresolved (`diffLines` is a fake 0), the skip branch
-must not fire.
+Pass 1+2. When the base is unresolvable (`diffLines` is a fake 0), the skip
+branch must not fire.
 
 ### Cross-model synthesis
 
@@ -1254,6 +1375,9 @@ FIXABLE / CONFIRMED findings enter the verdict gate. Unresolved adversarial find
 block APPROVE just like ASK findings do.
 
 ### Persist
+
+**If no pass ran** (`baseState: no-branch-diff` — nothing to sweep): do NOT write an
+adversarial record. There was no review to audit.
 
 After all passes complete, write the adversarial result to the review ledger so downstream
 skills (dashboard, gate) can programmatically verify that adversarial review ran:
@@ -1375,7 +1499,9 @@ doing the work behind it.
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered
-for in-review /tdd repair; design holes fix the problem in plan.md directly. Do NOT write a review file.
+for in-review /tdd repair; pipeline design holes fix the problem in plan.md directly;
+standalone design holes → surface as findings, route to /plan (no plan.md to edit).
+Do NOT write a review file.
 If APPROVE: proceed to write.
 
 Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
@@ -1391,62 +1517,73 @@ already classified and actioned per-finding through AskUserQuestion in Step 2.5,
 re-ask them here. Surface the verdict (and any user-facing decision it carries) via
 AskUserQuestion (format in the preamble).
 
-**APPROVE** → write the review file (the human-readable report; the machine done-marker is the
-ledger row logged below, not this file):
-Generate a review filename as `review-<YYYYMMDD-HHmmss>.md` using the current timestamp in the
-shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
-"couldn't mint a review filename." Never hand-pick a timestamp.
+**APPROVE** → write the review file (the human-readable report). Pipeline: the ledger row
+logged below is the machine done-marker (the md file is the human done-marker).
+Standalone: the md file + ledger row together form the audit trail (no done-marker —
+standalone review closes nothing).
+Generate a review filename:
+- **Pipeline:** `review-<YYYYMMDD-HHmmss>.md`
+- **Standalone:** `review-{branch_safe}-<YYYYMMDD-HHmmss>.md` (branch-keyed — no plan file to reference)
+using the current timestamp in the shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
+"could not mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
 Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## REVIEW REPORT` section is written separately by the dashboard step, Step 5):
 
 ```markdown
-# Review — <plan-file>
+# Review — <plan-file | "standalone — branch <X>">
 
 ## Review Report
 | Review | Status | Findings |
 |--------|--------|----------|
-| Review | APPROVE | N |
+| Review | APPROVE (pipeline) / CLEAN (standalone) | N |
 
-VERDICT: APPROVE
+VERDICT: APPROVE | VERDICT: CLEAN — standalone review; requirement NOT closed
 
 ### Findings
 | dimension | file:line | severity | confidence | note |
 |-----------|-----------|----------|------------|------|
 
 ### Case Acceptance
+(Pipeline: one row per scenario. Standalone: "N/A — standalone review, no plan/case.")
 | scenario | implemented? | test asserts it? |
 |----------|--------------|------------------|
 
 NO UNRESOLVED DECISIONS
 ```
 
-After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below). The md
-file is the human done-marker; this jsonl row is the machine/audit counterpart:
+After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
+Pipeline: the md file is the human done-marker; the jsonl row is the machine counterpart.
+Standalone: the md file + jsonl row together form the human+machine audit trail
+(no done-marker — the review closes nothing).
 
 ```
-echo '{"type":"review","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
-- `quality_score` is the PR quality score (1-10), derived from review output.
+- `quality_score` is the PR quality score (1-10), computed from the checklist
+  round's merged findings only; `10.0` when no checklist round ran.
 - `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
 - Include `findings` only when there are per-finding actions to preserve.
-- This ledger row is the done-marker /plan reads to decide the requirement is closed. On APPROVE
-  it MUST succeed: if the log still fails after one retry, the requirement is NOT recorded as done
-  (the `.md` alone does not close it) — STOP and report so it can be re-logged.
+- This ledger row is the done-marker /plan reads to decide the requirement is closed
+  (pipeline mode — `plan` field carries the plan basename). **Standalone mode** (`plan: "none"`):
+  records audit trail but does NOT represent requirement closure — /plan ignores it.
 
-**BLOCKED** → do NOT write the review `.md` file (there is no approved report to show). The
-ledger row logged below with `status:"issues_found"` is what keeps the requirement "not done".
+**BLOCKED** → do NOT write the review `.md` file. The
+ledger row logged below with `status:"issues_found"` is what keeps the requirement "not done"
+(pipeline) or records the audit finding (standalone).
 Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
-- design/architecture hole → fix the problem in plan.md directly;
+- design/architecture hole → **pipeline:** fix the problem in plan.md directly;
+  **standalone:** no plan.md — surface as finding, route to /plan;
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
 (The `issues_found` ledger row keeps the requirement not-done; /plan reads the ledger, not the file.)
 
-**Still log the jsonl record** (same command as APPROVE, but `status:"issues_found"`). The
-`.md` is the human done-marker and stays absent; the jsonl row is the machine/audit trail —
+**Still log the jsonl record** (same command as APPROVE but `status:"issues_found"`).
+Pipeline: the `.md` (human done-marker) stays absent; the jsonl row is the machine trail.
+Standalone: the jsonl row is the audit trail (no done-marker — the review closes nothing).
 its `checklists` records per-checklist dispatch stats and its `findings` feed cross-review
 dedup, both of which need this round's data even though the verdict is BLOCKED. The only
 case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
@@ -1455,9 +1592,10 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 ## Step 5 — Exit
 
-- **APPROVE** → the `{branch}-reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`) is the
-  machine done-marker: /plan reads it to see this requirement is reviewed and closed. The
-  `review-*.md` you wrote is the human-readable report of the same verdict.
+- **APPROVE** → the `{branch}-reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`,
+  `plan` field non-none) is the machine done-marker: /plan reads it to see this requirement is
+  reviewed and closed. The `review-*.md` you wrote is the human-readable report. **Standalone**
+  (plan:"none"): the row records audit trail but closes nothing — /plan ignores it.
 - **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.
 
 ## Review Status
@@ -1491,14 +1629,28 @@ its CODEX line.
 **Closure judgment (the endpoint is /review, there is no /ship).**
 Read directly from the parsed ledger records — no derived fields, no pre-computed
 verdict. Judge from the raw records:
-- **DONE** — the most recent `review` record has `status: "clean"`
+- Step 1: Scope records to the current plan. For `review` records: keep only those
+  whose `plan` field matches the current plan's basename (standalone records with
+  `plan: "none"` and records from different plans are excluded). For `plan-review`
+  / `arch-review` records: keep only those whose `plan` field matches the current
+  plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
+  (both must match — the plan basename prevents cross-plan misattribution, and
+  the sha confirms the reviewed content is still current).
+- Step 2: Take the MOST RECENT (by `ts`) record per type FROM the scoped set.
+- **DONE** — the most recent scoped `review` record has `status: "clean"`
   (no blocking findings), no self-contradiction, within 7 days.
-- **IN PROGRESS** — no clean `review` record yet (most recent `review`
-  is absent or not `clean`). List what reviews the plan still needs:
+- **IN PROGRESS** — no clean `review` record in the scoped set (most recent
+  scoped `review` is absent or not `clean`). List what reviews the plan still needs:
   plan-review / arch-review (plan stage, always required); review (closure).
-- **OPEN ISSUES** — most recent `review` record is `issues_found`, or
+- **OPEN ISSUES** — most recent scoped `review` record is `issues_found`, or
   is `clean` but the findings array still contains unresolved items:
   blocking findings remain.
+- **STANDALONE REVIEW** — the RAW (pre-filter) `type: "review"` records are non-empty
+  AND every one of them has `plan: "none"` (no plan existed for any review on this
+  branch). Render "VERDICT: STANDALONE REVIEW — review ran without a plan;
+  requirement NOT closed." (Stale plan-bound records that were filtered out by
+  mismatched `plan_sha` or wrong basename are NOT standalone — they are IN PROGRESS
+  with stale notes.)
 
 **Staleness detection:**
 After displaying the dashboard, check if any existing reviews may be stale:
@@ -1508,11 +1660,16 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.
+- For plan-review / arch-review entries that carry `plan_sha`: recompute
+  `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
+  "Note: {type} review from {date} is stale — the plan was edited after it."
+- If all reviews match the current HEAD (and `plan_sha`, where present, matches
+  the plan file), do not display any staleness notes.
 
 ### Persist Review Report
 
-After displaying the dashboard, write a structured review report TO the plan file:
+**Pipeline mode** (plan.md found): after displaying the dashboard, write a structured
+review report TO the plan file:
 
 1. Read plan.md with the Read tool. Search for `## REVIEW REPORT` anywhere.
 2. If found, delete the entire existing section — from the heading through the
@@ -1522,6 +1679,10 @@ After displaying the dashboard, write a structured review report TO the plan fil
 3. Append a new `## REVIEW REPORT` section as the LAST heading in the file.
 4. Verify with the Read tool that `## REVIEW REPORT` is the last `## ` heading;
    if it isn't, repeat steps 2-3 once.
+
+**Standalone mode** (no plan.md): skip — there is no plan file to persist into.
+The review-{branch_safe}-{ts}.md file from Step 4 + the ledger record are the
+complete standalone audit trail.
 
 The report MUST contain:
 - A table with columns: Review | Runs | Last Run | Status
@@ -1546,7 +1707,9 @@ before asking, stop and call AskUserQuestion now.
 
 ## Next Steps
 
-Verdict APPROVED → requirement closed. BLOCKED → fix unresolved findings first, then re-run /implement. No further pipeline steps after review.
+Pipeline: Verdict APPROVED → requirement closed. Standalone: Verdict CLEAN → audit trail
+recorded, requirement NOT closed (no plan existed). BLOCKED → fix unresolved findings
+first, then re-run. No further pipeline steps after review.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

@@ -328,7 +328,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -443,7 +445,19 @@ that talks to the hosting platform (gh/glab).
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → use it directly.
+- Dispatched, or a plan filename was given → verify BEFORE using it (a given
+  filename does not skip the branch probe):
+  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
+     apply to this path too (a key collision means the filename's branch key
+     cannot be trusted to identify one branch). Ignore its plan listing here;
+     only the guards.
+  2. Compare the filename's BRANCH segment against the current branch, both
+     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
+     mismatch → STOP. A foreign plan is NOT usable from this branch even with
+     consent: the ledger and the case file are keyed to the CURRENT branch, so
+     the records would land on the wrong requirement. Say: "plan <file> is keyed
+     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+     if the branch was renamed, rename the plan file's branch segment to match."
 - Otherwise → run:
 
 ```bash
@@ -454,9 +468,22 @@ if [ -z "$branch" ]; then
   exit 1
 fi
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# Branch-specific first, then any-branch fallback
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"
+  exit 1
+fi
+# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
+FALLBACK=false
 PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
+echo "FALLBACK: $FALLBACK"
 echo "$PLANS"
 ```
 
@@ -464,11 +491,24 @@ echo "$PLANS"
   "Detached HEAD — no branch to locate a plan on. Switch to a branch first
   (`git checkout <branch>` or `git switch <branch>`). Without a branch the
   skill cannot tell which plan you are working on."
+- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
+  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
+  both), so their plan/ledger/case archives would silently co-mingle.
+  "Branches <list> collide around key <branch_safe> — rename one
+  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
 - **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
   proceed with the review. Go to the "Prerequisite Skill Offer" section below
   and offer to create the plan now.
-- **1 line** → use it. State "Working on: <plan-file>".
-- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
+  belong to OTHER branches) → a foreign plan is NOT usable from this branch
+  (same reason as the filename rule above: ledger + case file are keyed to the
+  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
+  then treat as 0 lines (the rule above): switch to the owning branch, run
+  /plan here, or rename the plan file's branch segment if the branch was renamed.
+- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
+  this branch) → count only the plan-file lines after the FALLBACK echo.
+  **1 plan** → use it. State "Working on: <plan-file>".
+  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
   (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
@@ -1027,12 +1067,27 @@ JSON fields:
     consensus metadata (one per review phase).
 - `status` = clean (no blocking findings) | issues_found (blocking findings remain)
 - `ts` — ISO-8601 timestamp of the review (downstream gates use this for recency).
+- `plan` (review records) — `"<plan-file basename>"` (pipeline review tied to a
+  specific plan) | `"none"` (standalone review — no plan existed; records audit trail
+  but does NOT represent requirement closure). Absent → legacy: if the branch has
+  exactly ONE plan, treat as that plan's record with a warn for all record types
+  (plan-review/arch-review/review — legacy closure records must not become invisible);
+  otherwise (0 or 2+ plans) → the record's closure verdict is unverifiable —
+  warn and do NOT count it toward any plan's completion.
 - Required fields (phase gate + staleness detection):
   - `commit` — current HEAD short sha (`git rev-parse --short HEAD`).
   - `via` — `"standalone"` (invoked directly) | `"autoplan"` (dispatched by autoplan).
 - Staleness detection: downstream compares the record's `commit` against current
   HEAD (`git rev-list --count <stored-commit>..HEAD`). Records with no `commit`
   field are treated as legacy — warn but do not block.
+- `plan_sha` (plan-review / arch-review records) — first 16 hex chars of
+  `shasum -a 256 <plan-file>`, computed AFTER all plan edits of that review.
+  The plan file lives outside git, so `commit` alone cannot detect a plan edited
+  after its review — downstream recomputes the shasum and compares: mismatch →
+  the plan changed since the review → treat the review as stale (re-run it).
+  `via:"autoplan"` runs write the SAME final hash on both phase records — the
+  plan state autoplan hands downstream is the staleness anchor, not per-phase
+  intermediates. Records without `plan_sha` are legacy — warn but do not block.
 - Optional (mirror REVIEW REPORT so jsonl is the complete machine ledger):
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
   - `findings` (array, for cross-review dedup):
@@ -1060,9 +1115,9 @@ JSON fields:
 Examples:
 
 ```bash
-echo '{"type":"plan-review","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"arch-review","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"review","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"arch-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
@@ -1106,14 +1161,28 @@ its CODEX line.
 **Closure judgment (the endpoint is /review, there is no /ship).**
 Read directly from the parsed ledger records — no derived fields, no pre-computed
 verdict. Judge from the raw records:
-- **DONE** — the most recent `review` record has `status: "clean"`
+- Step 1: Scope records to the current plan. For `review` records: keep only those
+  whose `plan` field matches the current plan's basename (standalone records with
+  `plan: "none"` and records from different plans are excluded). For `plan-review`
+  / `arch-review` records: keep only those whose `plan` field matches the current
+  plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
+  (both must match — the plan basename prevents cross-plan misattribution, and
+  the sha confirms the reviewed content is still current).
+- Step 2: Take the MOST RECENT (by `ts`) record per type FROM the scoped set.
+- **DONE** — the most recent scoped `review` record has `status: "clean"`
   (no blocking findings), no self-contradiction, within 7 days.
-- **IN PROGRESS** — no clean `review` record yet (most recent `review`
-  is absent or not `clean`). List what reviews the plan still needs:
+- **IN PROGRESS** — no clean `review` record in the scoped set (most recent
+  scoped `review` is absent or not `clean`). List what reviews the plan still needs:
   plan-review / arch-review (plan stage, always required); review (closure).
-- **OPEN ISSUES** — most recent `review` record is `issues_found`, or
+- **OPEN ISSUES** — most recent scoped `review` record is `issues_found`, or
   is `clean` but the findings array still contains unresolved items:
   blocking findings remain.
+- **STANDALONE REVIEW** — the RAW (pre-filter) `type: "review"` records are non-empty
+  AND every one of them has `plan: "none"` (no plan existed for any review on this
+  branch). Render "VERDICT: STANDALONE REVIEW — review ran without a plan;
+  requirement NOT closed." (Stale plan-bound records that were filtered out by
+  mismatched `plan_sha` or wrong basename are NOT standalone — they are IN PROGRESS
+  with stale notes.)
 
 **Staleness detection:**
 After displaying the dashboard, check if any existing reviews may be stale:
@@ -1123,7 +1192,11 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.
+- For plan-review / arch-review entries that carry `plan_sha`: recompute
+  `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
+  "Note: {type} review from {date} is stale — the plan was edited after it."
+- If all reviews match the current HEAD (and `plan_sha`, where present, matches
+  the plan file), do not display any staleness notes.
 
 ## Completion
 

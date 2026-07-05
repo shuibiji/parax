@@ -63,8 +63,13 @@ thin status table, not the substance.
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
-   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`)
-   within the last 7 days and judge:
+   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`
+   ONLY — strictly exclude `type: "review"` records; standalone reviews are not
+   plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
+   field matches the located plan's basename, THEN take the most recent by `ts`
+   per type. (Legacy records without `plan`: treat as matching only when this
+   branch has exactly one plan — warn; otherwise ignore.) Within the last 7 days,
+   judge:
    - Both `plan-review` AND `arch-review` records exist with `status: "clean"` →
      reviews passed; proceed.
    - `plan-review` has `status: "clean"` but the most recent `arch-review` record is
@@ -81,6 +86,19 @@ thin status table, not the substance.
      by case written now. Re-review or continue anyway?"
    - No review records at all → Warn: "No review has been run on this design.
      Case from the design alone may miss edge cases and failure modes. Continue anyway?"
+   Then — if AT LEAST ONE plan-review OR arch-review record was found (skip this
+   probe when the "No review records at all" bullet matched) — run the
+   plan-content probe on the single NEWEST (by `ts`) plan-review/arch-review
+   record. Never skip past it to an older record:
+   - It carries `plan_sha` → compare against `shasum -a 256 <plan-file> | cut -c1-16`.
+     Only the newest record counts: reviews legitimately edit the plan, so an
+     earlier phase's hash differing is the NORMAL sequential flow, not staleness —
+     only an edit AFTER the latest review is unreviewed. Mismatch → Warn: "plan
+     changed since its review — case written now may encode unreviewed design.
+     Re-run /autoplan (or /arch-review), or continue anyway?"
+   - It lacks `plan_sha` (legacy) → Warn: "the newest review predates
+     plan-content tracking — cannot verify the plan is unchanged since review.
+     Re-run /autoplan to refresh, or continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---

@@ -329,7 +329,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -425,7 +427,19 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → use it directly.
+- Dispatched, or a plan filename was given → verify BEFORE using it (a given
+  filename does not skip the branch probe):
+  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
+     apply to this path too (a key collision means the filename's branch key
+     cannot be trusted to identify one branch). Ignore its plan listing here;
+     only the guards.
+  2. Compare the filename's BRANCH segment against the current branch, both
+     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
+     mismatch → STOP. A foreign plan is NOT usable from this branch even with
+     consent: the ledger and the case file are keyed to the CURRENT branch, so
+     the records would land on the wrong requirement. Say: "plan <file> is keyed
+     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+     if the branch was renamed, rename the plan file's branch segment to match."
 - Otherwise → run:
 
 ```bash
@@ -436,9 +450,22 @@ if [ -z "$branch" ]; then
   exit 1
 fi
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# Branch-specific first, then any-branch fallback
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"
+  exit 1
+fi
+# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
+FALLBACK=false
 PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
+echo "FALLBACK: $FALLBACK"
 echo "$PLANS"
 ```
 
@@ -446,11 +473,24 @@ echo "$PLANS"
   "Detached HEAD — no branch to locate a plan on. Switch to a branch first
   (`git checkout <branch>` or `git switch <branch>`). Without a branch the
   skill cannot tell which plan you are working on."
+- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
+  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
+  both), so their plan/ledger/case archives would silently co-mingle.
+  "Branches <list> collide around key <branch_safe> — rename one
+  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
 - **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
   "No plan on branch <branch> — run /plan, or switch to the
   branch whose plan you meant."
-- **1 line** → use it. State "Working on: <plan-file>".
-- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
+  belong to OTHER branches) → a foreign plan is NOT usable from this branch
+  (same reason as the filename rule above: ledger + case file are keyed to the
+  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
+  then treat as 0 lines (the rule above): switch to the owning branch, run
+  /plan here, or rename the plan file's branch segment if the branch was renamed.
+- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
+  this branch) → count only the plan-file lines after the FALLBACK echo.
+  **1 plan** → use it. State "Working on: <plan-file>".
+  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
   (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
@@ -480,8 +520,13 @@ skill's own gate below (not here).
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
-   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`)
-   within the last 7 days and judge:
+   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`
+   ONLY — strictly exclude `type: "review"` records; standalone reviews are not
+   plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
+   field matches the located plan's basename, THEN take the most recent by `ts`
+   per type. (Legacy records without `plan`: treat as matching only when this
+   branch has exactly one plan — warn; otherwise ignore.) Within the last 7 days,
+   judge:
    - Both `plan-review` AND `arch-review` records exist with `status: "clean"` →
      reviews passed; proceed.
    - `plan-review` has `status: "clean"` but the most recent `arch-review` record is
@@ -498,6 +543,19 @@ skill's own gate below (not here).
      by case written now. Re-review or continue anyway?"
    - No review records at all → Warn: "No review has been run on this design.
      Case from the design alone may miss edge cases and failure modes. Continue anyway?"
+   Then — if AT LEAST ONE plan-review OR arch-review record was found (skip this
+   probe when the "No review records at all" bullet matched) — run the
+   plan-content probe on the single NEWEST (by `ts`) plan-review/arch-review
+   record. Never skip past it to an older record:
+   - It carries `plan_sha` → compare against `shasum -a 256 <plan-file> | cut -c1-16`.
+     Only the newest record counts: reviews legitimately edit the plan, so an
+     earlier phase's hash differing is the NORMAL sequential flow, not staleness —
+     only an edit AFTER the latest review is unreviewed. Mismatch → Warn: "plan
+     changed since its review — case written now may encode unreviewed design.
+     Re-run /autoplan (or /arch-review), or continue anyway?"
+   - It lacks `plan_sha` (legacy) → Warn: "the newest review predates
+     plan-content tracking — cannot verify the plan is unchanged since review.
+     Re-run /autoplan to refresh, or continue anyway?"
    On either warning, if the user says proceed → continue.
 
 ---

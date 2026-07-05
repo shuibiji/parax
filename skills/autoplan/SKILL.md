@@ -328,7 +328,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -532,7 +534,19 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → use it directly.
+- Dispatched, or a plan filename was given → verify BEFORE using it (a given
+  filename does not skip the branch probe):
+  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
+     apply to this path too (a key collision means the filename's branch key
+     cannot be trusted to identify one branch). Ignore its plan listing here;
+     only the guards.
+  2. Compare the filename's BRANCH segment against the current branch, both
+     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
+     mismatch → STOP. A foreign plan is NOT usable from this branch even with
+     consent: the ledger and the case file are keyed to the CURRENT branch, so
+     the records would land on the wrong requirement. Say: "plan <file> is keyed
+     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+     if the branch was renamed, rename the plan file's branch segment to match."
 - Otherwise → run:
 
 ```bash
@@ -543,9 +557,22 @@ if [ -z "$branch" ]; then
   exit 1
 fi
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# Branch-specific first, then any-branch fallback
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"
+  exit 1
+fi
+# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
+FALLBACK=false
 PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
+echo "FALLBACK: $FALLBACK"
 echo "$PLANS"
 ```
 
@@ -553,11 +580,24 @@ echo "$PLANS"
   "Detached HEAD — no branch to locate a plan on. Switch to a branch first
   (`git checkout <branch>` or `git switch <branch>`). Without a branch the
   skill cannot tell which plan you are working on."
+- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
+  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
+  both), so their plan/ledger/case archives would silently co-mingle.
+  "Branches <list> collide around key <branch_safe> — rename one
+  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
 - **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
   proceed with the review. Go to the "Prerequisite Skill Offer" section below
   and offer to create the plan now.
-- **1 line** → use it. State "Working on: <plan-file>".
-- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
+  belong to OTHER branches) → a foreign plan is NOT usable from this branch
+  (same reason as the filename rule above: ledger + case file are keyed to the
+  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
+  then treat as 0 lines (the rule above): switch to the owning branch, run
+  /plan here, or rename the plan file's branch segment if the branch was renamed.
+- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
+  this branch) → count only the plan-file lines after the FALLBACK echo.
+  **1 plan** → use it. State "Working on: <plan-file>".
+  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
   (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
@@ -949,10 +989,12 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
-# arch-review's shasum fingerprints the reviewed plan AFTER all REVIEW REPORT edits:
-#   shasum=$(shasum -a 256 plan.md | cut -c1-16)
-echo '{"type":"plan-review","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"arch-review","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+# plan_sha fingerprints the reviewed plan AFTER all REVIEW REPORT edits, so
+# downstream can detect a plan edited after its review. Both phase records carry
+# this SAME final hash — the plan state autoplan hands downstream is the anchor:
+#   plan_sha=$(shasum -a 256 <plan-file> | cut -c1-16)
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"arch-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 (arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -966,8 +1008,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =

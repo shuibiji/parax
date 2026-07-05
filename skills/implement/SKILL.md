@@ -329,7 +329,9 @@ skill and consumes specific artifacts (flat files) in the project dir
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
 - **implement** — one plan = one branch.
-- **review** — per-plan code review; writes review-{dt}.md; APPROVE unlocks done.
+- **review** — code review: pipeline mode (plan exists) closes the requirement;
+  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
+  and closes nothing. Writes review-{branch_safe}-{ts}.md.
 
 On high-risk ambiguity (architecture choices, data model decisions, destructive
 operation scope, missing critical context): stop immediately, state the ambiguity
@@ -506,7 +508,19 @@ that talks to the hosting platform (gh/glab).
 1. **Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → use it directly.
+- Dispatched, or a plan filename was given → verify BEFORE using it (a given
+  filename does not skip the branch probe):
+  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
+     apply to this path too (a key collision means the filename's branch key
+     cannot be trusted to identify one branch). Ignore its plan listing here;
+     only the guards.
+  2. Compare the filename's BRANCH segment against the current branch, both
+     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
+     mismatch → STOP. A foreign plan is NOT usable from this branch even with
+     consent: the ledger and the case file are keyed to the CURRENT branch, so
+     the records would land on the wrong requirement. Say: "plan <file> is keyed
+     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+     if the branch was renamed, rename the plan file's branch segment to match."
 - Otherwise → run:
 
 ```bash
@@ -517,9 +531,22 @@ if [ -z "$branch" ]; then
   exit 1
 fi
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# Branch-specific first, then any-branch fallback
+# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
+COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
+    echo "$b"
+  fi
+done)
+if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
+  echo "KEY_COLLISION: $COLLIDING"
+  exit 1
+fi
+# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
+FALLBACK=false
 PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null)
+[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
+echo "FALLBACK: $FALLBACK"
 echo "$PLANS"
 ```
 
@@ -527,11 +554,24 @@ echo "$PLANS"
   "Detached HEAD — no branch to locate a plan on. Switch to a branch first
   (`git checkout <branch>` or `git switch <branch>`). Without a branch the
   skill cannot tell which plan you are working on."
+- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
+  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
+  both), so their plan/ledger/case archives would silently co-mingle.
+  "Branches <list> collide around key <branch_safe> — rename one
+  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
 - **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
   "No plan on branch <branch> — run /plan, or switch to the
   branch whose plan you meant."
-- **1 line** → use it. State "Working on: <plan-file>".
-- **2+ lines** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
+- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
+  belong to OTHER branches) → a foreign plan is NOT usable from this branch
+  (same reason as the filename rule above: ledger + case file are keyed to the
+  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
+  then treat as 0 lines (the rule above): switch to the owning branch, run
+  /plan here, or rename the plan file's branch segment if the branch was renamed.
+- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
+  this branch) → count only the plan-file lines after the FALLBACK echo.
+  **1 plan** → use it. State "Working on: <plan-file>".
+  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
   (id + datetime) and let the user choose which to work on.
 
 Whether that plan is at the right phase for THIS step is decided by this
@@ -561,7 +601,12 @@ skill's own gate below (not here).
      inspect the raw file at `~/.parax/projects/<slug>/<branch>-reviews.jsonl`
      and fix or remove bad lines, then re-run.
    - **Review gate** (LLM-judged from raw records — no pre-computed fields):
-     Find the most recent records per type within the last 7 days:
+     Find the most recent records per type within the last 7 days, SCOPED to
+     the located plan (Step 0 already identified which plan you are working on):
+     filter to records whose `plan` field matches the located plan's basename.
+     (Legacy records without a `plan` field: treat as matching only when this
+     branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
+     THEN take the most recent by `ts` per type:
      - A `type: "arch-review"` record with `status: "clean"` exists → proceed.
      - No clean arch-review record → BLOCK:
        "Plan has not passed arch-review. Run /arch-review first."
@@ -569,22 +614,41 @@ skill's own gate below (not here).
        a positive signal but NOT sufficient alone; the arch-review gate above
        is the hard requirement.
      implement writes real code — it does NOT proceed on an unreviewed plan.
-   - **Staleness detection** (commit-based, not content-hash):
-     Compare the arch-review record's `commit` field against current HEAD:
-     `git rev-list --count <record-commit>..HEAD`.
-     - > 0 commits → the plan may be stale: "N commits since arch-review —
-       the review may no longer cover this plan. Run /arch-review to re-review."
-     - = 0 → the reviewed plan is at the current HEAD; proceed.
-     - No `commit` field (legacy record) → warn "arch-review predates commit
-       tracking — proceeding; re-run /arch-review to enable staleness detection."
+   - **Staleness detection** (two probes — the plan file lives outside git, so
+     neither alone is enough):
+     1. Commit distance: compare the arch-review record's `commit` field against
+        current HEAD: `git rev-list --count <record-commit>..HEAD`.
+        - > 0 commits → the plan may be stale (soft — warn, then continue to probe 2):
+          "N commits since arch-review — the review may no longer cover this plan.
+          Run /arch-review to re-review." Proceed to probe 2; the plan-sha check
+          below is the harder gate.
+        - = 0 → the reviewed plan is at the current HEAD; continue to probe 2.
+        - No `commit` field (legacy record) → warn "arch-review predates commit
+          tracking — proceeding; re-run /arch-review to enable staleness detection."
+     2. Plan content: recompute `shasum -a 256 <plan-file> | cut -c1-16` and compare
+        against the record's `plan_sha`.
+        - Mismatch → the plan was edited AFTER its review — the review no longer
+          covers it. STOP/BLOCK: "plan changed since arch-review — run /arch-review
+          (or /autoplan) to re-review before implementing."
+        - Match → proceed.
+        - No `plan_sha` field (legacy record) → warn and proceed.
    - **Read substance from plan body**, not from the thin REPORT table:
      - `## Implementation Contract` → inputs/outputs, error returns, data shape to code against
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
+     These three arch-review sections are NOT in the 10-section gate (Step 0 checks
+     the plan skeleton only). A clean arch-review record with any of the three
+     missing or empty means the plan was gutted after review → BLOCK: "arch-review
+     substance missing from plan body — run /arch-review (or /autoplan) again."
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
+   **Freshness:** if the arch-review record's `ts` is newer than the case file's
+   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest arch-review —
+   its scenarios may not cover the revised Contract/Failure Modes. Warn: "case is
+   older than the latest arch-review — re-run /case, or confirm the scenarios
+   still match." Proceed only on the user's confirmation.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
@@ -634,9 +698,11 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   comparison is exact:
   `current=$(git branch --show-current)`
   `current_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$current")`
-  Mismatch → soft warn ("you picked the plan for branch key <X> but you are on
-  <Y> — switch, or confirm you mean to build here"), then proceed only on the user's
-  nod.
+  Mismatch → STOP (same invariant as Step 0's locate rule — no consent escape):
+  the ledger and the case file are keyed to the CURRENT branch, so building a
+  foreign plan here lands the records on the wrong requirement. "Plan is keyed
+  to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
+  if the branch was renamed, rename the plan file's branch segment to match."
 
 ### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the branch diff + the tests, not a state file (nothing extra to keep
@@ -665,21 +731,17 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 ### 2.3 Build
 
 **Load the coding standards FIRST — before writing any code.** These are the same
-shared-floor rules /review audits against later (one source of truth, read at
+domain checklists /review audits against later (one source of truth, read at
 write-time and review-time), so building to them means the review finds less.
-1. **Universal floor (always):** Read
-   `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/checklist.md` — the
-   write-time rules (build only what's specified, plan the routine, handle every
-   failure path, verify before claiming done).
-2. **Domain rules (what this plan touches):** use the selection rules in
-   `${CLAUDE_PLUGIN_ROOT}/skills/checklists/SKILL.md` (## The reference
-   files) to determine which domain checklists apply. Feed the plan's file list
-   (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
-   against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
-   the rules select as LOAD. No file list or cannot determine → read ALL domain
-   checklists (correctness, engineering, maintainability, testing, security,
-   performance, data-migration, api-contract) as the safe default — better to over-read than
-   miss a security/migration rule — and say so.
+Use the selection rules in
+`${CLAUDE_PLUGIN_ROOT}/skills/checklists/SKILL.md` (## The reference
+files) to determine which domain checklists apply. Feed the plan's file list
+(from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
+against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
+the rules select as LOAD. No file list or cannot determine → read ALL domain
+checklists (correctness, engineering, maintainability, testing, security,
+performance, data-migration, api-contract) as the safe default — better to over-read than
+miss a security/migration rule — and say so.
 
 Then build:
 - **case file present** — the BDD examples drive; invoke **/tdd** for the

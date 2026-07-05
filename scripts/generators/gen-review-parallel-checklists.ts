@@ -1,9 +1,66 @@
 /**
  * @fileoverview 并行清单审查——注入到 review 的清单审查步。
- * 脚本先确定性选清单(scope + 命中率),再按 diff 大小决定顺序/并行跑选中清单,
- * 合并去重,补漏扫一遍(gap sweep),最后把本轮清单命中写入评审记录的 checklists 字段。
+ * 维度选择规则收敛为单一常量表:写码侧(checklists SKILL 的选择表)与评审侧
+ * (本文件的派发段)从同一张表渲染,杜绝两处手写各自漂移。
+ * 评审步流程:确定性选清单(scope + 命中率)→ 按 diff 大小决定顺序/并行跑 →
+ * 合并去重 → 结算质量分 → 补漏扫一遍(gap sweep)→ 清单命中写入评审记录。
  */
+
+/** 单条维度选择规则:一行同时承载写码侧人话条件与评审侧信号条件 */
+type ChecklistRule = {
+  /** 维度名,即 references/<name>.md 的文件名 */
+  name: string;
+  /** 展示名(评审派发清单的条目标题) */
+  display: string;
+  /** 写码侧适用条件:对照 plan 的文件清单判断;"always" = 每次都读 */
+  write: string;
+  /** 评审侧派发条件:SCOPE_* 布尔信号;"always" = 每轮必派 */
+  review: string;
+};
+
+/** 维度选择规则总表——写码/评审两侧选择逻辑的唯一事实来源 */
+const CHECKLIST_SELECTION: ChecklistRule[] = [
+  {name: "testing", display: "Testing", write: "always", review: "always"},
+  {name: "maintainability", display: "Maintainability", write: "always", review: "always"},
+  {name: "engineering", display: "Engineering", write: "always", review: "always"},
+  {name: "correctness", display: "Correctness", write: "the plan touches backend code or an API", review: "SCOPE_BACKEND=true OR SCOPE_API=true"},
+  {name: "security", display: "Security", write: "the plan touches auth, or a backend change expected to exceed 100 lines", review: "SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100"},
+  {name: "performance", display: "Performance", write: "the plan touches backend or frontend", review: "SCOPE_BACKEND=true OR SCOPE_FRONTEND=true"},
+  {name: "data-migration", display: "Data Migration", write: "the plan touches the database", review: "SCOPE_MIGRATIONS=true"},
+  {name: "api-contract", display: "API Contract", write: "the plan touches an API / public interface", review: "SCOPE_API=true"},
+];
+
+export function genChecklistSelection(): string {
+  const rows = CHECKLIST_SELECTION
+    .map((r) => `| \`references/${r.name}.md\` | ${r.write} | ${r.review} |`)
+    .join("\n");
+  return `| Checklist | write-time LOAD (from the plan's file list) | review-time DISPATCH (from the diff scope) |
+|-----------|---------------------------------------------|--------------------------------------------|
+${rows}
+
+**Review-time dispatch economics — review only, NEVER applied at write time:**
+
+- Small diff (< 50 changed lines): the subagent round is skipped; the main
+  reviewer's critical pass covers it inline. Force flags (\`--<name>\`,
+  \`--all-checklists\`) override this — they exist on the review side only.
+- Adaptive gate: a checklist with 0 findings in 10+ dispatches is skipped.
+  EXCEPTION: security and data-migration are insurance — never gated.
+- Diff base unresolvable → LOAD all 8 defensively.
+
+**Write-time never skips a scoped-in checklist.** Undetermined scope, no file
+list, or selection impossible → read ALL 8 (safer to over-read than miss a
+security/migration rule — and say so).`;
+}
+
 export function genReviewParallelChecklists(): string {
+  const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
+  const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
+  const alwaysList = alwaysRules
+    .map((r, i) => `${i + 1}. **${r.display}** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/${r.name}.md\``)
+    .join("\n");
+  const conditionalList = conditionalRules
+    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** (\`${r.name}\`) — if ${r.review}`)
+    .join("\n");
   return `### Selection (rules, no script)
 
 **Detect stack and scope** (for precise checklist selection):
@@ -29,25 +86,33 @@ echo "TEST_FW: \${TEST_FW:-unknown}"
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-if [ -n "$DIFF_BASE" ] && [ "$DIFF_BASE" != "$(git rev-parse HEAD)" ]; then
-  baseResolved=true
-  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
-else
-  baseResolved=false
+if [ -z "$DIFF_BASE" ]; then
+  baseState=unresolvable
   diffLines=0
+elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
+  baseState=no-branch-diff
+  diffLines=0
+else
+  baseState=resolved
+  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
 fi
-echo "baseResolved: $baseResolved | diffLines: $diffLines"
+echo "baseState: $baseState | diffLines: $diffLines"
 \`\`\`
 
 ### Select checklists
 
 **Always-on (run on every review with 50+ changed lines):**
-1. **Testing** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/testing.md\`
-2. **Maintainability** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/maintainability.md\`
+${alwaysList}
 
-**If \`baseResolved\` is false** (base unresolved — \`diffLines\` is a fake 0): do NOT take the
-small-diff path. Scope is unknown, so LOAD all checklists and run parallel defensively (see the
-\`baseResolved: false\` branch under Run below). The \`diffLines < 50\` rule does NOT apply here.
+**If \`baseState\` is \`unresolvable\`** (merge-base failed — scope unknown, \`diffLines\` is a
+fake 0): do NOT take the small-diff path. LOAD all checklists and run parallel defensively (see
+the \`unresolvable\` branch under Run below). The \`diffLines < 50\` rule does NOT apply here.
+
+**If \`baseState\` is \`no-branch-diff\`** (base == HEAD — the branch has no commits, so there is
+NO branch diff to review): dispatch NOTHING (force flags included — an empty diff has nothing to
+check) and OMIT the \`checklists\` object. Pipeline mode: Step 0 already STOPs this
+run; standalone mode: the critical pass (Step 2.3) is the coverage for worktree-only
+reviews — no subagents dispatch against an empty branch diff.
 
 **Else if \`diffLines < 50\`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main reviewer's critical
@@ -60,12 +125,7 @@ Ledger record for this branch:
   \`{dispatched:false, reason:"small-diff"}\`.
 
 **Conditional (dispatch if the matching scope signal is true):**
-3. **Security** — if SCOPE_AUTH=true, OR if SCOPE_BACKEND=true AND diffLines > 100
-4. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
-5. **Data Migration** — if SCOPE_MIGRATIONS=true
-6. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true
-7. **API Contract** (\`api-contract\`) — if SCOPE_API=true
-8. **Engineering** — always (code structure/patterns review)
+${conditionalList}
 
 ### Adaptive gating
 
@@ -79,6 +139,14 @@ For each checklist that passed scope selection:
 - **NEVER gate:** security and data-migration — insurance, run even when silent.
 
 **Force flags:** \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\` force-all.
+Apply them as the LAST selection step, after scope + gating:
+- \`--no-<name>\` REMOVES the checklist from the LOAD set even if scope/always selected it →
+  record \`{dispatched:false, reason:"forced-off"}\`.
+- \`--<name>\` / \`--all-checklists\` ADDS the checklist(s) even if scope skipped, gating skipped,
+  or the small-diff rule skipped the round (a forced checklist runs sequential there — see Run).
+  Exception: \`no-branch-diff\` — an empty diff cannot be forced.
+- Precedence when combined: an explicit \`--no-<name>\` beats \`--all-checklists\` and \`--<name>\`
+  (e.g. \`--all-checklists --no-security\` = run everything except security).
 
 Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
@@ -89,13 +157,16 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 Each checklist file lives at
 \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md\`
 (/implement reads the same baseline at write time). The diff scale
-(\`baseResolved\` and \`diffLines\`, computed in the Selection block above)
+(\`baseState\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
 
-- **\`baseResolved: false\`** → the branch diff is unresolvable (not diverged
-  from base), \`diffLines\` is an unreliable \`0\`. Selection already chose
-  LOAD-all (scope unknown); run parallel (treat as large diff).
-  Warn: "branch not diverged from base — running full parallel review defensively."
+- **\`baseState: unresolvable\`** → merge-base failed, \`diffLines\` is an
+  unreliable \`0\`. Selection already chose LOAD-all (scope unknown); run
+  parallel (treat as large diff).
+  Warn: "diff base unresolvable — running full parallel review defensively."
+- **\`baseState: no-branch-diff\`** → nothing runs. Pipeline: Step 0 already STOPs
+  this; standalone: the critical pass (Step 2.3) covers worktree-only reviews
+  — no subagents dispatch against an empty branch diff.
 - **\`diffLines < 50\`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
   full checklist, check every item against the diff, cite file:line. No subagents.
@@ -105,6 +176,9 @@ determines how to run the same LOAD set:
   **Subagent configuration:**
   - Use \`subagent_type: "general-purpose"\`
   - Do NOT use \`run_in_background\` — all checklists must complete before merge
+  - Each subagent has fresh context — no prior review bias. Do NOT include the
+    main reviewer's Step 2.3 findings or any other prior conclusions in the prompt;
+    the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch
 
@@ -117,15 +191,11 @@ determines how to run the same LOAD set:
 	  Apply the review checklist below to the diff. Run
 	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"\`
 	  (all commits on this branch), then check the diff against every item.
-	  Stack context: STACK. Test framework: TEST_FW.
-
-		  Main reviewer Step 2.3 risk briefing from the critical + informational pass
-		  (include the reviewer's observations, high-risk files/flows, or
-		  "no findings recorded — apply the full checklist independently"):
-
+	  Stack context: {STACK}. Test framework: {TEST_FW}.
+	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
 	  For each finding output one JSON object per line:
-	  \`{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"fingerprint\":\"path:line:category\",\"checklist\":\"<name>\",\"test_stub\":\"<skeleton test code or null>\"}\`
+	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code or null>\\"}\`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, fingerprint, evidence, test_stub.
 	  If you can write a test that would catch this issue, include the skeleton
@@ -148,26 +218,28 @@ determines how to run the same LOAD set:
 
 Merged findings enter the Fix-First loop alongside findings from other sources.
 
+### Compute quality score
+
+Compute this at merge time, from THIS checklist round's merged findings ONLY.
+The critical pass, gap sweep, scope-drift, completion-audit, and adversarial
+review are separate sources — they feed Fix-First and the verdict gate, never
+this score:
+\`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
+Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
+**No checklist round ran** (small diff with nothing force-flagged,
+\`no-branch-diff\`, or nothing selected) → \`quality_score = 10.0\`.
+Record this in the review ledger record's \`quality_score\` field.
+
 ### Gap sweep (conditional)
 
-Triggers when \`baseResolved\` is false (diff scale unknown — run one to be safe)
-OR \`diffLines > 200\` OR any checklist produces a CRITICAL finding.
+Triggers when \`baseState\` is \`unresolvable\` (diff scale unknown — run one to
+be safe) OR \`diffLines > 200\` OR any checklist produces a CRITICAL finding.
 Launch one more subagent (foreground): give it the merged findings list + diff.
 Ask it to find what the checklists missed (cross-cutting concerns, integration
 boundaries, failure modes), output JSON. Tag findings with
 \`"source":"gap-sweep"\` — use the \`source\` field, NOT \`checklist\` (that
 namespace is reserved for real checklist files). Merge its findings.
 No findings → note. Failure → silently skip.
-
-### Compute quality score
-
-Compute this AFTER the gap sweep above, so every finding merged this round is counted
-(critical pass + checklists + gap sweep):
-\`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
-Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5. Count the critical
-pass, checklists, and gap sweep findings (plus any scope-drift / completion-audit findings
-already surfaced). The always-run Adversarial Review comes later and feeds the verdict gate,
-not this score. Record this in the review ledger record's \`quality_score\` field.
 
 ### Record hit rates (for future runs)
 
