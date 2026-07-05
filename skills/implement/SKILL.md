@@ -455,13 +455,8 @@ cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
 Do not fabricate scores.
 ## Confusion Protocol
 
-For high-stakes ambiguity — architecture choices, data model decisions,
-destructive operation scope, missing critical context — STOP. Name the
-ambiguity in one sentence, present 2-3 concrete options with their
-tradeoffs, and ask the user to decide.
-
-Do NOT use for routine coding or obviously clear changes.
-## Writing Style
+For high-stakes ambiguity (architecture, data model, destructive scope, missing context), STOP. Name it in one sentence, present 2-3 options with tradeoffs, and ask. Do not use for routine coding or obvious changes.
+## Writing Style (skip entirely if `EXPLAIN_LEVEL: terse` appears in the preamble echo OR the user's current message explicitly requests terse / no-explanations output)
 
 Applies to AskUserQuestion, user replies, and findings throughout this skill.
 
@@ -473,6 +468,7 @@ Applies to AskUserQuestion, user replies, and findings throughout this skill.
   unlocks, what user experience changes.
 - Close decisions with user impact: what the user sees, waits for, loses, or gains.
 - User-turn override wins: if the current message asks for terse / no explanations / just the answer, skip this section.
+- Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, shorter responses.
 ## Context Health
 
 During long-running skill sessions, periodically write a brief `[PROGRESS]` summary:
