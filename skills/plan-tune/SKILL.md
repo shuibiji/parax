@@ -126,6 +126,16 @@ When completing a skill workflow, report status using one of:
 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
+
+## Plan Status Footer
+
+Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
+plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
+Skills that don't run plan reviews (operational skills like `/implement`,
+`/case`, `/review`) typically don't operate in plan mode and have no review
+report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
+plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
