@@ -6,6 +6,8 @@
   "files": [
     "skills/",
     "bin/",
+    "docs/",
+    "hosts/",
     "lib/",
     "scripts/",
     "setup.ts",

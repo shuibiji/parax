@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful"
+          command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/careful-hook"
           statusMessage: "Checking for destructive commands..."
 metadata:
   version: "1.0.0"
@@ -33,7 +33,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts careful`.
+`PreToolUse(Bash)` → `${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/careful-hook`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected
@@ -55,15 +55,15 @@ These are allowed without warning:
 
 ## How it works
 
-The hook script (`bin/parax-hooks.ts careful`) reads the Bash command from
-the hook JSON payload, then calls `checkCareful()` in `bin/parax-hooks.ts`:
+The hook script (`hosts/claude/hooks/careful-hook.ts`) reads the Bash command from
+the hook JSON payload, then calls `checkCareful()`:
 
 - no command / empty → `{}` (PASS, silent)
 - matched destructive pattern → `{ permissionDecision: "ask", message: "..." }` (warn, user can proceed)
 - build-artifact whitelist match → `{}` (PASS, no warning)
 - unparseable command → `{}` (PASS, fail-open — never block normal work)
 
-The enforcement logic is pure — all checks live in `bin/parax-hooks.ts`. The hook script
+The enforcement logic is pure — all checks live in `hosts/claude/hooks/careful-hook.ts`. The hook script
 is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
 ## Notes

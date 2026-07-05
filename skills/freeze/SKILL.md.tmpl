@@ -17,7 +17,7 @@ hooks:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts freeze"
+          command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook"
 metadata:
   version: "1.0.0"
 ---
@@ -69,14 +69,14 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 ## How it works
 
 The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
-`PreToolUse(Write|Edit)` → `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-hooks.ts freeze` →
-`bin/parax-hooks.ts checkFreeze()`.
+`PreToolUse(Write|Edit)` → `${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook` →
+`hosts/claude/hooks/freeze-hook.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.parax/freeze-dir.txt`, then
 checks whether the target file_path starts with that directory. If not → DENY. The
 boundary persists until `/unfreeze` deletes the state file.
 
-Enforcement rules (checkFreeze, bin/parax-hooks.ts):
+Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
 - no state file → PASS (no freeze active)
 - corrupt / "/" / relative boundary → DENY (fail-closed)
 - state file itself → PASS (must be writable to update/lift)
