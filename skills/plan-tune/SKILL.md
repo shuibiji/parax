@@ -481,16 +481,21 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
 
 3. If clear, write directly. If ambiguous, confirm via AskUserQuestion.
 
-4. Write (uses bun -e for safe JSON — free_text may contain quotes):
+4. Write (pass free_text via env to avoid shell injection — user text never enters shell string):
    ```bash
+   export PREF_QID='<id>'
+   export PREF_VAL='<never-ask|always-ask|ask-only-for-one-way>'
+   export PREF_TEXT='<original phrase, single-quoted safe>'
    bun -e "
    const payload = JSON.stringify({
-     question_id: '<id>',
-     preference: '<never-ask|always-ask|ask-only-for-one-way>',
+     question_id: process.env.PREF_QID,
+     preference: process.env.PREF_VAL,
      source: 'plan-tune',
-     free_text: '<original phrase, single quotes escaped as \\x27>'
+     free_text: process.env.PREF_TEXT
    });
-   require('child_process').spawnSync('bun', ['${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference', '--write', payload], {stdio:'inherit'});
+   require('child_process').spawnSync('bun',
+     ['${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference', '--write', payload],
+     {stdio:'inherit'});
    "
    ```
 
