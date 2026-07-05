@@ -19,11 +19,13 @@ import { genUpgradeCheck } from "./preamble/gen-upgrade-check.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 import { genQuestionTuning } from "./preamble/gen-question-tuning.ts";
+import { genPlanMode } from "./preamble/gen-plan-mode.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
   return [
     genPreambleBash(pluginRootVar, binDir),
+    genPlanMode(),
     genSlugSetup(),
     genVoiceDirective(_tier),
     genCompletionStatus(_tier),
