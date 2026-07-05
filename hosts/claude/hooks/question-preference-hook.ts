@@ -7,7 +7,8 @@
  *   1. 问题文本里必须带 <parax-qid:编号> 标记——没带标记的问题只观察、绝不代答;
  *      临时 hash 编号只用于记日志,永远不当执行依据。
  *   2. 该编号在本项目偏好里是 never-ask / ask-only-for-one-way。
- *   3. 编号在注册表里不是单向门。单向门=不可逆操作,永远弹窗,偏好不能豁免。
+ *   3. 编号必须在注册表里,且不是单向门。注册表是门型的唯一事实来源;
+ *      未注册编号一律只观察。单向门=不可逆操作,永远弹窗,偏好不能豁免。
  *   4. 编号不是拆分链(-split-)的子问题——拆分链的选项集必须逐个问用户。
  *   5. 能无歧义地解析出唯一推荐项:(recommended) 标签优先,退而匹配 Recommendation 行;
  *      两个标签、或匹配不到选项 = 有歧义,放行照常弹窗。
@@ -223,9 +224,12 @@ async function main(): Promise<void> {
     const pref = lookupPreference(slug, questionId);
     if (!pref.preference || pref.preference === 'always-ask') { fullyAutoDecidable = false; break; }
 
+    // 只对注册表内的编号执行代答:门型(one-way/two-way)的唯一事实来源是注册表,
+    // 未注册的标记编号没有可信门型,一律只观察——否则破坏性的临时编号问题
+    // 会按 two-way 默认被代答掉
     const entry = registry[questionId];
-    const doorType = entry?.door_type || 'two-way';
-    if (doorType === 'one-way') { fullyAutoDecidable = false; break; }
+    if (!entry) { fullyAutoDecidable = false; break; }
+    if ((entry.door_type || 'two-way') === 'one-way') { fullyAutoDecidable = false; break; }
 
     if (/-split-/.test(questionId)) { fullyAutoDecidable = false; break; }
 

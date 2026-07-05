@@ -18,6 +18,7 @@ import { genFirstRunGuidance } from "./preamble/gen-first-run-guidance.ts";
 import { genUpgradeCheck } from "./preamble/gen-upgrade-check.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
+import { genQuestionTuning } from "./preamble/gen-question-tuning.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
@@ -33,7 +34,7 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string): string {
 }
 
 /** 组装 TIER2(TIER1 + 管线成员段)。 */
-function tier2(tier: number, pluginRootVar: string, binDir: string): string {
+function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string): string {
   return [
     tier1(tier, pluginRootVar, binDir),
     genAskUserFormat(),
@@ -43,6 +44,7 @@ function tier2(tier: number, pluginRootVar: string, binDir: string): string {
     genConfusionProtocol(),
     genWritingStyle(),
     genContextHealth(),
+    genQuestionTuning(skillName, binDir),
   ].join("\n");
 }
 
@@ -51,8 +53,9 @@ function tier2(tier: number, pluginRootVar: string, binDir: string): string {
  * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
  * @param tier 1/2(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
  * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
+ * @param skillName skill 目录名,烘进 TIER2 提问日志调用的 skill 字段
  */
-export function genPreamble(tier: number, pluginRootVar: string, binDir: string): string {
-  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir) : tier1(tier, pluginRootVar, binDir);
+export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string): string {
+  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName) : tier1(tier, pluginRootVar, binDir);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }
