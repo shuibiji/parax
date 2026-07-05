@@ -9,7 +9,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 
-interface HookStdin { tool_name?: string; tool_response?: unknown; cwd?: string; }
+interface HookStdin { hook_event_name?: string; tool_name?: string; tool_response?: unknown; cwd?: string; }
+
+/** 本钩子的输出必须回显触发它的事件名(宿主按事件名校验),仅认这两种。 */
+type FallbackEvent = 'PostToolUse' | 'PostToolUseFailure';
 
 function stateRoot(): string { return process.env.PARAX_STATE_ROOT || path.join(os.homedir(), '.parax'); }
 
@@ -26,10 +29,16 @@ function readStdin(): Promise<string> {
   });
 }
 
-function defer(): void { process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse' } })); process.exit(0); }
+// 同一个钩子同时挂在成功(PostToolUse)与失败(PostToolUseFailure)两个事件上,
+// 事件名写死会与实际触发事件对不上,宿主可能拒收——必须回显 stdin 的事件名
+function resolveEvent(stdin: HookStdin): FallbackEvent {
+  return stdin.hook_event_name === 'PostToolUseFailure' ? 'PostToolUseFailure' : 'PostToolUse';
+}
 
-function inject(additionalContext: string): void {
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } })); process.exit(0);
+function defer(ev: FallbackEvent): void { process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: ev } })); process.exit(0); }
+
+function inject(ev: FallbackEvent, additionalContext: string): void {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: ev, additionalContext } })); process.exit(0);
 }
 
 export function isErrorResponse(response: unknown): boolean {
@@ -65,15 +74,16 @@ export function directiveFor(kind: 'spawned' | 'headless' | 'interactive'): stri
 
 async function main(): Promise<void> {
   const raw = await readStdin();
-  if (!raw.trim()) return defer();
+  if (!raw.trim()) return defer('PostToolUse');
   let stdin: HookStdin;
-  try { stdin = JSON.parse(raw); } catch (e) { logHookError(`stdin parse: ${(e as Error).message}`); return defer(); }
+  try { stdin = JSON.parse(raw); } catch (e) { logHookError(`stdin parse: ${(e as Error).message}`); return defer('PostToolUse'); }
 
+  const ev = resolveEvent(stdin);
   const toolName = stdin.tool_name || '';
-  if (toolName !== 'AskUserQuestion' && !/^mcp__.+__AskUserQuestion$/.test(toolName)) return defer();
-  if (!isErrorResponse(stdin.tool_response)) return defer();
+  if (toolName !== 'AskUserQuestion' && !/^mcp__.+__AskUserQuestion$/.test(toolName)) return defer(ev);
+  if (!isErrorResponse(stdin.tool_response)) return defer(ev);
 
-  inject(directiveFor('interactive'));
+  inject(ev, directiveFor('interactive'));
 }
 
-if (import.meta.main) { main().catch((e) => { logHookError(`main crash: ${(e as Error).message}`); defer(); }); }
+if (import.meta.main) { main().catch((e) => { logHookError(`main crash: ${(e as Error).message}`); defer('PostToolUse'); }); }
