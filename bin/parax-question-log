@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# parax-question-log — append an AskUserQuestion event to the project log.
+#
+# Usage:
+#   parax-question-log '{"skill":"review","question_id":"review-finding-fix",
+#     "question_summary":"Fix SQL injection?","options_count":3,"user_choice":"fix-now",
+#     "recommended":"fix-now","session_id":"abc123"}'
+#
+# Schema (all fields validated):
+#   skill              — skill name (kebab-case)
+#   question_id        — registered id or ad-hoc `{skill}-{slug}`
+#   question_summary   — short one-liner (<= 200 chars)
+#   category           — approval | clarification | routing | cherry-pick | feedback-loop (optional)
+#   door_type          — one-way | two-way (optional)
+#   options_count      — number of options (positive integer)
+#   user_choice        — key user selected (<= 64 chars)
+#   recommended        — option key the agent recommended (optional)
+#   session_id         — stable session identifier
+#   ts                 — ISO 8601 (auto-injected if missing)
+#
+# Append-only JSONL.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SLUG=$(bun "$SCRIPT_DIR/parax-slug.ts" "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+PARAX_HOME="${PARAX_STATE_ROOT:-$HOME/.parax}"
+mkdir -p "$PARAX_HOME/projects/$SLUG"
+
+INPUT="$1"
+
+TMPERR=$(mktemp)
+trap 'rm -f "$TMPERR"' EXIT
+set +e
+VALIDATED=$(printf '%s' "$INPUT" | bun -e "
+import { hasInjection } from '$SCRIPT_DIR/../lib/jsonl-store.ts';
+const raw = await Bun.stdin.text();
+let j;
+try { j = JSON.parse(raw); } catch { process.stderr.write('parax-question-log: invalid JSON\n'); process.exit(1); }
+
+if (!j.skill || !/^[a-z0-9-]+\$/.test(j.skill)) {
+  process.stderr.write('parax-question-log: invalid skill, must be kebab-case\n');
+  process.exit(1);
+}
+if (!j.question_id || !/^[a-z0-9-]+\$/.test(j.question_id) || j.question_id.length > 64) {
+  process.stderr.write('parax-question-log: invalid question_id, must be kebab-case <=64 chars\n');
+  process.exit(1);
+}
+
+const ALLOWED_SOURCES = ['agent', 'hook', 'auq-other', 'auto-decided'];
+if (j.source !== undefined) {
+  if (!ALLOWED_SOURCES.includes(j.source)) {
+    process.stderr.write('parax-question-log: invalid source\n');
+    process.exit(1);
+  }
+} else { j.source = 'agent'; }
+
+if (j.tool_use_id !== undefined) {
+  if (typeof j.tool_use_id !== 'string' || j.tool_use_id.length > 128) {
+    process.stderr.write('parax-question-log: tool_use_id must be string <=128 chars\n');
+    process.exit(1);
+  }
+}
+if (j.free_text !== undefined) {
+  if (typeof j.free_text !== 'string') { process.stderr.write('parax-question-log: free_text must be string\n'); process.exit(1); }
+  if (j.free_text.length > 300) j.free_text = j.free_text.slice(0, 300);
+  j.free_text = j.free_text.replace(/\n+/g, ' ');
+}
+if (typeof j.question_summary !== 'string' || !j.question_summary.length) {
+  process.stderr.write('parax-question-log: question_summary required\n');
+  process.exit(1);
+}
+if (j.question_summary.length > 200) j.question_summary = j.question_summary.slice(0, 200);
+if (j.question_summary.includes('\n')) j.question_summary = j.question_summary.replace(/\n+/g, ' ');
+if (hasInjection(j.question_summary)) {
+  process.stderr.write('parax-question-log: question_summary contains suspicious content, rejected\n');
+  process.exit(1);
+}
+
+const ALLOWED_CATEGORIES = ['approval', 'clarification', 'routing', 'cherry-pick', 'feedback-loop'];
+if (j.category !== undefined && !ALLOWED_CATEGORIES.includes(j.category)) {
+  process.stderr.write('parax-question-log: invalid category\n'); process.exit(1);
+}
+const ALLOWED_DOORS = ['one-way', 'two-way'];
+if (j.door_type !== undefined && !ALLOWED_DOORS.includes(j.door_type)) {
+  process.stderr.write('parax-question-log: invalid door_type\n'); process.exit(1);
+}
+if (j.options_count !== undefined) {
+  const n = Number(j.options_count);
+  if (!Number.isInteger(n) || n < 1 || n > 26) {
+    process.stderr.write('parax-question-log: options_count must be integer in [1, 26]\n'); process.exit(1);
+  }
+  j.options_count = n;
+}
+if (typeof j.user_choice !== 'string' || !j.user_choice.length) {
+  process.stderr.write('parax-question-log: user_choice required\n'); process.exit(1);
+}
+if (j.user_choice.length > 64) j.user_choice = j.user_choice.slice(0, 64);
+j.user_choice = j.user_choice.replace(/\n+/g, ' ');
+if (j.recommended !== undefined) {
+  if (typeof j.recommended !== 'string') { process.stderr.write('parax-question-log: recommended must be string\n'); process.exit(1); }
+  if (j.recommended.length > 64) j.recommended = j.recommended.slice(0, 64);
+}
+if (j.recommended !== undefined && j.user_choice !== undefined) {
+  j.followed_recommendation = j.user_choice === j.recommended;
+}
+if (j.session_id !== undefined) {
+  if (typeof j.session_id !== 'string') { process.stderr.write('parax-question-log: session_id must be string\n'); process.exit(1); }
+  if (j.session_id.length > 64) j.session_id = j.session_id.slice(0, 64);
+}
+if (!j.ts) j.ts = new Date().toISOString();
+console.log(JSON.stringify(j));
+" 2>"$TMPERR")
+VALIDATE_RC=$?
+set -e
+
+if [ $VALIDATE_RC -ne 0 ] || [ -z "$VALIDATED" ]; then
+  if [ -s "$TMPERR" ]; then cat "$TMPERR" >&2; fi
+  exit 1
+fi
+
+LOG_FILE="$PARAX_HOME/projects/$SLUG/question-log.jsonl"
+
+DEDUP_SKIP=""
+if [ -f "$LOG_FILE" ]; then
+  DEDUP_SKIP=$(VALIDATED_JSON="$VALIDATED" LOG_FILE_PATH="$LOG_FILE" bun -e '
+    const fs = require("fs");
+    const j = JSON.parse(process.env.VALIDATED_JSON);
+    if (!j.tool_use_id) { console.log(""); process.exit(0); }
+    const want = j.source + ":" + j.tool_use_id;
+    const lines = fs.readFileSync(process.env.LOG_FILE_PATH, "utf-8").trim().split("\n").slice(-100);
+    for (const ln of lines) {
+      try { const p = JSON.parse(ln); if (p.source && p.tool_use_id && (p.source + ":" + p.tool_use_id) === want) { console.log("dup"); process.exit(0); } } catch {}
+    }
+    console.log("");
+  ' 2>/dev/null)
+fi
+
+if [ "$DEDUP_SKIP" = "dup" ]; then
+  echo "DEDUP: skipped (duplicate source+tool_use_id)"
+  exit 0
+fi
+
+echo "$VALIDATED" >> "$LOG_FILE"

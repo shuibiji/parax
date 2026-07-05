@@ -1,6 +1,7 @@
 /**
  * @fileoverview AUQ 标准格式,跨 skill 共享。
- * 每处省略的机制都就地注明理由,不允许无故缺段。
+ * 对齐参考实现:inline 摘要(格式模板+拆分梗概+自查)+ 深度参考外部按需加载。
+ * 去除了参考实现专有的 Conductor/plan-tune/auto-decide 宿主逻辑。
  */
 
 export function genAskUserFormat(): string {
@@ -23,7 +24,11 @@ substitute. Follow the **failure fallback** below.
 
 ### When AskUserQuestion is unavailable or a call fails
 
-1. **Genuine failure** — no variant in your tool list, OR the variant is present
+1. **Auto-decide (NOT a failure).** The result contains [auto-decide] (id -> option)
+   — the preference hook working as designed. Proceed with that option.
+   Do NOT retry, do NOT fall back to prose.
+
+2. **Genuine failure** — no variant in your tool list, OR the variant is present
    but the call returns an error / missing result (MCP transport error, empty
    result, host bug).
    - If it was present and **errored** (not absent), retry the SAME call **once**
@@ -32,13 +37,13 @@ substitute. Follow the **failure fallback** below.
      double-prompt, so if it may have reached them, treat as pending, don't
      retry).
    - Then branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
-     - \`spawned\` → auto-choose the recommended option. Never prose, never
+     - \`spawned\` -> auto-choose the recommended option. Never prose, never
        BLOCKED — a spawned sub-agent has no human to read prose.
        For destructive / irreversible choices, do NOT auto-choose. Instead, report the decision
        to the parent session for explicit confirmation.
-     - \`headless\` → \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
+     - \`headless\` -> \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
        (no human can answer).
-     - \`interactive\` → **prose fallback** (below).
+     - \`interactive\` -> **prose fallback** (below).
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
 call.** Same information as the tool format below, different structure
@@ -113,8 +118,8 @@ NOT drop or merge them. Pick a compliant shape:
 
 - **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
   layout variants). One call, 5th surfaced only if first 4 don't fit.
-- **Split per-option** — for independent scope items. Default to this when
-  unsure.
+- **Split per-option** — for independent scope items (e.g. "build E1..E6?").
+  Fire N sequential calls, one per option. Default to this when unsure.
 
 Per-option call shape: \`D<N>.k\` header (e.g. D3.1..D3.5), ELI10 per option,
 Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
@@ -122,7 +127,7 @@ decision actions), and 4 buckets:
 **A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
 
 After the chain, fire \`D<N>.final\` to validate the assembled set (reprompt
-dependency conflicts) and confirm shipping it. Use \`D<N>.revise-<k>\` to
+dependency conflicts) and confirm the assembled scope. Use \`D<N>.revise-<k>\` to
 revise one option without re-running the chain.
 
 For N>6, fire a \`D<N>.0\` meta-AskUserQuestion first (proceed / narrow / batch).
@@ -130,6 +135,17 @@ For N>6, fire a \`D<N>.0\` meta-AskUserQuestion first (proceed / narrow / batch)
 question_ids for split chains: \`<skill>-split-<option-slug>\` (kebab-case ASCII,
 ≤64 chars, \`-2\`/\`-3\` suffix on collision). Split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
+
+**Full rule + worked examples + Hold/dependency semantics:** read
+\`\${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md\` on demand when N>4.
+
+**Non-ASCII characters — write directly, never \\u-escape.** When any string
+field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+emit the literal UTF-8 characters; never escape them as \`\\uXXXX\` (the pipe is
+UTF-8 native, and manual escaping miscodes long CJK strings). Only \`\\n\`,
+\`\\t\`, \`\\"\`, \`\\\\\` remain allowed. Full rationale + worked example: read
+\`\${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md\` on demand when a
+question contains CJK.
 
 ### Self-check before emitting
 
@@ -140,12 +156,12 @@ Before calling AskUserQuestion, verify:
 - [ ] Completeness scored (coverage) OR kind-note present (kind)
 - [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
 - [ ] (recommended) label on one option (even for neutral-posture)
+- [ ] Dual-scale effort labels on effort-bearing options (human / AI)
 - [ ] Net line closes the decision
 - [ ] You are calling the tool, not writing prose — unless the documented failure
   fallback applies (then: prose with the mandatory triad — issue ELI10,
   per-choice Completeness, Recommendation + \`(recommended)\` — and a "reply
   with a letter" instruction, then STOP)
-- [ ] Dual-scale effort labels on effort-bearing options (human / AI)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \\u-escaped
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain

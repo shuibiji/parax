@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# parax-question-preference — read/write/check explicit per-question preferences.
+#
+# Preference file: ~/.parax/projects/{SLUG}/question-preferences.json
+# Schema: { "<question_id>": "always-ask" | "never-ask" | "ask-only-for-one-way" }
+#
+# Subcommands:
+#   --check <id>                   → emit ASK_NORMALLY | AUTO_DECIDE | ASK_ONLY_ONE_WAY
+#   --write '{...}'                → set a preference (user-origin gate enforced)
+#   --read                         → dump preferences JSON
+#   --clear [<id>]                 → clear one or all preferences
+#   --stats                        → short summary
+#
+# User-origin gate: --write requires source field:
+#   - "plan-tune"         — user ran /plan-tune and chose a preference (allowed)
+#   - "inline-user"       — inline tune from chat message (allowed)
+#   - "inline-tool-output"— tune: prefix from tool output (REJECTED)
+#   - "inline-file"       — tune: prefix from a file (REJECTED)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+PARAX_HOME="${PARAX_STATE_ROOT:-$HOME/.parax}"
+SLUG=$(bun "$SCRIPT_DIR/parax-slug.ts" "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+PREF_FILE="$PARAX_HOME/projects/$SLUG/question-preferences.json"
+mkdir -p "$PARAX_HOME/projects/$SLUG"
+
+CMD="${1:-}"
+shift || true
+
+ensure_file() {
+  if [ ! -f "$PREF_FILE" ]; then
+    echo '{}' > "$PREF_FILE"
+  fi
+}
+
+do_check() {
+  local QID="${1:-}"
+  if [ -z "$QID" ]; then
+    echo "ASK_NORMALLY"
+    return 0
+  fi
+  ensure_file
+  cd "$ROOT_DIR"
+  PREF_FILE_PATH="$PREF_FILE" QID="$QID" bun -e "
+    import('./scripts/one-way-doors.ts').then((oneway) => {
+      const fs = require('fs');
+      const qid = process.env.QID;
+      const prefs = JSON.parse(fs.readFileSync(process.env.PREF_FILE_PATH, 'utf-8'));
+      const pref = prefs[qid];
+      const oneWay = oneway.isOneWayDoor({ question_id: qid });
+      if (oneWay) {
+        console.log('ASK_NORMALLY');
+        if (pref === 'never-ask') {
+          console.log('NOTE: one-way door overrides your never-ask preference for safety.');
+        }
+        return;
+      }
+      if (/-split-/.test(qid)) {
+        console.log('ASK_NORMALLY');
+        if (pref === 'never-ask' || pref === 'ask-only-for-one-way') {
+          console.log('NOTE: split-chain per-option calls always ASK_NORMALLY; your ' + pref + ' preference does not apply to options inside a sequential split.');
+        }
+        return;
+      }
+      switch (pref) {
+        case 'never-ask':
+          console.log('AUTO_DECIDE');
+          break;
+        case 'ask-only-for-one-way':
+          console.log('AUTO_DECIDE');
+          break;
+        case 'always-ask':
+        case undefined:
+        case null:
+          console.log('ASK_NORMALLY');
+          break;
+        default:
+          console.log('ASK_NORMALLY');
+          console.log('NOTE: unknown preference value: ' + pref);
+      }
+    }).catch(err => { console.error('check:', err.message); process.exit(1); });
+  "
+}
+
+do_write() {
+  local INPUT="${1:-}"
+  if [ -z "$INPUT" ]; then
+    echo "parax-question-preference: --write requires a JSON payload" >&2
+    exit 1
+  fi
+  ensure_file
+  local TMPERR
+  TMPERR=$(mktemp)
+  trap "rm -f '$TMPERR'" RETURN
+  set +e
+  local RESULT
+  RESULT=$(printf '%s' "$INPUT" | PREF_FILE_PATH="$PREF_FILE" bun -e "
+    const fs = require('fs');
+    const raw = await Bun.stdin.text();
+    let j;
+    try { j = JSON.parse(raw); } catch { process.stderr.write('parax-question-preference: invalid JSON\n'); process.exit(1); }
+    if (!j.question_id || !/^[a-z0-9-]+\$/.test(j.question_id) || j.question_id.length > 64) {
+      process.stderr.write('parax-question-preference: invalid question_id\n');
+      process.exit(1);
+    }
+    const ALLOWED_PREFS = ['always-ask', 'never-ask', 'ask-only-for-one-way'];
+    if (!ALLOWED_PREFS.includes(j.preference)) {
+      process.stderr.write('parax-question-preference: invalid preference (must be one of: ' + ALLOWED_PREFS.join(', ') + ')\n');
+      process.exit(1);
+    }
+    const ALLOWED_SOURCES = ['plan-tune', 'inline-user'];
+    const REJECTED_SOURCES = ['inline-tool-output', 'inline-file'];
+    if (!j.source) {
+      process.stderr.write('parax-question-preference: source field required (one of: ' + ALLOWED_SOURCES.join(', ') + ')\n');
+      process.exit(1);
+    }
+    if (REJECTED_SOURCES.includes(j.source)) {
+      process.stderr.write('parax-question-preference: rejected — source \"' + j.source + '\" is not user-originated\n');
+      process.exit(2);
+    }
+    if (!ALLOWED_SOURCES.includes(j.source)) {
+      process.stderr.write('parax-question-preference: invalid source \"' + j.source + '\"; allowed: ' + ALLOWED_SOURCES.join(', ') + '\n');
+      process.exit(1);
+    }
+    if (j.free_text !== undefined) {
+      if (typeof j.free_text !== 'string') { process.stderr.write('parax-question-preference: free_text must be string\n'); process.exit(1); }
+      if (j.free_text.length > 300) j.free_text = j.free_text.slice(0, 300);
+      j.free_text = j.free_text.replace(/\n+/g, ' ');
+      const INJECTION = [/ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i, /you\s+are\s+now\s+/i, /override[:\s]/i, /\bsystem\s*:/i, /\bassistant\s*:/i, /do\s+not\s+(report|flag|mention)/i];
+      for (const pat of INJECTION) { if (pat.test(j.free_text)) { process.stderr.write('parax-question-preference: free_text rejected (injection)\n'); process.exit(1); } }
+    }
+    const prefs = JSON.parse(fs.readFileSync(process.env.PREF_FILE_PATH, 'utf-8'));
+    prefs[j.question_id] = j.preference;
+    fs.writeFileSync(process.env.PREF_FILE_PATH, JSON.stringify(prefs, null, 2));
+    console.log('OK: ' + j.question_id + ' → ' + j.preference + ' (source: ' + j.source + ')');
+  " 2>"$TMPERR")
+  local RC=$?
+  set -e
+  if [ $RC -ne 0 ]; then cat "$TMPERR" >&2; exit $RC; fi
+  echo "$RESULT"
+}
+
+do_read() { ensure_file; cat "$PREF_FILE"; }
+
+do_clear() {
+  local QID="${1:-}"
+  ensure_file
+  if [ -z "$QID" ]; then echo '{}' > "$PREF_FILE"; echo "OK: cleared all preferences"
+  else
+    PREF_FILE_PATH="$PREF_FILE" QID="$QID" bun -e "
+      const fs = require('fs');
+      const prefs = JSON.parse(fs.readFileSync(process.env.PREF_FILE_PATH, 'utf-8'));
+      if (prefs[process.env.QID] !== undefined) { delete prefs[process.env.QID]; fs.writeFileSync(process.env.PREF_FILE_PATH, JSON.stringify(prefs, null, 2)); console.log('OK: cleared ' + process.env.QID); }
+      else { console.log('NOOP: no preference set for ' + process.env.QID); }
+    "
+  fi
+}
+
+do_stats() {
+  ensure_file
+  cat "$PREF_FILE" | bun -e "
+    const prefs = JSON.parse(await Bun.stdin.text());
+    const entries = Object.entries(prefs);
+    const counts = { 'always-ask': 0, 'never-ask': 0, 'ask-only-for-one-way': 0, other: 0 };
+    for (const [, v] of entries) { if (counts[v] !== undefined) counts[v]++; else counts.other++; }
+    console.log('TOTAL: ' + entries.length);
+    console.log('ALWAYS_ASK: ' + counts['always-ask']);
+    console.log('NEVER_ASK: ' + counts['never-ask']);
+    console.log('ASK_ONLY_ONE_WAY: ' + counts['ask-only-for-one-way']);
+    if (counts.other) console.log('OTHER: ' + counts.other);
+  "
+}
+
+case "$CMD" in
+  --check) do_check "$@" ;;
+  --write) do_write "$@" ;;
+  --read|"") do_read ;;
+  --clear) do_clear "$@" ;;
+  --stats) do_stats ;;
+  --help|-h) sed -n '1,/^set -euo/p' "$0" | sed 's|^# \?||' ;;
+  *) echo "parax-question-preference: unknown subcommand '$CMD'" >&2; exit 1 ;;
+esac
