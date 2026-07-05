@@ -461,13 +461,11 @@ Applies to AskUserQuestion, user replies, and findings throughout this skill.
 - Close decisions with user impact: what the user sees, waits for, loses, or gains.
 - User-turn override wins: if the current message asks for terse / no explanations / just the answer, skip this section.
 - Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, shorter responses.
-## Context Health
+## Context Health (soft directive)
 
-During long-running skill sessions, periodically write a brief `[PROGRESS]` summary:
-done, remaining, unexpected findings.
+During long-running skill sessions, periodically write a brief `[PROGRESS]` summary: done, next, surprises.
 
-If you are looping on the same diagnostic, same file, or the same failed approach,
-STOP and reassess. Progress summaries must NEVER mutate git state.
+If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess. Consider escalation. Progress summaries must NEVER mutate git state.
 ## Question Tuning
 
 Before each AskUserQuestion, pick the `question_id`: a registered id from
