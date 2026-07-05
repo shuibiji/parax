@@ -16,6 +16,7 @@ const DESTRUCTIVE_PATTERNS: RegExp[] = [
   /\bdrop\s+(table|database|schema|index|column)\b/i,
   /\bdelete\s+from\b/i,
   /\bforce[- ]push\b/i,
+  /\boverwrite\b/i,
   /\bpush\s+--force\b/i,
   /\bgit\s+reset\s+--hard\b/i,
   /\bcheckout\s+--\b/i,
