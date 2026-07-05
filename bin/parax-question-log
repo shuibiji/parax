@@ -100,7 +100,12 @@ if (j.recommended !== undefined) {
   if (j.recommended.length > 64) j.recommended = j.recommended.slice(0, 64);
 }
 if (j.recommended !== undefined && j.user_choice !== undefined) {
-  j.followed_recommendation = j.user_choice === j.recommended;
+  // 比较前两边都剥掉选项标签上的 (recommended) 尾巴再比:
+  // 用户点的是带尾巴的标签原文,recommended 存的是剥净的名字,
+  // 裸等值会把[选了推荐项]错记成[否决],统计整个反掉。存储值保持原样。
+  // 注意:本段身处 bash 双引号串内,注释禁用双引号字符。
+  const stripRec = (s) => String(s).replace(/\(recommended\)\s*\$/i, '').trim();
+  j.followed_recommendation = stripRec(j.user_choice) === stripRec(j.recommended);
 }
 if (j.session_id !== undefined) {
   if (typeof j.session_id !== 'string') { process.stderr.write('parax-question-log: session_id must be string\n'); process.exit(1); }
