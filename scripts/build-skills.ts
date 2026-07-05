@@ -13,10 +13,10 @@ import {getHostConfig, type HostConfig} from "./host-config.ts";
 import {RESOLVERS, type BuildContext} from "./generators/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 
-/** --model CLI 参数:指定模型 family,选择对应的 model-overlays/{model}.md。未传 → undefined → 不注入。 */
+/** --model CLI 参数:指定模型 family,选择对应的 model-overlays/{model}.md。未传 → 默认 'claude'(宿主默认跑 Claude 模型,发行产物恒带补丁段)。 */
 const MODEL_ARG = process.argv.find(a => a.startsWith('--model'));
-const MODEL_VALUE: string | undefined = (() => {
-  if (!MODEL_ARG) { return undefined; }
+const MODEL_VALUE: string = (() => {
+  if (!MODEL_ARG) { return 'claude'; }
   const val = MODEL_ARG.includes('=') ? MODEL_ARG.split('=')[1] : process.argv[process.argv.indexOf(MODEL_ARG) + 1];
   if (!val || val.startsWith('-')) {
     console.error(`build-skills: --model requires a value. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);

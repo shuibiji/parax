@@ -37,11 +37,17 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
   ].join("\n");
 }
 
-/** 组装 TIER2(TIER1 + 管线成员段)。 */
+/**
+ * 组装 TIER2(TIER1 + 管线成员段)。
+ * 模型补丁必须排在 AskUserQuestion Format 之后:AUQ 的提问节奏规则要先入为主,
+ * 补丁是从属偏好;顺序反了模型会把补丁当默认节奏,评审提问节奏退化。
+ * 因此这里给 tier1 传 undefined 抑制其补丁位,在 AUQ 段之后单独注入。
+ */
 function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string): string {
   return [
-    tier1(tier, pluginRootVar, binDir, model),
+    tier1(tier, pluginRootVar, binDir, undefined),
     genAskUserFormat(),
+    genModelOverlay(model),
     genPipelineRouting(tier),
     genRoutingInjection(tier),
     genCompleteness(),

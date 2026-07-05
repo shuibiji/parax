@@ -38,7 +38,7 @@ export interface BuildContext {
     pluginRootVar: string;
     /** bin/ 目录的绝对路径前缀,等价于 ${CLAUDE_PLUGIN_ROOT}/bin/。 */
     binDir: string;
-    /** 模型 family(来自 --model CLI 参数);未传 = undefined → 不注入模型补丁段。 */
+    /** 模型 family(来自 --model CLI 参数,构建入口未传时默认 'claude');undefined 仅出现在直调 renderTemplate 的场景 → 不注入模型补丁段。 */
     model?: string;
 }
 
