@@ -55,6 +55,9 @@ echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
+_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+echo "BRANCH: $_BRANCH"
+
 _SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
@@ -187,7 +190,7 @@ substitute. Follow the **failure fallback** below.
 
 ### When AskUserQuestion is unavailable or a call fails
 
-1. **Auto-decide (NOT a failure).** The result contains [auto-decide] <id> → <option>
+1. **Auto-decide (NOT a failure).** The result contains [plan-tune auto-decide] <id> → <option>
    — the preference hook working as designed. Proceed with that option.
    Do NOT retry, do NOT fall back to prose.
 
@@ -249,7 +252,7 @@ Every AskUserQuestion is a decision brief sent as tool_use, not prose:
 
 ```
 D<N> — <one-line question title>
-Project/branch/task: <1 short grounding sentence>
+Project/branch/task: <1 short grounding sentence using _BRANCH>
 ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
 Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
 Recommendation: <choice> because <one-line reason>
@@ -300,7 +303,9 @@ revise one option without re-running the chain.
 For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
 
 question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
-≤64 chars, `-2`/`-3` suffix on collision). Split chains are never
+≤64 chars, `-2`/`-3` suffix on collision). The runtime checker
+(`parax-question-preference`) and the PreToolUse hook both refuse `never-ask`
+on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read

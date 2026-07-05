@@ -53,6 +53,9 @@ echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
+_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+echo "BRANCH: $_BRANCH"
+
 _SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"

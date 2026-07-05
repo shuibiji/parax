@@ -254,7 +254,7 @@ async function main(): Promise<void> {
 
   // 理由里回显真实偏好值:ask-only-for-one-way 的代答不能谎称成 never-ask
   const reasonLines = autoDecisions.map(
-    (d) => `[auto-decide] ${d.id} → ${d.recommended} (your ${d.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
+    (d) => `[plan-tune auto-decide] ${d.id} → ${d.recommended} (your ${d.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
   );
   deny(reasonLines.join('\n'));
 }
