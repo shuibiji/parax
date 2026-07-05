@@ -72,6 +72,18 @@ echo "FIRST_TASK: $_FIRST_TASK"
 _UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
+# Plan-mode detection: Claude Code exposes plan mode via system reminders;
+# we detect best-effort from CLAUDE_PLAN_FILE (set by the harness when plan
+# mode is active) and fall back to inactive — the safe default.
+if [ -n "${CLAUDE_PLAN_FILE:-}${PARAX_PLAN_MODE_FORCE:-}" ]; then
+  export PARAX_PLAN_MODE="active"
+elif [ "${PARAX_PLAN_MODE:-}" = "active" ]; then
+  export PARAX_PLAN_MODE="active"
+else
+  export PARAX_PLAN_MODE="inactive"
+fi
+echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
+
 # Session tracking (concurrent session count)
 mkdir -p ~/.parax/sessions
 touch ~/.parax/sessions/"$PPID"

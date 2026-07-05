@@ -21,6 +21,7 @@ import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
 import {genOutsideVoice} from "./gen-outside-voice.ts";
 import {genReviewCompletionAudit} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
+import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
 import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
 import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
@@ -90,6 +91,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
+    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */
+    EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
 };
 
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",

@@ -76,6 +76,18 @@ echo "FIRST_TASK: $_FIRST_TASK"
 _UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
+# Plan-mode detection: Claude Code exposes plan mode via system reminders;
+# we detect best-effort from CLAUDE_PLAN_FILE (set by the harness when plan
+# mode is active) and fall back to inactive — the safe default.
+if [ -n "${CLAUDE_PLAN_FILE:-}${PARAX_PLAN_MODE_FORCE:-}" ]; then
+  export PARAX_PLAN_MODE="active"
+elif [ "${PARAX_PLAN_MODE:-}" = "active" ]; then
+  export PARAX_PLAN_MODE="active"
+else
+  export PARAX_PLAN_MODE="inactive"
+fi
+echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
+
 # Session tracking (concurrent session count)
 mkdir -p ~/.parax/sessions
 touch ~/.parax/sessions/"$PPID"
@@ -1294,6 +1306,33 @@ After displaying the dashboard, check if any existing reviews may be stale:
 Standalone review done.
 - FAIL → fix the problem in plan.md directly, then re-run this review.
 - PASS → Next: /arch-review (technical review, recommended) or /autoplan (complete summary).
+
+## EXIT PLAN MODE GATE (BLOCKING)
+
+Before calling ExitPlanMode, run this self-check. If any item fails, do the
+missing work — do NOT call ExitPlanMode:
+
+1. Read the plan file with the Read tool (after your most recent write to it).
+2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
+   In-body prose that mentions the review does NOT count — only the structured
+   `## PARAX REVIEW REPORT` section satisfies this check.
+3. Confirm the report has a `Review | Status | Findings` table and a VERDICT line.
+4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
+   status. Three accepted forms: the exact unbolded `NO UNRESOLVED DECISIONS`
+   (plan-review), `<N> UNRESOLVED DECISIONS` with a count line (arch-review),
+   or a bullet of a final `**UNRESOLVED DECISIONS:**` block (either review,
+   when items were accepted under risk). A bolded `NO UNRESOLVED DECISIONS`,
+   any trailing VERDICT/prose after the status, or a missing status each FAILS
+   the gate.
+5. Confirm `parax-review-log.ts write` was called at least once for this plan
+   (the ledger record is the machine truth; the review is un-run without it).
+
+Failing this gate and calling ExitPlanMode anyway is a contract violation —
+the user will see a plan whose review report is missing or stale, and will
+(correctly) reject it. Self-deception failure mode to watch for: feeling
+"done" after writing review prose into the plan body. The body prose is not
+the report. The report is a separate, structured, table-bearing section that
+must be the file's terminal heading.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
