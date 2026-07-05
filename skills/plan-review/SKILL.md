@@ -186,7 +186,7 @@ substitute. Follow the **failure fallback** below.
 
 ### When AskUserQuestion is unavailable or a call fails
 
-1. **Auto-decide (NOT a failure).** The result contains [auto-decide] (id -> option)
+1. **Auto-decide (NOT a failure).** The result contains [auto-decide] <id> → <option>
    — the preference hook working as designed. Proceed with that option.
    Do NOT retry, do NOT fall back to prose.
 
