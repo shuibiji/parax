@@ -1,20 +1,30 @@
 #!/usr/bin/env bun
 /**
- * PreToolUse hook for AskUserQuestion (Claude Code).
- * Enforces never-ask / always-ask / ask-only-for-one-way preferences deterministically.
+ * AskUserQuestion 的提问前拦截钩子(PreToolUse)。
+ * 作用:把用户明确说过"别再问"的两难问题,自动按推荐项决定,省一次弹窗。
  *
- * Decision tree per question:
- *   1. Extract question_id from question text (no marker support yet — D18 progressive).
- *   2. Look up door_type from scripts/question-registry.ts (default two-way).
- *   3. Read preferences: project-local only.
- *   4. Apply: one-way + never-ask → defer (safety); two-way + never-ask → auto-decide.
+ * 每个问题的判定顺序(任何一步不满足,整次调用放行、照常弹窗):
+ *   1. 问题文本里必须带 <parax-qid:编号> 标记——没带标记的问题只观察、绝不代答;
+ *      临时 hash 编号只用于记日志,永远不当执行依据。
+ *   2. 该编号在本项目偏好里是 never-ask / ask-only-for-one-way。
+ *   3. 编号在注册表里不是单向门。单向门=不可逆操作,永远弹窗,偏好不能豁免。
+ *   4. 编号不是拆分链(-split-)的子问题——拆分链的选项集必须逐个问用户。
+ *   5. 能无歧义地解析出唯一推荐项:(recommended) 标签优先,退而匹配 Recommendation 行;
+ *      两个标签、或匹配不到选项 = 有歧义,放行照常弹窗。
+ * 多个问题打包在一次调用里时,全部合格才代答,任何一个不合格整次放行。
  *
- * Always exits 0. Hook errors land in ~/.parax/hook-errors.log.
+ * 代答走 deny:deny 会拦掉工具调用,提问后钩子(PostToolUse)因此不会触发,
+ * 所以代答记录在这里直接补写进提问日志(source=auto-decided),否则统计会漏掉所有代答。
+ *
+ * 项目桶:与 CLI 同一套 slug 算法(git 远端地址优先,退回目录路径),
+ * 保证 plan-tune 经 CLI 写下的偏好,这里读的是同一个文件。
+ * 任何异常都放行(exit 0),错误记到 ~/.parax/hook-errors.log,绝不卡死用户会话。
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
+import { slugify } from '../../../bin/parax-slug.ts';
 
 interface HookStdin {
   session_id?: string;
@@ -31,7 +41,14 @@ interface HookStdin {
   cwd?: string;
 }
 
+interface RegistryEntry { id: string; door_type?: 'one-way' | 'two-way'; }
+
 const RECOMMENDED_LABEL_RE = /\(recommended\)\s*$/i;
+
+/** 问题编号标记:skill 在问题文本里埋的 <parax-qid:编号>,钩子据此认出这是注册过的哪个问题。 */
+const MARKER_RE = /<parax-qid:([a-z0-9-]{1,64})>/i;
+
+let registryCache: Record<string, RegistryEntry> | null = null;
 
 function stateRoot(): string {
   return process.env.PARAX_STATE_ROOT || path.join(os.homedir(), '.parax');
@@ -75,6 +92,24 @@ function readJsonSafe(filePath: string): Record<string, unknown> | null {
   try { return JSON.parse(fs.readFileSync(filePath, 'utf-8')); } catch { return null; }
 }
 
+/**
+ * 算本项目的偏好文件落在哪个桶。与 CLI 的取值链完全同源:git 远端地址,
+ * 取不到就用工具调用发生时的目录路径,再经同一个 slugify 归一。
+ */
+function resolveSlug(cwd: string | undefined): string {
+  try {
+    const res = spawnSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+      encoding: 'utf-8',
+      timeout: 1500,
+    });
+    const remote = res.status === 0 ? (res.stdout || '').trim() : '';
+    return slugify(remote || cwd || '');
+  } catch {
+    return cwd ? path.basename(cwd) : 'unknown';
+  }
+}
+
 function lookupPreference(slug: string, questionId: string): { preference: string | undefined; source: 'project' | 'none' } {
   const sr = stateRoot();
   const projectFile = path.join(sr, 'projects', slug, 'question-preferences.json');
@@ -84,10 +119,6 @@ function lookupPreference(slug: string, questionId: string): { preference: strin
   }
   return { preference: undefined, source: 'none' };
 }
-
-interface RegistryEntry { id: string; door_type?: 'one-way' | 'two-way'; }
-
-let registryCache: Record<string, RegistryEntry> | null = null;
 
 function loadRegistry(): Record<string, RegistryEntry> {
   if (registryCache) return registryCache;
@@ -124,17 +155,45 @@ function extractRecommended(questionText: string, opts: string[]): { recommended
   return { recommended: undefined, ambiguous: false };
 }
 
-function slugFromCwd(cwd: string | undefined): string {
-  if (!cwd) return 'unknown';
-  return path.basename(cwd);
-}
-
-/** Hash a question to produce a stable ad-hoc id for questions without registered ids. */
-function hashQuestionId(skill: string, question: string, options: string[]): string {
-  const { createHash } = require('crypto');
-  const sorted = [...options].sort().join('|');
-  const h = createHash('sha1').update(`${skill}::${question}::${sorted}`).digest('hex');
-  return `hook-${h.slice(0, 10)}`;
+/**
+ * 把一条代答直接写进提问日志(source=auto-decided)。
+ * 必须在这里写:deny 拦掉了工具调用,提问后钩子不会触发,这条记录没有别人会补。
+ * 经 CLI 落盘,校验、去重、桶定位全部复用同一条路径。
+ */
+function logAutoDecided(
+  questionId: string,
+  questionSummary: string,
+  recommended: string,
+  optionsCount: number,
+  sessionId: string | undefined,
+  toolUseId: string | undefined,
+  cwd: string | undefined,
+): void {
+  try {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const repoRoot = path.resolve(here, '..', '..', '..');
+    const bin = path.join(repoRoot, 'bin', 'parax-question-log');
+    const payload: Record<string, unknown> = {
+      skill: 'unknown',
+      question_id: questionId,
+      question_summary: questionSummary.slice(0, 200),
+      options_count: optionsCount,
+      user_choice: recommended.slice(0, 64),
+      recommended: recommended.slice(0, 64),
+      source: 'auto-decided',
+      session_id: sessionId?.slice(0, 64),
+      tool_use_id: toolUseId?.slice(0, 128),
+    };
+    spawnSync(bin, [JSON.stringify(payload)], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 3000,
+      // 用工具调用发生时的目录跑 CLI,CLI 的 slug 才会解析到用户所在的项目桶
+      cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+    });
+  } catch (e) {
+    logHookError(`logAutoDecided failed: ${(e as Error).message}`);
+  }
 }
 
 async function main(): Promise<void> {
@@ -150,15 +209,18 @@ async function main(): Promise<void> {
   if (questions.length === 0) { defer(); return; }
 
   const registry = loadRegistry();
-  const slug = slugFromCwd(stdin.cwd);
+  const slug = resolveSlug(stdin.cwd);
 
+  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项)供落日志和拼决定用
+  const autoDecisions: Array<{ id: string; recommended: string }> = [];
   let fullyAutoDecidable = true;
   for (const q of questions) {
     const qText = q.question || '';
-    const opts = optionLabels(q.options || []);
-    const questionId = hashQuestionId('unknown', qText, opts);
-    const pref = lookupPreference(slug, questionId);
+    const marker = qText.match(MARKER_RE);
+    if (!marker) { fullyAutoDecidable = false; break; }
+    const questionId = marker[1];
 
+    const pref = lookupPreference(slug, questionId);
     if (!pref.preference || pref.preference === 'always-ask') { fullyAutoDecidable = false; break; }
 
     const entry = registry[questionId];
@@ -167,17 +229,29 @@ async function main(): Promise<void> {
 
     if (/-split-/.test(questionId)) { fullyAutoDecidable = false; break; }
 
+    const opts = optionLabels(q.options || []);
     const { recommended, ambiguous } = extractRecommended(qText, opts);
     if (!recommended || ambiguous) { fullyAutoDecidable = false; break; }
+    autoDecisions.push({ id: questionId, recommended });
   }
 
-  if (!fullyAutoDecidable) { defer(); return; }
-  const firstQ = questions[0];
-  const firstText = firstQ.question || '';
-  const firstOpts = optionLabels(firstQ.options || []);
-  const firstId = hashQuestionId('unknown', firstText, firstOpts);
-  const { recommended } = extractRecommended(firstText, firstOpts);
-  deny(`[auto-decide] ${firstId} → ${recommended} (your never-ask preference). Proceed with that option.`);
+  if (!fullyAutoDecidable || autoDecisions.length === 0) { defer(); return; }
+
+  for (let i = 0; i < autoDecisions.length; i++) {
+    const d = autoDecisions[i];
+    const q = questions[i];
+    const summary = (q.question || '').replace(MARKER_RE, '').trim();
+    const opts = optionLabels(q.options || []);
+    // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,
+    // 一次调用带多题时不加后缀会只落第一条,其余全被当重复丢掉
+    const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id}-q${i + 1}` : undefined;
+    logAutoDecided(d.id, summary, d.recommended, opts.length, stdin.session_id, perQuestionToolUseId, stdin.cwd);
+  }
+
+  const reasonLines = autoDecisions.map(
+    (d) => `[auto-decide] ${d.id} → ${d.recommended} (your never-ask preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
+  );
+  deny(reasonLines.join('\n'));
 }
 
 if (import.meta.main) { main().catch((e) => { logHookError(`main crash: ${(e as Error).message}`); defer(); }); }

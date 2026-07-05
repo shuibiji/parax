@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 /**
- * PostToolUse hook for AskUserQuestion — deterministic question logging.
- * Extracts every AUQ question + user choice and writes via parax-question-log.
- * Always exits 0. Errors land in ~/.parax/hook-errors.log.
+ * AskUserQuestion 的提问后记录钩子(PostToolUse)。
+ * 把每次弹窗的问题和用户选择,经 parax-question-log 落进项目提问日志。
+ * 问题编号:文本里带 <parax-qid:编号> 标记就用标记(注册过的问题),
+ * 没带就退回内容 hash 的临时编号(只用于观察统计,不作执行依据)。
+ * 任何异常都不拦会话(exit 0),错误记到 ~/.parax/hook-errors.log。
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -17,6 +19,9 @@ interface HookStdin {
 }
 
 const RECOMMENDED_LABEL_RE = /\(recommended\)\s*$/i;
+
+/** 问题编号标记:skill 在问题文本里埋的 <parax-qid:编号>,与偏好钩子共用同一格式。 */
+const MARKER_RE = /<parax-qid:([a-z0-9-]{1,64})>/i;
 
 function logHookError(msg: string): void {
   try {
@@ -36,6 +41,30 @@ function readStdin(): Promise<string> {
 
 function hashQuestionId(skill: string, question: string, options: string[]): string {
   return `hook-${crypto.createHash('sha1').update(`${skill}::${question}::${[...options].sort().join('|')}`).digest('hex').slice(0, 10)}`;
+}
+
+/**
+ * 取问题编号:标记优先,没标记退回 hash。
+ * 同时返回剥掉标记的问题文本——摘要和推荐项解析都用剥净的文本,标记不进日志。
+ */
+function extractQuestionId(
+  skill: string,
+  questionText: string,
+  options: string[],
+): { id: string; marker_present: boolean; stripped_question: string } {
+  const match = questionText.match(MARKER_RE);
+  if (match) {
+    return {
+      id: match[1],
+      marker_present: true,
+      stripped_question: questionText.replace(MARKER_RE, '').trim(),
+    };
+  }
+  return {
+    id: hashQuestionId(skill, questionText, options),
+    marker_present: false,
+    stripped_question: questionText,
+  };
 }
 
 function optionLabels(opts: Array<string | { label?: string; description?: string }>): string[] {
@@ -105,9 +134,9 @@ async function main(): Promise<void> {
     const qText = q.question || '';
     if (!qText) continue;
     const opts = optionLabels(q.options || []);
-    const id = hashQuestionId('unknown', qText, opts);
-    const recommended = extractRecommended(qText, opts);
-    const summary = qText.slice(0, 200);
+    const { id, stripped_question } = extractQuestionId('unknown', qText, opts);
+    const recommended = extractRecommended(stripped_question, opts);
+    const summary = stripped_question.slice(0, 200);
     const choice = choices[i] || { choice: '__unknown__' };
 
     const payload: Record<string, unknown> = {
