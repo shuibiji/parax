@@ -454,11 +454,16 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses `(recommended)` first, falls back to the `Recommendation: X`
 line, and refuses to auto-decide when ambiguous.
 
-After the user answers, log best-effort (the PostToolUse hook also captures
-deterministically; dedup on (source, tool_use_id) absorbs double-writes):
+Logging: the PostToolUse hook captures every real AskUserQuestion fire —
+do NOT log answered questions yourself (a second write cannot be deduped
+against the hook's row and would double-count the stats; the hook is the
+single writer for asked questions).
+
+When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
+auto-decision yourself:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"plan","question_id":"<id>","question_summary":"<short>","category":"<approval|clarification|routing|cherry-pick|feedback-loop>","door_type":"<one-way|two-way>","options_count":N,"user_choice":"<key>","recommended":"<key>"}' 2>/dev/null || true
+${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"plan","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?

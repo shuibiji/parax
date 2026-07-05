@@ -47,15 +47,16 @@ else
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
-        if (!byId[e.question_id]) byId[e.question_id] = { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0 };
+        if (!byId[e.question_id]) byId[e.question_id] = { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 };
         byId[e.question_id].count++;
+        if (e.source === 'auto-decided') byId[e.question_id].auto++;
         if (e.followed_recommendation === true) byId[e.question_id].followed++;
         else if (e.followed_recommendation === false) byId[e.question_id].overridden++;
       } catch {}
     }
     const rows = Object.entries(byId).map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
     for (const r of rows.slice(0, 20)) {
-      console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\`);
+      console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));
       console.log(\`     \${r.summary}\`);
     }
   "

@@ -212,8 +212,8 @@ async function main(): Promise<void> {
   const registry = loadRegistry();
   const slug = resolveSlug(stdin.cwd);
 
-  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项)供落日志和拼决定用
-  const autoDecisions: Array<{ id: string; recommended: string }> = [];
+  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项, 偏好值)供落日志和拼决定用
+  const autoDecisions: Array<{ id: string; recommended: string; pref: string }> = [];
   let fullyAutoDecidable = true;
   for (const q of questions) {
     const qText = q.question || '';
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
     const opts = optionLabels(q.options || []);
     const { recommended, ambiguous } = extractRecommended(qText, opts);
     if (!recommended || ambiguous) { fullyAutoDecidable = false; break; }
-    autoDecisions.push({ id: questionId, recommended });
+    autoDecisions.push({ id: questionId, recommended, pref: pref.preference });
   }
 
   if (!fullyAutoDecidable || autoDecisions.length === 0) { defer(); return; }
@@ -252,8 +252,9 @@ async function main(): Promise<void> {
     logAutoDecided(d.id, summary, d.recommended, opts.length, stdin.session_id, perQuestionToolUseId, stdin.cwd);
   }
 
+  // 理由里回显真实偏好值:ask-only-for-one-way 的代答不能谎称成 never-ask
   const reasonLines = autoDecisions.map(
-    (d) => `[auto-decide] ${d.id} → ${d.recommended} (your never-ask preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
+    (d) => `[auto-decide] ${d.id} → ${d.recommended} (your ${d.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
   );
   deny(reasonLines.join('\n'));
 }

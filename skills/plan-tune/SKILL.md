@@ -447,11 +447,16 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses `(recommended)` first, falls back to the `Recommendation: X`
 line, and refuses to auto-decide when ambiguous.
 
-After the user answers, log best-effort (the PostToolUse hook also captures
-deterministically; dedup on (source, tool_use_id) absorbs double-writes):
+Logging: the PostToolUse hook captures every real AskUserQuestion fire —
+do NOT log answered questions yourself (a second write cannot be deduped
+against the hook's row and would double-count the stats; the hook is the
+single writer for asked questions).
+
+When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
+auto-decision yourself:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"plan-tune","question_id":"<id>","question_summary":"<short>","category":"<approval|clarification|routing|cherry-pick|feedback-loop>","door_type":"<one-way|two-way>","options_count":N,"user_choice":"<key>","recommended":"<key>"}' 2>/dev/null || true
+${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"plan-tune","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -498,15 +503,16 @@ else
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
-        if (!byId[e.question_id]) byId[e.question_id] = { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0 };
+        if (!byId[e.question_id]) byId[e.question_id] = { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 };
         byId[e.question_id].count++;
+        if (e.source === 'auto-decided') byId[e.question_id].auto++;
         if (e.followed_recommendation === true) byId[e.question_id].followed++;
         else if (e.followed_recommendation === false) byId[e.question_id].overridden++;
       } catch {}
     }
     const rows = Object.entries(byId).map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
     for (const r of rows.slice(0, 20)) {
-      console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\`);
+      console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));
       console.log(\`     \${r.summary}\`);
     }
   "
