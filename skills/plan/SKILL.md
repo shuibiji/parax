@@ -350,7 +350,7 @@ skill and consumes specific artifacts (flat files) in the project dir
 `plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan file.
-- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
@@ -533,7 +533,7 @@ once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, arch-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
-round-trip. Reviews also append a single `## REVIEW REPORT` section at the end
+round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
 walks away, delete plan.md — zero traces.
 
@@ -661,7 +661,7 @@ fi
 
 **Determine status and stage for each genuinely related plan.**
 
-Stage from **ledger as machine truth**, not from grepping `## REVIEW REPORT`
+Stage from **ledger as machine truth**, not from grepping `## PARAX REVIEW REPORT`
 in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
@@ -1022,7 +1022,7 @@ with the user in Step 6.
 plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, arch-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
-mechanism and no frontmatter. Reviews also append a `## REVIEW REPORT` section
+mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` section
 (delete-old-write-new).
 
 #### Mandatory sections (plan writes all 10 — non-empty required)
@@ -1063,7 +1063,7 @@ case ARE the acceptance standard (so there is no separate Success Criteria secti
   Dependencies and Open Questions (the rest must have substance).
 - Once verified and the user approves, plan.md is the living design doc.
 - Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
-  needed AND append a single `## REVIEW REPORT` section at the end of the file
+  needed AND append a single `## PARAX REVIEW REPORT` section at the end of the file
   (delete-old-write-new). arch-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
 - Fail path: validation never passes (max 3 tries) or the user walks away →
@@ -1227,7 +1227,7 @@ Read the plan file, verify all 10 mandatory ## sections are present and non-empt
 Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions).
 Dependencies and Open Questions may say "none"; the other 8 must have substance.
 - **pass + user's explicit nod** → done. The plan file is the living design doc;
-  downstream reviews edit its body AND append a `## REVIEW REPORT` section at the
+  downstream reviews edit its body AND append a `## PARAX REVIEW REPORT` section at the
   end (delete-old-write-new).
 - **fail** → fix the plan file per the missing/empty sections, re-validate.
   **Max 3 attempts.** Still failing after 3 → tell the user "couldn't pass

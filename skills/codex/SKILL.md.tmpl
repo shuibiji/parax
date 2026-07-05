@@ -332,7 +332,7 @@ belongs to (same rule as plan location everywhere else). If this codex run alrea
 worked against a specific plan (consult mode read one), use that same file — skip
 the question.
 
-2. Read the plan file. Find the `## REVIEW REPORT` section and its
+2. Read the plan file. Find the `## PARAX REVIEW REPORT` section and its
    `| Review | Status | Findings |` table:
    - Table exists → add or replace the single row
      `| Codex Review | <PASS|FAIL|advisory> | <N> |` (Edit tool; row-level change,
@@ -340,11 +340,11 @@ the question.
    - Section exists but its table has a DIFFERENT column shape (e.g. /review's
      persisted `Review | Runs | Last Run | Status` table) → do not touch the
      table; add or replace a single `**CODEX:** <PASS|FAIL|advisory> — <N> findings`
-     line directly below it. NEVER append a second `## REVIEW REPORT` section.
-   - No `## REVIEW REPORT` section yet → append one at the END of the file:
+     line directly below it. NEVER append a second `## PARAX REVIEW REPORT` section.
+   - No `## PARAX REVIEW REPORT` section yet → append one at the END of the file:
 
 ```markdown
-## REVIEW REPORT
+## PARAX REVIEW REPORT
 
 | Review | Status | Findings |
 |--------|--------|----------|
@@ -365,7 +365,7 @@ NO UNRESOLVED DECISIONS
 3. **Exit self-check (BLOCKING).** Before declaring this skill done, when a plan file
    was found: re-read the plan file and confirm the codex evidence this run wrote is
    present in whichever form step 2 used (the `| Codex Review |` row, or the
-   `**CODEX:**` line under a different-shaped table) and `## REVIEW REPORT` is still
+   `**CODEX:**` line under a different-shaped table) and `## PARAX REVIEW REPORT` is still
    the LAST `## ` heading; if THIS run appended the minimal
    report (owns the whole section), also confirm its final non-whitespace line is
    `NO UNRESOLVED DECISIONS`; run

@@ -4,7 +4,7 @@ description: |
   Sub-review of a plan doc's direction/premises/scope/alternatives/
   consistency/wording/completeness, before building. Always runs. Edits
   plan.md directly (each finding → AskUserQuestion → Edit) and writes the
-  ## REVIEW REPORT section (delete-old-write-new).
+  ## PARAX REVIEW REPORT section (delete-old-write-new).
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
@@ -256,7 +256,7 @@ between Step 2 and Step 3 so its findings feed the verdict).
 
 ## Step 3 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
+**BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 Outside Voice (above) MUST have run or been marked unavailable. EVERY Outside
 Voice point MUST be resolved: accepted+folded-into-dimension, rejected with
 user risk-acceptance, or investigated to a concrete dimension finding. No
@@ -280,21 +280,21 @@ unevaluated".
 
 ### Anti-shortcut clause
 
-**The `## REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
+**The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
 for it.** Writing every finding into one plan write without firing AskUserQuestion
 is the precise failure mode this gate prevents — the model explored, found issues,
 and dumped them into a deliverable rather than walking the user through them.
 If you have ANY non-trivial finding in any dimension, the path from finding to
 verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
 only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
-to write the `## REVIEW REPORT` with findings before asking, stop and call
+to write the `## PARAX REVIEW REPORT` with findings before asking, stop and call
 AskUserQuestion now — recognize the pattern.
 
 ## Step 4 — Write findings to plan.md
 
-### 4.1 Delete old REVIEW REPORT
+### 4.1 Delete old PARAX REVIEW REPORT
 
-**Read plan.md** in full. Search for `## REVIEW REPORT` anywhere in the file.
+**Read plan.md** in full. Search for `## PARAX REVIEW REPORT` anywhere in the file.
 If found, delete the entire existing section — from the heading through the
 next `## ` heading or end of file, whichever comes first. Mid-file deletion is
 intentional, not a special case; never delete beyond the section. If the Edit
@@ -307,12 +307,12 @@ sections directly when findings demand a change (e.g. revise a premise, add a
 constraint, narrow the wedge). This is what "plan.md is the living design doc"
 means — reviews edit it in place.
 
-### 4.3 Write `## REVIEW REPORT` (thin status table)
+### 4.3 Write `## PARAX REVIEW REPORT` (thin status table)
 
 Append at the END of plan.md:
 
 ```markdown
-## REVIEW REPORT
+## PARAX REVIEW REPORT
 
 | Review | Status | Findings |
 |--------|--------|----------|
@@ -339,7 +339,7 @@ Before declaring the review complete, run this self-check. If any item fails,
 do the missing work — do NOT declare the review complete:
 
 1. Read plan.md with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## REVIEW REPORT`. In-body
+2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`. In-body
    prose that mentions the review does NOT count — only the structured section
    satisfies this check. Not the last heading → re-run the 4.1 delete +
    4.3 append flow once.
@@ -370,7 +370,7 @@ file's terminal heading.
 ## Completion
 
 - Findings presented to user via AskUserQuestion → verdict assigned → plan.md
-  `## REVIEW REPORT` written (delete-old-write-new).
+  `## PARAX REVIEW REPORT` written (delete-old-write-new).
 - Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 ## Next Steps

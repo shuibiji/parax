@@ -89,7 +89,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
     arch-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
-    The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
+    The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
     records exist, warn — the implementation was built without prior review.)
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
@@ -306,7 +306,7 @@ Generate a review filename:
 using the current timestamp in the shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "could not mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## REVIEW REPORT` section is written separately by the dashboard step, Step 5):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## PARAX REVIEW REPORT` section is written separately by the dashboard step, Step 5):
 
 ```markdown
 # Review — <plan-file | "standalone — branch <X>">

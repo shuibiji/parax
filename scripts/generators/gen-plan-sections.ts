@@ -9,7 +9,7 @@ export function genPlanSections(): string {
 plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, arch-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
-mechanism and no frontmatter. Reviews also append a \`## REVIEW REPORT\` section
+mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` section
 (delete-old-write-new).
 
 #### Mandatory sections (plan writes all 10 — non-empty required)
@@ -50,7 +50,7 @@ case ARE the acceptance standard (so there is no separate Success Criteria secti
   Dependencies and Open Questions (the rest must have substance).
 - Once verified and the user approves, plan.md is the living design doc.
 - Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
-  needed AND append a single \`## REVIEW REPORT\` section at the end of the file
+  needed AND append a single \`## PARAX REVIEW REPORT\` section at the end of the file
   (delete-old-write-new). arch-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
 - Fail path: validation never passes (max 3 tries) or the user walks away →

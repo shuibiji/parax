@@ -351,7 +351,7 @@ skill and consumes specific artifacts (flat files) in the project dir
 `plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan file.
-- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
@@ -729,7 +729,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
     arch-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
-    The `## REVIEW REPORT` is only the thin status table, not the substance. (If no review
+    The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
     records exist, warn — the implementation was built without prior review.)
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
@@ -1605,7 +1605,7 @@ Generate a review filename:
 using the current timestamp in the shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "could not mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## REVIEW REPORT` section is written separately by the dashboard step, Step 5):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## PARAX REVIEW REPORT` section is written separately by the dashboard step, Step 5):
 
 ```markdown
 # Review — <plan-file | "standalone — branch <X>">
@@ -1749,13 +1749,13 @@ After displaying the dashboard, check if any existing reviews may be stale:
 **Pipeline mode** (plan.md found): after displaying the dashboard, write a structured
 review report TO the plan file:
 
-1. Read plan.md with the Read tool. Search for `## REVIEW REPORT` anywhere.
+1. Read plan.md with the Read tool. Search for `## PARAX REVIEW REPORT` anywhere.
 2. If found, delete the entire existing section — from the heading through the
    next `## ` heading or end of file, whichever comes first. Mid-file deletion
    is intentional, not a special case; never delete beyond the section. If the
    Edit fails (e.g. a concurrent edit changed the content), re-read and retry once.
-3. Append a new `## REVIEW REPORT` section as the LAST heading in the file.
-4. Verify with the Read tool that `## REVIEW REPORT` is the last `## ` heading;
+3. Append a new `## PARAX REVIEW REPORT` section as the LAST heading in the file.
+4. Verify with the Read tool that `## PARAX REVIEW REPORT` is the last `## ` heading;
    if it isn't, repeat steps 2-3 once.
 
 **Standalone mode** (no plan.md): skip — there is no plan file to persist into.

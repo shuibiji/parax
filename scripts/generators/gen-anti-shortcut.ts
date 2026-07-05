@@ -1,6 +1,6 @@
 /**
  * @fileoverview 反偷懒条款 resolver——注入到 plan-review/arch-review/review/implement。
- * 评审的记录(plan/arch-review 的 REVIEW REPORT、review 的评审文件)是交互式评审的产出,
+ * 评审的记录(plan/arch-review 的 PARAX REVIEW REPORT、review 的评审文件)是交互式评审的产出,
  * 不是它的替身。有发现却不走 AskUserQuestion 直接把发现倒进记录,正是要防的失败模式。
  */
 export function genAntiShortcut(): string {

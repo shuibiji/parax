@@ -5,7 +5,7 @@ description: |
   any code. Six dimensions: implementation contract, how-to-build + reuse,
   dependencies & unknowns, impact & failure modes, test strategy, complexity
   brake. Always runs — every plan gets a technical review. Edits plan.md directly
-  (each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT
+  (each finding → AskUserQuestion → Edit) and writes the ## PARAX REVIEW REPORT
   section (delete-old-write-new), plus an independent outside-voice challenge.
 allowed-tools:
   - Bash
@@ -348,7 +348,7 @@ skill and consumes specific artifacts (flat files) in the project dir
 `plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan file.
-- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
@@ -491,7 +491,7 @@ confirm: "Set `<id>` → `<preference>`. Active immediately."
 <!-- /PREAMBLE -->
 
 Technical review of any plan, before code is written. Edits plan.md directly
-(each finding → AskUserQuestion → Edit) and writes the ## REVIEW REPORT section.
+(each finding → AskUserQuestion → Edit) and writes the ## PARAX REVIEW REPORT section.
 
 **Scope:** arch-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
@@ -733,7 +733,7 @@ doing the work behind it.
 - Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
   before `## Failure Modes`). It is reviewed substance — case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
-  the thin `## REVIEW REPORT`. A post-review edit to the contract must stale the review.
+  the thin `## PARAX REVIEW REPORT`. A post-review edit to the contract must stale the review.
 
 ### ② How to build it + reuse
 - [ ] Which modules/layers the change lives in, and the implementation path through them.
@@ -1022,7 +1022,7 @@ not a decision.
 
 ## Step 5 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the `## REVIEW REPORT`.**
+**BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 
 - [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
@@ -1074,7 +1074,7 @@ concurrent edit changed the content), re-read plan.md and retry once:
 - `## Implementation Contract`
 - `## Failure Modes`
 - `## Implementation Tasks`
-- `## REVIEW REPORT` (through the next `## ` heading or end of file, whichever
+- `## PARAX REVIEW REPORT` (through the next `## ` heading or end of file, whichever
   comes first — if a stray copy sits mid-file, delete just that section, never
   the content after it)
 A re-run overwrites in place; this must never leave a second copy behind.
@@ -1113,7 +1113,7 @@ substance that downstream (case, implement) reads directly:
 One row per new codepath the plan introduces. A failure mode with no test AND no error
 handling AND a silent user outcome → **critical gap**.
 
-Place `## Failure Modes` before `## REVIEW REPORT`. It is a body section — reviews
+Place `## Failure Modes` before `## PARAX REVIEW REPORT`. It is a body section — reviews
 can edit it in place on re-run.
 
 ### 6.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
@@ -1174,13 +1174,13 @@ the aggregator sees that the phase produced output this run (an empty file means
 `jq` not installed → skip the JSONL write and warn the user (autoplan aggregation
 needs jq); never hand-roll JSONL.
 
-### 6.4 Write `## REVIEW REPORT` (thin status table)
+### 6.4 Write `## PARAX REVIEW REPORT` (thin status table)
 
 Append at the END of plan.md. The REPORT is the LAST `## ` section — a thin
 status table only:
 
 ```markdown
-## REVIEW REPORT
+## PARAX REVIEW REPORT
 
 | Review | Status | Findings |
 |--------|--------|----------|
@@ -1194,7 +1194,7 @@ VERDICT: <plan-review status> + ENG <verdict>
 The table includes plan-review status (from ledger) plus arch-review; when the
 ledger has no plan-review record yet (e.g. this review ran right after an inline
 /plan), write `| Plan Review | not run | — |`. Verdict line is top-anchored. The unresolved-decisions count is the final non-whitespace
-line. No `###` subsections under `## REVIEW REPORT` — substance lives in the
+line. No `###` subsections under `## PARAX REVIEW REPORT` — substance lives in the
 body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
 
 ### 6.5 Verify + log (BLOCKING)
@@ -1203,7 +1203,7 @@ Before declaring the review complete, run this self-check. If any item fails,
 do the missing work — do NOT declare the review complete:
 
 1. Read plan.md with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## REVIEW REPORT`. In-body
+2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`. In-body
    prose that mentions the review does NOT count. Not the last heading →
    re-run the 6.1 delete + 6.4 append flow once.
 3. Confirm the report has the Review | Status | Findings table (plan-review row
@@ -1230,7 +1230,7 @@ that must be the file's terminal heading.
 
 ### Ledger write
 
-After writing REVIEW REPORT, append one machine record to
+After writing PARAX REVIEW REPORT, append one machine record to
 {branch}-reviews.jsonl (downstream gates read this, not the REPORT):
 
 ```bash
@@ -1271,7 +1271,7 @@ JSON fields:
   `via:"autoplan"` runs write the SAME final hash on both phase records — the
   plan state autoplan hands downstream is the staleness anchor, not per-phase
   intermediates. Records without `plan_sha` are legacy — warn but do not block.
-- Optional (mirror REVIEW REPORT so jsonl is the complete machine ledger):
+- Optional (mirror PARAX REVIEW REPORT so jsonl is the complete machine ledger):
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
   - `findings` (array, for cross-review dedup):
     - `fingerprint` = code findings: `path:line:category`; plan-level: `plan.md:<section>:<dimension>`
@@ -1305,7 +1305,7 @@ echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean",
 ```
 
 `status` is determined directly from findings: blocking findings remain -> issues_found,
-all clear -> clean. The "VERDICT:" line in REVIEW REPORT is human-read text;
+all clear -> clean. The "VERDICT:" line in PARAX REVIEW REPORT is human-read text;
 jsonl's `status` is the machine criterion.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
@@ -1384,7 +1384,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 ## Exit
 
 - Findings presented to user via AskUserQuestion → verdict assigned → plan.md
-  `## REVIEW REPORT` written (delete-old-write-new).
+  `## PARAX REVIEW REPORT` written (delete-old-write-new).
 - Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 ## Next Steps

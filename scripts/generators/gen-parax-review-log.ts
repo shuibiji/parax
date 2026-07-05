@@ -1,13 +1,13 @@
 /**
  * @fileoverview 评审记录落盘指令——注入到评审 skill 模板。
- * 评审逐发现确认后,先 Edit plan.md 正文再写 REVIEW REPORT(删旧写新),
+ * 评审逐发现确认后,先 Edit plan.md 正文再写 PARAX REVIEW REPORT(删旧写新),
  * 然后执行本指令写一条机器记录。reviews.jsonl 是下游门禁的真相源;
- * REVIEW REPORT 是人读仪表盘,不参与机器判定。
+ * PARAX REVIEW REPORT 是人读仪表盘,不参与机器判定。
  */
 export function genParaxReviewLog(): string {
   return `### Ledger write
 
-After writing REVIEW REPORT, append one machine record to
+After writing PARAX REVIEW REPORT, append one machine record to
 {branch}-reviews.jsonl (downstream gates read this, not the REPORT):
 
 \`\`\`bash
@@ -48,7 +48,7 @@ JSON fields:
   \`via:"autoplan"\` runs write the SAME final hash on both phase records — the
   plan state autoplan hands downstream is the staleness anchor, not per-phase
   intermediates. Records without \`plan_sha\` are legacy — warn but do not block.
-- Optional (mirror REVIEW REPORT so jsonl is the complete machine ledger):
+- Optional (mirror PARAX REVIEW REPORT so jsonl is the complete machine ledger):
   - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
   - \`findings\` (array, for cross-review dedup):
     - \`fingerprint\` = code findings: \`path:line:category\`; plan-level: \`plan.md:<section>:<dimension>\`
@@ -82,7 +82,7 @@ echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean",
 \`\`\`
 
 \`status\` is determined directly from findings: blocking findings remain -> issues_found,
-all clear -> clean. The "VERDICT:" line in REVIEW REPORT is human-read text;
+all clear -> clean. The "VERDICT:" line in PARAX REVIEW REPORT is human-read text;
 jsonl's \`status\` is the machine criterion.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not

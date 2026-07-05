@@ -348,7 +348,7 @@ skill and consumes specific artifacts (flat files) in the project dir
 `plan → autoplan → case → implement → review`
 
 - **plan** — the only writer of the plan file.
-- **autoplan** — dispatches sub-reviews inline; writes unified `## REVIEW REPORT` to plan.md.
+- **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
 - **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
 - **case** — writes the per-branch case file.
@@ -493,7 +493,7 @@ confirm: "Set `<id>` → `<preference>`. Active immediately."
 Consume plan.md (its body sections, incl the arch-review substance — Implementation
 Contract, Failure Modes, Implementation Tasks) and write the case file
 (`{branch_safe}-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
-as the acceptance standard for this requirement. The `## REVIEW REPORT` is only the
+as the acceptance standard for this requirement. The `## PARAX REVIEW REPORT` is only the
 thin status table, not the substance.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
@@ -750,8 +750,8 @@ findings become ammunition for the challenge:
      yourself. Ask the user, then send the problem back to whoever reviewed this
      requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
      plan-review / arch-review). The re-review reads three things together — plan.md
-     (plan.md is the living design doc) + the current `## REVIEW REPORT` + this new problem
-     — and rewrites the `## REVIEW REPORT` in place (delete-old-write-new). Then
+     (plan.md is the living design doc) + the current `## PARAX REVIEW REPORT` + this new problem
+     — and rewrites the `## PARAX REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`, re-generate only the affected scenario blocks,
      and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
