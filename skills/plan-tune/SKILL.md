@@ -217,8 +217,12 @@ call.** Same information as the tool format below, different structure
    line plus the `(recommended)` marker on that choice.
 
 Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
-reply with a letter; the issue ELI10; the Recommendation; Completeness scores;
-the pros/cons as paragraphs (not bullets). End with "Reply A/B to proceed."
+reply with a letter; the issue ELI10; the Recommendation line; then ONE
+paragraph per choice carrying its `(recommended)` marker, its
+`Completeness: X/10`, and 2-4 sentences of reasoning — never a bare bullet
+list; a closing `Net:` line. Split chains / 5+ options: one prose block per
+per-option call, in sequence. Then STOP and wait — the user's typed answer
+is the decision. In plan mode this satisfies end-of-turn like a tool call.
 
 **Continuation — mapping a typed reply back to a brief.** Each brief carries a
 stable label (`D<N>`, or `D<N>.k` in a split chain). The user references it
