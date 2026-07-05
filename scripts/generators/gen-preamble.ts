@@ -49,7 +49,7 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
     genAskUserFormat(),
     genModelOverlay(model),
     genPipelineRouting(tier),
-    genRoutingInjection(tier),
+    genRoutingInjection(tier, binDir),
     genCompleteness(),
     genConfusionProtocol(),
     genWritingStyle(),

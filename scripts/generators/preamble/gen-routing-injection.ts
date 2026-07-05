@@ -1,10 +1,13 @@
 /**
  * @fileoverview preamble 段:首跑路由注入(TIER2 管线成员+)。
  * 首次会话把路由块写入项目 CLAUDE.md;已注入或用户已拒绝则静默跳过。
+ * 拒绝记录在全局配置键 routing_declined:一次拒绝,所有项目不再问,
+ * 用户可随时 set false 恢复询问。
+ * @param binDir bin/ 目录路径前缀(BuildContext 注入),拼配置命令用
  */
 const ROUTING_PHASES = ["plan", "autoplan", "case", "implement", "review", "learn"] as const;
 
-export function genRoutingInjection(_tier: number): string {
+export function genRoutingInjection(_tier: number, binDir: string): string {
     const routingRules = ROUTING_PHASES.map(
         (skill) => `- ${skill} → invoke /parax:${skill}`,
     ).join("\n");
@@ -36,7 +39,7 @@ ${routingRules}
 
 Then commit the change: \`git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"\`
 
-If B: \`touch ~/.parax/projects/$SLUG/routing-declined\`
+If B: run \`bun ${binDir}parax-config.ts set routing_declined true\` and say they can re-enable with \`bun ${binDir}parax-config.ts set routing_declined false\`.
 
-This only happens once per project. Skip if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.`;
+This only happens once. Skip if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.`;
 }

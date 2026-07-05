@@ -43,10 +43,7 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED="false"
-if [ -f "$HOME/.parax/projects/$SLUG/routing-declined" ]; then
-  ROUTING_DECLINED="true"
-fi
+ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
@@ -443,9 +440,9 @@ Routing rules:
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
 
-If B: `touch ~/.parax/projects/$SLUG/routing-declined`
+If B: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined false`.
 
-This only happens once per project. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
+This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
