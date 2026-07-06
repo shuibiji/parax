@@ -1,6 +1,6 @@
 /**
  * @fileoverview 查代码的共享规则:codegraph 优先 → Glob/Read/grep 降级 + 来源标注。
- * 凡是要读代码结构的 skill 共用(plan/plan-review/arch-review/implement)。
+ * 凡是要读代码结构的 skill 共用(plan/plan-review/plan-arch-review/implement)。
  */
 
 export function genCodegraphProbe(): string {

@@ -7,8 +7,10 @@ This file is for Claude Code working inside the `parax` repository.
 parax: a PRD-driven, traceable Claude Code skills plugin with a
 fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
 
-**Scope (honest):** parax runs the full pipeline (plan→autoplan→scenarios→implement→review)
-for every plan. Each review (plan-review, arch-review) always runs and adapts its
+**Scope (honest):** parax runs the full pipeline (plan→autoplan→plan-case→implement→review)
+for every plan. The branch's plan is the pipeline switch: without one, implement
+and review run standalone (build/audit only — nothing closes), and plan-case does not
+generate. Each review (plan-review, plan-arch-review) always runs and adapts its
 methodology to the work. Reviews directly edit plan.md with user confirmation for
 each finding, and append a single `## PARAX REVIEW REPORT` section at the end of plan.md
 (delete-old-write-new). The pipeline assumes a git repo. Reviews are LLM-driven,

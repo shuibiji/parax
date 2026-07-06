@@ -5,7 +5,7 @@
  * 用户可随时 set false 恢复询问。
  * @param binDir bin/ 目录路径前缀(BuildContext 注入),拼配置命令用
  */
-const ROUTING_PHASES = ["plan", "autoplan", "case", "implement", "review", "learn"] as const;
+const ROUTING_PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "learn"] as const;
 
 export function genRoutingInjection(_tier: number, binDir: string): string {
     const routingRules = ROUTING_PHASES.map(

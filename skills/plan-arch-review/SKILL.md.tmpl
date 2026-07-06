@@ -1,5 +1,5 @@
 ---
-name: arch-review
+name: plan-arch-review
 description: |
   Technical sub-review that clarifies HOW to build a code-bearing plan, before
   any code. Six dimensions: implementation contract, how-to-build + reuse,
@@ -28,12 +28,12 @@ metadata:
 Technical review of any plan, before code is written. Edits plan.md directly
 (each finding → AskUserQuestion → Edit) and writes the ## PARAX REVIEW REPORT section.
 
-**Scope:** arch-review clarifies HOW to build the plan across six dimensions —
+**Scope:** plan-arch-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
 failure modes, test strategy, complexity brake. It runs before code exists, so there
 is no diff to review here: scope-drift detection, the adversarial diff pass, and the
 parallel checklist review belong to /review (the code phase), not to this plan-stage
-review. arch-review always runs — every plan gets a technical review. The methodology
+review. plan-arch-review always runs — every plan gets a technical review. The methodology
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
@@ -77,7 +77,7 @@ this review's verdict.
 5. **Read the plan doc** in full, and scan the relevant codebase areas.
 
 6. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> arch-review`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-arch-review`
 
 ---
 
@@ -105,7 +105,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
 - Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
-  before `## Failure Modes`). It is reviewed substance — case writes Gherkin against it, implement
+  before `## Failure Modes`). It is reviewed substance — plan-case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
   the thin `## PARAX REVIEW REPORT`. A post-review edit to the contract must stale the review.
 
@@ -152,7 +152,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
   Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
-  belongs to plan's wedge and to case, never here.
+  belongs to plan's wedge and to plan-case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
@@ -286,7 +286,7 @@ not a decision.
 - **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
   instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
   and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
-  why, mitigations) so case/implement and a later /review see it proceeded under protest,
+  why, mitigations) so plan-case/implement and a later /review see it proceeded under protest,
   not clean.
   - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
     is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
@@ -308,9 +308,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 6 — Write findings to plan.md
 
-### 6.1 Clean up prior arch-review sections
+### 6.1 Clean up prior plan-arch-review sections
 
-**Read plan.md** in full. On re-run, arch-review-written body sections accumulate.
+**Read plan.md** in full. On re-run, plan-arch-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file). If an Edit fails (e.g. a
 concurrent edit changed the content), re-read plan.md and retry once:
@@ -321,15 +321,15 @@ concurrent edit changed the content), re-read plan.md and retry once:
   comes first — if a stray copy sits mid-file, delete just that section, never
   the content after it)
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale arch-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
+	Also delete stale plan-arch-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
 	resurrect tasks from prior runs (find avoids a shell-glob abort when none exist —
 	zsh errors on an unmatched glob):
-	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-arch-review-*.jsonl' -delete 2>/dev/null\`
+	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-plan-arch-review-*.jsonl' -delete 2>/dev/null\`
 
 ### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
-the executable contract case writes Gherkin against and implement codes error returns
+the executable contract plan-case writes Gherkin against and implement codes error returns
 from. Place it before `## Failure Modes`:
 
 ```markdown
@@ -345,7 +345,7 @@ It is reviewed substance (in the plan's substance fingerprint), so a post-review
 stales the review — that is intended.
 
 Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
-substance that downstream (case, implement) reads directly:
+substance that downstream (plan-case, implement) reads directly:
 
 ```markdown
 ## Failure Modes
@@ -394,12 +394,12 @@ COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 BRANCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
 TASKS_DIR="$HOME/.parax/projects/<slug>"
 mkdir -p "$TASKS_DIR"
-TASKS_FILE="$TASKS_DIR/tasks-arch-review-$(date +%Y%m%d-%H%M%S).jsonl"
+TASKS_FILE="$TASKS_DIR/tasks-plan-arch-review-$(date +%Y%m%d-%H%M%S).jsonl"
 # Repeat ONE jq invocation per task; substitute the shell vars per task
 # (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', EFFORT_HUMAN, EFFORT_CC, TITLE,
 #  SOURCE_FINDING, VERIFY).
 jq -nc \
-  --arg phase 'arch-review' \
+  --arg phase 'plan-arch-review' \
   --arg run_id "$RUN_ID" \
   --arg branch "$BRANCH" \
   --arg commit "$COMMIT" \
@@ -434,7 +434,7 @@ VERDICT: <plan-review status> + ENG <verdict>
 <N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
 ```
 
-The table includes plan-review status (from ledger) plus arch-review; when the
+The table includes plan-review status (from ledger) plus plan-arch-review; when the
 ledger has no plan-review record yet (e.g. this review ran right after an inline
 /plan), write `| Plan Review | not run | — |`. Verdict line is top-anchored. The unresolved-decisions count is the final non-whitespace
 line. No `###` subsections under `## PARAX REVIEW REPORT` — substance lives in the
@@ -451,7 +451,7 @@ do the missing work — do NOT declare the review complete:
    re-run the 6.1 delete + 6.4 append flow once.
 3. Confirm the report has the Review | Status | Findings table (plan-review row
    from the ledger — or the `not run` row when the ledger has none — plus the
-   arch-review row) and the top-anchored VERDICT line.
+   plan-arch-review row) and the top-anchored VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the
    `<N> UNRESOLVED DECISIONS` count line (0 if all resolved; >0 lists each with
    its accepted-risk rationale). BLOCKING — trailing prose after the count line,
@@ -487,6 +487,6 @@ that must be the file's terminal heading.
 
 Standalone review done.
 - FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
-- PASS → Next: /autoplan (complete summary, recommended) or /case (BDD scenarios).
+- PASS → Next: /autoplan (complete summary, recommended) or /plan-case (BDD scenarios).
 
 {{CAPTURE_LEARNINGS}}

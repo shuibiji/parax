@@ -82,11 +82,11 @@ Every finding cites `file:line` — "looks fine" is not a finding.
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
 - **Pipeline mode** (plan.md found):
-  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-case.md`
+  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`
     (if present — the behaviours it must satisfy).
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
   - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-    arch-review record exists, read its substance from the plan.md BODY sections —
+    plan-arch-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
     The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
@@ -94,7 +94,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
   - Boundaries → none (no plan, no Wedge/Constraints).
-  - Prior findings → read the ledger only (forensic/dedup/adaptive data); arch-review
+  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-arch-review
     substance is inaccessible without a plan — skip it.
 
 ---

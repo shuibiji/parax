@@ -37,7 +37,7 @@ Two compliant shapes. Pick by reading the options:
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review
-   findings, which do we fix?", "5 arch-review risks, which do we
+   findings, which do we fix?", "5 plan-arch-review risks, which do we
    mitigate now?", "7 review findings, which do we repair?". Fire N
    sequential AskUserQuestion calls, one per option.
 
@@ -147,7 +147,7 @@ key kebab-cased (lowercase, hyphens, ASCII only).
 
 Examples:
 - `plan-review-split-e4-missing-error-handling`
-- `arch-review-split-add-cache-layer`
+- `plan-arch-review-split-add-cache-layer`
 - `review-split-n-plus-one-query`
 
 **Collision handling.** If two options would produce the same slug,
@@ -172,9 +172,9 @@ This rule **overrides any per-skill "batch decisions" guidance**.
 Per-skill templates that explicitly require one-issue-per-call are
 already compatible — they're a stricter special case of this rule.
 
-## Worked example: 5 arch-review risks
+## Worked example: 5 plan-arch-review risks
 
-An /arch-review finds 5 technical risks that each need a user decision:
+An /plan-arch-review finds 5 technical risks that each need a user decision:
 
 - E1) Missing cache layer — N+1 under load (~3 days, blocking)
 - E2) No retry on external API (~1 day, data-loss risk on 5xx)

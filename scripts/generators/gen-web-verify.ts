@@ -15,13 +15,13 @@ export function genWebVerify(ctx: BuildContext): string {
                 '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
                 "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
             );
-        case "arch-review":
+        case "plan-arch-review":
             return verify(
                 "the libraries / patterns / architecture chosen",
                 '"<library> known CVE / deprecated" / "<pattern> anti-pattern"',
                 "Does the chosen stack have known security issues, deprecations, or well-documented anti-patterns? Is there a current better-supported option?",
             );
-        case "case":
+        case "plan-case":
             return verify(
                 "the standard test case for this kind of feature",
                 '"<feature type> test cases edge cases" / "<feature> case to test"',

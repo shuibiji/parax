@@ -47,7 +47,7 @@ Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify al
 mandatory `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, arch-review, autoplan) can edit any section directly when they find
+(plan-review, plan-arch-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -104,7 +104,7 @@ ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1
 ```
 `KEY_COLLISION` printed → STOP: "Branches <list> collide around key <branch_safe> —
 rename one (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-(glob filters to this branch; case files end in -case.md, so naturally excluded)
+(glob filters to this branch; case files end in -plan-case.md, so naturally excluded)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
@@ -152,12 +152,12 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
-# --glob '!*-case.md' / --exclude exclude per-plan case files (`{branch_safe}-case.md`),
+# --glob '!*-plan-case.md' / --exclude exclude per-plan case files (`{branch_safe}-plan-case.md`),
 # which share the `-plan-` infix and would otherwise show up as keyword matches.
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-case.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-plan-case.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-case.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-plan-case.md" 2>/dev/null
 fi
 ```
 
@@ -182,24 +182,24 @@ in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the ledger doesn't carry
-(`{branch_safe}-case.md` presence, branch divergence from base). **Check strongest signal first**
+(`{branch_safe}-plan-case.md` presence, branch divergence from base). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `plan-arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
-| 3 | `{branch_safe}-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 3 | `{branch_safe}-plan-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
+| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-plan-case.md` | **reviewed** | `/plan-case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` AND `plan` field matches this plan's basename (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
 **Row 4 verdict check.** Most recent review `status: "clean"` AND `plan` matches
-this plan's basename → `/case` then `/implement`. Records with `plan: "none"`
+this plan's basename → `/plan-case` then `/implement`. Records with `plan: "none"`
 (standalone reviews) or a different plan basename NEVER satisfy any Row — they
 are not about this plan. If the ledger shows any `unresolved > 0` among the
 latest review records with matching plan, route to `/autoplan` instead. Never
-send a plan with unresolved findings to case/implement.
+send a plan with unresolved findings to plan-case/implement.
 
 **Scope ledger records to the selected plan FIRST, then pick the newest.**
 For ALL Rows (1-6): filter ledger records to those whose \`plan\` field
@@ -579,7 +579,7 @@ locate it by branch and detect its stage from review records + branch divergence
 
 ## Next Steps
 
-plan.md is validated and ready. Next: /autoplan (runs plan-review + arch-review in one pass).
+plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-arch-review in one pass).
 
 ---
 

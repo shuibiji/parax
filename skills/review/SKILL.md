@@ -141,11 +141,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -182,7 +182,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -421,23 +421,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -463,7 +462,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn
@@ -635,7 +634,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -791,11 +790,11 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value).
 - **Pipeline mode** (plan.md found):
-  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-case.md`
+  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`
     (if present — the behaviours it must satisfy).
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
   - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-    arch-review record exists, read its substance from the plan.md BODY sections —
+    plan-arch-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
     The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
@@ -803,7 +802,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
   - Boundaries → none (no plan, no Wedge/Constraints).
-  - Prior findings → read the ledger only (forensic/dedup/adaptive data); arch-review
+  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-arch-review
     substance is inaccessible without a plan — skip it.
 
 ---
@@ -1753,7 +1752,7 @@ After writing the review record, read the ledger and print a status table:
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
-Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
+Take the most recent record per type (plan-review / plan-arch-review / review / adversarial-review);
 ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
 phase — they get no table row here; /review's persisted report re-surfaces them via
 its CODEX line.
@@ -1765,7 +1764,7 @@ its CODEX line.
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
 | plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
-| arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| plan-arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 +====================================================================+
@@ -1779,7 +1778,7 @@ verdict. Judge from the raw records:
 - Step 1: Scope records to the current plan. For `review` records: keep only those
   whose `plan` field matches the current plan's basename (standalone records with
   `plan: "none"` and records from different plans are excluded). For `plan-review`
-  / `arch-review` records: keep only those whose `plan` field matches the current
+  / `plan-arch-review` records: keep only those whose `plan` field matches the current
   plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
   (both must match — the plan basename prevents cross-plan misattribution, and
   the sha confirms the reviewed content is still current).
@@ -1788,7 +1787,7 @@ verdict. Judge from the raw records:
   (no blocking findings), no self-contradiction, within 7 days.
 - **IN PROGRESS** — no clean `review` record in the scoped set (most recent
   scoped `review` is absent or not `clean`). List what reviews the plan still needs:
-  plan-review / arch-review (plan stage, always required); review (closure).
+  plan-review / plan-arch-review (plan stage, always required); review (closure).
 - **OPEN ISSUES** — most recent scoped `review` record is `issues_found`, or
   is `clean` but the findings array still contains unresolved items:
   blocking findings remain.
@@ -1807,7 +1806,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- For plan-review / arch-review entries that carry `plan_sha`: recompute
+- For plan-review / plan-arch-review entries that carry `plan_sha`: recompute
   `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
   "Note: {type} review from {date} is stale — the plan was edited after it."
 - If all reviews match the current HEAD (and `plan_sha`, where present, matches
@@ -1828,7 +1827,7 @@ review report TO the plan file:
    if it isn't, repeat steps 2-3 once.
 
 **Standalone mode** (no plan.md): skip — there is no plan file to persist into.
-The review-{branch_safe}-{ts}.md file from Step 4 + the ledger record are the
+The `review-{branch_safe}-<ts>.md` file from Step 4 + the ledger record are the
 complete standalone audit trail.
 
 The report MUST contain:

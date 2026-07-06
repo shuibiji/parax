@@ -1,11 +1,13 @@
 ---
 name: implement
 description: |
-  Implementation phase. Build one reviewed requirement against its
-  plan.md (and its case file when present), using TDD. Consumes the
-  upstream review substance from the plan.md body sections (\`## Implementation
-  Contract\`, \`## Failure Modes\`, \`## Implementation Tasks\`) plus the ledger
-  gate — it builds a planned, reviewed requirement, not free-form code from a bare prompt.
+  Implementation phase, two modes keyed by the branch's plan. Pipeline mode
+  (plan.md exists): build one reviewed requirement against its plan.md (and
+  its case file when present), using TDD — consumes the upstream review
+  substance (\`## Implementation Contract\`, \`## Failure Modes\`,
+  \`## Implementation Tasks\`) plus the ledger gate. Standalone mode (no plan
+  on this branch): build directly from the user's request with the same TDD +
+  checklists discipline — closes nothing; closure stays with the pipeline.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -138,11 +140,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -179,7 +181,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -418,23 +420,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -460,7 +461,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn
@@ -559,9 +560,13 @@ confirm: "Set `<id>` → `<preference>`. Active immediately."
 
 <!-- /PREAMBLE -->
 
-Build one reviewed requirement into code (or a deliverable). plan.md is the map
-and can be edited by reviews; the requirement's case file, when present, is the acceptance
-standard that drives the work. Progress is the branch diff — no notes file.
+Two modes, keyed by the branch's plan — announce which one you are in.
+**Pipeline** (plan.md exists): build one reviewed requirement into code (or a
+deliverable); plan.md is the map and can be edited by reviews; the requirement's
+case file, when present, is the acceptance standard that drives the work.
+**Standalone** (no plan on this branch): build the user's request directly; TDD
+and the coding standards still apply, but nothing here closes a requirement —
+closure stays with the pipeline. Progress is the branch diff — no notes file.
 
 ## Test Failure Ownership Triage
 
@@ -625,7 +630,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -706,15 +711,14 @@ echo "$PLANS"
   both), so their plan/ledger/case archives would silently co-mingle.
   "Branches <list> collide around key <branch_safe> — rename one
   (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-- **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
-  "No plan on branch <branch> — run /plan, or switch to the
-  branch whose plan you meant."
+- **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
+  stop here — this skill handles the no-plan path itself: go to Step 0.2's
+  no-plan branch (mode fork) and follow it.
 - **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
   belong to OTHER branches) → a foreign plan is NOT usable from this branch
   (same reason as the filename rule above: ledger + case file are keyed to the
   CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
-  then treat as 0 lines (the rule above): switch to the owning branch, run
-  /plan here, or rename the plan file's branch segment if the branch was renamed.
+  then treat as 0 lines → this skill's Step 0.2 no-plan branch (the rule above).
 - **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
   this branch) → count only the plan-file lines after the FALLBACK echo.
   **1 plan** → use it. State "Working on: <plan-file>".
@@ -724,10 +728,22 @@ echo "$PLANS"
 Whether that plan is at the right phase for THIS step is decided by this
 skill's own gate below (not here).
 
-2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
+2. **Mode fork.** LOCATE_PLAN found a plan for THIS branch → **pipeline mode**:
+   read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script). All present and non-empty →
-   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
-   missing or unreadable → BLOCKED.
+   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken); plan.md
+   unreadable → BLOCKED.
+   No plan for this branch (Step 0.1 found no branch-local plan; its FALLBACK/collision
+   stops still apply as-is) → first check the session: if \`SESSION_KIND\` is
+   \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
+   explicitly request standalone implement" (the fork below has no safe default
+   to auto-pick). Otherwise ask once via AskUserQuestion:
+   > No plan on this branch. How do you want to build?
+   > A) Run /plan first (recommended) — full pipeline: reviews gate the work, /review closes the requirement
+   > B) Standalone — build from your description now; TDD + checklists still apply, but nothing gets closed
+   If A: stop here; tell the user to run /plan, then re-run /implement.
+   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no ledger gate, no
+   case file to consume) and continue from Step 1.4.
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> implement`
@@ -736,7 +752,7 @@ skill's own gate below (not here).
 
 ## Step 1 — Consume the inputs
 
-1. **plan.md** (always, read-only): `## Narrowest Wedge` (which slice to build) ·
+1. **plan.md** (pipeline mode, read-only): `## Narrowest Wedge` (which slice to build) ·
    `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
 
 2. **Review gate + findings** (read the ledger — judge from raw records).
@@ -754,28 +770,30 @@ skill's own gate below (not here).
      (Legacy records without a `plan` field: treat as matching only when this
      branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
      THEN take the most recent by `ts` per type:
-     - A `type: "arch-review"` record with `status: "clean"` exists → proceed.
-     - No clean arch-review record → BLOCK:
-       "Plan has not passed arch-review. Run /arch-review first."
+     - A `type: "plan-arch-review"` record with `status: "clean"` exists → proceed.
+     - No clean plan-arch-review record → BLOCK:
+       "Plan has not passed plan-arch-review. Run /plan-arch-review first."
      - A `type: "plan-review"` record with `status: "clean"` exists — this is
-       a positive signal but NOT sufficient alone; the arch-review gate above
+       a positive signal but NOT sufficient alone; the plan-arch-review gate above
        is the hard requirement.
-     implement writes real code — it does NOT proceed on an unreviewed plan.
+     implement writes real code — in pipeline mode it does NOT proceed on an
+     unreviewed plan (standalone mode has no plan to review; its floor is TDD +
+     checklists + standalone /review afterwards).
    - **Staleness detection** (two probes — the plan file lives outside git, so
      neither alone is enough):
-     1. Commit distance: compare the arch-review record's `commit` field against
+     1. Commit distance: compare the plan-arch-review record's `commit` field against
         current HEAD: `git rev-list --count <record-commit>..HEAD`.
         - > 0 commits → the plan may be stale (soft — warn, then continue to probe 2):
-          "N commits since arch-review — the review may no longer cover this plan.
-          Run /arch-review to re-review." Proceed to probe 2; the plan-sha check
+          "N commits since plan-arch-review — the review may no longer cover this plan.
+          Run /plan-arch-review to re-review." Proceed to probe 2; the plan-sha check
           below is the harder gate.
         - = 0 → the reviewed plan is at the current HEAD; continue to probe 2.
-        - No `commit` field (legacy record) → warn "arch-review predates commit
-          tracking — proceeding; re-run /arch-review to enable staleness detection."
+        - No `commit` field (legacy record) → warn "plan-arch-review predates commit
+          tracking — proceeding; re-run /plan-arch-review to enable staleness detection."
      2. Plan content: recompute `shasum -a 256 <plan-file> | cut -c1-16` and compare
         against the record's `plan_sha`.
         - Mismatch → the plan was edited AFTER its review — the review no longer
-          covers it. STOP/BLOCK: "plan changed since arch-review — run /arch-review
+          covers it. STOP/BLOCK: "plan changed since plan-arch-review — run /plan-arch-review
           (or /autoplan) to re-review before implementing."
         - Match → proceed.
         - No `plan_sha` field (legacy record) → warn and proceed.
@@ -784,17 +802,17 @@ skill's own gate below (not here).
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
-     These three arch-review sections are NOT in the 10-section gate (Step 0 checks
-     the plan skeleton only). A clean arch-review record with any of the three
-     missing or empty means the plan was gutted after review → BLOCK: "arch-review
-     substance missing from plan body — run /arch-review (or /autoplan) again."
+     These three plan-arch-review sections are NOT in the 10-section gate (Step 0 checks
+     the plan skeleton only). A clean plan-arch-review record with any of the three
+     missing or empty means the plan was gutted after review → BLOCK: "plan-arch-review
+     substance missing from plan body — run /plan-arch-review (or /autoplan) again."
 
-3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-case.md` (if present): the BDD
+3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
-   **Freshness:** if the arch-review record's `ts` is newer than the case file's
-   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest arch-review —
+   **Freshness:** if the plan-arch-review record's `ts` is newer than the case file's
+   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest plan-arch-review —
    its scenarios may not cover the revised Contract/Failure Modes. Warn: "case is
-   older than the latest arch-review — re-run /case, or confirm the scenarios
+   older than the latest plan-arch-review — re-run /plan-case, or confirm the scenarios
    still match." Proceed only on the user's confirmation.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
@@ -840,7 +858,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - Build on the branch you are already on — implement does NOT create or switch branches.
-  Sanity check: compare the BRANCH segment of the
+  Sanity check (pipeline mode — standalone has no plan to compare): compare the BRANCH segment of the
   plan file against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
@@ -856,20 +874,22 @@ The progress record is the branch diff + the tests, not a state file (nothing ex
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"` → the branch diff (degrades to local base when no remote).
-2. Read the branch diff + the existing tests, and judge against the case file which
-   case are already covered.
-3. **Produce a structured coverage report** — one row per scenario:
-   | Scenario | Test file:line | Evidence | Coverage | Confidence |
-   |----------|---------------|----------|----------|------------|
+2. Read the branch diff + the existing tests, and judge which units are already
+   covered — against the case file when present, otherwise against the logical
+   units of the user's request (standalone / no-case runs).
+3. **Produce a structured coverage report** — one row per scenario (pipeline)
+   or logical unit (standalone / no-case):
+   | Scenario / Unit | Test file:line | Evidence | Coverage | Confidence |
+   |-----------------|---------------|----------|----------|------------|
    | S1: ... | path/to/test.ts:42 | test asserts the expected behaviour | covered | high |
    | S2: ... | — (no test found) | — | uncovered | — |
-   Every scenario MUST have a row. Omit nothing. The table makes LLM judgment
+   Every scenario or logical unit MUST have a row. Omit nothing. The table makes LLM judgment
    explicit and auditable — /review and the user can spot-check any row.
    ⚠️ **These are LLM coverage judgments, not mechanical proof.** When evidence is
    partial or confidence is low, treat the scenario as uncovered unless the user
    confirms otherwise.
 4. Present the finding to the user — never silently skip:
-   - All case covered (all rows covered or confirmed by user) → "already
+   - All scenarios/units covered (all rows covered or confirmed by user) → "already
      implemented; nothing to build → run /review." Stop.
    - Some covered → name what is done vs unfinished, "resume from the first
      unfinished one?" — confirm, then build only the unfinished ones.
@@ -884,7 +904,8 @@ Use the selection rules in
 `${CLAUDE_PLUGIN_ROOT}/skills/checklists/SKILL.md` (## The reference
 files) to determine which domain checklists apply. Feed the plan's file list
 (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
-against those rules. Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
+against those rules; standalone mode has no plan — feed the expected touch-set
+instead (files implied by the user's request plus the current branch diff). Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain
 checklists (correctness, engineering, maintainability, testing, security,
 performance, data-migration, api-contract) as the safe default — better to over-read than
@@ -902,17 +923,19 @@ Then build:
   - Each scenario built + its verify green → one commit.
 - **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit.
-- Honour the arch-review reuse / failure-modes / data-flow / security findings,
+- Pipeline mode: honour the plan-arch-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
-- **A design-level hole surfaces while building** (the plan itself is wrong, not a coding
+- **A design-level hole surfaces while building** — standalone mode: the work has
+  outgrown a bare prompt; do NOT force it into code — STOP and recommend /plan.
+  Pipeline mode (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
   - After editing, re-validate: read plan.md, verify all 10 mandatory `## ` sections (per gen-plan-sections)
     are present and non-empty; must pass. If not → fix and re-validate.
-  - **The old arch-review verdict is now stale** — plan content changed. Hard STOP:
-    "Plan content changed — the old arch-review no longer covers this plan.
-    Run /autoplan or /arch-review to re-review before continuing implement."
-  - Do NOT continue building until arch-review passes again on the revised plan.
+  - **The old plan-arch-review verdict is now stale** — plan content changed. Hard STOP:
+    "Plan content changed — the old plan-arch-review no longer covers this plan.
+    Run /autoplan or /plan-arch-review to re-review before continuing implement."
+  - Do NOT continue building until plan-arch-review passes again on the revised plan.
   plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
@@ -946,7 +969,8 @@ findings become ammunition for the challenge:
 When every scenario / logical unit is built, all commits are in, and verify is
 fully green, the implementation is complete. The commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
-via the branch-diff progress detection (Step 2.2). Ready for /review.
+via the branch-diff progress detection (Step 2.2). Ready for /review — which runs
+in standalone mode too (audit only; no requirement closes without a plan).
 
 ## Next Steps
 

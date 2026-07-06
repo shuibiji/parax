@@ -1,11 +1,11 @@
 /**
- * @fileoverview 外部第二意见——注入到 plan/plan-review/arch-review。
+ * @fileoverview 外部第二意见——注入到 plan/plan-review/plan-arch-review。
  * 主审外找独立 AI 挑一遍:外部声优先,不可用退至子代理。单声、轻量。
  * 双声并行 + 共识对比是 autoplan 的重型形态,单独跑不走那条路。
- * @param skillName 注入目标 skill;评审(plan-review/arch-review)写评审记录,plan 不写。
+ * @param skillName 注入目标 skill;评审(plan-review/plan-arch-review)写评审记录,plan 不写。
  */
 export function genOutsideVoice(skillName: string): string {
-  const isReview = skillName === "plan-review" || skillName === "arch-review";
+  const isReview = skillName === "plan-review" || skillName === "plan-arch-review";
   const persist = isReview
     ? `
 

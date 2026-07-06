@@ -140,11 +140,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -181,7 +181,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -420,23 +420,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -462,7 +461,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn
@@ -571,7 +570,7 @@ existing code (Step 1) is allowed and required. The plan file is your main
 output; DEFER writes deferred.md, and optional learnings capture appends to the
 learnings store — these are the only allowed side-effect writes.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -600,7 +599,7 @@ Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify al
 mandatory `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, arch-review, autoplan) can edit any section directly when they find
+(plan-review, plan-arch-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -657,7 +656,7 @@ ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1
 ```
 `KEY_COLLISION` printed → STOP: "Branches <list> collide around key <branch_safe> —
 rename one (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-(glob filters to this branch; case files end in -case.md, so naturally excluded)
+(glob filters to this branch; case files end in -plan-case.md, so naturally excluded)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
 - **A latest exists** → is it done? Ask the ledger, not the files. Run
@@ -705,12 +704,12 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
-# --glob '!*-case.md' / --exclude exclude per-plan case files (`{branch_safe}-case.md`),
+# --glob '!*-plan-case.md' / --exclude exclude per-plan case files (`{branch_safe}-plan-case.md`),
 # which share the `-plan-` infix and would otherwise show up as keyword matches.
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-case.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-plan-case.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-case.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-plan-case.md" 2>/dev/null
 fi
 ```
 
@@ -735,24 +734,24 @@ in the file (the report is human-facing; ledger is authoritative). Use
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
 the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
 Supplement with filesystem + git for signals the ledger doesn't carry
-(`{branch_safe}-case.md` presence, branch divergence from base). **Check strongest signal first**
+(`{branch_safe}-plan-case.md` presence, branch divergence from base). **Check strongest signal first**
 (top row wins):
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `plan-arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
-| 3 | `{branch_safe}-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-case.md` | **reviewed** | `/case`(if no unresolved findings); `/autoplan`(if issues found) |
+| 3 | `{branch_safe}-plan-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
+| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-plan-case.md` | **reviewed** | `/plan-case`(if no unresolved findings); `/autoplan`(if issues found) |
 | 5 | Most recent review record has `status: "issues_found"` AND `plan` field matches this plan's basename (reviews ran, findings open) | **needs re-review** | `/autoplan` |
 | 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
 
 **Row 4 verdict check.** Most recent review `status: "clean"` AND `plan` matches
-this plan's basename → `/case` then `/implement`. Records with `plan: "none"`
+this plan's basename → `/plan-case` then `/implement`. Records with `plan: "none"`
 (standalone reviews) or a different plan basename NEVER satisfy any Row — they
 are not about this plan. If the ledger shows any `unresolved > 0` among the
 latest review records with matching plan, route to `/autoplan` instead. Never
-send a plan with unresolved findings to case/implement.
+send a plan with unresolved findings to plan-case/implement.
 
 **Scope ledger records to the selected plan FIRST, then pick the newest.**
 For ALL Rows (1-6): filter ledger records to those whose \`plan\` field
@@ -948,7 +947,7 @@ A weak answer:
 
 A good answer:
   Concrete scope, explicit non-goals, clear red lines.
-  "This round: plan lookup only. Out: case and review lookup. Red line: existing
+  "This round: plan lookup only. Out: plan-case and review lookup. Red line: existing
   branch-keyed plan file resolution must not break."
 
 A weak answer:
@@ -1089,7 +1088,7 @@ with the user in Step 6.
 ### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, arch-review, autoplan — edit its body directly
+and downstream reviews — plan-review, plan-arch-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` section
 (delete-old-write-new).
@@ -1098,10 +1097,10 @@ mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` sec
 
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
-| 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative | LLM (autoplan/case/implement) |
-| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/arch-review) |
+| 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative | LLM (autoplan/plan-case/implement) |
+| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-arch-review) |
 | 3 | Constraints | Step 2.3 Q3 (scope/red lines) + Step 5.1 design constraints, as prose | LLM (implement/review) |
-| 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice | LLM (case) |
+| 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice | LLM (plan-case) |
 | 5 | Non-goals | Step 2.3 Q3 (explicitly out) + Step 5.1 deferred alternatives; prevents creep | LLM (implement) |
 | 6 | Premises | Step 2.3 answers (user-evidenced) + gate evidence table (code-evidenced), each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
 | 7 | Recommended Approach | Step 5.1 — chosen direction with rationale; rejected alternatives noted | LLM (implement) |
@@ -1109,31 +1108,31 @@ mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` sec
 | 9 | Dependencies | Step 1 code investigation + gate evidence (blocking dependencies); "none" if none | LLM (implement) |
 | 10 | Open Questions | Step 2.3 (vague/unanswered motivation) + gate UNVERIFIABLE claims (Step 3.4); "none" if all settled | Human reference |
 
-#### Technical sections (arch-review appends these — NOT written by plan)
+#### Technical sections (plan-arch-review appends these — NOT written by plan)
 
 | # | Section | When | Consumer |
 |---|---------|------|----------|
-| — | Implementation Contract | arch-review Step 6.2 | case, implement, review |
-| — | Failure Modes | arch-review Step 6.2 | case, implement, review |
-| — | Implementation Tasks | arch-review Step 6.3 | case, implement |
+| — | Implementation Contract | plan-arch-review Step 6.2 | plan-case, implement, review |
+| — | Failure Modes | plan-arch-review Step 6.2 | plan-case, implement, review |
+| — | Implementation Tasks | plan-arch-review Step 6.3 | plan-case, implement |
 
-Acceptance criteria are NOT a doc section: per-plan case produced by
-case ARE the acceptance standard (so there is no separate Success Criteria section).
+Acceptance criteria are NOT a doc section: the per-plan cases produced by
+plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
 
 #### Write Rules (write → review; fail ⇒ delete)
 
 - Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
   The filename convention is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
-  the per-branch case file is `{branch_safe}-case.md`.
+  the per-branch case file is `{branch_safe}-plan-case.md`.
 - Write the plan file directly at that path (a flat file in the project directory,
   NOT a bare `plan.md` in the cwd). Then Read it back and verify the 10
   mandatory `## ` sections above are present and non-empty — the LLM checks
   structure, no programmatic validator. Empty/"none" is acceptable only for
   Dependencies and Open Questions (the rest must have substance).
 - Once verified and the user approves, plan.md is the living design doc.
-- Downstream reviews (plan-review, arch-review, autoplan) edit the plan body as
+- Downstream reviews (plan-review, plan-arch-review, autoplan) edit the plan body as
   needed AND append a single `## PARAX REVIEW REPORT` section at the end of the file
-  (delete-old-write-new). arch-review additionally appends technical sections
+  (delete-old-write-new). plan-arch-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete the plan file, zero traces. Any plan file that survives is validated
@@ -1315,7 +1314,7 @@ locate it by branch and detect its stage from review records + branch divergence
 
 ## Next Steps
 
-plan.md is validated and ready. Next: /autoplan (runs plan-review + arch-review in one pass).
+plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-arch-review in one pass).
 
 ---
 

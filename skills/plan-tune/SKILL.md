@@ -133,11 +133,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -174,7 +174,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -413,23 +413,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -455,7 +454,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn

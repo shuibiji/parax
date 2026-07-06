@@ -2,7 +2,7 @@
 name: bdd
 description: |
   BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
-  documentation. A reference rule-set read on demand by case during scenario
+  documentation. A reference rule-set read on demand by plan-case during scenario
   generation, or consulted directly. Available in any code-writing context.
   Use when asked about "BDD rules", "Gherkin scenario quality", "scenario anti-patterns".
 allowed-tools:
@@ -15,7 +15,7 @@ metadata:
   version: "1.0.0"
 ---
 
-A reference rule-set, not a flow. Read by case during Step 2 (Generate) and Step 3
+A reference rule-set, not a flow. Read by plan-case during Step 2 (Generate) and Step 3
 (adversarial validation), and consultable directly. Case are concrete examples of behavior —
 specification by example, readable as living documentation.
 
@@ -36,11 +36,11 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 ## Format contract (our machine shape — do not change)
 
-Case live in one per-plan case file (`{branch_safe}-case.md`) in the project dir. The case file IS the
+Case live in one per-plan case file (`{branch_safe}-plan-case.md`) in the project dir. The case file IS the
 acceptance standard — there is no separate numbered criteria list it points back to. The
 file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
 boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
-goal you self-check (see /case' coverage walk), not a set of mandatory `##` headings.
+goal you self-check (see /plan-case' coverage walk), not a set of mandatory `##` headings.
 
 Each scenario is:
 
@@ -141,4 +141,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat per-plan case-file (\`{branch_safe}-case.md\`) artifact contract.
+Reconciled to this project's flat per-plan case-file (\`{branch_safe}-plan-case.md\`) artifact contract.

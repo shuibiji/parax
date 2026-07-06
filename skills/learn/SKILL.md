@@ -141,11 +141,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -182,7 +182,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -247,7 +247,7 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence/ts fields).

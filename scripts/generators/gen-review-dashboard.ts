@@ -1,7 +1,7 @@
 /**
- * @fileoverview 评审状态速览——注入到 review/plan-review/arch-review。
+ * @fileoverview 评审状态速览——注入到 review/plan-review/plan-arch-review。
  * 评审写完后读评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
- * 报告落盘段只随 review 注入:plan-review/arch-review 自带报告写入步,再注入会重复写。
+ * 报告落盘段只随 review 注入:plan-review/plan-arch-review 自带报告写入步,再注入会重复写。
  */
 export function genReviewDashboard(skillName: string): string {
     const persist = skillName === "review" ? `
@@ -21,7 +21,7 @@ review report TO the plan file:
    if it isn't, repeat steps 2-3 once.
 
 **Standalone mode** (no plan.md): skip — there is no plan file to persist into.
-The review-{branch_safe}-{ts}.md file from Step 4 + the ledger record are the
+The \`review-{branch_safe}-<ts>.md\` file from Step 4 + the ledger record are the
 complete standalone audit trail.
 
 The report MUST contain:
@@ -53,7 +53,7 @@ After writing the review record, read the ledger and print a status table:
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 
-Take the most recent record per type (plan-review / arch-review / review / adversarial-review);
+Take the most recent record per type (plan-review / plan-arch-review / review / adversarial-review);
 ignore records older than 7 days. \`codex-review\` records are advisory, not a pipeline
 phase — they get no table row here; /review's persisted report re-surfaces them via
 its CODEX line.
@@ -65,7 +65,7 @@ its CODEX line.
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
 | plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
-| arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| plan-arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 +====================================================================+
@@ -79,7 +79,7 @@ verdict. Judge from the raw records:
 - Step 1: Scope records to the current plan. For \`review\` records: keep only those
   whose \`plan\` field matches the current plan's basename (standalone records with
   \`plan: "none"\` and records from different plans are excluded). For \`plan-review\`
-  / \`arch-review\` records: keep only those whose \`plan\` field matches the current
+  / \`plan-arch-review\` records: keep only those whose \`plan\` field matches the current
   plan's basename AND whose \`plan_sha\` matches \`shasum -a 256 <plan-file> | cut -c1-16\`
   (both must match — the plan basename prevents cross-plan misattribution, and
   the sha confirms the reviewed content is still current).
@@ -88,7 +88,7 @@ verdict. Judge from the raw records:
   (no blocking findings), no self-contradiction, within 7 days.
 - **IN PROGRESS** — no clean \`review\` record in the scoped set (most recent
   scoped \`review\` is absent or not \`clean\`). List what reviews the plan still needs:
-  plan-review / arch-review (plan stage, always required); review (closure).
+  plan-review / plan-arch-review (plan stage, always required); review (closure).
 - **OPEN ISSUES** — most recent scoped \`review\` record is \`issues_found\`, or
   is \`clean\` but the findings array still contains unresolved items:
   blocking findings remain.
@@ -107,7 +107,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a \`commit\` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- For plan-review / arch-review entries that carry \`plan_sha\`: recompute
+- For plan-review / plan-arch-review entries that carry \`plan_sha\`: recompute
   \`shasum -a 256 <plan-file> | cut -c1-16\` and compare. Mismatch → display:
   "Note: {type} review from {date} is stale — the plan was edited after it."
 - If all reviews match the current HEAD (and \`plan_sha\`, where present, matches

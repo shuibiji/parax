@@ -1,10 +1,10 @@
 ---
-name: case
+name: plan-case
 description: |
   Write behavior case (BDD/Gherkin) for the whole requirement, consuming
-  the plan.md body sections (incl the arch-review substance: `## Implementation
+  the plan.md body sections (incl the plan-arch-review substance: `## Implementation
   Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
-  case file (\`{branch}-case.md\`, flat sequence, no grouping). The file IS the
+  case file (\`{branch}-plan-case.md\`, flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
@@ -138,11 +138,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -179,7 +179,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -418,23 +418,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -460,7 +459,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn
@@ -539,7 +538,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"case","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"plan-case","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -559,13 +558,13 @@ confirm: "Set `<id>` → `<preference>`. Active immediately."
 
 <!-- /PREAMBLE -->
 
-Consume plan.md (its body sections, incl the arch-review substance — Implementation
+Consume plan.md (its body sections, incl the plan-arch-review substance — Implementation
 Contract, Failure Modes, Implementation Tasks) and write the case file
-(`{branch_safe}-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
+(`{branch_safe}-plan-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
 as the acceptance standard for this requirement. The `## PARAX REVIEW REPORT` is only the
 thin status table, not the substance.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ---
 
@@ -625,9 +624,9 @@ echo "$PLANS"
   both), so their plan/ledger/case archives would silently co-mingle.
   "Branches <list> collide around key <branch_safe> — rename one
   (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-- **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
-  "No plan on branch <branch> — run /plan, or switch to the
-  branch whose plan you meant."
+- **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
+  proceed with the review. Go to the "Prerequisite Skill Offer" section below
+  and offer to create the plan now.
 - **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
   belong to OTHER branches) → a foreign plan is NOT usable from this branch
   (same reason as the filename rule above: ledger + case file are keyed to the
@@ -646,10 +645,50 @@ skill's own gate below (not here).
 2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script) before building case from it.
    All present and non-empty → proceed. Sections missing or empty → BLOCKED (plan.md
-   structurally broken). plan.md missing or unreadable → BLOCKED.
+   structurally broken); plan.md unreadable → BLOCKED.
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> case`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-case`
+
+---
+
+## Prerequisite Skill Offer
+
+When the plan location check above finds no plan for this branch, offer the
+prerequisite skill instead of stopping cold.
+
+Say to the user via AskUserQuestion:
+
+> "No plan found for this branch. /plan produces a structured problem statement,
+> premise challenge, and explored alternatives — it gives this skill much
+> sharper input to work with. Takes about 10 minutes. The plan is per-requirement,
+> not per-product — it captures the thinking behind this specific change."
+
+Options:
+- A) Run /plan now (recommended — we'll pick up the work right after)
+- B) Stop for now — I'll create the plan myself and re-run this skill
+
+Recommendation: A. Exception: in spawned/headless sessions choose B — an
+unattended run must not walk /plan's interactive questions.
+
+If they choose A:
+
+Say: "Running /plan inline. Once the plan is ready, I'll pick up the work
+right where we left off."
+
+Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
+produce the plan — skip plan's Preamble block (already in your context) and
+its Next Steps section (this skill, not /autoplan, is the next step here).
+When it completes, re-run the plan location check above.
+
+If a plan is now found, read it and continue this skill from the step after
+the location check. If none was produced (the user may have cancelled),
+stop — without a plan there is nothing for this skill to work on.
+
+If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
+Do not re-offer later in the session — if the plan location check hits 0 lines
+again after a declined offer, stop with "No plan on branch <branch> — run /plan
+first."
 
 ## Step 1 — Read inputs
 
@@ -659,47 +698,47 @@ skill's own gate below (not here).
    - `## Constraints` → red lines that must hold (denial / boundary case)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
-   - `## Implementation Contract` (written by arch-review) → inputs/outputs + each error
+   - `## Implementation Contract` (written by plan-arch-review) → inputs/outputs + each error
      return → one acceptance scenario per error return (the Gherkin is written against it)
-   - `## Failure Modes` (written by arch-review) → systematic failure and boundary case
-   - `## Implementation Tasks` (written by arch-review, aggregated by autoplan) →
+   - `## Failure Modes` (written by plan-arch-review) → systematic failure and boundary case
+   - `## Implementation Tasks` (written by plan-arch-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
-   JSONL array. Find the most recent record per type (`plan-review` / `arch-review`
+   JSONL array. Find the most recent record per type (`plan-review` / `plan-arch-review`
    ONLY — strictly exclude `type: "review"` records; standalone reviews are not
    plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
    field matches the located plan's basename, THEN take the most recent by `ts`
    per type. (Legacy records without `plan`: treat as matching only when this
    branch has exactly one plan — warn; otherwise ignore.) Within the last 7 days,
    judge:
-   - Both `plan-review` AND `arch-review` records exist with `status: "clean"` →
+   - Both `plan-review` AND `plan-arch-review` records exist with `status: "clean"` →
      reviews passed; proceed.
-   - `plan-review` has `status: "clean"` but the most recent `arch-review` record is
-     absent → arch-review has NOT been run. Warn: "No arch-review yet — Implementation
+   - `plan-review` has `status: "clean"` but the most recent `plan-arch-review` record is
+     absent → plan-arch-review has NOT been run. Warn: "No plan-arch-review yet — Implementation
      Contract, Failure Modes, and Implementation Tasks are not written. Case from the
-     design alone may miss error paths. Run /arch-review (or /autoplan) first, or
+     design alone may miss error paths. Run /plan-arch-review (or /autoplan) first, or
      continue anyway?"
-   - `plan-review` has `status: "clean"` but the most recent `arch-review` record has
-     `status: "issues_found"` → arch-review ran but findings remain. Warn: "The
-     arch-review found unresolved issues — the gaps may not be covered by case written
-     now. Re-run /arch-review (or /autoplan) to resolve them, or continue anyway?"
-   - Either review has `status: "issues_found"` (non-arch-review case) → Warn:
+   - `plan-review` has `status: "clean"` but the most recent `plan-arch-review` record has
+     `status: "issues_found"` → plan-arch-review ran but findings remain. Warn: "The
+     plan-arch-review found unresolved issues — the gaps may not be covered by case written
+     now. Re-run /plan-arch-review (or /autoplan) to resolve them, or continue anyway?"
+   - Either review has `status: "issues_found"` (non-plan-arch-review case) → Warn:
      "A review left unresolved findings on this plan — the gaps may not be covered
      by case written now. Re-review or continue anyway?"
    - No review records at all → Warn: "No review has been run on this design.
      Case from the design alone may miss edge cases and failure modes. Continue anyway?"
-   Then — if AT LEAST ONE plan-review OR arch-review record was found (skip this
+   Then — if AT LEAST ONE plan-review OR plan-arch-review record was found (skip this
    probe when the "No review records at all" bullet matched) — run the
-   plan-content probe on the single NEWEST (by `ts`) plan-review/arch-review
+   plan-content probe on the single NEWEST (by `ts`) plan-review/plan-arch-review
    record. Never skip past it to an older record:
    - It carries `plan_sha` → compare against `shasum -a 256 <plan-file> | cut -c1-16`.
      Only the newest record counts: reviews legitimately edit the plan, so an
      earlier phase's hash differing is the NORMAL sequential flow, not staleness —
      only an edit AFTER the latest review is unreviewed. Mismatch → Warn: "plan
      changed since its review — case written now may encode unreviewed design.
-     Re-run /autoplan (or /arch-review), or continue anyway?"
+     Re-run /autoplan (or /plan-arch-review), or continue anyway?"
    - It lacks `plan_sha` (legacy) → Warn: "the newest review predates
      plan-content tracking — cannot verify the plan is unchanged since review.
      Re-run /autoplan to refresh, or continue anyway?"
@@ -709,7 +748,7 @@ skill's own gate below (not here).
 
 ## Step 2 — Write the case file
 
-The case file is keyed to the current branch: \`{branch_safe}-case.md\` (the
+The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (the
 sanitized branch name from LOCATE_PLAN), written flat in the project dir
 \`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
 collide across branches. **No grouping** — case are a flat
@@ -719,7 +758,7 @@ Before writing, read \`\${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md\` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
 (contract vs acceptance).
 
-**If \`{branch_safe}-case.md\` already exists**: warn the user "a case file for this
+**If \`{branch_safe}-plan-case.md\` already exists**: warn the user "a case file for this
 branch already exists — overwriting will replace all prior case." Ask for
 confirmation before overwriting. Do NOT silently overwrite prior work.
 
@@ -757,7 +796,7 @@ Then <verifiable outcome>
    plan substance is LLM judgment — the completion gate cross-checks this.
 
 2. **Walk through every coverage source.** Acceptance case must cover the error and
-   failure behaviour arch-review specified, not just the happy-path premises. Use the script
+   failure behaviour plan-arch-review specified, not just the happy-path premises. Use the script
    counts plus the plan body sections as a checklist so you don't skip any:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise → at least one scenario exercises it
@@ -780,7 +819,7 @@ Then <verifiable outcome>
 ## Step 4 — Validate + adversarial
 
 1. **Validate structure.**
-   Verify structure by reading `~/.parax/projects/<slug>/{branch_safe}-case.md`:
+   Verify structure by reading `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`:
    - Every scenario block has Given + When + Then (at minimum).
    - File is parseable markdown with one `### S<n>` block per scenario.
    - The case file missing or unreadable → re-write it in Step 2, then re-validate.
@@ -818,7 +857,7 @@ findings become ammunition for the challenge:
    - Design-level finding (the design itself has a hole) → do NOT patch the design
      yourself. Ask the user, then send the problem back to whoever reviewed this
      requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
-     plan-review / arch-review). The re-review reads three things together — plan.md
+     plan-review / plan-arch-review). The re-review reads three things together — plan.md
      (plan.md is the living design doc) + the current `## PARAX REVIEW REPORT` + this new problem
      — and rewrites the `## PARAX REVIEW REPORT` in place (delete-old-write-new). Then
      re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`, re-generate only the affected scenario blocks,
@@ -873,7 +912,7 @@ Case file is the acceptance standard. Next: /implement (build against these scen
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"case","files":["path/to/file"]}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"SHORT-KEY","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-case","files":["path/to/file"]}'
 ```
 
 **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated, no decay), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** 1-10 — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance for future recall) — keep it as is. Skip filler — one real insight > ten generic notes.

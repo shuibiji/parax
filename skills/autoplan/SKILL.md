@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + arch-review, always) with auto-decisions from six principles,
+  (plan-review + plan-arch-review, always) with auto-decisions from six principles,
   surfacing only premise confirmation and user challenges. Writes a unified
   ## PARAX REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
   Use when asked to "review the plan", "autoplan".
@@ -137,11 +137,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/arch-review`) include the EXIT
+Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
 PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
 plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
 Skills that don't run plan reviews (operational skills like `/implement`,
-`/case`, `/review`) typically don't operate in plan mode and have no review
+`/plan-case`, `/review`) typically don't operate in plan mode and have no review
 report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
@@ -178,7 +178,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -417,23 +417,22 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 parax work flows through a fixed-phase pipeline. Each phase has a corresponding
 skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`.
+`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
+present → phases couple as below; no plan → implement and review still run
+standalone (build/audit only — nothing closes), plan-case does not generate.
 
-`plan → autoplan → case → implement → review`
+`plan → autoplan → plan-case → implement → review`
 
-- **plan** — the only writer of the plan file.
+- **plan** — creates the plan file (the only skill that does).
 - **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
 - **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **case** — writes the per-branch case file.
-- **implement** — one plan = one branch.
+- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
+- **plan-case** — writes the per-branch case file.
+- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
 - **review** — code review: pipeline mode (plan exists) closes the requirement;
   standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes review-{branch_safe}-{ts}.md.
-
-On high-risk ambiguity (architecture choices, data model decisions, destructive
-operation scope, missing critical context): stop immediately, state the ambiguity
-in one sentence, present 2-3 options with trade-offs, and ask the user.
+  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
+  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
@@ -459,7 +458,7 @@ When the user's intent matches a phase below, invoke the matching parax skill.
 Routing rules:
 - plan → invoke /parax:plan
 - autoplan → invoke /parax:autoplan
-- case → invoke /parax:case
+- plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
 - learn → invoke /parax:learn
@@ -566,11 +565,11 @@ decision audit trail, and each review's findings go into a single unified
 `## PARAX REVIEW REPORT` at the end of plan.md (delete-old-write-new). The machine
 records are logged with `via:"autoplan"`.
 
-(Running a review standalone — `/plan-review`, `/arch-review` — also edits the
+(Running a review standalone — `/plan-review`, `/plan-arch-review` — also edits the
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -608,7 +607,7 @@ These rules auto-answer every intermediate question:
 
 **Conflict resolution (context-dependent tiebreakers):**
 - **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
-- **arch-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
+- **plan-arch-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
 
 ---
 
@@ -644,7 +643,7 @@ believe this is a security/feasibility risk, not just a preference."
 
 ## Sequential Execution — MANDATORY
 
-Phases MUST execute in strict order: Intake → Codex preflight → plan-review → arch-review → Final Gate.
+Phases MUST execute in strict order: Intake → Codex preflight → plan-review → plan-arch-review → Final Gate.
 Each phase MUST complete fully before the next begins.
 NEVER run phases in parallel — each builds on the previous.
 
@@ -763,14 +762,14 @@ skill's own gate below (not here).
 3. **Read plan.md in full.**
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
-   from a prior arch-review pass would be resurrected by the task aggregation step.
+   from a prior plan-arch-review pass would be resurrected by the task aggregation step.
    Delete them now so only this run's fresh tasks are aggregated (find avoids a
    shell-glob abort when no task files exist — zsh errors on an unmatched glob):
    \`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' -delete 2>/dev/null\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
-   Phase 2 (arch-review) both need codegraph for direction/scope and blast-radius.
+   Phase 2 (plan-arch-review) both need codegraph for direction/scope and blast-radius.
 
 **Codegraph Probe Rules**
 
@@ -805,7 +804,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/arch-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-arch-review/SKILL.md` (always)
 
    **Section skip list — when following a loaded review skill, SKIP these (autoplan
    handles them itself):**
@@ -816,11 +815,11 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
-     - RUN 6.1 (clean prior arch-review sections), 6.2 (write `## Implementation Contract`
+   - plan-arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
+     - RUN 6.1 (clean prior plan-arch-review sections), 6.2 (write `## Implementation Contract`
        + `## Failure Modes` body sections), 6.3 (write `## Implementation Tasks` body +
        the per-task JSONL emit step) — these are plan-body substance the downstream
-       case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
+       plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
      - SKIP 6.4 (write `## PARAX REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
        unified PARAX REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
@@ -849,32 +848,32 @@ prerequisite skill instead of stopping cold.
 Say to the user via AskUserQuestion:
 
 > "No plan found for this branch. /plan produces a structured problem statement,
-> premise challenge, and explored alternatives — it gives this review much
+> premise challenge, and explored alternatives — it gives this skill much
 > sharper input to work with. Takes about 10 minutes. The plan is per-requirement,
 > not per-product — it captures the thinking behind this specific change."
 
 Options:
-- A) Run /plan now (recommended — we'll pick up the review right after)
-- B) Stop for now — I'll create the plan myself and re-run this review
+- A) Run /plan now (recommended — we'll pick up the work right after)
+- B) Stop for now — I'll create the plan myself and re-run this skill
 
 Recommendation: A. Exception: in spawned/headless sessions choose B — an
 unattended run must not walk /plan's interactive questions.
 
 If they choose A:
 
-Say: "Running /plan inline. Once the plan is ready, I'll pick up the review
+Say: "Running /plan inline. Once the plan is ready, I'll pick up the work
 right where we left off."
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
-its Next Steps section (this review, not /autoplan, is the next step here).
+its Next Steps section (this skill, not /autoplan, is the next step here).
 When it completes, re-run the plan location check above.
 
-If a plan is now found, read it and continue the review from the step after
+If a plan is now found, read it and continue this skill from the step after
 the location check. If none was produced (the user may have cancelled),
-stop — without a plan there is nothing for this review to work on.
+stop — without a plan there is nothing for this skill to work on.
 
-If they choose B: stop cleanly. "Run /plan when ready, then re-run this review."
+If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
 Do not re-offer later in the session — if the plan location check hits 0 lines
 again after a declined offer, stop with "No plan on branch <branch> — run /plan
 first."
@@ -945,15 +944,15 @@ consensus table.
 Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
 If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
 HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
-plan.md before proceeding." Phase 2 still runs (arch-review can inform what a
+plan.md before proceeding." Phase 2 still runs (plan-arch-review can inform what a
 viable premise looks like).
 
 ---
 
-## Phase 2 — arch-review (inline + auto-decide)
+## Phase 2 — plan-arch-review (inline + auto-decide)
 
-Follow `arch-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
-Override: every AskUserQuestion → auto-decide with the six principles (arch-review
+Follow `plan-arch-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
+Override: every AskUserQuestion → auto-decide with the six principles (plan-arch-review
 tiebreakers: P5 + P3).
 
 **Override rules:**
@@ -1008,10 +1007,10 @@ Max 2 attempts, then proceed noting what's incomplete.
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
-- [ ] arch-review: architecture findings + test-gap decisions + consensus table
-- [ ] arch-review: NOT-in-scope + What-already-exists written
-- [ ] arch-review: `## Implementation Contract` + `## Failure Modes` body sections written
-  + task JSONL emitted (`tasks-arch-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
+- [ ] plan-arch-review: architecture findings + test-gap decisions + consensus table
+- [ ] plan-arch-review: NOT-in-scope + What-already-exists written
+- [ ] plan-arch-review: `## Implementation Contract` + `## Failure Modes` body sections written
+  + task JSONL emitted (`tasks-plan-arch-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
 - [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
@@ -1043,7 +1042,7 @@ objects. Use the AUQ format from the preamble for every question.
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
-- arch-review: <summary>
+- plan-arch-review: <summary>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -1105,7 +1104,7 @@ VERDICT: <PLAN + ENG verdict>
 | Phase | Source | Confirmed | Disagree |
 |-------|--------|-----------|----------|
 | plan-review | <source> | N | N |
-| arch-review | <source> | N | N |
+| plan-arch-review | <source> | N | N |
 
 ### User Challenges
 <per challenge, if any>
@@ -1141,10 +1140,10 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # this SAME final hash — the plan state autoplan hands downstream is the anchor:
 #   plan_sha=$(shasum -a 256 <plan-file> | cut -c1-16)
 echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"arch-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-arch-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
-(arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
+(plan-arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
@@ -1156,7 +1155,7 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 
 ```
 echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -1173,7 +1172,7 @@ counts from the consensus tables.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** Intake → Codex preflight → plan-review → arch-review → Final Gate. Each phase builds on the last.
+- **Sequential order.** Intake → Codex preflight → plan-review → plan-arch-review → Final Gate. Each phase builds on the last.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Implementation Contract`, `## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. Only the thin status table + the folded
@@ -1187,7 +1186,7 @@ counts from the consensus tables.
 
 Reviews written to plan.md.
 - FAIL → fix the problem in plan.md directly, then re-run this review.
-- PASS → Next: /case (write BDD scenarios, recommended) or /implement (build it directly).
+- PASS → Next: /plan-case (write BDD scenarios, recommended) or /implement (build it directly).
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

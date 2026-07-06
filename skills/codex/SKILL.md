@@ -357,7 +357,7 @@ NO UNRESOLVED DECISIONS
 
    (review mode: PASS/FAIL from the gate; challenge/consult: `advisory` with the
    findings count.) If an Edit fails (concurrent change), re-read the plan and retry once.
-   A later pipeline review (plan-review/arch-review/review) rewrites this section
+   A later pipeline review (plan-review/plan-arch-review/review) rewrites this section
    delete-old-write-new and may supersede the Codex Review row — that is fine; the
    ledger record is the trace of record, and /review's dashboard re-surfaces codex
    evidence from it.

@@ -2,7 +2,7 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + arch-review, always) with auto-decisions from six principles,
+  (plan-review + plan-arch-review, always) with auto-decisions from six principles,
   surfacing only premise confirmation and user challenges. Writes a unified
   ## PARAX REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
   Use when asked to "review the plan", "autoplan".
@@ -32,7 +32,7 @@ decision audit trail, and each review's findings go into a single unified
 `## PARAX REVIEW REPORT` at the end of plan.md (delete-old-write-new). The machine
 records are logged with `via:"autoplan"`.
 
-(Running a review standalone — `/plan-review`, `/arch-review` — also edits the
+(Running a review standalone — `/plan-review`, `/plan-arch-review` — also edits the
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
@@ -55,7 +55,7 @@ These rules auto-answer every intermediate question:
 
 **Conflict resolution (context-dependent tiebreakers):**
 - **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
-- **arch-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
+- **plan-arch-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
 
 ---
 
@@ -91,7 +91,7 @@ believe this is a security/feasibility risk, not just a preference."
 
 ## Sequential Execution — MANDATORY
 
-Phases MUST execute in strict order: Intake → Codex preflight → plan-review → arch-review → Final Gate.
+Phases MUST execute in strict order: Intake → Codex preflight → plan-review → plan-arch-review → Final Gate.
 Each phase MUST complete fully before the next begins.
 NEVER run phases in parallel — each builds on the previous.
 
@@ -140,14 +140,14 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 3. **Read plan.md in full.**
 
 3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
-   from a prior arch-review pass would be resurrected by the task aggregation step.
+   from a prior plan-arch-review pass would be resurrected by the task aggregation step.
    Delete them now so only this run's fresh tasks are aggregated (find avoids a
    shell-glob abort when no task files exist — zsh errors on an unmatched glob):
    \`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' -delete 2>/dev/null\`
 
 3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
-   Phase 2 (arch-review) both need codegraph for direction/scope and blast-radius.
+   Phase 2 (plan-arch-review) both need codegraph for direction/scope and blast-radius.
 
 {{CODEGRAPH_PROBE}}
 
@@ -155,7 +155,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/arch-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-arch-review/SKILL.md` (always)
 
    **Section skip list — when following a loaded review skill, SKIP these (autoplan
    handles them itself):**
@@ -166,11 +166,11 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
-     - RUN 6.1 (clean prior arch-review sections), 6.2 (write `## Implementation Contract`
+   - plan-arch-review's Step 6 is PARTIALLY followed, not skipped wholesale:
+     - RUN 6.1 (clean prior plan-arch-review sections), 6.2 (write `## Implementation Contract`
        + `## Failure Modes` body sections), 6.3 (write `## Implementation Tasks` body +
        the per-task JSONL emit step) — these are plan-body substance the downstream
-       case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
+       plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
      - SKIP 6.4 (write `## PARAX REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
        unified PARAX REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
@@ -259,15 +259,15 @@ consensus table.
 Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
 If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
 HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
-plan.md before proceeding." Phase 2 still runs (arch-review can inform what a
+plan.md before proceeding." Phase 2 still runs (plan-arch-review can inform what a
 viable premise looks like).
 
 ---
 
-## Phase 2 — arch-review (inline + auto-decide)
+## Phase 2 — plan-arch-review (inline + auto-decide)
 
-Follow `arch-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
-Override: every AskUserQuestion → auto-decide with the six principles (arch-review
+Follow `plan-arch-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
+Override: every AskUserQuestion → auto-decide with the six principles (plan-arch-review
 tiebreakers: P5 + P3).
 
 **Override rules:**
@@ -322,10 +322,10 @@ Max 2 attempts, then proceed noting what's incomplete.
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
-- [ ] arch-review: architecture findings + test-gap decisions + consensus table
-- [ ] arch-review: NOT-in-scope + What-already-exists written
-- [ ] arch-review: `## Implementation Contract` + `## Failure Modes` body sections written
-  + task JSONL emitted (`tasks-arch-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
+- [ ] plan-arch-review: architecture findings + test-gap decisions + consensus table
+- [ ] plan-arch-review: NOT-in-scope + What-already-exists written
+- [ ] plan-arch-review: `## Implementation Contract` + `## Failure Modes` body sections written
+  + task JSONL emitted (`tasks-plan-arch-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
 - [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
@@ -357,7 +357,7 @@ objects. Use the AUQ format from the preamble for every question.
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
-- arch-review: <summary>
+- plan-arch-review: <summary>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -419,7 +419,7 @@ VERDICT: <PLAN + ENG verdict>
 | Phase | Source | Confirmed | Disagree |
 |-------|--------|-----------|----------|
 | plan-review | <source> | N | N |
-| arch-review | <source> | N | N |
+| plan-arch-review | <source> | N | N |
 
 ### User Challenges
 <per challenge, if any>
@@ -455,10 +455,10 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # this SAME final hash — the plan state autoplan hands downstream is the anchor:
 #   plan_sha=$(shasum -a 256 <plan-file> | cut -c1-16)
 echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"arch-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-arch-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
-(arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
+(plan-arch-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
@@ -470,7 +470,7 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 
 ```
 echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-arch-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -487,7 +487,7 @@ counts from the consensus tables.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** Intake → Codex preflight → plan-review → arch-review → Final Gate. Each phase builds on the last.
+- **Sequential order.** Intake → Codex preflight → plan-review → plan-arch-review → Final Gate. Each phase builds on the last.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Implementation Contract`, `## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. Only the thin status table + the folded
@@ -501,6 +501,6 @@ counts from the consensus tables.
 
 Reviews written to plan.md.
 - FAIL → fix the problem in plan.md directly, then re-run this review.
-- PASS → Next: /case (write BDD scenarios, recommended) or /implement (build it directly).
+- PASS → Next: /plan-case (write BDD scenarios, recommended) or /implement (build it directly).
 
 {{CAPTURE_LEARNINGS}}

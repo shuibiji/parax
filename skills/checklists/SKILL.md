@@ -23,8 +23,9 @@ The single home for the project's code-quality rules. This is the shared FLOOR,
 not a framework-specific playbook. The same rules are read at two enforcement
 points:
 
-- **write-time** — /implement reads the domain checklists for whatever the plan
-  will touch, before writing code, and builds to them.
+- **write-time** — /implement reads the domain checklists for whatever the work
+  will touch (the plan's file list, or the request's expected touch-set when
+  running without a plan), before writing code, and builds to them.
 - **review-time** — /review reads the domain checklists to audit the diff.
 
 One source of truth, two readers. A rule fixed here changes both how code gets

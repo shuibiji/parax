@@ -3,13 +3,18 @@
  * 计划按"创建时所在的 git 分支"归档;定位认当前分支,
  * 不按全局时间、不读登记簿。同一分支上多个时不自动选,摊给用户挑。
  * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己判(如 implement 读 git log 认进度),不在这里。
- * 零计划分支按 skill 分流:计划评审三件套指向"当场跑 /plan"的提议段;其余硬停。
+ * 零计划分支按 skill 分流:计划四件套(autoplan/plan-review/plan-arch-review/plan-case)指向
+ * "当场跑 /plan"的提议段;implement 交回 Step 0.2 的独立建造分叉;其余硬停。
  */
-/** 零计划分流的"提议当场建 plan"清单:缺 plan 不硬停,主动提议跑 /plan */
-const OFFER_SKILLS = ["autoplan", "plan-review", "arch-review"];
+/** 零计划分流的"提议当场建 plan"清单:缺 plan 不硬停,主动提议跑 /plan
+ *  (这些 skill 没有 plan 就没有工作对象:三件套无评审对象,plan-case 无验收标准来源) */
+const OFFER_SKILLS = ["autoplan", "plan-review", "plan-arch-review", "plan-case"];
 /** 零计划分流的"降级继续"清单:缺 plan 不硬停,进入 standalone 模式继续
  *  (对齐参考实现:review 是 plan-optional,diff-first,无 plan 不拦) */
 const DEGRADE_SKILLS = ["review"];
+/** 零计划分流的"模式分叉"清单:缺 plan 不硬停也不在宏里决定,
+ *  路由到 skill 自己的 Step 0.2(implement=独立建造提问) */
+const FORK_SKILLS = ["implement"];
 
 export function genLocatePlan(skillName: string): string {
     let zeroBranch: string;
@@ -21,15 +26,24 @@ export function genLocatePlan(skillName: string): string {
         zeroBranch = `- **0 lines** (no plan on this branch and no any-branch fallback) →
   **Standalone review mode.** "No plan on branch <branch> — standalone review:
   diff-first; no acceptance bar, no requirement closure. Proceed."`;
+    } else if (FORK_SKILLS.includes(skillName)) {
+        zeroBranch = `- **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
+  stop here — this skill handles the no-plan path itself: go to Step 0.2's
+  no-plan branch (mode fork) and follow it.`;
     } else {
         zeroBranch = `- **0 lines** (no plan on this branch and no any-branch fallback) → STOP.
   "No plan on branch <branch> — run /plan, or switch to the
   branch whose plan you meant."`;
     }
-    const fallbackSuffix = DEGRADE_SKILLS.includes(skillName)
-        ? `then treat as 0 lines → standalone review mode (the rule above).`
-        : `then treat as 0 lines (the rule above): switch to the owning branch, run
+    let fallbackSuffix: string;
+    if (DEGRADE_SKILLS.includes(skillName)) {
+        fallbackSuffix = `then treat as 0 lines → standalone review mode (the rule above).`;
+    } else if (FORK_SKILLS.includes(skillName)) {
+        fallbackSuffix = `then treat as 0 lines → this skill's Step 0.2 no-plan branch (the rule above).`;
+    } else {
+        fallbackSuffix = `then treat as 0 lines (the rule above): switch to the owning branch, run
   /plan here, or rename the plan file's branch segment if the branch was renamed.`;
+    }
     return `**Locate the plan.** Plans are flat files keyed by the git branch they were
 created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
 not by global recency (no backlog, no status registry).
