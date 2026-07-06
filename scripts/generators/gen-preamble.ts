@@ -8,7 +8,6 @@ import { genSlugSetup } from "./preamble/gen-slug-setup.ts";
 import { genSearchBeforeBuilding } from "./preamble/gen-search-before-building.ts";
 import { genVoiceDirective } from "./preamble/gen-voice-directive.ts";
 import { genCompletionStatus } from "./preamble/gen-completion-status.ts";
-import { genPipelineRouting } from "./preamble/gen-pipeline-routing.ts";
 import { genRoutingInjection } from "./preamble/gen-routing-injection.ts";
 
 import { genAskUserFormat } from "./preamble/gen-ask-user-format.ts";
@@ -50,7 +49,6 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
     tier1(tier, pluginRootVar, binDir, undefined),
     genAskUserFormat(),
     genModelOverlay(model),
-    genPipelineRouting(tier),
     genRoutingInjection(tier, binDir),
     genCompleteness(),
     genConfusionProtocol(),

@@ -413,26 +413,6 @@ the user course-correct cheaply instead of mid-flight.
 
 **Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
 equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
-## Pipeline
-
-parax work flows through a fixed-phase pipeline. Each phase has a corresponding
-skill and consumes specific artifacts (flat files) in the project dir
-`~/.parax/projects/<slug>/`. The branch's plan is the pipeline switch: plan
-present → phases couple as below; no plan → implement and review still run
-standalone (build/audit only — nothing closes), plan-case does not generate.
-
-`plan → autoplan → plan-case → implement → review`
-
-- **plan** — creates the plan file (the only skill that does).
-- **autoplan** — dispatches sub-reviews inline; writes unified `## PARAX REVIEW REPORT` to plan.md.
-- **plan-review** — 7-dimension audit; each finding → AskUserQuestion → Edit plan.md directly.
-- **plan-arch-review** — 6-dimension technical audit; same interactive Edit pattern.
-- **plan-case** — writes the per-branch case file.
-- **implement** — one plan = one branch (pipeline); builds bare requests standalone (closes nothing).
-- **review** — code review: pipeline mode (plan exists) closes the requirement;
-  standalone mode (no plan, diff-first — reference-aligned) is a diff audit only
-  and closes nothing. Writes `review-<ts>.md` in pipeline mode;
-  `review-{branch_safe}-<ts>.md` in standalone mode.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
