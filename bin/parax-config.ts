@@ -1,7 +1,9 @@
 /**
  * @fileoverview 全局用户偏好:闭集校验 + 回落 + 读写。
- * get 取一个 key 的值(set → 回落默认),set 写一个 key(增量,不丢其他已设 key),list 全量打印。
- * 用法: bun parax-config.ts <get|set|list> [key] [value]
+ * get 取一个 key 的值(未设 → 回落默认),set 写一个 key(增量,不丢其他已设 key),
+ * list 全量打印,is-set 查 key 是否被用户显式设过(true/false;get 的回落让散文层
+ * 无法区分"未设"和"设为默认值",引导段靠这个判"要不要问")。
+ * 用法: bun parax-config.ts <get|set|list|is-set> [key] [value]
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -142,8 +144,19 @@ function dispatch(cmd: string): number {
       process.stdout.write(JSON.stringify(resolveList(loadStored())));
       return 0;
     }
+    case "is-set": {
+      const key = process.argv[3] ?? "";
+      if (!isKnownKey(key)) {
+        process.stderr.write(`config: unknown key "${key}"\n`);
+        return 1;
+      }
+      process.stdout.write(
+        Object.prototype.hasOwnProperty.call(loadStored(), key) ? "true" : "false",
+      );
+      return 0;
+    }
     default: {
-      process.stderr.write("config: unknown subcommand (get | set | list)\n");
+      process.stderr.write("config: unknown subcommand (get | set | list | is-set)\n");
       return 1;
     }
   }

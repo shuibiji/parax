@@ -46,6 +46,13 @@ echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
+# 详略引导的两个信号:问过没有(标记文件)+ 用户显式设过没有(is-set;
+# get 会回落默认值分不出"未设",引导段靠 is-set 决定要不要问)
+_EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
+_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
+echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
+echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
 # inherit the plugin repo as cwd and can't resolve relative paths in the plan.
@@ -192,12 +199,36 @@ Options:
 - B) Remind me tomorrow — writes snooze level 1 (24h)
 - C) Remind me in 2 days — writes snooze level 2 (48h)
 - D) Remind me in a week — writes snooze level 3+ (7d)
+- E) Never ask again — disables the update check entirely
 
 If A: run `npm update -g parax`, write the old version number to `~/.parax/just-upgraded-from`, then tell the user "Upgraded. Restart your Claude Code session for changes to take effect."
 
 If B/C/D: run `echo "<new> <level> $(date +%s)" > ~/.parax/update-snoozed` (use the numeric level: 1/2/3).
 
+If E: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check false`, then tell the user "Update checks disabled. Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
+
 After upgrade prompts, continue with the current task — do NOT halt.
+## Answer detail preference (one-time)
+
+If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`: ask once via AskUserQuestion:
+
+> parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
+
+Options:
+- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+
+Run the chosen command, then always run:
+
+```bash
+touch ~/.parax/.explain-prompted 2>/dev/null || true
+```
+
+Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+
+If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
+
+Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interactive`.
 ## AskUserQuestion Format
 
 ### Tool resolution (read first)

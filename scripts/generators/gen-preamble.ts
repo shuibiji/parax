@@ -21,6 +21,7 @@ import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 import { genQuestionTuning } from "./preamble/gen-question-tuning.ts";
 import { genPlanMode } from "./preamble/gen-plan-mode.ts";
 import { genModelOverlay } from "./preamble/gen-model-overlay.ts";
+import { genExplainPrompt } from "./preamble/gen-explain-prompt.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
 function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: string): string {
@@ -33,7 +34,8 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
     genFirstRunGuidance(),
-    genUpgradeCheck(),
+    genUpgradeCheck(binDir),
+    genExplainPrompt(binDir),
   ].join("\n");
 }
 
