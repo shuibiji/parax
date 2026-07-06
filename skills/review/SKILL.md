@@ -141,12 +141,10 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/plan-arch-review`) include the EXIT
-PLAN MODE GATE blocking checklist at the end of the skill, which verifies the
-plan file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called.
-Skills that don't run plan reviews (operational skills like `/implement`,
-`/plan-case`, `/review`) typically don't operate in plan mode and have no review
-report to verify; this footer is a no-op for them. Writing the plan file is the one edit allowed in
+`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+checklist at the end of the skill, which verifies the plan file ends with
+`## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
+this footer is a no-op. Writing the plan file is the one edit allowed in
 plan mode.
 ## Search Before Building
 
@@ -193,22 +191,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: inform the user once via AskUserQuestion:
-
-> parax v<new> is available (you have v<old>). Upgrade now?
-
-Options:
-- A) Yes, upgrade now (recommended) — runs `npm update -g parax`, writes `JUST_UPGRADED` marker, continues
-- B) Remind me tomorrow — writes snooze level 1 (24h)
-- C) Remind me in 2 days — writes snooze level 2 (48h)
-- D) Remind me in a week — writes snooze level 3+ (7d)
-- E) Never ask again — disables the update check entirely
-
-If A: run `npm update -g parax`, write the old version number to `~/.parax/just-upgraded-from`, then tell the user "Upgraded. Restart your Claude Code session for changes to take effect."
-
-If B/C/D: run `echo "<new> <level> $(date +%s)" > ~/.parax/update-snoozed` (use the numeric level: 1/2/3).
-
-If E: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check false`, then tell the user "Update checks disabled. Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)

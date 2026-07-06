@@ -1,0 +1,308 @@
+---
+name: parax-upgrade
+description: |
+  Upgrade parax to the latest version via npm. Detects new releases,
+  runs the upgrade, and shows what's new. Use when asked to "upgrade parax",
+  "update parax", or "get latest version".
+triggers:
+  - upgrade parax
+  - update parax
+  - 升级
+allowed-tools:
+  - Bash
+  - Read
+  - AskUserQuestion
+preamble-tier: 1
+---
+
+<!-- PREAMBLE (tier 1) -->
+## Preamble (run first)
+
+```bash
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+fi
+
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo "SLUG: $SLUG"
+
+mkdir -p ~/.parax/projects/"$SLUG"
+
+HAS_ROUTING="no"
+if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
+  HAS_ROUTING="yes"
+fi
+ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_DECLINED: $ROUTING_DECLINED"
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
+# 详略引导的两个信号:问过没有(标记文件)+ 用户显式设过没有(is-set;
+# get 会回落默认值分不出"未设",引导段靠 is-set 决定要不要问)
+_EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
+_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
+echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
+echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
+
+# Project git root: subagents must receive this as their cwd — otherwise they
+# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+echo "REPO_ROOT: $REPO_ROOT"
+
+_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+echo "BRANCH: $_BRANCH"
+
+_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
+echo "SESSION_KIND: $_SESSION_KIND"
+
+_ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
+echo "ACTIVATED: $_ACTIVATED"
+echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
+# First-run project detection: run the detector ONLY on the first-ever skill run
+# (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
+_FIRST_TASK=""
+if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
+  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+fi
+echo "FIRST_TASK: $_FIRST_TASK"
+
+_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
+
+# Plan-mode detection: Claude Code exposes plan mode via system reminders;
+# we detect best-effort from CLAUDE_PLAN_FILE (set by the harness when plan
+# mode is active) and fall back to inactive — the safe default.
+if [ -n "${CLAUDE_PLAN_FILE:-}${PARAX_PLAN_MODE_FORCE:-}" ]; then
+  export PARAX_PLAN_MODE="active"
+elif [ "${PARAX_PLAN_MODE:-}" = "active" ]; then
+  export PARAX_PLAN_MODE="active"
+else
+  export PARAX_PLAN_MODE="inactive"
+fi
+echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
+
+# Session tracking (concurrent session count)
+mkdir -p ~/.parax/sessions
+touch ~/.parax/sessions/"$PPID"
+```
+## Plan Mode Safe Operations
+
+In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`codex review`, writes to `~/.parax/`, writes to the plan file, and `open` for generated artifacts.
+
+## Skill Invocation During Plan Mode
+
+If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it step by step starting from Step 0; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
+Preamble bash has verified the plugin and set `$SLUG` (project slug).
+Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
+## Model-Specific Behavioral Patch (claude)
+
+The following nudges are tuned for the claude model family. They are
+**subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
+safety, and review gates. If a nudge below conflicts with skill instructions,
+the skill wins. Treat these as preferences, not rules.
+
+**Todo-list discipline.** When working through a multi-step plan, mark each task
+complete individually as you finish it. Do not batch-complete at the end. If a task
+turns out to be unnecessary, mark it skipped with a one-line reason.
+
+**Think before heavy actions.** For complex operations (refactors, migrations,
+non-trivial new features), briefly state your approach before executing. This lets
+the user course-correct cheaply instead of mid-flight.
+
+**Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
+equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
+## Voice
+
+Direct, concrete, builder-to-builder. Name the file, function, command, and user-visible impact. No filler.
+
+No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
+
+The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
+## Completion Status Protocol
+
+When completing a skill workflow, report status using one of:
+- **DONE** — completed with evidence.
+- **DONE_WITH_CONCERNS** — completed, but list concerns.
+- **BLOCKED** — cannot proceed; state blocker and what was tried.
+- **NEEDS_CONTEXT** — missing info; state exactly what is needed.
+
+Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
+you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
+
+## Plan Status Footer
+
+`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+checklist at the end of the skill, which verifies the plan file ends with
+`## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
+this footer is a no-op. Writing the plan file is the one edit allowed in
+plan mode.
+## Search Before Building
+
+**Core rule: every claim needs evidence.** Whether the user says it or you propose
+it — answer: what's the source? Has anyone done this? Has anyone pointed out a
+problem with it?
+
+**Three-layer verification:**
+
+1. **Layer 1 (Established convention)** — official docs exist: cite directly.
+2. **Layer 2 (Emerging practice)** — no stable consensus: cite source, mark "for reference".
+3. **Layer 3 (First principles)** — docs absent: reason from first principles, mark as
+   "first-principles inference".
+
+**Valid evidence:**
+
+| Type | Required content |
+|------|-----------------|
+| Source code | file path + line number + code snippet |
+| Official docs | URL + direct quote |
+| Official issue | URL + issue number + key reply |
+
+No assumptions, no conclusions before asking. One question at a time.
+## First-run guidance (one-time)
+
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+
+```bash
+touch ~/.parax/.activated 2>/dev/null || true
+```
+
+If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch ~/.parax/.activated 2>/dev/null || true`.
+
+Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
+
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+
+Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
+
+Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
+## Upgrade check
+
+If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
+
+If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
+
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+
+After upgrade prompts, continue with the current task — do NOT halt.
+## Answer detail preference (one-time)
+
+If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`: ask once via AskUserQuestion:
+
+> parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
+
+Options:
+- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+
+Run the chosen command, then always run:
+
+```bash
+touch ~/.parax/.explain-prompted 2>/dev/null || true
+```
+
+Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+
+If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
+
+Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interactive`.
+
+<!-- /PREAMBLE -->
+
+# /parax-upgrade
+
+Upgrade parax to the latest version and show what's new.
+
+## Inline upgrade flow
+
+This section is referenced by all skill preambles when they detect `UPGRADE_AVAILABLE`.
+
+### Step 1: Ask the user (or auto-upgrade)
+
+First, check if auto-upgrade is enabled:
+```bash
+_AUTO=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || echo "false")
+echo "AUTO_UPGRADE=$_AUTO"
+```
+
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. If `npm install -g parax@latest` fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+
+**Otherwise**, use AskUserQuestion:
+- Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
+- Options: ["Yes, upgrade now", "Always keep me up to date", "Not now", "Never ask again"]
+
+**If "Yes, upgrade now":** Proceed to Step 2.
+
+**If "Always keep me up to date":**
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set auto_upgrade true
+```
+Tell user: "Auto-upgrade enabled. Future updates will install automatically." Then proceed to Step 2.
+
+**If "Not now":** Write snooze state with escalating backoff (first snooze = 24h, second = 48h, third+ = 1 week), then continue with the current skill. Do not mention the upgrade again.
+```bash
+_SNOOZE_FILE="$HOME/.parax/update-snoozed"
+_REMOTE_VER="{new}"
+_CUR_LEVEL=0
+if [ -f "$_SNOOZE_FILE" ]; then
+  _SNOOZED_VER=$(awk '{print $1}' "$_SNOOZE_FILE")
+  if [ "$_SNOOZED_VER" = "$_REMOTE_VER" ]; then
+    _CUR_LEVEL=$(awk '{print $2}' "$_SNOOZE_FILE")
+    case "$_CUR_LEVEL" in *[!0-9]*) _CUR_LEVEL=0 ;; esac
+  fi
+fi
+_NEW_LEVEL=$((_CUR_LEVEL + 1))
+[ "$_NEW_LEVEL" -gt 3 ] && _NEW_LEVEL=3
+echo "$_REMOTE_VER $_NEW_LEVEL $(date +%s)" > "$_SNOOZE_FILE"
+```
+Note: `{new}` is the remote version from the `UPGRADE_AVAILABLE` output — substitute it from the update check result.
+
+Tell user the snooze duration: "Next reminder in 24h" (or 48h or 1 week, depending on level). Tip: "Set `auto_upgrade: true` with `parax-config set auto_upgrade true` for automatic upgrades."
+
+**If "Never ask again":**
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check false
+```
+Tell user: "Update checks disabled. Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
+Continue with the current skill.
+
+### Step 2: Save old version
+
+The old version comes from the `UPGRADE_AVAILABLE <old> <new>` output printed in the preamble — use `<old>` directly.
+
+```bash
+OLD_VERSION="{old}"
+```
+
+### Step 3: Upgrade
+
+```bash
+npm install -g parax@latest
+```
+
+If `npm install` fails, tell the user: "Upgrade failed. Check your npm setup and network, then run `/parax-upgrade` manually."
+
+### Step 4: Write marker + clear cache
+
+```bash
+mkdir -p ~/.parax
+echo "$OLD_VERSION" > ~/.parax/just-upgraded-from
+rm -f ~/.parax/last-update-check
+rm -f ~/.parax/update-snoozed
+```
+
+### Step 5: Show What's New
+
+If the parax package ships a `CHANGELOG.md`, read it and summarize the changes between the old version and the new version as 5-7 bullets grouped by theme. Focus on user-facing changes. Skip internal refactors unless they're significant.
+
+If no CHANGELOG is found, just report the version:
+```
+parax upgraded to v{new}!
+```
+
+### Step 6: Continue
+
+After showing What's New, continue with whatever skill the user originally invoked. The upgrade is done — no further action needed.

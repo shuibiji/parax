@@ -33,7 +33,7 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
     genFirstRunGuidance(),
-    genUpgradeCheck(binDir),
+    genUpgradeCheck(pluginRootVar),
     genExplainPrompt(binDir),
   ].join("\n");
 }

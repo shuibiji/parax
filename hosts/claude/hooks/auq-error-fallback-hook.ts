@@ -8,6 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { spawnSync } from 'child_process';
 
 interface HookStdin { hook_event_name?: string; tool_name?: string; tool_response?: unknown; cwd?: string; }
 
@@ -62,6 +63,18 @@ export function isErrorResponse(response: unknown): boolean {
   return false;
 }
 
+/** 探测会话类型(spawned | headless | interactive),fallback=interactive。 */
+export function sessionKind(cwd?: string): 'spawned' | 'headless' | 'interactive' {
+  try {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const bin = path.resolve(here, '..', '..', '..', 'bin', 'parax-session-kind');
+    const res = spawnSync('bun', [bin], { encoding: 'utf-8', timeout: 3000, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined });
+    const out = (res.stdout || '').trim();
+    if (out === 'spawned' || out === 'headless' || out === 'interactive') return out;
+  } catch (e) { logHookError(`sessionKind: ${(e as Error).message}`); }
+  return 'interactive';
+}
+
 export function directiveFor(kind: 'spawned' | 'headless' | 'interactive'): string {
   const lead = 'The AskUserQuestion call did not return a usable answer (error / missing result). Per the failure-fallback rule: ';
   switch (kind) {
@@ -83,7 +96,7 @@ async function main(): Promise<void> {
   if (toolName !== 'AskUserQuestion' && !/^mcp__.+__AskUserQuestion$/.test(toolName)) return defer(ev);
   if (!isErrorResponse(stdin.tool_response)) return defer(ev);
 
-  inject(ev, directiveFor('interactive'));
+  inject(ev, directiveFor(sessionKind(stdin.cwd)));
 }
 
 if (import.meta.main) { main().catch((e) => { logHookError(`main crash: ${(e as Error).message}`); defer('PostToolUse'); }); }

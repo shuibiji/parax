@@ -20,6 +20,7 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   explain_level: { default: "default", values: ["default", "terse"] },
   routing_declined: { default: "false", values: ["true", "false"] },
   update_check: { default: "true", values: ["true", "false"] },
+  auto_upgrade: { default: "false", values: ["true", "false"] },
 };
 
 /** 展开开头的 ~ 为 $HOME。 */
