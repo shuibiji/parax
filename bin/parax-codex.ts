@@ -529,9 +529,9 @@ function saveSession(repoRoot: string, sessionId: string): boolean {
 }
 
 /**
- * 对话存档文件的路径。关键约束:算这个路径的方式,必须和模板里读它的方式完全一样——两边都是先
- * 由仓库地址(没有就用目录路径)算出项目代号,再统一清洗成文件夹名(模板那边用 `parax-slug.ts dir`
- * 取同一个名字)。任何一边改了算法,写进去和读出来就对不上。
+ * 对话存档文件的路径。关键约束:算这个路径的方式,必须和模板里读它的方式完全一样——两边都是
+ * 由仓库地址(没有就用目录路径)经同一个 slugify 算出项目代号(模板那边直接调 `parax-slug.ts`)。
+ * 任何一边改了算法,写进去和读出来就对不上。
  */
 function sessionFilePath(repoRoot: string): string {
     const remote = git(["remote", "get-url", "origin"], repoRoot);

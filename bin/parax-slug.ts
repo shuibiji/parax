@@ -1,7 +1,7 @@
 /**
  * @fileoverview 算项目的"代号"和它的专属目录。代号(slug)从仓库地址或目录路径推出来,
  * 用来在 ~/.parax 下给每个项目分一个专属文件夹。
- * 用法: bun parax-slug.ts <输入> | branch <分支名> | dir <输入>  stdout=对应字符串
+ * 用法: bun parax-slug.ts <输入> | branch <分支名>  stdout=对应字符串
  */
 import {basename} from "node:path";
 
@@ -36,29 +36,21 @@ export function slugify(input: string): string {
         .replace(/[^a-zA-Z0-9._-]/g, "")
         .replace(/-+/g, "-")
         .replace(/^-|-$/g, "");
+    // 纯点号(. / ..)当目录名会指到上级目录,产物就写出项目桶外面去了——一律打成 unknown
+    if (/^\.+$/.test(s)) {
+        return "unknown";
+    }
     return s.length > 0 ? s : "unknown";
 }
 
 /**
- * 把项目代号清洗成安全的文件夹名(不认识的字符换成 -、连续的点换成 --、去掉开头结尾的点和横线),
- * 清洗后为空就用 "unknown"。代号里可能留着点号(比如没有仓库地址、目录名是 .dotfiles 这种),
- * 这里统一清掉;存对话档案的一方(适配器)和读它的一方(skill 说明经 dir 子命令)必须都走这个函数,
- * 两边算出的路径才对得上。
- */
-export function projectSegment(slug: string): string {
-    const cleaned = slug
-        .replace(/[^a-zA-Z0-9._-]/g, "-")
-        .replace(/\.\./g, "--")
-        .replace(/^[-.]+|[-.]+$/g, "");
-    return cleaned.length ? cleaned : "unknown";
-}
-
-/**
- * 某个项目的专属目录。
+ * 某个项目的专属目录。代号直接作文件夹名,不做二次清洗——
+ * 全系统(散文 SLUG / 提问系 bin / 钩子 / 本函数的消费方)只有 slugify 这一套算法,
+ * 写方和读方永远算出同一个路径。
  * @returns 目录路径(含 ~,真正用时由 jsonl-store.ts 展开成主目录)
  */
 export function projectDir(slug: string): string {
-    return `${DATA_ROOT}/projects/${projectSegment(slug)}`;
+    return `${DATA_ROOT}/projects/${slug}`;
 }
 
 /**
@@ -75,11 +67,6 @@ export function sanitizeBranch(raw: string): string {
 
 function main(): void {
     const cmd = process.argv[2] ?? "";
-    // dir 子命令:算出项目的文件夹名(先推代号,再清洗)。给 skill 说明用——它读适配器写下的档案时,靠这个对齐路径。
-    if (cmd === "dir") {
-        process.stdout.write(projectSegment(slugify(process.argv[3] ?? "")));
-        return;
-    }
     // branch 子命令:清洗分支名(把这份清洗逻辑暴露成命令行给外面用)。
     if (cmd === "branch") {
         const name = process.argv[3] ?? "";

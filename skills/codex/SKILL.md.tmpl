@@ -252,9 +252,9 @@ rely on that. To give the user follow-ups, wrap the consult like this:
 1. Check for a saved conversation:
 
 ```bash
-# dir form (not the plain slug): the adapter writes this file through the same sanitizer,
-# so the read path must come from it too, or the two sides diverge on edge-case slugs
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts dir "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+# same single slug algorithm as every other consumer — writer (adapter) and
+# reader (this block) always agree on the path
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 cat ~/.parax/projects/$SLUG/codex-session.json 2>/dev/null || echo "NO_SESSION"
 ```
 
