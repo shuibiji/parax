@@ -55,6 +55,8 @@ _EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explai
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
+_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
 # inherit the plugin repo as cwd and can't resolve relative paths in the plan.
@@ -466,7 +468,11 @@ Applies to AskUserQuestion, user replies, and findings throughout this skill.
 During long-running skill sessions, periodically write a brief `[PROGRESS]` summary: done, next, surprises.
 
 If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess. Consider escalation. Progress summaries must NEVER mutate git state.
-## Question Tuning
+## Question Tuning (skip this whole section if `QUESTION_TUNING: false`)
+
+Runtime-gated by the preamble echo: when `QUESTION_TUNING: false`, do NOT run any
+preference check / log / tune below — skip this entire section. Only proceed when
+the preamble printed `QUESTION_TUNING: true`.
 
 Before each AskUserQuestion, pick the `question_id`: a registered id from
 `scripts/question-registry.ts` when one matches, else ad-hoc `{skill}-{slug}`
@@ -519,7 +525,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_i
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
-confirm: "Set `<id>` → `<preference>`. Active immediately."
+confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enabled."
 
 <!-- /PREAMBLE -->
 

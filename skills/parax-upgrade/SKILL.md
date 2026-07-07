@@ -45,6 +45,8 @@ _EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explai
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
+_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
 # inherit the plugin repo as cwd and can't resolve relative paths in the plan.

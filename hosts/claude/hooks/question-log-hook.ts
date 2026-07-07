@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
+import { getConfigValue } from '../../../bin/parax-config.ts';
 
 interface HookStdin {
   session_id?: string; hook_event_name?: string; tool_name?: string; tool_use_id?: string;
@@ -120,6 +121,9 @@ async function main(): Promise<void> {
   if (!raw.trim()) { process.exit(0); }
   let stdin: HookStdin;
   try { stdin = JSON.parse(raw); } catch (e) { logHookError(`stdin parse: ${(e as Error).message}`); process.exit(0); }
+
+  // question_tuning 总开关:关(默认)则不记日志
+  if (getConfigValue('question_tuning') !== 'true') { process.exit(0); }
 
   const toolName = stdin.tool_name || '';
   if (toolName !== 'AskUserQuestion' && !toolName.match(/^mcp__.+__AskUserQuestion$/)) { process.exit(0); }

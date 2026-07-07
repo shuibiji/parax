@@ -26,6 +26,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
 import { slugify } from '../../../bin/parax-slug.ts';
+import { getConfigValue } from '../../../bin/parax-config.ts';
 
 interface HookStdin {
   session_id?: string;
@@ -202,6 +203,9 @@ async function main(): Promise<void> {
   if (!raw.trim()) { defer(); return; }
   let stdin: HookStdin;
   try { stdin = JSON.parse(raw); } catch (e) { logHookError(`stdin parse failed: ${(e as Error).message}`); defer(); return; }
+
+  // question_tuning 总开关:关(默认)则不代答,照常弹窗
+  if (getConfigValue('question_tuning') !== 'true') { defer(); return; }
 
   const toolName = stdin.tool_name || '';
   if (toolName !== 'AskUserQuestion' && !toolName.match(/^mcp__.+__AskUserQuestion$/)) { defer(); return; }

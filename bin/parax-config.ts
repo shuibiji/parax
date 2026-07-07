@@ -22,6 +22,7 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   update_check: { default: "true", values: ["true", "false"] },
   auto_upgrade: { default: "false", values: ["true", "false"] },
   codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
+  question_tuning: { default: "false", values: ["true", "false"] },
 };
 
 /** 非 CLI 消费方(hooks / codex 适配器)读配置:走与 CLI 同一套回落默认逻辑。 */

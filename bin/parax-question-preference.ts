@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isOneWayDoor } from "../scripts/one-way-doors.ts";
 import { slugify } from "./parax-slug.ts";
+import { getConfigValue } from "./parax-config.ts";
 
 /** 偏好表:question_id → 偏好值。 */
 type Prefs = Record<string, string>;
@@ -177,6 +178,10 @@ function doWrite(input: string): void {
   prefs[String(j.question_id)] = String(j.preference);
   writeFileSync(file, JSON.stringify(prefs, null, 2));
   process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
+  // 总开关关着时偏好照存不生效——写入成功后明说,不让 OK 谎称立即起效
+  if (getConfigValue("question_tuning") !== "true") {
+    process.stdout.write("note: question_tuning is off — stored but inactive until: parax-config set question_tuning true\n");
+  }
 }
 
 function doRead(): void {

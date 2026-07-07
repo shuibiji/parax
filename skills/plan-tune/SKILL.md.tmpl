@@ -24,6 +24,13 @@ Manage AskUserQuestion preferences across all parax skills. Two modes:
 1. Review logged questions with follow/override rates + stats
 2. Set per-question preferences (never-ask / always-ask / ask-only-for-one-way)
 
+**Master switch check.** The preamble echoed `QUESTION_TUNING: <value>`. If it is
+`false` (the default), tell the user up front — before anything else:
+"question_tuning is off: preferences can be reviewed and stored here, but hooks
+will neither auto-decide nor log until you enable it:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`."
+Then continue normally — /plan-tune stays usable for pre-configuring.
+
 ## Step 0 — Detect intent
 
 Route based on what the user said:

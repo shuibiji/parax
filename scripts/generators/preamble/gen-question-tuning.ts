@@ -9,7 +9,11 @@
  */
 
 export function genQuestionTuning(skillName: string, binDir: string): string {
-  return `## Question Tuning
+  return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
+
+Runtime-gated by the preamble echo: when \`QUESTION_TUNING: false\`, do NOT run any
+preference check / log / tune below — skip this entire section. Only proceed when
+the preamble printed \`QUESTION_TUNING: true\`.
 
 Before each AskUserQuestion, pick the \`question_id\`: a registered id from
 \`scripts/question-registry.ts\` when one matches, else ad-hoc \`{skill}-{slug}\`
@@ -62,5 +66,5 @@ bun ${binDir}parax-question-preference.ts --write '{"question_id":"<id>","prefer
 \`\`\`
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
-confirm: "Set \`<id>\` → \`<preference>\`. Active immediately."`;
+confirm: "Set \`<id>\` → \`<preference>\`. Active while question_tuning stays enabled."`;
 }
