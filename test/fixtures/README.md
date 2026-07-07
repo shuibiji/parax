@@ -8,6 +8,9 @@ codex 输出格式一旦变化,按下面的命令重抓一份,与旧文件 diff 
 
 ## 文件清单与抓取命令
 
+> 注:当前适配器的真实调用已含 `-c tools.web_search=true`(见 bin/parax-codex.ts 的 run/resume);
+> 下方各命令是对应样本**抓取当时**的原样记录,刻意不回改。将来翻新样本时按适配器现值抓取。
+
 ### codex-exec-ok.jsonl — 正常一轮(含读文件的命令执行);退出码 0
 ```
 printf '<prompt>' | codex exec - -C "$PWD" -s read-only -c 'model_reasoning_effort="medium"' --json

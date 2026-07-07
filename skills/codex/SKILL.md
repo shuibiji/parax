@@ -396,10 +396,11 @@ NO UNRESOLVED DECISIONS
   the repo (paths under `~/.claude/`, `~/.agents/`, or `agents/openai.yaml`) instead of the
   requested code, it wandered off — warn the user and offer to retry. (The repo's own `skills/`
   source is a legitimate review target, not a distraction — do not flag it.)
-- **Known thin spot** (adapter-level, so the same in every mode): the adapter does not enable
-  Codex's cached web search, so Codex cannot look up docs/APIs mid-review. Say so if a task
-  would have benefited from a live doc lookup. (Process trace and token readout are surfaced —
-  see Presenting Codex output.)
+- **Web lookups are expected** (adapter-level, so the same in every mode): the adapter pins
+  Codex's web search on (`tools.web_search=true`), so mid-review doc/API lookups are
+  legitimate work — when they appear in the process trace, do NOT flag them under the
+  distraction check above. (Process trace and token readout are surfaced — see Presenting
+  Codex output.)
 
 ## Next Steps
 

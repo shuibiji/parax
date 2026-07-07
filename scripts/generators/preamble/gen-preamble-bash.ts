@@ -77,6 +77,6 @@ echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 
 # Session tracking (concurrent session count)
 mkdir -p ~/.parax/sessions
-touch ~/.parax/sessions/"$PPID"
+touch ~/.parax/sessions/"$PPID" || true
 \`\`\``;
 }

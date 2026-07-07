@@ -622,8 +622,11 @@ function dispatch(cmd: string): number {
             }
             const prompt = readFileSync("/dev/stdin", "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
+            // 联网检索显式钉死为开(tools.web_search=true):评审时可现查外部事实
+            // (库维护状态/已知漏洞),不依赖本机 config.toml 或 CLI 版本默认值。
+            // --json 供调用方结构化解析。
             return execCodexToStdout(
-                ["codex", "exec", "-", "-C", repoRoot, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "--json"],
+                ["codex", "exec", "-", "-C", repoRoot, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "-c", "tools.web_search=true", "--json"],
                 mode,
                 prompt,
                 repoRoot,
@@ -652,8 +655,9 @@ function dispatch(cmd: string): number {
             //    超长度上限,还会暴露在系统进程列表里,不安全;
             // ② 恢复模式不认"-C 指定仓库、-s 只读"这两个参数,所以仓库靠运行目录定位、只读改用 -c sandbox_mode 写;
             // ③ 不带思考深度档位——恢复的是原来那次对话,沿用它自己的设置。
+            //    例外是行为攸关的配置(沙箱、联网):与开新对话一样逐次重申,不赌继承。
             return execCodexToStdout(
-                ["codex", "exec", "resume", sessionId, "-", "-c", 'sandbox_mode="read-only"', "--json"],
+                ["codex", "exec", "resume", sessionId, "-", "-c", 'sandbox_mode="read-only"', "-c", "tools.web_search=true", "--json"],
                 "consult",
                 prompt,
                 repoRoot,
