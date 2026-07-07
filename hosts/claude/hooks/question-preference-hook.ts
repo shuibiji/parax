@@ -173,7 +173,7 @@ function logAutoDecided(
   try {
     const here = path.dirname(new URL(import.meta.url).pathname);
     const repoRoot = path.resolve(here, '..', '..', '..');
-    const bin = path.join(repoRoot, 'bin', 'parax-question-log');
+    const bin = path.join(repoRoot, 'bin', 'parax-question-log.ts');
     const payload: Record<string, unknown> = {
       skill: 'unknown',
       question_id: questionId,
@@ -185,7 +185,7 @@ function logAutoDecided(
       session_id: sessionId?.slice(0, 64),
       tool_use_id: toolUseId?.slice(0, 128),
     };
-    spawnSync(bin, [JSON.stringify(payload)], {
+    spawnSync('bun', [bin, JSON.stringify(payload)], {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 3000,

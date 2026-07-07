@@ -138,7 +138,7 @@ For N>6, fire a \`D<N>.0\` meta-AskUserQuestion first (proceed / narrow / batch)
 
 question_ids for split chains: \`<skill>-split-<option-slug>\` (kebab-case ASCII,
 ≤64 chars, \`-2\`/\`-3\` suffix on collision). The runtime checker
-(\`parax-question-preference\`) and the PreToolUse hook both refuse \`never-ask\`
+(\`parax-question-preference.ts\`) and the PreToolUse hook both refuse \`never-ask\`
 on any \`*-split-*\` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 

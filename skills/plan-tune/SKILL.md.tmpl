@@ -93,7 +93,7 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
      free_text: process.env.PREF_TEXT
    });
    require('child_process').spawnSync(
-     '${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference', ['--write', payload],
+     'bun', ['${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts', '--write', payload],
      {stdio:'inherit'});
    "
    ```
@@ -105,7 +105,7 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
 ## Stats
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference --stats
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --stats
 ```
 
 Show the counts. If total is 0: "No preferences set yet."

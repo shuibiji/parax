@@ -107,8 +107,8 @@ function extractUserChoices(response: unknown, questionCount: number): Array<{ c
 function spawnLog(payload: Record<string, unknown>, cwd?: string): void {
   const here = path.dirname(new URL(import.meta.url).pathname);
   const repoRoot = path.resolve(here, '..', '..', '..');
-  const bin = path.join(repoRoot, 'bin', 'parax-question-log');
-  const res = spawnSync(bin, [JSON.stringify(payload)], {
+  const bin = path.join(repoRoot, 'bin', 'parax-question-log.ts');
+  const res = spawnSync('bun', [bin, JSON.stringify(payload)], {
     encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 3000,
     cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
   });

@@ -344,7 +344,7 @@ For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
 
 question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
 ≤64 chars, `-2`/`-3` suffix on collision). The runtime checker
-(`parax-question-preference`) and the PreToolUse hook both refuse `never-ask`
+(`parax-question-preference.ts`) and the PreToolUse hook both refuse `never-ask`
 on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
@@ -470,7 +470,7 @@ Before each AskUserQuestion, pick the `question_id`: a registered id from
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference --check "<question_id>" "<one-line question summary>"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
 ```
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -500,7 +500,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log '{"skill":"codegraph","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log.ts '{"skill":"codegraph","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -512,7 +512,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,

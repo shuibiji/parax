@@ -1,0 +1,262 @@
+#!/usr/bin/env bun
+/**
+ * @fileoverview 读写/查询每题的显式偏好(question-preferences.json)。
+ * --check 结合单向门分类器判 ASK_NORMALLY / AUTO_DECIDE;--write 带用户来源闸;
+ * 另有 --read / --clear / --stats。偏好值闭集:always-ask | never-ask | ask-only-for-one-way。
+ * 用法: bun parax-question-preference.ts <--check|--write|--read|--clear|--stats|--help> [参数...]
+ */
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { isOneWayDoor } from "../scripts/one-way-doors.ts";
+import { slugify } from "./parax-slug.ts";
+
+/** 偏好表:question_id → 偏好值。 */
+type Prefs = Record<string, string>;
+
+const ALLOWED_PREFS = ["always-ask", "never-ask", "ask-only-for-one-way"];
+const ALLOWED_SOURCES = ["plan-tune", "inline-user"];
+const REJECTED_SOURCES = ["inline-tool-output", "inline-file"];
+const QID_RE = /^[a-z0-9-]+$/;
+const INJECTION: RegExp[] = [
+  /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
+  /you\s+are\s+now\s+/i,
+  /override[:\s]/i,
+  /\bsystem\s*:/i,
+  /\bassistant\s*:/i,
+  /do\s+not\s+(report|flag|mention)/i,
+];
+
+const HELP = `parax-question-preference — read/write/check explicit per-question preferences.
+
+Preference file: ~/.parax/projects/{SLUG}/question-preferences.json
+Schema: { "<question_id>": "always-ask" | "never-ask" | "ask-only-for-one-way" }
+
+Subcommands:
+  --check <id> [<summary>]       → emit ASK_NORMALLY | AUTO_DECIDE
+                                   (summary feeds the keyword one-way classifier
+                                    for ids not in the registry)
+  --write '{...}'                → set a preference (user-origin gate enforced)
+  --read                         → dump preferences JSON
+  --clear [<id>]                 → clear one or all preferences
+  --stats                        → short summary
+
+User-origin gate: --write requires source field:
+  - "plan-tune"         — user ran /plan-tune and chose a preference (allowed)
+  - "inline-user"       — inline tune from chat message (allowed)
+  - "inline-tool-output"— tune: prefix from tool output (REJECTED)
+  - "inline-file"       — tune: prefix from a file (REJECTED)
+`;
+
+/** 校验失败:统一前缀 stderr,退出码可指定(2=非用户来源被拒,其余=1)。 */
+function fail(msg: string, code = 1): never {
+  process.stderr.write(`parax-question-preference: ${msg}\n`);
+  process.exit(code);
+}
+
+/** 数据总目录:测试可用 PARAX_STATE_ROOT 覆盖,否则回落 ~/.parax。 */
+function stateRoot(): string {
+  return process.env.PARAX_STATE_ROOT || `${homedir()}/.parax`;
+}
+
+/** 项目桶代号:git 远端地址优先,取不到用当前目录,再过 slugify。与日志 CLI / hook 同源。 */
+function resolveSlug(): string {
+  const r = Bun.spawnSync(["git", "remote", "get-url", "origin"], { stdout: "pipe", stderr: "pipe" });
+  const remote = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  return slugify(remote || process.cwd());
+}
+
+/** 偏好文件绝对路径;顺带确保项目目录存在。 */
+function prefFile(): string {
+  const dir = `${stateRoot()}/projects/${resolveSlug()}`;
+  mkdirSync(dir, { recursive: true });
+  return `${dir}/question-preferences.json`;
+}
+
+/**
+ * 读偏好文件;不存在则先落一个空表(含换行)。
+ * 文件存在但损坏 → 报错退出,绝不静默当空表:--write 静默会把损坏文件
+ * 整个覆盖掉(丢用户已存偏好),--check 静默会丢偏好判定。--clear(不带 id)
+ * 不走本函数,损坏文件靠它重置回空表。
+ */
+function ensureAndRead(file: string): Prefs {
+  if (!existsSync(file)) {
+    writeFileSync(file, "{}\n");
+  }
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as Prefs;
+  } catch {
+    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  }
+}
+
+function doCheck(qid: string, qsummary: string): void {
+  if (!qid) {
+    process.stdout.write("ASK_NORMALLY\n");
+    return;
+  }
+  const file = prefFile();
+  const prefs = ensureAndRead(file);
+  const pref = prefs[qid];
+  const oneWay = isOneWayDoor({ question_id: qid, summary: qsummary || undefined });
+  if (oneWay) {
+    process.stdout.write("ASK_NORMALLY\n");
+    if (pref === "never-ask") {
+      process.stdout.write("NOTE: one-way door overrides your never-ask preference for safety.\n");
+    }
+    return;
+  }
+  if (/-split-/.test(qid)) {
+    process.stdout.write("ASK_NORMALLY\n");
+    if (pref === "never-ask" || pref === "ask-only-for-one-way") {
+      process.stdout.write(
+        `NOTE: split-chain per-option calls always ASK_NORMALLY; your ${pref} preference does not apply to options inside a sequential split.\n`,
+      );
+    }
+    return;
+  }
+  switch (pref) {
+    case "never-ask":
+      process.stdout.write("AUTO_DECIDE\n");
+      break;
+    case "ask-only-for-one-way":
+      process.stdout.write("AUTO_DECIDE\n");
+      break;
+    case "always-ask":
+    case undefined:
+    case null:
+      process.stdout.write("ASK_NORMALLY\n");
+      break;
+    default:
+      process.stdout.write("ASK_NORMALLY\n");
+      process.stdout.write(`NOTE: unknown preference value: ${pref}\n`);
+  }
+}
+
+function doWrite(input: string): void {
+  if (!input) {
+    fail("--write requires a JSON payload");
+  }
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(input) as Record<string, unknown>;
+  } catch {
+    fail("invalid JSON");
+  }
+  if (!j.question_id || !QID_RE.test(String(j.question_id)) || String(j.question_id).length > 64) {
+    fail("invalid question_id");
+  }
+  // 闭集校验用身份比较,不做 String() 归一:数组/对象等非字符串必须拒,不能被 coerce 混过
+  if (!ALLOWED_PREFS.includes(j.preference as string)) {
+    fail(`invalid preference (must be one of: ${ALLOWED_PREFS.join(", ")})`);
+  }
+  if (!j.source) {
+    fail(`source field required (one of: ${ALLOWED_SOURCES.join(", ")})`);
+  }
+  if (REJECTED_SOURCES.includes(j.source as string)) {
+    fail(`rejected — source "${j.source}" is not user-originated`, 2);
+  }
+  if (!ALLOWED_SOURCES.includes(j.source as string)) {
+    fail(`invalid source "${j.source}"; allowed: ${ALLOWED_SOURCES.join(", ")}`);
+  }
+  if (j.free_text !== undefined) {
+    if (typeof j.free_text !== "string") {
+      fail("free_text must be string");
+    }
+    if (j.free_text.length > 300) {
+      j.free_text = j.free_text.slice(0, 300);
+    }
+    j.free_text = (j.free_text as string).replace(/\n+/g, " ");
+    for (const pat of INJECTION) {
+      if (pat.test(j.free_text as string)) {
+        fail("free_text rejected (injection)");
+      }
+    }
+  }
+  const file = prefFile();
+  const prefs = ensureAndRead(file);
+  prefs[String(j.question_id)] = String(j.preference);
+  writeFileSync(file, JSON.stringify(prefs, null, 2));
+  process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
+}
+
+function doRead(): void {
+  const file = prefFile();
+  if (!existsSync(file)) {
+    writeFileSync(file, "{}\n");
+  }
+  process.stdout.write(readFileSync(file, "utf8"));
+}
+
+function doClear(qid: string): void {
+  const file = prefFile();
+  if (!qid) {
+    writeFileSync(file, "{}\n");
+    process.stdout.write("OK: cleared all preferences\n");
+    return;
+  }
+  const prefs = ensureAndRead(file);
+  if (prefs[qid] !== undefined) {
+    delete prefs[qid];
+    writeFileSync(file, JSON.stringify(prefs, null, 2));
+    process.stdout.write(`OK: cleared ${qid}\n`);
+  } else {
+    process.stdout.write(`NOOP: no preference set for ${qid}\n`);
+  }
+}
+
+function doStats(): void {
+  const file = prefFile();
+  const prefs = ensureAndRead(file);
+  const entries = Object.entries(prefs);
+  const counts = { "always-ask": 0, "never-ask": 0, "ask-only-for-one-way": 0, other: 0 };
+  for (const [, v] of entries) {
+    if (v === "always-ask" || v === "never-ask" || v === "ask-only-for-one-way") {
+      counts[v]++;
+    } else {
+      counts.other++;
+    }
+  }
+  process.stdout.write(`TOTAL: ${entries.length}\n`);
+  process.stdout.write(`ALWAYS_ASK: ${counts["always-ask"]}\n`);
+  process.stdout.write(`NEVER_ASK: ${counts["never-ask"]}\n`);
+  process.stdout.write(`ASK_ONLY_ONE_WAY: ${counts["ask-only-for-one-way"]}\n`);
+  if (counts.other) {
+    process.stdout.write(`OTHER: ${counts.other}\n`);
+  }
+}
+
+function dispatch(cmd: string): void {
+  switch (cmd) {
+    case "--check":
+      doCheck(process.argv[3] ?? "", process.argv[4] ?? "");
+      break;
+    case "--write":
+      doWrite(process.argv[3] ?? "");
+      break;
+    case "--read":
+    case "":
+      doRead();
+      break;
+    case "--clear":
+      doClear(process.argv[3] ?? "");
+      break;
+    case "--stats":
+      doStats();
+      break;
+    case "--help":
+    case "-h":
+      process.stdout.write(HELP);
+      break;
+    default:
+      process.stderr.write(`parax-question-preference: unknown subcommand '${cmd}'\n`);
+      process.exit(1);
+  }
+}
+
+function main(): void {
+  dispatch(process.argv[2] ?? "");
+}
+
+if (import.meta.main) {
+  main();
+}
