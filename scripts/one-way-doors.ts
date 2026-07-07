@@ -37,8 +37,6 @@ const DESTRUCTIVE_PATTERNS: RegExp[] = [
 
 export interface ClassifyInput {
   question_id?: string;
-  skill?: string;
-  category?: string;
   summary?: string;
 }
 

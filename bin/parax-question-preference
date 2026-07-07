@@ -5,7 +5,7 @@
 # Schema: { "<question_id>": "always-ask" | "never-ask" | "ask-only-for-one-way" }
 #
 # Subcommands:
-#   --check <id> [<summary>]       → emit ASK_NORMALLY | AUTO_DECIDE | ASK_ONLY_ONE_WAY
+#   --check <id> [<summary>]       → emit ASK_NORMALLY | AUTO_DECIDE
 #                                    (summary feeds the keyword one-way classifier
 #                                     for ids not in the registry)
 #   --write '{...}'                → set a preference (user-origin gate enforced)
