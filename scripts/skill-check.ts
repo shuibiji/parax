@@ -191,13 +191,21 @@ export function danglingGenerators(): string[] {
 export function rawCodexExecOffenders(files: { path: string; content: string }[]): string[] {
     const out: string[] = [];
     for (const {path, content} of files) {
-        if (path.endsWith("parax-codex.ts")) {
+        // 适配器自身是唯一允许点;本门禁文件要包含该词才能检查该词,一并排除
+        if (path.endsWith("parax-codex.ts") || path.endsWith("skill-check.ts")) {
             continue;
-        } // 适配器自身是唯一允许点
-        // 命中独立的 `codex exec`(命令调用),不误伤说明行(行内反引号或 shell 注释)。
-        // 仅匹配作为命令出现的 `codex exec`:直接搜子串即可,适配器已排除。
-        if (/\bcodex exec\b/.test(content)) {
+        }
+        // 逐行匹配:行内成对反引号包裹的是工具名文案(如允许工具清单),豁免;
+        // 围栏代码块里的真命令行本身不含行内反引号,仍会命中。
+        for (const line of content.split("\n")) {
+            if (!/\bcodex exec\b/.test(line)) {
+                continue;
+            }
+            if (/`[^`]*\bcodex exec\b[^`]*`/.test(line)) {
+                continue;
+            }
             out.push(path);
+            break;
         }
     }
     return out;
@@ -404,14 +412,17 @@ function gatePreambleAuq(ctx: CheckContext): GateResult {
 }
 
 /** codex 收口门:除 parax-codex.ts 外不得裸调 codex exec(统一走适配器)。
- *  扫描面 = 模板源 + 构建引擎,刻意收窄:其余 .ts 里出现该词多为门禁名/说明文案,扫全量会误伤。 */
+ *  扫描面 = 模板源 + bin/lib/scripts 全部 .ts + hosts 的 .ts(钩子不在 tsFiles 里,单独补读);
+ *  文案豁免与自身排除在 rawCodexExecOffenders 内处理。 */
 function gateRawCodexExec(ctx: CheckContext): GateResult {
     const files: { path: string; content: string }[] = ctx.tmplEntries.map(
         (e) => ({path: `skills/${e.skill}/SKILL.md.tmpl`, content: e.content}),
     );
-    const engine = ctx.tsFiles.find((f) => f.path === "scripts/build-skills.ts");
-    if (engine) {
-        files.push(engine);
+    files.push(...ctx.tsFiles);
+    for (const f of readdirSync(join(ROOT, "hosts"), {recursive: true}) as string[]) {
+        if (f.endsWith(".ts")) {
+            files.push({path: `hosts/${f}`, content: readFileSync(join(ROOT, "hosts", f), "utf8")});
+        }
     }
     const offenders = rawCodexExecOffenders(files);
     return {
