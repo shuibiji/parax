@@ -150,7 +150,7 @@ prompt text since the adapter does not pass `--base`):
 Run it and parse the JSON:
 
 ```bash
-<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
 ```
 
 - `status` != `"ok"` → run **Drift recovery** first (it decides whether this is recoverable
@@ -200,7 +200,7 @@ Build the adversarial prompt (append the user's focus, e.g. "security", if they 
 > `Recommendation: <action> because <one-line reason naming the most exploitable finding>`.
 
 ```bash
-<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge
 ```
 
 `status` != `"ok"` → run **Drift recovery** first (it decides drift-vs-stop); only if nothing
@@ -234,7 +234,7 @@ Prompt shape:
 > `<full plan content, embedded verbatim>`
 
 ```bash
-<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult
 ```
 
 `status` != `"ok"` → run **Drift recovery** first (it decides drift-vs-stop); only if nothing
@@ -269,7 +269,7 @@ cat ~/.parax/projects/$SLUG/codex-session.json 2>/dev/null || echo "NO_SESSION"
    do not re-embed the plan) to the resume subcommand, same env flag:
 
 ```bash
-printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts resume <session_id>
+printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts resume <session_id>
 ```
 
 5. Resume `status` != `"ok"` → resume uses the same adapter path as `run`, so first apply

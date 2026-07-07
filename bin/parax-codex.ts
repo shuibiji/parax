@@ -6,6 +6,7 @@
 import {existsSync, readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {slugify, projectDir} from "./parax-slug.ts";
+import {getConfigValue} from "./parax-config.ts";
 import {writeJson} from "../lib/jsonl-store.ts";
 
 /* ---- 类型 + 常量 ---- */
@@ -540,6 +541,11 @@ function sessionFilePath(repoRoot: string): string {
 
 /* ---- dispatch ---- */
 
+/** codex_reviews 总开关:disabled 且非显式 /codex(PARAX_CODEX_EXPLICIT=1)时,拦下所有付费调用。 */
+function codexReviewsBlocked(): boolean {
+    return getConfigValue("codex_reviews") === "disabled" && process.env["PARAX_CODEX_EXPLICIT"] !== "1";
+}
+
 function dispatch(cmd: string): number {
     switch (cmd) {
         case "probe": {
@@ -608,6 +614,16 @@ function dispatch(cmd: string): number {
         }
         case "run": {
             const mode = process.argv[3] ?? "consult";
+            if (codexReviewsBlocked()) {
+                process.stdout.write(
+                    JSON.stringify({
+                        status: "unavailable",
+                        mode,
+                        reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)"
+                    }),
+                );
+                return 1;
+            }
             const effort = process.argv[4] ?? DEFAULT_REASONING_EFFORT;
             if (!REASONING_EFFORTS.includes(effort)) {
                 // 档位不对就当场挡下,不用白让 codex 跑一趟再被服务端拒。顺便把合法的档位名列出来。
@@ -633,6 +649,16 @@ function dispatch(cmd: string): number {
             );
         }
         case "resume": {
+            if (codexReviewsBlocked()) {
+                process.stdout.write(
+                    JSON.stringify({
+                        status: "unavailable",
+                        mode: "consult",
+                        reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)"
+                    }),
+                );
+                return 1;
+            }
             const sessionId = process.argv[3] ?? "";
             // 只接受标准的对话编号格式(UUID,形如 8-4-4-4-12 段十六进制)。编号来自存档,正常一定长这样;
             // 乱七八糟的值(尤其以 - 开头、可能被误当成命令选项的)在这里挡掉,绝不原样丢给 codex。

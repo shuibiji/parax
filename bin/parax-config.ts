@@ -21,7 +21,13 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   routing_declined: { default: "false", values: ["true", "false"] },
   update_check: { default: "true", values: ["true", "false"] },
   auto_upgrade: { default: "false", values: ["true", "false"] },
+  codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
 };
+
+/** 非 CLI 消费方(hooks / codex 适配器)读配置:走与 CLI 同一套回落默认逻辑。 */
+export function getConfigValue(key: string): string | null {
+  return resolveGet(loadStored(), key);
+}
 
 /** 展开开头的 ~ 为 $HOME。 */
 function expand(p: string): string {

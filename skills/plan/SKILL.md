@@ -949,7 +949,10 @@ Write this brief to a temp file — it is the ONLY input the gate sub-agent rece
 
 The gate runs as an independent adversarial check. Use the same dual-voice mechanism as outside-voice:
 
-1. **Probe codex first:** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
+1. **Check the master switch, then probe.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
+   If `disabled` → skip Codex entirely, jump to step 3 (the Claude sub-agent runs the gate); print
+   "Codex is off (codex_reviews disabled) — running the gate with Claude." Otherwise
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
 2. **Codex available:** assemble the adversarial prompt. Write it to a temp file (`mktemp`).
    Pipe it through the unified adapter: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
    with a 300-second timeout. The adapter handles authentication, version check, and error
@@ -1131,6 +1134,11 @@ Run one challenge pass with an independent context. A second pair of eyes scans
 everything — not a re-run of the review.
 
 When unavailable, do not stop — continue.
+
+**Master switch first.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
+If `disabled` → skip Codex entirely, go straight to the Claude subagent path below;
+print "Codex is off (codex_reviews disabled) — using Claude subagent. Re-enable:
+`parax-config set codex_reviews enabled`." Then `source = "claude"`. Otherwise continue:
 
 **Choose one voice (run only one):**
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:

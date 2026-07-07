@@ -31,6 +31,11 @@ everything — not a re-run of the review.
 
 When unavailable, do not stop — continue.
 
+**Master switch first.** \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews\`.
+If \`disabled\` → skip Codex entirely, go straight to the Claude subagent path below;
+print "Codex is off (codex_reviews disabled) — using Claude subagent. Re-enable:
+\`parax-config set codex_reviews enabled\`." Then \`source = "claude"\`. Otherwise continue:
+
 **Choose one voice (run only one):**
 \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` — parse the JSON output:
 - \`available: true\` → Codex ready. Run the challenge.

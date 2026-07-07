@@ -1441,6 +1441,11 @@ Subagent fails/times out → "Claude adversarial subagent unavailable, continuin
 
 ### Pass 2 — External Voice (Codex)
 
+**Master switch first (gates Pass 2 AND Pass 3).** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews` →
+`disabled` → skip BOTH Codex passes (Pass 2 and Pass 3 below); the Pass 1 Claude sweep is the
+whole review (single voice). Print "Codex off (codex_reviews disabled). Re-enable: `parax-config set codex_reviews enabled`."
+Otherwise:
+
 Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = available,
 continue; exit != 0 = skip, single voice.
 
@@ -1453,7 +1458,7 @@ empty response → note and fall back to single voice.
 
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
-(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available:
+(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
 `<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:

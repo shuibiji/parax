@@ -192,7 +192,9 @@ Then <verifiable outcome>
    Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.
 
-3. **Adversarial review** (dual-voice): probe with
+3. **Adversarial review** (dual-voice): first the master switch —
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip Codex,
+   do a single-voice Claude read (print "Codex off (codex_reviews disabled)"); otherwise probe with
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
    case as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge` and pair
    its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
