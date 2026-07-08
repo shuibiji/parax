@@ -1,7 +1,19 @@
 /**
- * @fileoverview 前置产物提议——注入到 autoplan/plan-review/plan-arch-review/plan-case。
- * 定位不到 plan.md 时不硬停:提议当场跑 /plan 产出计划再接着执行本 skill;
- * 用户不跑则干净停下(这些 skill 没有 plan.md 就没有工作对象,无降级路径)。
+ * @fileoverview 前置产物提议段。
+ *
+ * 解决的问题:autoplan / plan-review / plan-arch-review / plan-case 四个 skill
+ * 的工作对象就是本分支的 plan.md——审的是计划、写的是计划的用例,
+ * 没有计划就没活可干。用户忘了先跑 /plan 时,与其冷冰冰报错退出,
+ * 不如当场给个台阶。
+ *
+ * 这段文字排在计划定位段之后,定位落空时弹窗给两个选择:
+ * A)就地照 plan/SKILL.md 跑一遍 /plan,产出计划后接着干原来的活(推荐);
+ * B)先停,用户自己建好计划再回来跑。
+ * 选 B 或中途放弃就干净退出,同一会话不再重复提议。
+ * 无人值守会话(spawned/headless)自动选 B——没人回答弹窗,不能卡死在那。
+ *
+ * implement 和 review 不带这段:它们没计划时有自己的降级模式
+ * (standalone,照常干活但不闭环),用不着这个提议。
  */
 export function genBenefitsFrom(): string {
     return `## Prerequisite Skill Offer
