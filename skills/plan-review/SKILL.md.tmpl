@@ -276,17 +276,7 @@ If the gate fails: go back to the unchecked dimension, evaluate it, return here.
 Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s)
 unevaluated".
 
-### Anti-shortcut clause
-
-**The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
-for it.** Writing every finding into one plan write without firing AskUserQuestion
-is the precise failure mode this gate prevents — the model explored, found issues,
-and dumped them into a deliverable rather than walking the user through them.
-If you have ANY non-trivial finding in any dimension, the path from finding to
-verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
-only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
-to write the `## PARAX REVIEW REPORT` with findings before asking, stop and call
-AskUserQuestion now — recognize the pattern.
+{{ANTI_SHORTCUT}}
 
 ## Step 4 — Write findings to plan.md
 

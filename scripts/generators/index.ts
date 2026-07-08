@@ -1,8 +1,9 @@
 /**
  * @fileoverview RESOLVERS 注册表:{{占位符名}} → 生成函数。
  * 注入引擎(build-skills)用正则扫模板自发现占位符,按本表解析;表里没有的名字 = 构建报错。
- * 每个 resolver 收构建上下文,返回替换文本。今天没有 resolver 需要逐 skill 门控
- * (同类守卫住在 skill-check 的名册门禁里),真有消费方那天再加门控形态。
+ * 每个 resolver 收构建上下文,返回替换文本。要按 skill 出不同内容的,
+ * 传 ctx.skillName 进生成器里分支(OUTSIDE_VOICE、ANTI_SHORTCUT 都是这么做的);
+ * "整段对某些 skill 直接不出"的门控形态今天没有消费方,真有那天再加。
  */
 
 import {genPreamble} from "./gen-preamble.ts";
@@ -78,7 +79,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
     /** 反走捷径提醒:列出常见偷懒模式及其后果。 */
-    ANTI_SHORTCUT: () => genAntiShortcut(),
+    ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
     /** 代码评审的对抗性步骤:独立 agent 审视 diff。 */
     REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
     /** 实现完成度审计:计划条目 vs 实际交付。 */

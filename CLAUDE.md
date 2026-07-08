@@ -26,6 +26,12 @@ following gstack's pattern. No `track` header — each skill detects its own sco
   history/fix/review traces ("修复/review/已退役/codex 回弹/原方案"), or spec IDs
   (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
 - All control statements use braces (`curly: all`, enforced by ESLint).
+- Injected content is single-source: once text is extracted into a `{{TOKEN}}`,
+  every consumer skill goes through that token. Per-skill differences live as
+  variants inside the ONE generator (branch on `skillName` — see
+  gen-anti-shortcut.ts / gen-outside-voice.ts). Templates must NOT hand-write
+  copies of extracted content. Test: changing the text must mean editing
+  exactly one file.
 - `@fileoverview` fixed format: line 1 = name + one-phrase role (a title, not a
   sentence of prose); blank line; body = the problem this file solves, in plain
   words — no defensive or changelog tone, no arguing the code is correct. For

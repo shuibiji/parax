@@ -232,11 +232,7 @@ Then build:
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
 
-**Anti-shortcut clause for implementation:** Don't delete or weaken a test
-to make the suite green. Don't skip verify before committing. Don't claim a
-scenario is covered without reading the test that proves it. Don't mark work
-as done without running the real test command and seeing the green output.
-Each of these is a shortcut — recognize it, and stop.
+{{ANTI_SHORTCUT}}
 
 When picking a library / API / version to write against, verify it before relying on it:
 
