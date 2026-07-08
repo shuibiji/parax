@@ -545,27 +545,6 @@ this review's verdict.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
-## Detect platform and base branch
-
-Before any diff-based step, detect the git hosting platform and determine which
-branch this work targets (the PR/MR target branch, or the repo's default branch
-when no PR/MR exists):
-
-```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
-```
-
-The command tries, in order: the open PR/MR's target branch (gh/glab), the
-repo's default branch (gh/glab API), `git symbolic-ref refs/remotes/origin/HEAD`,
-`origin/main`, `origin/master`. If all fail, it falls back to `main`.
-It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
-
-In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
-`git merge`, PR/MR creation command, and any other command that takes the
-base branch, substitute the printed `BASE_BRANCH` wherever the instructions
-say "the base branch" or write `<base>`. Keep `PLATFORM` for any later step
-that talks to the hosting platform (gh/glab).
-
 ---
 
 ## Step 0 — Pre-flight (every run)
