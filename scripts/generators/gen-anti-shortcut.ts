@@ -5,11 +5,13 @@
  * 直接把结论全写进评审报告交差。这段文字规定:有任何发现,先弹窗
  * 问完才准写报告;只有全程零发现,才允许不弹窗直接给结论。
  *
- * 消费方:
- * - plan-arch-review — 本文件通用版({{ANTI_SHORTCUT}})
- * - review           — 本文件通用版;报告落盘段另有一份定制版(gen-review-dashboard.ts)
- * - plan-review      — 不走本文件;模板内联定制版,点名评审报告的写法
- * - implement        — 不走本文件;模板内联定制版,盯测试纪律(不许删测试凑绿)
+ * 消费方(改警告条时按这个找地方):
+ * - plan-arch-review — 模板里写了 {{ANTI_SHORTCUT}},构建时替换成本函数返回的警告条
+ * - review           — 同上;它的报告落盘段还有一份定制版,出自 gen-review-dashboard.ts
+ * - plan-review      — 没用占位符;等价警告条手写在 skills/plan-review/SKILL.md.tmpl 里,
+ *                      点名它的评审报告怎么落——改这里影响不到它
+ * - implement        — 没用占位符;手写在 skills/implement/SKILL.md.tmpl 里,
+ *                      盯的是测试纪律(不许删测试凑绿)
  */
 export function genAntiShortcut(): string {
     return `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,

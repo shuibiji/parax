@@ -7,9 +7,11 @@
  * bin/parax-base-branch.ts 探测平台和主干名(探测链在那个 bin 里),
  * 并立下代入规则:后文写 <base> 的地方,一律换成探测结果。
  *
- * 消费方:
- * - plan / implement / review — 本文件({{BASE_BRANCH_DETECT}})
- * - codex                     — 不走本文件;模板内手写同一条 bin 调用
+ * 消费方(改探测段时按这个找地方):
+ * - plan / implement / review — 模板里写了 {{BASE_BRANCH_DETECT}},
+ *                               构建时替换成本函数返回的探测段
+ * - codex                     — 没用占位符;skills/codex/SKILL.md.tmpl 里
+ *                               手写了同一条 bin 调用——改这里影响不到它
  * - 只审文档、不比分支差异的 skill 不带这段(探测了也没人消费)
  */
 export function genBaseBranchDetect(): string {
