@@ -3,6 +3,7 @@
  * get 取一个 key 的值(未设 → 回落默认),set 写一个 key(增量,不丢其他已设 key),
  * list 全量打印,is-set 查 key 是否被用户显式设过(true/false;get 的回落让散文层
  * 无法区分"未设"和"设为默认值",引导段靠这个判"要不要问")。
+ * 已知键的非法存储值(绕过 set 手工改文件才会出现)读取时告警并按未设处理。
  * 用法: bun parax-config.ts <get|set|list|is-set> [key] [value]
  */
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -101,9 +102,23 @@ function loadStored(): Record<string, string> {
     if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
       return {};
     }
-    return Object.fromEntries(
-      Object.entries(obj as Record<string, unknown>).filter(([, v]) => typeof v === "string"),
-    ) as Record<string, string>;
+    const stored: Record<string, string> = {};
+    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
+      if (typeof value !== "string") {
+        continue;
+      }
+      // 已知键读到闭集外的值(只会来自绕过 set 的手工编辑):告警并按未设处理,
+      // 读取端回落默认——开关消费方都是精确匹配,放行脏值会让开关静默失效。
+      if (isKnownKey(key) && !CONFIG_KEYS[key]!.values.includes(value)) {
+        // JSON.stringify 转义控制字符:手改的值藏换行也伪造不出第二行告警
+        process.stderr.write(
+          `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${CONFIG_KEYS[key]!.default}"\n`,
+        );
+        continue;
+      }
+      stored[key] = value;
+    }
+    return stored;
   } catch {
     process.stderr.write(`[warn] config: ${real} is not valid JSON — falling back to defaults\n`);
     return {};
