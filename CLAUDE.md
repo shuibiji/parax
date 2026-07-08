@@ -1,7 +1,5 @@
 # CLAUDE.md
 
-This file is for Claude Code working inside the `parax` repository.
-
 ## Karpathy Inspired
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
