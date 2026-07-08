@@ -1557,7 +1557,7 @@ Before any finding is promoted to the report:
 1. Quote the specific source line that motivates the finding. For code reviews:
    file:line + verbatim code. For plan reviews: plan.md section + verbatim
    sentence (e.g. plan.md:Premises L3).
-2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5
+2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
    (suppressed from main report, goes to appendix only).
 3. Do not work around this by inventing speculative confidence 7+.
 

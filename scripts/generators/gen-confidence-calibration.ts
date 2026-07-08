@@ -1,6 +1,20 @@
 /**
- * @fileoverview 信心校准 resolver——注入到所有评审 skill 模板。
- * 每个发现 MUST 带分数,低信心压入 appendix。
+ * @fileoverview 信心校准段(注入文本)。
+ *
+ * 给评审 skill 立规矩:每条发现都要带一个 1-10 的信心分,分数决定它怎么露面——
+ * 高分正常报,中分(5-6)带一句"待核实",3-4 压进附录、不进主报告,1-2(基本
+ * 是猜)只有可能是天大的事才报。真正管用的一条是"落笔前的验证闸":一条发现想进主
+ * 报告,必须先把触发它的原始行引出来(代码给 file:line 加原文,计划给 plan.md
+ * 的章节加原句);引不出来就算没核实,信心被强制压到 4(正好落在附录档),于是
+ * 被显示规则挡在主报告外。这条闸专治"照名字猜、没真读代码"的假阳性——那种凭空
+ * 断言某字段/取值在代码里不存在、其实没去翻定义的误报,逼评审把那几行真读一遍
+ * 再下结论。
+ *
+ * 消费方(模板写 {{CONFIDENCE_CALIBRATION}},构建时替换成本函数返回的规矩段):
+ * - review / plan-review / plan-eng-review — 三本都会产出带信心分的发现;写用例
+ *   的 plan-case、只做编排的 autoplan 这类不产出打分发现的不带。
+ *
+ * token 名 CONFIDENCE_CALIBRATION 读作"给发现的信心打分,并按分数校准它怎么报"。
  */
 export function genConfidenceCalibration(): string {
     return [
@@ -22,7 +36,7 @@ export function genConfidenceCalibration(): string {
         "1. Quote the specific source line that motivates the finding. For code reviews:",
         "   file:line + verbatim code. For plan reviews: plan.md section + verbatim",
         "   sentence (e.g. plan.md:Premises L3).",
-        "2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4-5",
+        "2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4",
         "   (suppressed from main report, goes to appendix only).",
         "3. Do not work around this by inventing speculative confidence 7+.",
         "",
