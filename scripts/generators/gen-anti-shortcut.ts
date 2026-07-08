@@ -1,10 +1,16 @@
 /**
- * @fileoverview 反偷懒条款 resolver——注入到 plan-arch-review/review。
- * plan-review 与 implement 不走本 token:各自模板内联了定制变体(方案评审版
- * 点名评审报告,实现版盯测试纪律)。review 另在仪表盘落盘段带一份定制版,
- * 守的是报告写入那一步——通用版守裁决,两份各有岗位。
- * 评审的记录(plan/plan-arch-review 的 PARAX REVIEW REPORT、review 的评审文件)是交互式评审的产出,
- * 不是它的替身。有发现却不走 AskUserQuestion 直接把发现倒进记录,正是要防的失败模式。
+ * @fileoverview 反偷懒警告条。
+ *
+ * 拦一种偷懒:评审查到了问题,不用 AskUserQuestion 一条条问用户,
+ * 直接把结论全写进评审报告交差——用户连拍板的机会都没有。
+ * 这段文字规定:有任何发现,必须先弹窗问完,才准写报告;
+ * 只有全程零发现,才允许不弹窗直接给结论。
+ *
+ * 谁在用:本函数的通用版注入 plan-arch-review 和 review 两个 skill。
+ * 另外两处不走这里,在自己模板里手写了更贴身的版本——
+ * plan-review 写明了它的报告怎么落,implement 盯的是测试纪律
+ * (不许删测试凑绿)。review 在"报告落盘"一步还带第二份,
+ * 那份守写报告的瞬间,这份守下裁决的瞬间,分工不同,不是重复。
  */
 export function genAntiShortcut(): string {
     return `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,

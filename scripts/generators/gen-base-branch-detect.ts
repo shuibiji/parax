@@ -1,8 +1,18 @@
 /**
- * @fileoverview 基线分支探测段——注入到所有做分支级 diff 的 skill。
- * 正文任何 `git diff`/`git log`/`git merge-base` 都相对基线算;这段在动手前先把
- * 平台和基线分支探测出来,后文出现 <base> 的地方一律代入探测结果。
- * 探测链在 bin/parax-base-branch.ts 里,这里只注入调用与代入规则。
+ * @fileoverview 主干分支探测段。
+ *
+ * 解决的问题:好几个 skill 要跑"这条分支相对主干改了什么"
+ * (git diff / git merge-base),但主干不一定叫 main——可能叫 master,
+ * 开着 PR/MR 时还应该用 PR 的目标分支。名字猜错,整个 diff 就是错的。
+ *
+ * 这段文字让 skill 动手前先跑一次 bin/parax-base-branch.ts,
+ * 探测出托管平台(github/gitlab)和真实主干名;
+ * 探测顺序和兜底全在那个 bin 里,这里只负责两件事:注入这条调用,
+ * 以及立下代入规则——后文写 <base> 的地方,一律换成探测出的名字。
+ *
+ * 谁在用:plan / implement / review 走本 token;codex 在自己模板里
+ * 手写了同一条调用。只审文档、不比分支差异的 skill 不带这段——
+ * 探测了也没人用,还白跑最多两次网络请求。
  */
 export function genBaseBranchDetect(): string {
     return `## Detect platform and base branch
