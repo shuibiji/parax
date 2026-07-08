@@ -50,8 +50,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 开场白:通用前置检查 + 环境配置,按 preamble-tier 组装。 */
     PREAMBLE: resolvePreamble,
 
-    /** 平台与基线分支探测:PR/MR 目标 → 默认分支 → git 推断 → main 兜底。 */
-    BASE_BRANCH_DETECT: () => genBaseBranchDetect(),
+    /** 平台与基线分支探测:PR/MR 目标 → 默认分支 → git 推断 → main 兜底;codex 有专属变体。 */
+    BASE_BRANCH_DETECT: (ctx) => genBaseBranchDetect(ctx.skillName),
 
     /** 从经验库检索相关历史记录,注入到技能上下文中。 */
     PRIOR_LEARNINGS: () => genPriorLearnings(),

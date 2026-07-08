@@ -63,21 +63,7 @@ run lands on `status:"auth_failed"` too — the server rejection arrives as a st
 and its `reason` says to check or replace the key). Recommend an API key to anyone who
 wants zero re-login.
 
-## Step 0.5 — Resolve the base branch
-
-The review/challenge prompts diff this branch against its base, so resolve the real base
-name first (do NOT leave `<base>` literal — an unresolved base makes `merge-base` empty and
-the diff, and therefore the review gate, meaningless):
-
-```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
-```
-
-The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,
-then git-native inference (`origin/HEAD` → `origin/main` → `origin/master`), and falls
-back to `main` if nothing resolves. Substitute the printed `BASE_BRANCH` for `<base>`
-everywhere in the prompts below. The user can always override with an explicit base
-(e.g. `/codex review --base <name>`).
+{{BASE_BRANCH_DETECT}}
 
 ## Step 1 — Pick the mode
 
