@@ -1,5 +1,8 @@
 /**
- * @fileoverview 反偷懒条款 resolver——注入到 plan-review/plan-arch-review/review/implement。
+ * @fileoverview 反偷懒条款 resolver——注入到 plan-arch-review/review。
+ * plan-review 与 implement 不走本 token:各自模板内联了定制变体(方案评审版
+ * 点名评审报告,实现版盯测试纪律)。review 另在仪表盘落盘段带一份定制版,
+ * 守的是报告写入那一步——通用版守裁决,两份各有岗位。
  * 评审的记录(plan/plan-arch-review 的 PARAX REVIEW REPORT、review 的评审文件)是交互式评审的产出,
  * 不是它的替身。有发现却不走 AskUserQuestion 直接把发现倒进记录,正是要防的失败模式。
  */
