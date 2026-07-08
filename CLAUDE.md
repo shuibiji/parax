@@ -2,40 +2,6 @@
 
 This file is for Claude Code working inside the `parax` repository.
 
-## Project
-
-parax: a PRD-driven, traceable Claude Code skills plugin with a
-fixed-phase pipeline and soft gates (artifact-consuming, user-approved — no hard blocker).
-
-**Scope (honest):** parax runs the full pipeline (plan→autoplan→plan-case→implement→review)
-for every plan. The branch's plan is the pipeline switch: without one, implement
-and review run standalone (build/audit only — nothing closes), and plan-case does not
-generate. Each review (plan-review, plan-arch-review) always runs and adapts its
-methodology to the work. Reviews directly edit plan.md with user confirmation for
-each finding, and append a single `## PARAX REVIEW REPORT` section at the end of plan.md
-(delete-old-write-new). The pipeline assumes a git repo. Reviews are LLM-driven,
-following gstack's pattern. No `track` header — each skill detects its own scope.
-
-**Language rule:** code & output in English; comments in Chinese, detailed.
-
-**Code style (TS):**
-- Comments use TSDoc (`/** */`): one-line purpose; `@param`/`@returns` where they add
-  value; note side effects. Inline comments explain *why*, never restate code. Skip
-  comments on trivial code.
-- Comments must NOT contain: external-project references ("对标 gstack"),
-  history/fix/review traces ("修复/review/已退役/codex 回弹/原方案"), or spec IDs
-  (`SC-N`/`CN-N`/`GAP`/`Phase N`/`I数字`). Those belong in git and the design doc.
-- All control statements use braces (`curly: all`, enforced by ESLint).
-- File layout, fixed order: `@fileoverview` → imports → types → module consts →
-  functions → `dispatch` → `main()` last. ALL types and consts come before ANY
-  function (machine-enforced by `skill-check.ts` "declaration order"). Within the
-  function block, public/exported first, then helpers, in call order. Exception: a
-  type derived from a const (`type T = typeof C[number]`) stays paired with that
-  const. Declaration order is machine-enforced by `scripts/skill-check.ts`.
-
-
----
-
 ## Karpathy Inspired
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
