@@ -112,6 +112,9 @@ the verdict with any box unticked. A section with genuinely zero findings still 
 - Reuse first: what existing code/stack already solves part of this? The plan MUST reuse it
   rather than rebuild a parallel one — name the existing symbol/file it should lean on. A plan
   that reinvents something the codebase already has is a finding.
+- [ ] **Project rules compliance:** the plan's approach complies with the project's own
+  stated rules (CLAUDE.md, declared conventions). A step that violates a stated red line
+  is a **CRITICAL** finding — quote the exact rule it breaks (file + line).
 
 ### ③ Dependencies & unknowns
 - [ ] Walk plan.md's `## Dependencies` and `## Open Questions` sections item by item. Tag each:
@@ -132,6 +135,10 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   ref, race, stale data) and whether (1) a test covers it, (2) error handling exists, (3) the
   user sees a clear error or a silent failure. No test AND no error handling AND silent →
   flag as a **critical gap**.
+- [ ] **Performance & scale:** does the change sit on a hot path? Any operation that grows
+  with data size or call volume — name the bound. A "no perf impact" claim must point at
+  the plan line it rests on; if the plan leaves a hot-path or growth question unstated,
+  cite the approach step that omits it — the omission is the finding.
 
 ### ⑤ Test strategy
 - [ ] For each success criterion in plan.md: name the command that will prove it, taken from the
@@ -207,7 +214,7 @@ These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
   finding in the review narrative.
 - **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
   checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
-- **Step 6.3 task format** (`T1 (P1, human: ~Xh / CC: ~Ymin)`): the aggregated task list
+- **Step 6.3 task format** (`T1 (P1)`): the aggregated task list
   for plan.md `## Implementation Tasks`.
 
 ### JSON finding schema (checklist subagent output)
@@ -367,15 +374,17 @@ body AND emit a JSONL artifact that /autoplan can aggregate.
 ```markdown
 ## Implementation Tasks
 Synthesized from this review's findings. Each task derives from a specific
-finding above. Run with Claude Code or Codex; checkbox as you ship.
+finding above. Run with Claude Code or Codex; checkbox as each task lands.
 
-- [ ] **T1 (P1, human: ~2h / CC: ~15min)** — <component> — <imperative title>
+- [ ] **T1 (P1)** — <component> — <imperative title>
   - Surfaced by: <dimension name> — <specific finding text>
   - Files: <paths to touch>
   - Verify: <test command or manual check>
 ```
 
-Rules: P1 blocks ship; P2 should land same branch; P3 is a follow-up TODO. If a
+Rules: P1 must land before closure — /review's completion audit marks an unfinished
+P1 as NOT DONE, which becomes a blocking finding at its verdict gate; P2 should
+land on this branch; P3 is a follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit `_No new tasks from <section>._`
 
@@ -394,18 +403,16 @@ TASKS_DIR="$HOME/.parax/projects/<slug>"
 mkdir -p "$TASKS_DIR"
 TASKS_FILE="$TASKS_DIR/tasks-plan-arch-review-$(date +%Y%m%d-%H%M%S).jsonl"
 # Repeat ONE jq invocation per task; substitute the shell vars per task
-# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', EFFORT_HUMAN, EFFORT_CC, TITLE,
-#  SOURCE_FINDING, VERIFY).
+# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
 jq -nc \
   --arg phase 'plan-arch-review' \
   --arg run_id "$RUN_ID" \
   --arg branch "$BRANCH" \
   --arg commit "$COMMIT" \
   --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
-  --argjson files "$FILES_JSON" --arg effort_human "$EFFORT_HUMAN" \
-  --arg effort_cc "$EFFORT_CC" --arg title "$TITLE" \
+  --argjson files "$FILES_JSON" --arg title "$TITLE" \
   --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
-  '{phase:$phase,run_id:$run_id,branch:$branch,commit:$commit,id:$id,priority:$priority,component:$component,files:$files,effort_human:$effort_human,effort_cc:$effort_cc,title:$title,source_finding:$source_finding,verify:$verify}' \
+  '{phase:$phase,run_id:$run_id,branch:$branch,commit:$commit,id:$id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \
   >> "$TASKS_FILE"
 ```
 
