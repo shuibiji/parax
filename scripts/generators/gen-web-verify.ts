@@ -15,7 +15,7 @@ export function genWebVerify(ctx: BuildContext): string {
                 '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
                 "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
             );
-        case "plan-arch-review":
+        case "plan-eng-review":
             return verify(
                 "the libraries / patterns / architecture chosen",
                 '"<library> known CVE / deprecated" / "<pattern> anti-pattern"',

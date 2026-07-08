@@ -18,7 +18,7 @@ parax-review-log write validates the JSON before appending — malformed JSON is
 rejected instead of silently written as a bad line.
 
 JSON fields:
-- \`type\` = plan-review | plan-arch-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
+- \`type\` = plan-review | plan-eng-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
   - codex-review is the one type whose \`findings\`/\`findings_fixed\` are NUMBERS
     (marker counts), not the finding-object array below — consumers iterating
     \`findings\` arrays must skip codex-review records.
@@ -31,7 +31,7 @@ JSON fields:
   specific plan) | \`"none"\` (standalone review — no plan existed; records audit trail
   but does NOT represent requirement closure). Absent → legacy: if the branch has
   exactly ONE plan, treat as that plan's record with a warn for all record types
-  (plan-review/plan-arch-review/review — legacy closure records must not become invisible);
+  (plan-review/plan-eng-review/review — legacy closure records must not become invisible);
   otherwise (0 or 2+ plans) → the record's closure verdict is unverifiable —
   warn and do NOT count it toward any plan's completion.
 - Required fields (phase gate + staleness detection):
@@ -40,7 +40,7 @@ JSON fields:
 - Staleness detection: downstream compares the record's \`commit\` against current
   HEAD (\`git rev-list --count <stored-commit>..HEAD\`). Records with no \`commit\`
   field are treated as legacy — warn but do not block.
-- \`plan_sha\` (plan-review / plan-arch-review records) — first 16 hex chars of
+- \`plan_sha\` (plan-review / plan-eng-review records) — first 16 hex chars of
   \`shasum -a 256 <plan-file>\`, computed AFTER all plan edits of that review.
   The plan file lives outside git, so \`commit\` alone cannot detect a plan edited
   after its review — downstream recomputes the shasum and compares: mismatch →
@@ -66,7 +66,7 @@ JSON fields:
       adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable";
       autoplan-voices "codex+subagent" | "codex-only" | "subagent-only" | "unavailable")
     - \`phase\` (string — outside-voice / autoplan-voices: which review phase the
-      voices ran for, "plan-review" | "plan-arch-review")
+      voices ran for, "plan-review" | "plan-eng-review")
     - \`consensus_confirmed\` / \`consensus_disagree\` (numbers — autoplan-voices:
       cross-voice agreement counts)
     - \`gate\` (string — adversarial-review: "pass" | "fail" | "skipped" | "informational";
@@ -76,7 +76,7 @@ Examples:
 
 \`\`\`bash
 echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-arch-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`

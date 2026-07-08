@@ -3,12 +3,12 @@
  * 计划按"创建时所在的 git 分支"归档;定位认当前分支,
  * 不按全局时间、不读登记簿。同一分支上多个时不自动选,摊给用户挑。
  * 该计划是否到了本 skill 该处理的阶段,由各 skill 自己判(如 implement 读 git log 认进度),不在这里。
- * 零计划分支按 skill 分流:计划四件套(autoplan/plan-review/plan-arch-review/plan-case)指向
+ * 零计划分支按 skill 分流:计划四件套(autoplan/plan-review/plan-eng-review/plan-case)指向
  * "当场跑 /plan"的提议段;implement 交回 Step 0.2 的独立建造分叉;其余硬停。
  */
 /** 零计划分流的"提议当场建 plan"清单:缺 plan 不硬停,主动提议跑 /plan
  *  (这些 skill 没有 plan 就没有工作对象:三件套无评审对象,plan-case 无验收标准来源) */
-const OFFER_SKILLS = ["autoplan", "plan-review", "plan-arch-review", "plan-case"];
+const OFFER_SKILLS = ["autoplan", "plan-review", "plan-eng-review", "plan-case"];
 /** 零计划分流的"降级继续"清单:缺 plan 不硬停,进入 standalone 模式继续
  *  (对齐参考实现:review 是 plan-optional,diff-first,无 plan 不拦) */
 const DEGRADE_SKILLS = ["review"];

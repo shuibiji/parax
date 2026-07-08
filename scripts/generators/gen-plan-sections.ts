@@ -1,5 +1,5 @@
 /**
- * @fileoverview plan.md 结构(10 必填节 + plan-arch-review 追加 3 技术节)。
+ * @fileoverview plan.md 结构(10 必填节 + plan-eng-review 追加 3 技术节)。
  * 设计基于行业 5 项目交叉矩阵。
  * 方案书是活的:评审可编辑、可追加。
  */
@@ -7,7 +7,7 @@ export function genPlanSections(): string {
   return `### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, plan-arch-review, autoplan — edit its body directly
+and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` section
 (delete-old-write-new).
@@ -17,7 +17,7 @@ mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` s
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative | LLM (autoplan/plan-case/implement) |
-| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-arch-review) |
+| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-eng-review) |
 | 3 | Constraints | Step 2.3 Q3 (scope/red lines) + Step 5.1 design constraints, as prose | LLM (implement/review) |
 | 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice | LLM (plan-case) |
 | 5 | Non-goals | Step 2.3 Q3 (explicitly out) + Step 5.1 deferred alternatives; prevents creep | LLM (implement) |
@@ -27,13 +27,13 @@ mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` s
 | 9 | Dependencies | Step 1 code investigation + gate evidence (blocking dependencies); "none" if none | LLM (implement) |
 | 10 | Open Questions | Step 2.3 (vague/unanswered motivation) + gate UNVERIFIABLE claims (Step 3.4); "none" if all settled | Human reference |
 
-#### Technical sections (plan-arch-review appends these — NOT written by plan)
+#### Technical sections (plan-eng-review appends these — NOT written by plan)
 
 | # | Section | When | Consumer |
 |---|---------|------|----------|
-| — | Implementation Contract | plan-arch-review Step 6.2 | plan-case, implement, review |
-| — | Failure Modes | plan-arch-review Step 6.2 | plan-case, implement, review |
-| — | Implementation Tasks | plan-arch-review Step 6.3 | plan-case, implement |
+| — | Implementation Contract | plan-eng-review Step 6.2 | plan-case, implement, review |
+| — | Failure Modes | plan-eng-review Step 6.2 | plan-case, implement, review |
+| — | Implementation Tasks | plan-eng-review Step 6.3 | plan-case, implement |
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
@@ -49,9 +49,9 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   structure, no programmatic validator. Empty/"none" is acceptable only for
   Dependencies and Open Questions (the rest must have substance).
 - Once verified and the user approves, plan.md is the living design doc.
-- Downstream reviews (plan-review, plan-arch-review, autoplan) edit the plan body as
+- Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed AND append a single \`## PARAX REVIEW REPORT\` section at the end of the file
-  (delete-old-write-new). plan-arch-review additionally appends technical sections
+  (delete-old-write-new). plan-eng-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete the plan file, zero traces. Any plan file that survives is validated`;

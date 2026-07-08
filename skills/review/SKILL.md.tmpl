@@ -86,7 +86,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
     (if present — the behaviours it must satisfy).
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
   - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-    plan-arch-review record exists, read its substance from the plan.md BODY sections —
+    plan-eng-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
     The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
@@ -94,7 +94,7 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
   - Boundaries → none (no plan, no Wedge/Constraints).
-  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-arch-review
+  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-eng-review
     substance is inaccessible without a plan — skip it.
 
 ---

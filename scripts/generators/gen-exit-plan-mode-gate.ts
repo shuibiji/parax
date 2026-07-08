@@ -1,6 +1,6 @@
 /**
  * @fileoverview ExitPlanMode 门禁生成器。
- * 注入到 plan-review/plan-arch-review 末尾,在调用 ExitPlanMode 前自检五条,
+ * 注入到 plan-review/plan-eng-review 末尾,在调用 ExitPlanMode 前自检五条,
  * 确保 PARAX REVIEW REPORT 已正确写入、台账已落盘。
  * 对齐参照实现:generateExitPlanModeGate(review.ts:172)。
  */
@@ -17,7 +17,7 @@ missing work — do NOT call ExitPlanMode:
 3. Confirm the report has a \`Review | Status | Findings\` table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
    status. Three accepted forms: the exact unbolded \`NO UNRESOLVED DECISIONS\`
-   (plan-review), \`<N> UNRESOLVED DECISIONS\` with a count line (plan-arch-review),
+   (plan-review), \`<N> UNRESOLVED DECISIONS\` with a count line (plan-eng-review),
    or a bullet of a final \`**UNRESOLVED DECISIONS:**\` block (either review,
    when items were accepted under risk). A bolded \`NO UNRESOLVED DECISIONS\`,
    any trailing VERDICT/prose after the status, or a missing status each FAILS

@@ -9,7 +9,7 @@
  * 无人值守会话(spawned/headless)自动选 B,不卡在没人答的弹窗上。
  *
  * 消费方(改提议文案时按这个找地方):
- * - autoplan / plan-review / plan-arch-review / plan-case
+ * - autoplan / plan-review / plan-eng-review / plan-case
  *   — 模板里写了 {{BENEFITS_FROM}},构建时替换成本函数返回的提议段;
  *     四本都排在计划定位段之后
  * - implement / review — 不带这段;没计划时走各自的 standalone 降级

@@ -138,7 +138,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in

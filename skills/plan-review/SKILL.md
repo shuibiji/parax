@@ -140,7 +140,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in
@@ -531,7 +531,7 @@ Review the plan doc's approach and write findings directly to plan.md.
 Every finding MUST cite a specific sentence from the plan doc. The file is
 the authority; autoplan reads it to build the summary table.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ---
 
@@ -800,7 +800,7 @@ A plan with zero premises is a wishlist, not an engineering plan.
 
 - [ ] **⑤ Consistency** — Do the mandatory plan sections describe one coherent plan?
   Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
-  Failure Modes are written later by plan-arch-review — not yet present here, do not chase
+  Failure Modes are written later by plan-eng-review — not yet present here, do not chase
   them). Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
@@ -1158,7 +1158,7 @@ parax-review-log write validates the JSON before appending — malformed JSON is
 rejected instead of silently written as a bad line.
 
 JSON fields:
-- `type` = plan-review | plan-arch-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
+- `type` = plan-review | plan-eng-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
   - codex-review is the one type whose `findings`/`findings_fixed` are NUMBERS
     (marker counts), not the finding-object array below — consumers iterating
     `findings` arrays must skip codex-review records.
@@ -1171,7 +1171,7 @@ JSON fields:
   specific plan) | `"none"` (standalone review — no plan existed; records audit trail
   but does NOT represent requirement closure). Absent → legacy: if the branch has
   exactly ONE plan, treat as that plan's record with a warn for all record types
-  (plan-review/plan-arch-review/review — legacy closure records must not become invisible);
+  (plan-review/plan-eng-review/review — legacy closure records must not become invisible);
   otherwise (0 or 2+ plans) → the record's closure verdict is unverifiable —
   warn and do NOT count it toward any plan's completion.
 - Required fields (phase gate + staleness detection):
@@ -1180,7 +1180,7 @@ JSON fields:
 - Staleness detection: downstream compares the record's `commit` against current
   HEAD (`git rev-list --count <stored-commit>..HEAD`). Records with no `commit`
   field are treated as legacy — warn but do not block.
-- `plan_sha` (plan-review / plan-arch-review records) — first 16 hex chars of
+- `plan_sha` (plan-review / plan-eng-review records) — first 16 hex chars of
   `shasum -a 256 <plan-file>`, computed AFTER all plan edits of that review.
   The plan file lives outside git, so `commit` alone cannot detect a plan edited
   after its review — downstream recomputes the shasum and compares: mismatch →
@@ -1206,7 +1206,7 @@ JSON fields:
       adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable";
       autoplan-voices "codex+subagent" | "codex-only" | "subagent-only" | "unavailable")
     - `phase` (string — outside-voice / autoplan-voices: which review phase the
-      voices ran for, "plan-review" | "plan-arch-review")
+      voices ran for, "plan-review" | "plan-eng-review")
     - `consensus_confirmed` / `consensus_disagree` (numbers — autoplan-voices:
       cross-voice agreement counts)
     - `gate` (string — adversarial-review: "pass" | "fail" | "skipped" | "informational";
@@ -1216,7 +1216,7 @@ Examples:
 
 ```bash
 echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-arch-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
@@ -1238,7 +1238,7 @@ After writing the review record, read the ledger and print a status table:
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
-Take the most recent record per type (plan-review / plan-arch-review / review / adversarial-review);
+Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
 ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
 phase — they get no table row here; /review's persisted report re-surfaces them via
 its CODEX line.
@@ -1250,7 +1250,7 @@ its CODEX line.
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
 | plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
-| plan-arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 +====================================================================+
@@ -1264,7 +1264,7 @@ verdict. Judge from the raw records:
 - Step 1: Scope records to the current plan. For `review` records: keep only those
   whose `plan` field matches the current plan's basename (standalone records with
   `plan: "none"` and records from different plans are excluded). For `plan-review`
-  / `plan-arch-review` records: keep only those whose `plan` field matches the current
+  / `plan-eng-review` records: keep only those whose `plan` field matches the current
   plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
   (both must match — the plan basename prevents cross-plan misattribution, and
   the sha confirms the reviewed content is still current).
@@ -1273,7 +1273,7 @@ verdict. Judge from the raw records:
   (no blocking findings), no self-contradiction, within 7 days.
 - **IN PROGRESS** — no clean `review` record in the scoped set (most recent
   scoped `review` is absent or not `clean`). List what reviews the plan still needs:
-  plan-review / plan-arch-review (plan stage, always required); review (closure).
+  plan-review / plan-eng-review (plan stage, always required); review (closure).
 - **OPEN ISSUES** — most recent scoped `review` record is `issues_found`, or
   is `clean` but the findings array still contains unresolved items:
   blocking findings remain.
@@ -1292,7 +1292,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- For plan-review / plan-arch-review entries that carry `plan_sha`: recompute
+- For plan-review / plan-eng-review entries that carry `plan_sha`: recompute
   `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
   "Note: {type} review from {date} is stale — the plan was edited after it."
 - If all reviews match the current HEAD (and `plan_sha`, where present, matches
@@ -1308,7 +1308,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 
 Standalone review done.
 - FAIL → fix the problem in plan.md directly, then re-run this review.
-- PASS → Next: /plan-arch-review (technical review, recommended) or /autoplan (complete summary).
+- PASS → Next: /plan-eng-review (technical review, recommended) or /autoplan (complete summary).
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 
@@ -1322,7 +1322,7 @@ missing work — do NOT call ExitPlanMode:
 3. Confirm the report has a `Review | Status | Findings` table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
    status. Three accepted forms: the exact unbolded `NO UNRESOLVED DECISIONS`
-   (plan-review), `<N> UNRESOLVED DECISIONS` with a count line (plan-arch-review),
+   (plan-review), `<N> UNRESOLVED DECISIONS` with a count line (plan-eng-review),
    or a bullet of a final `**UNRESOLVED DECISIONS:**` block (either review,
    when items were accepted under risk). A bolded `NO UNRESOLVED DECISIONS`,
    any trailing VERDICT/prose after the status, or a missing status each FAILS

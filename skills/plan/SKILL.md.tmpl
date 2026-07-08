@@ -47,7 +47,7 @@ Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify al
 mandatory `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, plan-arch-review, autoplan) can edit any section directly when they find
+(plan-review, plan-eng-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -187,7 +187,7 @@ Supplement with filesystem + git for signals the ledger doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `plan-arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `plan-eng-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
 | 3 | `{branch_safe}-plan-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
 | 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-plan-case.md` | **reviewed** | `/plan-case`(if no unresolved findings); `/autoplan`(if issues found) |
@@ -582,7 +582,7 @@ locate it by branch and detect its stage from review records + branch divergence
 
 ## Next Steps
 
-plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-arch-review in one pass).
+plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-eng-review in one pass).
 
 ---
 

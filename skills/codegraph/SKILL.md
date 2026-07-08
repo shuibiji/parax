@@ -5,7 +5,7 @@ description: |
   (npx @colbymchenry/codegraph). Provides deterministic callers/callees/
   impact/file-tree facts for architecture audit, coupling analysis, and
   pre-refactor exploration. Use when asked to "explore code structure",
-  "find dependencies", "check impact", or when plan/plan-arch-review/review
+  "find dependencies", "check impact", or when plan/plan-eng-review/review
   need code facts.
 allowed-tools:
   - Bash
@@ -140,7 +140,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in
@@ -550,7 +550,7 @@ when adding a fresh capability that only hooks onto existing points.
 
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
-  plan-arch-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
+  plan-eng-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
   audit (no plan doc)— callers/callees/impact + explore over the target area: map structure, coupling, blast radius directly
@@ -562,7 +562,7 @@ Not applicable:
   - Code just written and not yet indexed (codegraph file watcher has ~2s debounce)
 
 ## Task Routing
-Called by: plan (Step 1), plan-review (①), plan-arch-review (S1/S2),
+Called by: plan (Step 1), plan-review (①), plan-eng-review (S1/S2),
   plan-case (Step 2), implement (Step 2/3), review (audit mode).
 User can invoke /codegraph directly.
 codegraph does NOT call other parax skills.

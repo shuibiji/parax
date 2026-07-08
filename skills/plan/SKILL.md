@@ -143,7 +143,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in
@@ -540,7 +540,7 @@ existing code (Step 1) is allowed and required. The plan file is your main
 output; DEFER writes deferred.md, and optional learnings capture appends to the
 learnings store — these are the only allowed side-effect writes.
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -569,7 +569,7 @@ Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify al
 mandatory `## ` sections are present and non-empty). It is "done"
 once (a) validation passes and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, plan-arch-review, autoplan) can edit any section directly when they find
+(plan-review, plan-eng-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
 (delete-old-write-new). If validation never passes (max 3 tries) or the user
@@ -709,7 +709,7 @@ Supplement with filesystem + git for signals the ledger doesn't carry
 
 | # | Conditions (cumulative AND) | Stage | Next command |
 |---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `plan-arch-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
+| 1 | `status: "clean"` (most recent `review` AND `plan-eng-review` records, both with `plan` field matching this plan's basename) **and** no new commits after that review timestamp | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
 | 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
 | 3 | `{branch_safe}-plan-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
 | 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-plan-case.md` | **reviewed** | `/plan-case`(if no unresolved findings); `/autoplan`(if issues found) |
@@ -1061,7 +1061,7 @@ with the user in Step 6.
 ### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, plan-arch-review, autoplan — edit its body directly
+and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
 mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` section
 (delete-old-write-new).
@@ -1071,7 +1071,7 @@ mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` sec
 | # | Section | Content Source | Consumer |
 |---|---------|---------------|----------|
 | 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative | LLM (autoplan/plan-case/implement) |
-| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-arch-review) |
+| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-eng-review) |
 | 3 | Constraints | Step 2.3 Q3 (scope/red lines) + Step 5.1 design constraints, as prose | LLM (implement/review) |
 | 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice | LLM (plan-case) |
 | 5 | Non-goals | Step 2.3 Q3 (explicitly out) + Step 5.1 deferred alternatives; prevents creep | LLM (implement) |
@@ -1081,13 +1081,13 @@ mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` sec
 | 9 | Dependencies | Step 1 code investigation + gate evidence (blocking dependencies); "none" if none | LLM (implement) |
 | 10 | Open Questions | Step 2.3 (vague/unanswered motivation) + gate UNVERIFIABLE claims (Step 3.4); "none" if all settled | Human reference |
 
-#### Technical sections (plan-arch-review appends these — NOT written by plan)
+#### Technical sections (plan-eng-review appends these — NOT written by plan)
 
 | # | Section | When | Consumer |
 |---|---------|------|----------|
-| — | Implementation Contract | plan-arch-review Step 6.2 | plan-case, implement, review |
-| — | Failure Modes | plan-arch-review Step 6.2 | plan-case, implement, review |
-| — | Implementation Tasks | plan-arch-review Step 6.3 | plan-case, implement |
+| — | Implementation Contract | plan-eng-review Step 6.2 | plan-case, implement, review |
+| — | Failure Modes | plan-eng-review Step 6.2 | plan-case, implement, review |
+| — | Implementation Tasks | plan-eng-review Step 6.3 | plan-case, implement |
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
@@ -1103,9 +1103,9 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   structure, no programmatic validator. Empty/"none" is acceptable only for
   Dependencies and Open Questions (the rest must have substance).
 - Once verified and the user approves, plan.md is the living design doc.
-- Downstream reviews (plan-review, plan-arch-review, autoplan) edit the plan body as
+- Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed AND append a single `## PARAX REVIEW REPORT` section at the end of the file
-  (delete-old-write-new). plan-arch-review additionally appends technical sections
+  (delete-old-write-new). plan-eng-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
 - Fail path: validation never passes (max 3 tries) or the user walks away →
   delete the plan file, zero traces. Any plan file that survives is validated
@@ -1292,7 +1292,7 @@ locate it by branch and detect its stage from review records + branch divergence
 
 ## Next Steps
 
-plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-arch-review in one pass).
+plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-eng-review in one pass).
 
 ---
 

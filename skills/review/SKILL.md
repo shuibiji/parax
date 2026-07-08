@@ -144,7 +144,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in
@@ -604,7 +604,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -764,7 +764,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
     (if present — the behaviours it must satisfy).
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints`.
   - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-    plan-arch-review record exists, read its substance from the plan.md BODY sections —
+    plan-eng-review record exists, read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
     The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
@@ -772,7 +772,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
   - Boundaries → none (no plan, no Wedge/Constraints).
-  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-arch-review
+  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-eng-review
     substance is inaccessible without a plan — skip it.
 
 ---
@@ -1727,7 +1727,7 @@ After writing the review record, read the ledger and print a status table:
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
-Take the most recent record per type (plan-review / plan-arch-review / review / adversarial-review);
+Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
 ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
 phase — they get no table row here; /review's persisted report re-surfaces them via
 its CODEX line.
@@ -1739,7 +1739,7 @@ its CODEX line.
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
 | plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
-| plan-arch-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 +====================================================================+
@@ -1753,7 +1753,7 @@ verdict. Judge from the raw records:
 - Step 1: Scope records to the current plan. For `review` records: keep only those
   whose `plan` field matches the current plan's basename (standalone records with
   `plan: "none"` and records from different plans are excluded). For `plan-review`
-  / `plan-arch-review` records: keep only those whose `plan` field matches the current
+  / `plan-eng-review` records: keep only those whose `plan` field matches the current
   plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
   (both must match — the plan basename prevents cross-plan misattribution, and
   the sha confirms the reviewed content is still current).
@@ -1762,7 +1762,7 @@ verdict. Judge from the raw records:
   (no blocking findings), no self-contradiction, within 7 days.
 - **IN PROGRESS** — no clean `review` record in the scoped set (most recent
   scoped `review` is absent or not `clean`). List what reviews the plan still needs:
-  plan-review / plan-arch-review (plan stage, always required); review (closure).
+  plan-review / plan-eng-review (plan stage, always required); review (closure).
 - **OPEN ISSUES** — most recent scoped `review` record is `issues_found`, or
   is `clean` but the findings array still contains unresolved items:
   blocking findings remain.
@@ -1781,7 +1781,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- For plan-review / plan-arch-review entries that carry `plan_sha`: recompute
+- For plan-review / plan-eng-review entries that carry `plan_sha`: recompute
   `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
   "Note: {type} review from {date} is stale — the plan was edited after it."
 - If all reviews match the current HEAD (and `plan_sha`, where present, matches

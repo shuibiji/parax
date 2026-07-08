@@ -1,6 +1,6 @@
 /**
  * @fileoverview plan Step 2 动机澄清——三条必问,问"做什么",不问"怎么做"。
- * 替代旧 11 题诊断池;技术排查(根因/复现/库选/测试覆盖/重构步骤/影响面)移到 plan-arch-review。
+ * 替代旧 11 题诊断池;技术排查(根因/复现/库选/测试覆盖/重构步骤/影响面)移到 plan-eng-review。
  */
 export function genPlanQuestionFormat(): string {
     return `Step 2 asks three questions that clarify WHAT to build. They are mandatory.

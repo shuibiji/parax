@@ -8,13 +8,13 @@
  * 评审下结论、往评审报告里写发现、写代码提交。
  *
  * 消费方(模板写 {{ANTI_SHORTCUT}},构建时替换成对应的警告条):
- * - plan-arch-review / review — GENERIC_CLAUSE
+ * - plan-eng-review / review — GENERIC_CLAUSE
  * - plan-review               — PLAN_REVIEW_CLAUSE
  * - implement                 — IMPLEMENT_CLAUSE
  */
 
 /**
- * plan-arch-review 和 review 里的警告条。
+ * plan-eng-review 和 review 里的警告条。
  * 查到问题,必须先用 AskUserQuestion 问过用户,才能把结论写进评审记录;
  * 一个问题都没查到,才可以不弹窗直接下结论。末尾把同类偷懒一并禁了:
  * 删测试或改弱测试来凑绿、把检查改窄让它报不了警、没干活就打勾。

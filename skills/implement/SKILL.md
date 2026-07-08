@@ -143,7 +143,7 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-arch-review` include the EXIT PLAN MODE GATE blocking
+`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
 checklist at the end of the skill, which verifies the plan file ends with
 `## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
 this footer is a no-op. Writing the plan file is the one edit allowed in
@@ -600,7 +600,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-arch-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
 ## Detect platform and base branch
 
@@ -740,30 +740,30 @@ skill's own gate below (not here).
      (Legacy records without a `plan` field: treat as matching only when this
      branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
      THEN take the most recent by `ts` per type:
-     - A `type: "plan-arch-review"` record with `status: "clean"` exists → proceed.
-     - No clean plan-arch-review record → BLOCK:
-       "Plan has not passed plan-arch-review. Run /plan-arch-review first."
+     - A `type: "plan-eng-review"` record with `status: "clean"` exists → proceed.
+     - No clean plan-eng-review record → BLOCK:
+       "Plan has not passed plan-eng-review. Run /plan-eng-review first."
      - A `type: "plan-review"` record with `status: "clean"` exists — this is
-       a positive signal but NOT sufficient alone; the plan-arch-review gate above
+       a positive signal but NOT sufficient alone; the plan-eng-review gate above
        is the hard requirement.
      implement writes real code — in pipeline mode it does NOT proceed on an
      unreviewed plan (standalone mode has no plan to review; its floor is TDD +
      checklists + standalone /review afterwards).
    - **Staleness detection** (two probes — the plan file lives outside git, so
      neither alone is enough):
-     1. Commit distance: compare the plan-arch-review record's `commit` field against
+     1. Commit distance: compare the plan-eng-review record's `commit` field against
         current HEAD: `git rev-list --count <record-commit>..HEAD`.
         - > 0 commits → the plan may be stale (soft — warn, then continue to probe 2):
-          "N commits since plan-arch-review — the review may no longer cover this plan.
-          Run /plan-arch-review to re-review." Proceed to probe 2; the plan-sha check
+          "N commits since plan-eng-review — the review may no longer cover this plan.
+          Run /plan-eng-review to re-review." Proceed to probe 2; the plan-sha check
           below is the harder gate.
         - = 0 → the reviewed plan is at the current HEAD; continue to probe 2.
-        - No `commit` field (legacy record) → warn "plan-arch-review predates commit
-          tracking — proceeding; re-run /plan-arch-review to enable staleness detection."
+        - No `commit` field (legacy record) → warn "plan-eng-review predates commit
+          tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
      2. Plan content: recompute `shasum -a 256 <plan-file> | cut -c1-16` and compare
         against the record's `plan_sha`.
         - Mismatch → the plan was edited AFTER its review — the review no longer
-          covers it. STOP/BLOCK: "plan changed since plan-arch-review — run /plan-arch-review
+          covers it. STOP/BLOCK: "plan changed since plan-eng-review — run /plan-eng-review
           (or /autoplan) to re-review before implementing."
         - Match → proceed.
         - No `plan_sha` field (legacy record) → warn and proceed.
@@ -772,17 +772,17 @@ skill's own gate below (not here).
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
-     These three plan-arch-review sections are NOT in the 10-section gate (Step 0 checks
-     the plan skeleton only). A clean plan-arch-review record with any of the three
-     missing or empty means the plan was gutted after review → BLOCK: "plan-arch-review
-     substance missing from plan body — run /plan-arch-review (or /autoplan) again."
+     These three plan-eng-review sections are NOT in the 10-section gate (Step 0 checks
+     the plan skeleton only). A clean plan-eng-review record with any of the three
+     missing or empty means the plan was gutted after review → BLOCK: "plan-eng-review
+     substance missing from plan body — run /plan-eng-review (or /autoplan) again."
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
-   **Freshness:** if the plan-arch-review record's `ts` is newer than the case file's
-   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest plan-arch-review —
+   **Freshness:** if the plan-eng-review record's `ts` is newer than the case file's
+   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest plan-eng-review —
    its scenarios may not cover the revised Contract/Failure Modes. Warn: "case is
-   older than the latest plan-arch-review — re-run /plan-case, or confirm the scenarios
+   older than the latest plan-eng-review — re-run /plan-case, or confirm the scenarios
    still match." Proceed only on the user's confirmation.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
@@ -893,7 +893,7 @@ Then build:
   - Each scenario built + its verify green → one commit.
 - **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit.
-- Pipeline mode: honour the plan-arch-review reuse / failure-modes / data-flow / security findings,
+- Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
 - **A design-level hole surfaces while building** — standalone mode: the work has
   outgrown a bare prompt; do NOT force it into code — STOP and recommend /plan.
@@ -902,10 +902,10 @@ Then build:
   - Fix the problem in plan.md directly.
   - After editing, re-validate: read plan.md, verify all 10 mandatory `## ` sections (per gen-plan-sections)
     are present and non-empty; must pass. If not → fix and re-validate.
-  - **The old plan-arch-review verdict is now stale** — plan content changed. Hard STOP:
-    "Plan content changed — the old plan-arch-review no longer covers this plan.
-    Run /autoplan or /plan-arch-review to re-review before continuing implement."
-  - Do NOT continue building until plan-arch-review passes again on the revised plan.
+  - **The old plan-eng-review verdict is now stale** — plan content changed. Hard STOP:
+    "Plan content changed — the old plan-eng-review no longer covers this plan.
+    Run /autoplan or /plan-eng-review to re-review before continuing implement."
+  - Do NOT continue building until plan-eng-review passes again on the revised plan.
   plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
