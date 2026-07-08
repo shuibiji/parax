@@ -1,19 +1,17 @@
 /**
- * @fileoverview 前置产物提议段。
+ * @fileoverview 前置产物提议段(注入文本)。
  *
- * 解决的问题:autoplan / plan-review / plan-arch-review / plan-case 四个 skill
- * 的工作对象就是本分支的 plan.md——审的是计划、写的是计划的用例,
- * 没有计划就没活可干。用户忘了先跑 /plan 时,与其冷冰冰报错退出,
- * 不如当场给个台阶。
+ * 有几个 skill 的工作对象就是本分支的 plan.md——审的是计划、写的是
+ * 计划的用例,没有计划就没活可干。用户忘了先跑 /plan 时,这段不让
+ * skill 冷冰冰报错退出,而是弹窗给两个选择:A)就地照 plan/SKILL.md
+ * 跑一遍 /plan,产出后接着干原来的活;B)先停,用户自己建好再来。
+ * 选 B 或中途放弃就干净退出,同一会话不再重复提议;
+ * 无人值守会话(spawned/headless)自动选 B,不卡在没人答的弹窗上。
  *
- * 这段文字排在计划定位段之后,定位落空时弹窗给两个选择:
- * A)就地照 plan/SKILL.md 跑一遍 /plan,产出计划后接着干原来的活(推荐);
- * B)先停,用户自己建好计划再回来跑。
- * 选 B 或中途放弃就干净退出,同一会话不再重复提议。
- * 无人值守会话(spawned/headless)自动选 B——没人回答弹窗,不能卡死在那。
- *
- * implement 和 review 不带这段:它们没计划时有自己的降级模式
- * (standalone,照常干活但不闭环),用不着这个提议。
+ * 消费方:
+ * - autoplan / plan-review / plan-arch-review / plan-case — 本文件
+ *   ({{BENEFITS_FROM}}),都排在计划定位段之后
+ * - implement / review — 不带;没计划时走各自的 standalone 降级
  */
 export function genBenefitsFrom(): string {
     return `## Prerequisite Skill Offer

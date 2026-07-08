@@ -1,16 +1,15 @@
 /**
- * @fileoverview 反偷懒警告条。
+ * @fileoverview 反偷懒警告条(注入文本)。
  *
  * 拦一种偷懒:评审查到了问题,不用 AskUserQuestion 一条条问用户,
- * 直接把结论全写进评审报告交差——用户连拍板的机会都没有。
- * 这段文字规定:有任何发现,必须先弹窗问完,才准写报告;
- * 只有全程零发现,才允许不弹窗直接给结论。
+ * 直接把结论全写进评审报告交差。这段文字规定:有任何发现,先弹窗
+ * 问完才准写报告;只有全程零发现,才允许不弹窗直接给结论。
  *
- * 谁在用:本函数的通用版注入 plan-arch-review 和 review 两个 skill。
- * 另外两处不走这里,在自己模板里手写了更贴身的版本——
- * plan-review 写明了它的报告怎么落,implement 盯的是测试纪律
- * (不许删测试凑绿)。review 在"报告落盘"一步还带第二份,
- * 那份守写报告的瞬间,这份守下裁决的瞬间,分工不同,不是重复。
+ * 消费方:
+ * - plan-arch-review — 本文件通用版({{ANTI_SHORTCUT}})
+ * - review           — 本文件通用版;报告落盘段另有一份定制版(gen-review-dashboard.ts)
+ * - plan-review      — 不走本文件;模板内联定制版,点名评审报告的写法
+ * - implement        — 不走本文件;模板内联定制版,盯测试纪律(不许删测试凑绿)
  */
 export function genAntiShortcut(): string {
     return `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
