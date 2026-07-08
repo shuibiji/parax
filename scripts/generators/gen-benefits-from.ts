@@ -53,7 +53,8 @@ right where we left off."
 
 Read \`\${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md\` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
-its Next Steps section (this skill, not /autoplan, is the next step here).
+its Next Steps section (that's /plan's hand-off to its own next stage; you're
+only borrowing /plan here, so resume this skill's work instead).
 When it completes, re-run the plan location check above.
 
 If a plan is now found, read it and continue this skill from the step after
