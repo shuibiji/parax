@@ -1182,14 +1182,6 @@ JSON fields:
 - Staleness detection: downstream compares the record's `commit` against current
   HEAD (`git rev-list --count <stored-commit>..HEAD`). Records with no `commit`
   field are treated as legacy — warn but do not block.
-- `plan_sha` (plan-review / plan-eng-review records) — first 16 hex chars of
-  `shasum -a 256 <plan-file>`, computed AFTER all plan edits of that review.
-  The plan file lives outside git, so `commit` alone cannot detect a plan edited
-  after its review — downstream recomputes the shasum and compares: mismatch →
-  the plan changed since the review → treat the review as stale (re-run it).
-  `via:"autoplan"` runs write the SAME final hash on both phase records — the
-  plan state autoplan hands downstream is the staleness anchor, not per-phase
-  intermediates. Records without `plan_sha` are legacy — warn but do not block.
 - Optional (mirror PARAX REVIEW REPORT so jsonl is the complete machine ledger):
   - `issues_found` (number), `critical_gaps` (number), `unresolved` (number)
   - `findings` (array, for cross-review dedup):
@@ -1217,8 +1209,8 @@ JSON fields:
 Examples:
 
 ```bash
-echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d","plan_sha":"9f86d081884c7d65"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
@@ -1267,9 +1259,7 @@ verdict. Judge from the raw records:
   whose `plan` field matches the current plan's basename (standalone records with
   `plan: "none"` and records from different plans are excluded). For `plan-review`
   / `plan-eng-review` records: keep only those whose `plan` field matches the current
-  plan's basename AND whose `plan_sha` matches `shasum -a 256 <plan-file> | cut -c1-16`
-  (both must match — the plan basename prevents cross-plan misattribution, and
-  the sha confirms the reviewed content is still current).
+  plan's basename (the basename prevents cross-plan misattribution).
 - Step 2: Take the MOST RECENT (by `ts`) record per type FROM the scoped set.
 - **DONE** — the most recent scoped `review` record has `status: "clean"`
   (no blocking findings), no self-contradiction, within 7 days.
@@ -1282,9 +1272,8 @@ verdict. Judge from the raw records:
 - **STANDALONE REVIEW** — the RAW (pre-filter) `type: "review"` records are non-empty
   AND every one of them has `plan: "none"` (no plan existed for any review on this
   branch). Render "VERDICT: STANDALONE REVIEW — review ran without a plan;
-  requirement NOT closed." (Stale plan-bound records that were filtered out by
-  mismatched `plan_sha` or wrong basename are NOT standalone — they are IN PROGRESS
-  with stale notes.)
+  requirement NOT closed." (Plan-bound records filtered out by a wrong basename are
+  NOT standalone — they are IN PROGRESS with stale notes.)
 
 **Staleness detection:**
 After displaying the dashboard, check if any existing reviews may be stale:
@@ -1294,11 +1283,7 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- For plan-review / plan-eng-review entries that carry `plan_sha`: recompute
-  `shasum -a 256 <plan-file> | cut -c1-16` and compare. Mismatch → display:
-  "Note: {type} review from {date} is stale — the plan was edited after it."
-- If all reviews match the current HEAD (and `plan_sha`, where present, matches
-  the plan file), do not display any staleness notes.
+- If all reviews match the current HEAD, do not display any staleness notes.
 
 ## Completion
 

@@ -452,12 +452,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL fingerprints and values from the review findings. The strings
 # "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
 # replace them with actual finding fingerprints from this run.
-# plan_sha fingerprints the reviewed plan AFTER all PARAX REVIEW REPORT edits, so
-# downstream can detect a plan edited after its review. Both phase records carry
-# this SAME final hash — the plan state autoplan hands downstream is the anchor:
-#   plan_sha=$(shasum -a 256 <plan-file> | cut -c1-16)
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","plan_sha":"<plan_sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 (plan-eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings

@@ -54,18 +54,16 @@ this review's verdict.
    - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
    - plan.md missing or unreadable → BLOCKED (check path / permissions).
 
-3. **Plan-content probe (STANDALONE runs only — skip when dispatched by
-   autoplan, whose inline plan-review just edited the plan and logs later).**
+3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
+   dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
    Read the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`);
    find the most recent `plan-review` record whose `plan` field matches the located
    plan's basename (legacy without `plan`: treat as matching only when this branch
-   has exactly one plan — warn). If it carries `plan_sha`, compare it against
-   `shasum -a 256 <plan-file> | cut -c1-16` BEFORE editing anything.
-   - Mismatch → the plan changed after plan-review outside any review; this
-     review only audits technical dimensions and would launder the edit. STOP:
-     "plan changed since plan-review — run /plan-review (or /autoplan) first."
-   - Match, or no plan-review record / no `plan_sha` (legacy) → proceed
-     (legacy → note it).
+   has exactly one plan — warn). Compare the record's `commit` against current HEAD
+   (`git rev-list --count <record-commit>..HEAD`).
+   - > 0 commits → warn: "N commits since plan-review — the review may no longer
+     cover this plan. Consider running /plan-review." Proceed.
+   - = 0, or no plan-review record / no `commit` (legacy) → proceed (legacy → note it).
 
 4. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
    and existing-code dimensions.
@@ -104,8 +102,8 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
 - Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
   before `## Failure Modes`). It is reviewed substance — plan-case writes Gherkin against it, implement
-  codes the error returns from it — so it lives in the plan body (in the substance fingerprint), NOT in
-  the thin `## PARAX REVIEW REPORT`. A post-review edit to the contract must stale the review.
+  codes the error returns from it — so it lives in the plan body, NOT in the thin
+  `## PARAX REVIEW REPORT`.
 
 ### ② How to build it + reuse
 - [ ] Which modules/layers the change lives in, and the implementation path through them.
@@ -346,8 +344,7 @@ from. Place it before `## Failure Modes`:
 - API / interface contract honoured:
 ```
 
-It is reviewed substance (in the plan's substance fingerprint), so a post-review edit
-stales the review — that is intended.
+It is reviewed substance, so it lives in the plan body, not in the thin report.
 
 Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
 substance that downstream (plan-case, implement) reads directly:

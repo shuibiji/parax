@@ -91,17 +91,13 @@ thin status table, not the substance.
    - No review records at all → Warn: "No review has been run on this design.
      Case from the design alone may miss edge cases and failure modes. Continue anyway?"
    Then — if AT LEAST ONE plan-review OR plan-eng-review record was found (skip this
-   probe when the "No review records at all" bullet matched) — run the
-   plan-content probe on the single NEWEST (by `ts`) plan-review/plan-eng-review
-   record. Never skip past it to an older record:
-   - It carries `plan_sha` → compare against `shasum -a 256 <plan-file> | cut -c1-16`.
-     Only the newest record counts: reviews legitimately edit the plan, so an
-     earlier phase's hash differing is the NORMAL sequential flow, not staleness —
-     only an edit AFTER the latest review is unreviewed. Mismatch → Warn: "plan
-     changed since its review — case written now may encode unreviewed design.
-     Re-run /autoplan (or /plan-eng-review), or continue anyway?"
-   - It lacks `plan_sha` (legacy) → Warn: "the newest review predates
-     plan-content tracking — cannot verify the plan is unchanged since review.
+   probe when the "No review records at all" bullet matched) — run the staleness
+   probe on the single NEWEST (by `ts`) plan-review/plan-eng-review record:
+   - It carries `commit` → `git rev-list --count <record-commit>..HEAD`. More than
+     0 commits → Warn: "N commits since the newest plan review — the review may no
+     longer cover this plan. Re-run /autoplan (or /plan-eng-review), or continue anyway?"
+   - It lacks `commit` (legacy) → Warn: "the newest review predates commit
+     tracking — cannot verify the plan is unchanged since review.
      Re-run /autoplan to refresh, or continue anyway?"
    On either warning, if the user says proceed → continue.
 

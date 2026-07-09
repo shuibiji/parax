@@ -749,24 +749,13 @@ skill's own gate below (not here).
      implement writes real code — in pipeline mode it does NOT proceed on an
      unreviewed plan (standalone mode has no plan to review; its floor is TDD +
      checklists + standalone /review afterwards).
-   - **Staleness detection** (two probes — the plan file lives outside git, so
-     neither alone is enough):
-     1. Commit distance: compare the plan-eng-review record's `commit` field against
-        current HEAD: `git rev-list --count <record-commit>..HEAD`.
-        - > 0 commits → the plan may be stale (soft — warn, then continue to probe 2):
-          "N commits since plan-eng-review — the review may no longer cover this plan.
-          Run /plan-eng-review to re-review." Proceed to probe 2; the plan-sha check
-          below is the harder gate.
-        - = 0 → the reviewed plan is at the current HEAD; continue to probe 2.
-        - No `commit` field (legacy record) → warn "plan-eng-review predates commit
-          tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
-     2. Plan content: recompute `shasum -a 256 <plan-file> | cut -c1-16` and compare
-        against the record's `plan_sha`.
-        - Mismatch → the plan was edited AFTER its review — the review no longer
-          covers it. STOP/BLOCK: "plan changed since plan-eng-review — run /plan-eng-review
-          (or /autoplan) to re-review before implementing."
-        - Match → proceed.
-        - No `plan_sha` field (legacy record) → warn and proceed.
+   - **Staleness detection**: compare the plan-eng-review record's `commit` field
+     against current HEAD: `git rev-list --count <record-commit>..HEAD`.
+     - > 0 commits → warn: "N commits since plan-eng-review — the review may no
+       longer cover this plan. Run /plan-eng-review to re-review." Proceed.
+     - = 0 → the reviewed plan is at the current HEAD; proceed.
+     - No `commit` field (legacy record) → warn "plan-eng-review predates commit
+       tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
    - **Read substance from plan body**, not from the thin REPORT table:
      - `## Implementation Contract` → inputs/outputs, error returns, data shape to code against
      - `## Failure Modes` → each failing path's rescue action + test coverage
@@ -902,8 +891,8 @@ Then build:
   - Fix the problem in plan.md directly.
   - After editing, re-validate: read plan.md, verify all 10 mandatory `## ` sections (per gen-plan-sections)
     are present and non-empty; must pass. If not → fix and re-validate.
-  - **The old plan-eng-review verdict is now stale** — plan content changed. Hard STOP:
-    "Plan content changed — the old plan-eng-review no longer covers this plan.
+  - **You just edited the plan, so the old plan-eng-review verdict no longer covers it.**
+    Hard STOP: "You edited plan.md — the old plan-eng-review no longer covers this plan.
     Run /autoplan or /plan-eng-review to re-review before continuing implement."
   - Do NOT continue building until plan-eng-review passes again on the revised plan.
   plan.md can be edited by reviews throughout.
