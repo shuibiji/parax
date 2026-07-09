@@ -3,48 +3,7 @@
  * 评审写完后读评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
  * 报告落盘段只随 review 注入:plan-review/plan-eng-review 自带报告写入步,再注入会重复写。
  */
-export function genReviewDashboard(skillName: string): string {
-    const persist = skillName === "review" ? `
-
-### Persist Review Report
-
-**Pipeline mode** (plan.md found): after displaying the dashboard, write a structured
-review report TO the plan file:
-
-1. Read plan.md with the Read tool. Search for \`## PARAX REVIEW REPORT\` anywhere.
-2. If found, delete the entire existing section — from the heading through the
-   next \`## \` heading or end of file, whichever comes first. Mid-file deletion
-   is intentional, not a special case; never delete beyond the section. If the
-   Edit fails (e.g. a concurrent edit changed the content), re-read and retry once.
-3. Append a new \`## PARAX REVIEW REPORT\` section as the LAST heading in the file.
-4. Verify with the Read tool that \`## PARAX REVIEW REPORT\` is the last \`## \` heading;
-   if it isn't, repeat steps 2-3 once.
-
-**Standalone mode** (no plan.md): skip — there is no plan file to persist into.
-The \`review-{branch_safe}-<ts>.md\` file from Step 4 + the ledger record are the
-complete standalone audit trail.
-
-The report MUST contain:
-- A table with columns: Review | Runs | Last Run | Status
-- An optional **CODEX:** line below the table (only when a codex voice ran — an
-  \`adversarial-review\` record with source \`"both"\`, an \`outside-voice\` record
-  with source \`"codex"\`, an \`autoplan-voices\` record whose source starts with
-  \`"codex"\`, or a \`codex-review\` record) — one-line summary of the codex findings
-- An optional **CROSS-MODEL:** line (only when both Claude and codex voices exist) —
-  overlap analysis; omit both optional lines when empty
-- A VERDICT line summarizing the outcome
-- The staleness notes (if any) from above
-
-### Anti-shortcut clause
-
-**If you have ANY non-trivial finding in any review section, the path from finding
-to completion goes THROUGH AskUserQuestion.** Writing findings into the report
-and skipping the user confirmation step is a known failure mode — the model
-explores, finds issues, and dumps them into a deliverable rather than walking the
-user through them. Zero findings in every section is the only path that bypasses
-AskUserQuestion. If you find yourself wanting to write findings into the plan
-before asking, stop and call AskUserQuestion now.` : "";
-
+export function genReviewDashboard(_skillName: string): string {
     return `## Review Status
 
 After writing the review record, read the ledger and print a status table:
@@ -104,5 +63,5 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a \`commit\` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.${persist}`;
+- If all reviews match the current HEAD, do not display any staleness notes`;
 }

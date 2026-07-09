@@ -280,75 +280,16 @@ unevaluated".
 
 ## Step 4 — Write findings to plan.md
 
-### 4.1 Delete old PARAX REVIEW REPORT
-
-**Read plan.md** in full. Search for `## PARAX REVIEW REPORT` anywhere in the file.
-If found, delete the entire existing section — from the heading through the
-next `## ` heading or end of file, whichever comes first. Mid-file deletion is
-intentional, not a special case; never delete beyond the section. If the Edit
-fails (e.g. a concurrent edit changed the content), re-read plan.md and retry once.
-
-### 4.2 Edit plan body sections directly
+### 4.1 Edit plan body sections directly
 
 The plan-review's substance is direction/scope/premise work. Edit the plan body
 sections directly when findings demand a change (e.g. revise a premise, add a
 constraint, narrow the wedge). This is what "plan.md is the living design doc"
 means — reviews edit it in place.
 
-### 4.3 Write `## PARAX REVIEW REPORT` (thin status table)
+The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
+by the Plan File Review Report step below — do not hand-write it here.
 
-Append at the END of plan.md:
-
-```markdown
-## PARAX REVIEW REPORT
-
-| Review | Status | Findings |
-|--------|--------|----------|
-| Plan Review | PASS | 0 |
-
-VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
-SCOPE: proposed N · accepted N · deferred N
-
-NO UNRESOLVED DECISIONS
-```
-
-The one-line `SCOPE:` summary captures the negotiation counts (proposed/accepted/
-deferred) — thin reference data, kept inside the status table, NOT a `###` subsection.
-Deep substance (premises revised, constraints added, wedge narrowed) was edited
-directly into the plan body in step 4.2.
-
-When open items were knowingly accepted under risk, replace the final line with
-a bolded `**UNRESOLVED DECISIONS:**` header followed by one bullet per open item;
-the last bullet is the file's final line.
-
-### 4.4 Verify + log (BLOCKING)
-
-Before declaring the review complete, run this self-check. If any item fails,
-do the missing work — do NOT declare the review complete:
-
-1. Read plan.md with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`. In-body
-   prose that mentions the review does NOT count — only the structured section
-   satisfies this check. Not the last heading → re-run the 4.1 delete +
-   4.3 append flow once.
-3. Confirm the report has the Review | Status | Findings table and a VERDICT line.
-4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact unbolded line `NO UNRESOLVED DECISIONS`, or the last bullet
-   of a final `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable"
-   escape — a bolded sentinel, trailing prose after the status, or a missing
-   status, each FAILS the gate.
-5. **Log the ledger record** (see Ledger write below), then read it back:
-   run the ledger read command once and confirm the record you just wrote is
-   present (matching type and commit). An unlogged review equals an un-run review.
-
-Failing this gate and declaring the review complete anyway is a contract
-violation — the user will see a plan whose review report is missing or stale,
-and will (correctly) reject it.
-
-Self-deception failure mode to watch for: feeling "done" after editing review
-substance into the plan body (step 4.2). The body prose is not the report. The
-report is the separate, structured, table-bearing section that must be the
-file's terminal heading.
 
 ---
 
@@ -356,11 +297,7 @@ file's terminal heading.
 
 {{REVIEW_DASHBOARD}}
 
-## Completion
-
-- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
-  `## PARAX REVIEW REPORT` written (delete-old-write-new).
-- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
+{{PLAN_FILE_REVIEW_REPORT}}
 
 ## Next Steps
 

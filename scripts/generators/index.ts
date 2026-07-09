@@ -23,6 +23,7 @@ import {genOutsideVoice} from "./gen-outside-voice.ts";
 import {genReviewCompletionAudit} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
+import {genPlanFileReviewReport} from "./gen-plan-file-review-report.ts";
 import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
 import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
@@ -96,6 +97,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     CHECKLIST_SELECTION: () => genChecklistSelection(),
     /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘;末行状态与台账两条按 skill 出变体。 */
     EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
+    /** 计划文件评审报告:从台账重画汇总表,删整节→追加末尾。 */
+    PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
 };
 
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",

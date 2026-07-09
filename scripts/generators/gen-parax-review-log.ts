@@ -7,8 +7,9 @@
 export function genParaxReviewLog(): string {
   return `### Ledger write
 
-After writing PARAX REVIEW REPORT, append one machine record to
-{branch}-reviews.jsonl (downstream gates read this, not the REPORT):
+Persist the review record (do this before the dashboard and report steps below).
+Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
+not the REPORT):
 
 \`\`\`bash
 echo '<json>' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>

@@ -3,8 +3,9 @@ name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
   (plan-review + plan-eng-review, always) with auto-decisions from six principles,
-  surfacing only premise confirmation and user challenges. Writes a unified
-  ## PARAX REVIEW REPORT to plan.md and logs the reviews (via:"autoplan").
+  surfacing only premise confirmation and user challenges. Logs the reviews to
+  the ledger (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the
+  ledger by the next standalone review that runs.
   Use when asked to "review the plan", "autoplan".
 allowed-tools:
   - Bash
@@ -24,13 +25,14 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the plan.md and auto-decide it to an approved verdict. plan.md is the living design doc — reviews edit it directly; autoplan writes its results into the plan.md
-`## PARAX REVIEW REPORT` section. autoplan runs each review's methodology IN ITS OWN
-context (it does NOT dispatch a subagent for the primary review), auto-deciding
+Review the plan.md and auto-decide it to an approved verdict. plan.md is the living
+design doc — reviews edit it directly. autoplan runs each review's methodology IN
+ITS OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding
 every intermediate question with the six principles below. The summary, the
-decision audit trail, and each review's findings go into a single unified
-`## PARAX REVIEW REPORT` at the end of plan.md (delete-old-write-new). The machine
-records are logged with `via:"autoplan"`.
+decision audit trail, and each review's findings are written into the ledger
+(via:"autoplan") and the standalone `## Decision Audit Trail` section at the end
+of plan.md. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
+plan-review / plan-eng-review / codex runs next.
 
 (Running a review standalone — `/plan-review`, `/plan-eng-review` — also edits the
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
@@ -173,16 +175,15 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
      - SKIP 6.4 (write `## PARAX REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
        unified PARAX REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
    - plan-review's "Edit plan body / Write PARAX REVIEW REPORT" step: follow the body edits,
-     SKIP the PARAX REVIEW REPORT write (autoplan writes the unified one in Phase 3.1).
+     SKIP the PARAX REVIEW REPORT write (the report is written from the ledger by the next standalone review).
    - the "### Ledger write" / Review Log block (autoplan logs in Completion, via:"autoplan")
    - Completion / Exit / Review Report scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
-6. **No separate summary file.** autoplan writes a unified `## PARAX REVIEW REPORT` into
-   plan.md in Phase 3.1 (delete-old-write-new). Do NOT create an autoplan-<dt>.md file.
-   A re-run rewrites the existing REPORT in place (delete-old-write-new); it never
-   leaves a second copy behind.
+6. **No separate summary file.** autoplan writes no `## PARAX REVIEW REPORT` — the report
+   is written from the ledger by whichever plan-review / plan-eng-review / codex runs
+   next. Do NOT create an autoplan-<dt>.md file.
 
 7. Output: "Working with: [plan summary]. Loaded review
    skills. Starting inline review with auto-decisions."
@@ -254,7 +255,7 @@ If both also flag it as a security/feasibility risk, say so in the challenge fra
 
 **Phase 1 outputs:** premise gate result · seven-dimension findings (written directly
 into plan body sections, plus scratch ## Decision Audit Trail rows for Phase 3.1 to
-fold into the thin REPORT summary table) · NOT-in-scope · What-already-exists ·
+feed the ledger-driven report) · NOT-in-scope · What-already-exists ·
 consensus table.
 
 **Premise gate must pass** (≥1 confirmed premise) before final approval — the
@@ -298,10 +299,10 @@ Build the eng consensus table (same rules as Phase 1).
 
 ## Decision Audit Trail
 
-After each auto-decision, append a row to a scratch `## Decision Audit Trail` heading via Edit,
-so the audit lives on disk, not in conversation context. Phase 3.1 folds these rows into the
-unified PARAX REVIEW REPORT's `### Decision Audit Trail` and removes this scratch heading, so the
-final plan.md carries only `## PARAX REVIEW REPORT` (no stray `## Decision Audit Trail` section):
+After each auto-decision, append a row to the `## Decision Audit Trail` section at the end of
+plan.md via Edit, so the audit lives on disk, not in conversation context. This is a standalone
+section — not part of `## PARAX REVIEW REPORT`. It remains at the end of the file; the next
+standalone review appends the report after it:
 
 ```markdown
 ### Decision Audit Trail
@@ -386,62 +387,28 @@ Options:
 
 ---
 
-### 3.1 Aggregate Implementation Tasks + write thin PARAX REVIEW REPORT (A or B only)
+### 3.1 Aggregate Implementation Tasks (A or B only)
 
 On **A** or **B (after applying overrides)**:
 
-1. **Read plan.md** in full. Delete any existing `## PARAX REVIEW REPORT` section AND
-   the scratch `## Decision Audit Trail` section — match each heading through
-   the next `## ` heading or end of file, whichever comes first (a stray
-   mid-file copy gets just its own section deleted, never the content after
-   it). If the Edit fails, re-read plan.md and retry once.
+1. **Read plan.md** in full. Delete any existing `## PARAX REVIEW REPORT` section —
+   match the heading through the next `## ` heading or end of file, whichever comes
+   first (a stray mid-file copy gets just its own section deleted, never the content
+   after it). If the Edit fails, re-read plan.md and retry once.
+   The `## Decision Audit Trail` section lives at the end of the file and is NOT
+   deleted here — it is a standalone record of every auto-decision, not part of
+   the report. The `## PARAX REVIEW REPORT` is written separately by whichever
+   plan-review / plan-eng-review / codex runs next, from the ledger; autoplan
+   writes no report, only ledger records.
 
 2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
    glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
    of jq trying to open a literal `tasks-*.jsonl` or blocking on stdin):
    `TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null); if ! command -v jq >/dev/null 2>&1; then echo "_jq not installed — install jq to aggregate task lists. Skipping._"; elif [ -n "$TASK_FILES" ]; then echo "$TASK_FILES" | xargs jq -s '[.[]]'; else echo "_No tasks_"; fi`
    and write its output into plan.md as the `## Implementation Tasks` section
-   (place before `## PARAX REVIEW REPORT`). If the aggregator returns "_No tasks_",
+   (place before `## Decision Audit Trail`). If the aggregator returns "_No tasks_",
    write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`
    (likewise, if it prints the jq-missing note, write that note as the section body).
-
-3. **Append the thin `## PARAX REVIEW REPORT`** at the end of plan.md:
-
-```markdown
-## PARAX REVIEW REPORT
-
-| Review | Status | Findings |
-|--------|--------|----------|
-| Plan Review | <status> | <N> |
-| Arch Review | <status> | <N> |
-
-VERDICT: <PLAN + ENG verdict>
-
-### Dual Voice Consensus
-| Phase | Source | Confirmed | Disagree |
-|-------|--------|-----------|----------|
-| plan-review | <source> | N | N |
-| plan-eng-review | <source> | N | N |
-
-### User Challenges
-<per challenge, if any>
-
-NO UNRESOLVED DECISIONS
-```
-
-When open items were knowingly accepted under risk (overrides in B), replace
-the final line with an `UNRESOLVED DECISIONS` block — one bullet per open item,
-the last bullet is the file's final line.
-
-Decision Audit Trail rows are folded into this report at the agent's discretion
-(they are forensic, not consumer-facing). The thin REPORT has NO `### Premise
-Gate`, `### Scope Negotiation`, `### Findings`, or `### Implementation Contract`
-subsections — that substance lives in plan body sections (Implementation Contract,
-Failure Modes, Implementation Tasks) written by each review phase directly.
-
-4. **Verify.** Read plan.md back: confirm `## PARAX REVIEW REPORT` is the LAST `## `
-   heading and its final non-whitespace line is the unresolved-decisions status.
-   If not, repeat the delete-then-append once.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
 

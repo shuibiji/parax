@@ -208,7 +208,7 @@ Every finding MUST cite a specific source location:
 ## Step 4 — Finding Format Specifications
 
 These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
-- **Step 2 format** (`[SEVERITY] (confidence) file:line — description`): the human-readable
+- **Step 1 format** (`[SEVERITY] (confidence) file:line — description`): the human-readable
   finding in the review narrative.
 - **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
   checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
@@ -244,7 +244,7 @@ Optional: line, fix, fingerprint, evidence, test_stub.
   [If MULTI-CHECKLIST CONFIRMED: show confirmation note]
 ```
 
-For findings from the 6-dimension audit (Step 2):
+For findings from the 6-dimension audit (Step 1):
 ```
 [SEVERITY] (confidence: N/10) <dimension> — <description>
 Plan: "<exact sentence>" | Code: `file:line`
@@ -273,7 +273,7 @@ not a decision.
 - [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
-    Step 2 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)
+    Step 1 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
@@ -419,57 +419,8 @@ the aggregator sees that the phase produced output this run (an empty file means
 `jq` not installed → skip the JSONL write and warn the user (autoplan aggregation
 needs jq); never hand-roll JSONL.
 
-### 6.4 Write `## PARAX REVIEW REPORT` (thin status table)
-
-Append at the END of plan.md. The REPORT is the LAST `## ` section — a thin
-status table only:
-
-```markdown
-## PARAX REVIEW REPORT
-
-| Review | Status | Findings |
-|--------|--------|----------|
-| Plan Review | <from ledger> | <from ledger> |
-| Arch Review | <verdict> | <N> |
-
-VERDICT: <plan-review status> + ENG <verdict>
-<N> UNRESOLVED DECISIONS (0 if all resolved; >0 if accepted under risk — list each with the accepted-risk rationale)
-```
-
-The table includes plan-review status (from ledger) plus plan-eng-review; when the
-ledger has no plan-review record yet (e.g. this review ran right after an inline
-/plan), write `| Plan Review | not run | — |`. Verdict line is top-anchored. The unresolved-decisions count is the final non-whitespace
-line. No `###` subsections under `## PARAX REVIEW REPORT` — substance lives in the
-body sections above (Implementation Contract, Failure Modes, Implementation Tasks).
-
-### 6.5 Verify + log (BLOCKING)
-
-Before declaring the review complete, run this self-check. If any item fails,
-do the missing work — do NOT declare the review complete:
-
-1. Read plan.md with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`. In-body
-   prose that mentions the review does NOT count. Not the last heading →
-   re-run the 6.1 delete + 6.4 append flow once.
-3. Confirm the report has the Review | Status | Findings table (plan-review row
-   from the ledger — or the `not run` row when the ledger has none — plus the
-   plan-eng-review row) and the top-anchored VERDICT line.
-4. Confirm the report's FINAL non-whitespace line is the
-   `<N> UNRESOLVED DECISIONS` count line (0 if all resolved; >0 lists each with
-   its accepted-risk rationale). BLOCKING — trailing prose after the count line,
-   or a missing count line, each FAILS the gate.
-5. **Log the ledger record** (see Ledger write below), then read it back:
-   run the ledger read command once and confirm the record you just wrote is
-   present (matching type and commit). An unlogged review equals an un-run review.
-
-Failing this gate and declaring the review complete anyway is a contract
-violation — the user will see a plan whose review report is missing or stale,
-and will (correctly) reject it.
-
-Self-deception failure mode to watch for: feeling "done" after writing the
-Implementation Contract / Failure Modes / Implementation Tasks body sections.
-The body sections are not the report. The report is the separate status table
-that must be the file's terminal heading.
+The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
+by the Plan File Review Report step below — do not hand-write it here.
 
 ---
 
@@ -477,13 +428,9 @@ that must be the file's terminal heading.
 
 {{REVIEW_DASHBOARD}}
 
+{{PLAN_FILE_REVIEW_REPORT}}
+
 {{EXIT_PLAN_MODE_GATE}}
-
-## Exit
-
-- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
-  `## PARAX REVIEW REPORT` written (delete-old-write-new).
-- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
 
 ## Next Steps
 

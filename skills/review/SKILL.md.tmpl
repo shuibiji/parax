@@ -12,6 +12,7 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
@@ -306,7 +307,7 @@ Generate a review filename:
 using the current timestamp in the shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
 "could not mint a review filename." Never hand-pick a timestamp.
 - Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## PARAX REVIEW REPORT` section is written separately by the dashboard step, Step 5):
+Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## PARAX REVIEW REPORT` section is written by the plan-stage reviews (plan-review / plan-eng-review / codex — not by this /review run):
 
 ```markdown
 # Review — <plan-file | "standalone — branch <X>">
@@ -377,7 +378,6 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
   (plan:"none"): the row records audit trail but closes nothing — /plan ignores it.
 - **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.
 
-{{REVIEW_DASHBOARD}}
 
 ## Next Steps
 

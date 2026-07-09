@@ -1075,82 +1075,24 @@ AskUserQuestion now — recognize the pattern.
 
 ## Step 4 — Write findings to plan.md
 
-### 4.1 Delete old PARAX REVIEW REPORT
-
-**Read plan.md** in full. Search for `## PARAX REVIEW REPORT` anywhere in the file.
-If found, delete the entire existing section — from the heading through the
-next `## ` heading or end of file, whichever comes first. Mid-file deletion is
-intentional, not a special case; never delete beyond the section. If the Edit
-fails (e.g. a concurrent edit changed the content), re-read plan.md and retry once.
-
-### 4.2 Edit plan body sections directly
+### 4.1 Edit plan body sections directly
 
 The plan-review's substance is direction/scope/premise work. Edit the plan body
 sections directly when findings demand a change (e.g. revise a premise, add a
 constraint, narrow the wedge). This is what "plan.md is the living design doc"
 means — reviews edit it in place.
 
-### 4.3 Write `## PARAX REVIEW REPORT` (thin status table)
+The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
+by the Plan File Review Report step below — do not hand-write it here.
 
-Append at the END of plan.md:
-
-```markdown
-## PARAX REVIEW REPORT
-
-| Review | Status | Findings |
-|--------|--------|----------|
-| Plan Review | PASS | 0 |
-
-VERDICT: PASS | PASS_WITH_CONCERNS | FAIL
-SCOPE: proposed N · accepted N · deferred N
-
-NO UNRESOLVED DECISIONS
-```
-
-The one-line `SCOPE:` summary captures the negotiation counts (proposed/accepted/
-deferred) — thin reference data, kept inside the status table, NOT a `###` subsection.
-Deep substance (premises revised, constraints added, wedge narrowed) was edited
-directly into the plan body in step 4.2.
-
-When open items were knowingly accepted under risk, replace the final line with
-a bolded `**UNRESOLVED DECISIONS:**` header followed by one bullet per open item;
-the last bullet is the file's final line.
-
-### 4.4 Verify + log (BLOCKING)
-
-Before declaring the review complete, run this self-check. If any item fails,
-do the missing work — do NOT declare the review complete:
-
-1. Read plan.md with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`. In-body
-   prose that mentions the review does NOT count — only the structured section
-   satisfies this check. Not the last heading → re-run the 4.1 delete +
-   4.3 append flow once.
-3. Confirm the report has the Review | Status | Findings table and a VERDICT line.
-4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact unbolded line `NO UNRESOLVED DECISIONS`, or the last bullet
-   of a final `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable"
-   escape — a bolded sentinel, trailing prose after the status, or a missing
-   status, each FAILS the gate.
-5. **Log the ledger record** (see Ledger write below), then read it back:
-   run the ledger read command once and confirm the record you just wrote is
-   present (matching type and commit). An unlogged review equals an un-run review.
-
-Failing this gate and declaring the review complete anyway is a contract
-violation — the user will see a plan whose review report is missing or stale,
-and will (correctly) reject it.
-
-Self-deception failure mode to watch for: feeling "done" after editing review
-substance into the plan body (step 4.2). The body prose is not the report. The
-report is the separate, structured, table-bearing section that must be the
-file's terminal heading.
 
 ---
 
 ### Ledger write
 
-After writing PARAX REVIEW REPORT, append one machine record to
-{branch}-reviews.jsonl (downstream gates read this, not the REPORT):
+Persist the review record (do this before the dashboard and report steps below).
+Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
+not the REPORT):
 
 ```bash
 echo '<json>' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
@@ -1283,13 +1225,100 @@ After displaying the dashboard, check if any existing reviews may be stale:
 - For entries without a `commit` field (legacy entries): display "Note: {type}
   review from {date} has no commit tracking — consider re-running for accurate
   staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes.
+- If all reviews match the current HEAD, do not display any staleness notes
 
-## Completion
+## Plan File Review Report
 
-- Findings presented to user via AskUserQuestion → verdict assigned → plan.md
-  `## PARAX REVIEW REPORT` written (delete-old-write-new).
-- Dispatched by /autoplan: just return; autoplan handles the unified REPORT.
+After displaying the Review Readiness Dashboard in conversation output, also update the
+**plan file** itself so review status is visible to anyone reading the plan.
+
+### Detect the plan file
+
+1. Check if there is an active plan file in this conversation (the host provides plan file
+   paths in system messages — look for plan file references in the conversation context).
+2. If not found, skip this section silently — not every review runs in plan mode.
+
+### Generate the report
+
+Read the review log output you already have from the Review Readiness Dashboard step above.
+Parse each JSONL entry. Each skill logs different fields:
+
+- **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
+  → Findings: "{issues_found} issues"
+- **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
+  → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
+- **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
+  → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
+
+All fields needed for the Findings column are now present in the JSONL entries.
+For the review you just completed, you may use richer details from your own Completion
+Summary. For prior reviews, use the JSONL fields directly — they contain all required data.
+
+Produce this markdown table:
+
+\`\`\`markdown
+## PARAX REVIEW REPORT
+
+| Review | Runs | Last Run | Status | Findings |
+|--------|------|----------|--------|----------|
+| Plan Review  | {runs} | {ts} | {status} | {findings} |
+| Eng Review   | {runs} | {ts} | {status} | {findings} |
+| Codex Review | {runs} | {ts} | {gate}  | {findings} |
+\`\`\`
+
+**Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
+basename. **Eng Review row** — show whichever is more recent between `type:"plan-eng-review"`
+and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
+the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries
+for the current plan basename; render the `gate` field (PASS | FAIL | advisory) in the
+Status column.
+
+Below the table, add these lines. **CODEX** is optional (omit when empty);
+**VERDICT** is always present:
+
+- **CODEX:** (only if codex-review ran) — one-line summary of codex findings
+- **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
+  If Eng Review is not CLEAR, append "eng review required".
+
+**Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
+line).** After VERDICT, end the report (content under the `## PARAX REVIEW REPORT`
+heading — a bold label, never a new `## ` heading; exempt from the "omit when empty"
+rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bolded one
+does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
+(last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
+This avoids double-counting: list THIS review's open items from context; for prior reviews
+sum `unresolved` over the latest fresh row per skill (dashboard 7-day window) after you
+DROP the current skill's row; emit the sentinel only when both are zero.
+
+### Write to the plan file
+
+**PLAN MODE EXCEPTION — ALWAYS RUN:** This writes to the plan file, which is the one
+file you are allowed to edit in plan mode. The plan file review report is part of the
+plan's living status.
+
+The report must always be the LAST section of the plan file — never mid-file.
+Use a single delete-then-append flow:
+
+1. Read the plan file (Read tool) to see its full current content. Search the read
+   output for a `## PARAX REVIEW REPORT` heading anywhere in the file.
+2. If found, use the Edit tool to DELETE the entire existing section. Match from
+   `## PARAX REVIEW REPORT` through either the next `## ` heading or end of
+   file, whichever comes first. Replace with the empty string. This applies
+   regardless of where the section currently lives — mid-file deletion is
+   intentional, not a special case. If the Edit fails (e.g., concurrent edit
+   changed the content), re-read the plan file and retry once.
+3. After the delete (or skipped, if no section existed), append the new
+   `## PARAX REVIEW REPORT` section at the END of the file. Use the Edit
+   tool to match the file's current last paragraph and add the section after it,
+   or use Write to re-emit the whole file with the section at the end.
+4. Verify with the Read tool that `## PARAX REVIEW REPORT` is the last
+   `## ` heading in the file before continuing. If it isn't, repeat steps
+   2-3 once.
+
+Do NOT replace the section in place. The "replace mid-file" path is what allowed
+prior versions to leave the report mid-file when an older report already lived
+there — the user then sees a plan whose review report is not at the bottom and
+(correctly) rejects it.
 
 ## Next Steps
 
@@ -1308,12 +1337,13 @@ short-circuits — there is no report to verify:
 2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
    In-body prose that mentions the review does NOT count — only the structured
    `## PARAX REVIEW REPORT` section satisfies this check.
-3. Confirm the report has a `Review | Status | Findings` table and a VERDICT line.
+3. Confirm the report has a `Review | Runs | Last Run | Status | Findings` table
+   and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
    status: the exact unbolded `NO UNRESOLVED DECISIONS`, or the last bullet of a
    final `**UNRESOLVED DECISIONS:**` block (when items were accepted under risk).
-   BLOCKING, no "if applicable" escape — a bolded sentinel, a count line, any
-   trailing VERDICT/prose after the status, or a missing status each FAILS the gate.
+   BLOCKING, no "if applicable" escape — a bolded sentinel, any trailing
+   VERDICT/prose after the status, or a missing status each FAILS the gate.
 5. Confirm the ledger record for this review is on disk. The review step above
    already wrote it — do NOT write a second record here. Run
    `parax-review-log.ts read` once and confirm the record is present (matching
