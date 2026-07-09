@@ -18,9 +18,9 @@ you cannot verify. Format: \`STATUS\`, \`REASON\`, \`ATTEMPTED\`, \`RECOMMENDATI
 
 ## Plan Status Footer
 
-\`/plan-review\` and \`/plan-eng-review\` include the EXIT PLAN MODE GATE blocking
-checklist at the end of the skill, which verifies the plan file ends with
-\`## PARAX REVIEW REPORT\` before ExitPlanMode is called. For every other skill
-this footer is a no-op. Writing the plan file is the one edit allowed in
-plan mode.`;
+\`/plan-review\`, \`/plan-eng-review\`, and \`/codex review\` include the EXIT PLAN
+MODE GATE blocking checklist at the end of the skill, which verifies the plan
+file ends with \`## PARAX REVIEW REPORT\` before ExitPlanMode is called. For
+operational skills that do not write the plan file this footer is a no-op.
+Writing the plan file is the one edit allowed in plan mode.`;
 }

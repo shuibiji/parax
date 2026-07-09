@@ -140,11 +140,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review` and `/plan-eng-review` include the EXIT PLAN MODE GATE blocking
-checklist at the end of the skill, which verifies the plan file ends with
-`## PARAX REVIEW REPORT` before ExitPlanMode is called. For every other skill
-this footer is a no-op. Writing the plan file is the one edit allowed in
-plan mode.
+`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
+MODE GATE blocking checklist at the end of the skill, which verifies the plan
+file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
+operational skills that do not write the plan file this footer is a no-op.
+Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
@@ -1269,9 +1269,10 @@ Produce this markdown table:
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Eng Review row** — show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
-the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries
-for the current plan basename; render the `gate` field (PASS | FAIL | advisory) in the
-Status column.
+the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries for this
+branch (codex records carry no plan field — a consult against a diff has no plan;
+scoping by branch keeps the row visible). Render the `gate` field (PASS | FAIL |
+advisory) in the Status column.
 
 Below the table, add these lines. **CODEX** is optional (omit when empty);
 **VERDICT** is always present:

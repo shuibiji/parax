@@ -15,9 +15,7 @@
  * 报告已统一从台账重画,末行只有一种形态,不再按 skill 出变体。
  *
  * 消费方(模板写 {{EXIT_PLAN_MODE_GATE}},构建时替换):
- * - plan-review / plan-eng-review — 当前
- * 参照实现的消费方还包含 codex;我们的 codex 尚未接入(缺少 preamble-tier 和
- * 计划模式身份),接入后加入此名单。
+ * - plan-review / plan-eng-review / codex
  *
  * token 名 EXIT_PLAN_MODE_GATE 读作"退出计划模式(ExitPlanMode)之前的那道门"。
  */

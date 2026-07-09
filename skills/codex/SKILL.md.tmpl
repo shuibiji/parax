@@ -1,5 +1,6 @@
 ---
 name: codex
+preamble-tier: 2
 description: |
   Second opinion from a different model (the Codex CLI), in three modes — review
   (independent branch-diff review with a P1 pass/fail gate), challenge (adversarial
@@ -11,6 +12,7 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Write
   - Edit
   - AskUserQuestion
 triggers:
@@ -20,6 +22,8 @@ triggers:
 metadata:
   version: "1.1.0"
 ---
+
+{{PREAMBLE}}
 
 Get an independent, blunt read from a different model on a diff, a plan, or a question.
 
@@ -318,48 +322,9 @@ belongs to (same rule as plan location everywhere else). If this codex run alrea
 worked against a specific plan (consult mode read one), use that same file — skip
 the question.
 
-2. Read the plan file. Find the `## PARAX REVIEW REPORT` section and its
-   `| Review | Status | Findings |` table:
-   - Table exists → add or replace the single row
-     `| Codex Review | <PASS|FAIL|advisory> | <N> |` (Edit tool; row-level change,
-     do NOT touch other rows or the VERDICT/unresolved lines).
-   - Section exists but its table has a DIFFERENT column shape (e.g. /review's
-     persisted `Review | Runs | Last Run | Status` table) → do not touch the
-     table; add or replace a single `**CODEX:** <PASS|FAIL|advisory> — <N> findings`
-     line directly below it. NEVER append a second `## PARAX REVIEW REPORT` section.
-   - No `## PARAX REVIEW REPORT` section yet → append one at the END of the file:
+{{PLAN_FILE_REVIEW_REPORT}}
 
-```markdown
-## PARAX REVIEW REPORT
-
-| Review | Status | Findings |
-|--------|--------|----------|
-| Codex Review | <PASS|FAIL|advisory> | <N> |
-
-VERDICT: CODEX <PASS|FAIL|advisory> — standalone second opinion, does not gate the pipeline
-
-NO UNRESOLVED DECISIONS
-```
-
-   (review mode: PASS/FAIL from the gate; challenge/consult: `advisory` with the
-   findings count.) If an Edit fails (concurrent change), re-read the plan and retry once.
-   A later pipeline review (plan-review/plan-eng-review/review) rewrites this section
-   delete-old-write-new and may supersede the Codex Review row — that is fine; the
-   ledger record is the trace of record, and /review's dashboard re-surfaces codex
-   evidence from it.
-
-3. **Exit self-check (BLOCKING).** Before declaring this skill done, when a plan file
-   was found: re-read the plan file and confirm the codex evidence this run wrote is
-   present in whichever form step 2 used (the `| Codex Review |` row, or the
-   `**CODEX:**` line under a different-shaped table) and `## PARAX REVIEW REPORT` is still
-   the LAST `## ` heading; if THIS run appended the minimal
-   report (owns the whole section), also confirm its final non-whitespace line is
-   `NO UNRESOLVED DECISIONS`; run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"` once (derive `$SLUG`
-   as in the block above) and confirm the `codex-review` record written by the mode
-   step is present (matching commit — every mode writes one: review with pass/fail,
-   challenge/consult with advisory). Any item fails → do the missing work; do NOT
-   declare done.
+{{EXIT_PLAN_MODE_GATE}}
 
 ## Rules
 

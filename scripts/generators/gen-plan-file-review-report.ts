@@ -52,9 +52,10 @@ Produce this markdown table:
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
 basename. **Eng Review row** — show whichever is more recent between \`type:"plan-eng-review"\`
 and \`type:"review"\` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
-the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries
-for the current plan basename; render the \`gate\` field (PASS | FAIL | advisory) in the
-Status column.
+the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
+branch (codex records carry no plan field — a consult against a diff has no plan;
+scoping by branch keeps the row visible). Render the \`gate\` field (PASS | FAIL |
+advisory) in the Status column.
 
 Below the table, add these lines. **CODEX** is optional (omit when empty);
 **VERDICT** is always present:
