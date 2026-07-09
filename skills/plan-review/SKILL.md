@@ -1113,8 +1113,8 @@ Deep substance (premises revised, constraints added, wedge narrowed) was edited
 directly into the plan body in step 4.2.
 
 When open items were knowingly accepted under risk, replace the final line with
-an `UNRESOLVED DECISIONS` block — one bullet per open item, the last bullet is
-the file's final line.
+a bolded `**UNRESOLVED DECISIONS:**` header followed by one bullet per open item;
+the last bullet is the file's final line.
 
 ### 4.4 Verify + log (BLOCKING)
 
@@ -1128,9 +1128,10 @@ do the missing work — do NOT declare the review complete:
    4.3 append flow once.
 3. Confirm the report has the Review | Status | Findings table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact line `NO UNRESOLVED DECISIONS`, or the last bullet of a
-   final `UNRESOLVED DECISIONS` block. BLOCKING, no "if applicable" escape —
-   trailing prose after the status, or a missing status, each FAILS the gate.
+   status: the exact unbolded line `NO UNRESOLVED DECISIONS`, or the last bullet
+   of a final `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable"
+   escape — a bolded sentinel, trailing prose after the status, or a missing
+   status, each FAILS the gate.
 5. **Log the ledger record** (see Ledger write below), then read it back:
    run the ledger read command once and confirm the record you just wrote is
    present (matching type and commit). An unlogged review equals an un-run review.
@@ -1314,7 +1315,9 @@ Standalone review done.
 ## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
-missing work — do NOT call ExitPlanMode:
+missing work — do NOT call ExitPlanMode. If no plan file is in context for this
+invocation (e.g. a consult against a diff with no plan), every check below
+short-circuits — there is no report to verify:
 
 1. Read the plan file with the Read tool (after your most recent write to it).
 2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
@@ -1322,14 +1325,17 @@ missing work — do NOT call ExitPlanMode:
    `## PARAX REVIEW REPORT` section satisfies this check.
 3. Confirm the report has a `Review | Status | Findings` table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status. Three accepted forms: the exact unbolded `NO UNRESOLVED DECISIONS`
-   (plan-review), `<N> UNRESOLVED DECISIONS` with a count line (plan-eng-review),
-   or a bullet of a final `**UNRESOLVED DECISIONS:**` block (either review,
-   when items were accepted under risk). A bolded `NO UNRESOLVED DECISIONS`,
-   any trailing VERDICT/prose after the status, or a missing status each FAILS
-   the gate.
-5. Confirm `parax-review-log.ts write` was called at least once for this plan
-   (the ledger record is the machine truth; the review is un-run without it).
+   status: the exact unbolded `NO UNRESOLVED DECISIONS`, or the last bullet of a
+   final `**UNRESOLVED DECISIONS:**` block (when items were accepted under risk).
+   BLOCKING, no "if applicable" escape — a bolded sentinel, a count line, any
+   trailing VERDICT/prose after the status, or a missing status each FAILS the gate.
+5. Confirm the ledger record for this review is on disk. The review step above
+   already wrote it — do NOT write a second record here. Run
+   `parax-review-log.ts read` once and confirm the record is present (matching
+   type and commit). If it is absent, the write silently failed: write it now,
+   then read it back again. The write command only parses JSON and appends — it
+   validates no fields — so an unverified write proves nothing. An unlogged
+   review equals an un-run review.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation —
 the user will see a plan whose review report is missing or stale, and will

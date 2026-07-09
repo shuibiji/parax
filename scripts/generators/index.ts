@@ -94,8 +94,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
-    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */
-    EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
+    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘;末行状态与台账两条按 skill 出变体。 */
+    EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
 };
 
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",

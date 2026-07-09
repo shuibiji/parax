@@ -318,8 +318,8 @@ Deep substance (premises revised, constraints added, wedge narrowed) was edited
 directly into the plan body in step 4.2.
 
 When open items were knowingly accepted under risk, replace the final line with
-an `UNRESOLVED DECISIONS` block — one bullet per open item, the last bullet is
-the file's final line.
+a bolded `**UNRESOLVED DECISIONS:**` header followed by one bullet per open item;
+the last bullet is the file's final line.
 
 ### 4.4 Verify + log (BLOCKING)
 
@@ -333,9 +333,10 @@ do the missing work — do NOT declare the review complete:
    4.3 append flow once.
 3. Confirm the report has the Review | Status | Findings table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact line `NO UNRESOLVED DECISIONS`, or the last bullet of a
-   final `UNRESOLVED DECISIONS` block. BLOCKING, no "if applicable" escape —
-   trailing prose after the status, or a missing status, each FAILS the gate.
+   status: the exact unbolded line `NO UNRESOLVED DECISIONS`, or the last bullet
+   of a final `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable"
+   escape — a bolded sentinel, trailing prose after the status, or a missing
+   status, each FAILS the gate.
 5. **Log the ledger record** (see Ledger write below), then read it back:
    run the ledger read command once and confirm the record you just wrote is
    present (matching type and commit). An unlogged review equals an un-run review.
