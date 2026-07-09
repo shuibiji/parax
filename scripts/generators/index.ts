@@ -95,8 +95,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
-    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘;末行状态与台账两条按 skill 出变体。 */
-    EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
+    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */
+    EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
     /** 计划文件评审报告:从台账重画汇总表,删整节→追加末尾。 */
     PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
 };

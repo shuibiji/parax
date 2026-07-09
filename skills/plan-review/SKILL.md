@@ -1259,11 +1259,11 @@ Produce this markdown table:
 \`\`\`markdown
 ## PARAX REVIEW REPORT
 
-| Review | Runs | Last Run | Status | Findings |
-|--------|------|----------|--------|----------|
-| Plan Review  | {runs} | {ts} | {status} | {findings} |
-| Eng Review   | {runs} | {ts} | {status} | {findings} |
-| Codex Review | {runs} | {ts} | {gate}  | {findings} |
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| Plan Review  | `/plan-review`     | Direction, premises, scope     | {runs} | {status} | {findings} |
+| Eng Review   | `/plan-eng-review` | Implementation contract, tests | {runs} | {status} | {findings} |
+| Codex Review | `/codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
@@ -1337,8 +1337,8 @@ short-circuits — there is no report to verify:
 2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
    In-body prose that mentions the review does NOT count — only the structured
    `## PARAX REVIEW REPORT` section satisfies this check.
-3. Confirm the report has a `Review | Runs | Last Run | Status | Findings` table
-   and a VERDICT line.
+3. Confirm the report has a `Review | Trigger | Why | Runs | Status | Findings`
+   table and a VERDICT line.
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
    status: the exact unbolded `NO UNRESOLVED DECISIONS`, or the last bullet of a
    final `**UNRESOLVED DECISIONS:**` block (when items were accepted under risk).

@@ -773,7 +773,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
        plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
      - SKIP 6.4 (write `## PARAX REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
-       unified PARAX REVIEW REPORT in Phase 3.1 and logs in Phase 3.2 (via:"autoplan").
+the report is written from the ledger by the next standalone review).
    - plan-review's "Edit plan body / Write PARAX REVIEW REPORT" step: follow the body edits,
      SKIP the PARAX REVIEW REPORT write (the report is written from the ledger by the next standalone review).
    - the "### Ledger write" / Review Log block (autoplan logs in Completion, via:"autoplan")

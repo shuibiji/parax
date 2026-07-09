@@ -42,11 +42,11 @@ Produce this markdown table:
 \\\`\\\`\\\`markdown
 ## PARAX REVIEW REPORT
 
-| Review | Runs | Last Run | Status | Findings |
-|--------|------|----------|--------|----------|
-| Plan Review  | {runs} | {ts} | {status} | {findings} |
-| Eng Review   | {runs} | {ts} | {status} | {findings} |
-| Codex Review | {runs} | {ts} | {gate}  | {findings} |
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| Plan Review  | \`/plan-review\`     | Direction, premises, scope     | {runs} | {status} | {findings} |
+| Eng Review   | \`/plan-eng-review\` | Implementation contract, tests | {runs} | {status} | {findings} |
+| Codex Review | \`/codex review\`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \\\`\\\`\\\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
