@@ -1,11 +1,30 @@
 /**
- * @fileoverview 评审记录落盘指令——注入到评审 skill 模板。
- * 评审逐发现确认后,先 Edit plan.md 正文再写 PARAX REVIEW REPORT(删旧写新),
- * 然后执行本指令写一条机器记录。reviews.jsonl 是下游门禁的真相源;
- * PARAX REVIEW REPORT 是人读仪表盘,不参与机器判定。
+ * @fileoverview 台账落盘指令——注入到 plan-review / plan-eng-review,按宿主生成
+ * 各自的一条写入命令(只含该评审自己写的字段)。
+ *
+ * 顺序:评审逐发现确认、改完 plan.md 正文之后,先执行本指令把机器记录追加进
+ * {branch}-reviews.jsonl;随后的 Review Status 仪表盘和 PARAX REVIEW REPORT
+ * 都从这份台账读出。reviews.jsonl 是下游门禁的真相源;REPORT 是人读仪表盘,
+ * 不参与机器判定。
+ *
+ * 其余写台账的 skill(review / codex / autoplan / 外声 / 对抗步)在各自手册里
+ * 自带写入块,不经过本文件。
  */
-export function genParaxReviewLog(): string {
-  return `### Ledger write
+export function genParaxReviewLog(skillName: string): string {
+    const eng = skillName === "plan-eng-review";
+    const counts = eng
+        ? `"unresolved":N,"critical_gaps":N,"issues_found":N`
+        : `"unresolved":N,"issues_found":N`;
+    const statusRule = eng
+        ? `- \`status\` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".`
+        : `- \`status\` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".`;
+    const countLegend = eng
+        ? `- \`unresolved\` — count of open decisions the user has not resolved.
+- \`critical_gaps\` — count of critical gaps flagged in the Failure Modes dimension.
+- \`issues_found\` — total findings this round, including fixed ones.`
+        : `- \`unresolved\` — count of open decisions the user has not resolved.
+- \`issues_found\` — total findings this round, including fixed ones.`;
+    return `### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
 \`~/.parax/\` (user config directory, not project files) — the same pattern as
@@ -17,71 +36,31 @@ Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
 not the REPORT):
 
 \`\`\`bash
-echo '<json>' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>","findings":[{"fingerprint":"plan.md:<section>:<dimension>","severity":"<CRITICAL|INFORMATIONAL>","action":"<fixed|auto-fixed|skipped>","file":"plan.md <section>","confidence":N}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`
+
+Substitute every placeholder from this run's actual findings:
+- \`plan\` — the plan-file basename this review ran against (a plan review always
+  has one; downstream scopes records to their plan by this field).
+- \`ts\` — current ISO-8601 datetime.
+${statusRule}
+${countLegend}
+- \`commit\` — output of \`git rev-parse --short HEAD\` (downstream compares it
+  against the then-current HEAD to detect stale reviews).
+- \`findings\` — one entry per finding; \`[]\` when the review found nothing.
+  \`fingerprint\` \`plan.md:<section>:<dimension>\` feeds cross-review dedup: a later
+  review skips re-asking about a fingerprint the user already ruled on.
+  \`confidence\` = 1-10 integer (8-10 confirmed, 5-7 likely, 3-4 uncertain, 1-2 noise).
+- \`via\` — omit it: a run through this instruction is a standalone run, and absence
+  of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
+  own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
+- \`risk_accepted\` (optional; only when the user knowingly accepts a risk without
+  fixing): \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding
+  is real); this block records a gated acceptance so downstream sees controlled risk.
 
 parax-review-log write validates the JSON before appending — malformed JSON is
-rejected instead of silently written as a bad line.
-
-JSON fields:
-- \`type\` = plan-review | plan-eng-review | review | outside-voice | autoplan-voices | adversarial-review | codex-review
-  - codex-review is the one type whose \`findings\`/\`findings_fixed\` are NUMBERS
-    (marker counts), not the finding-object array below — consumers iterating
-    \`findings\` arrays must skip codex-review records.
-  - autoplan does not write its own record; each sub-review it dispatches writes
-    its own, tagged with \`via:"autoplan"\`. \`autoplan-voices\` records dual-voice
-    consensus metadata (one per review phase).
-- \`status\` = clean (no blocking findings) | issues_found (blocking findings remain)
-- \`ts\` — ISO-8601 timestamp of the review (downstream gates use this for recency).
-- \`plan\` (review records) — \`"<plan-file basename>"\` (pipeline review tied to a
-  specific plan) | \`"none"\` (standalone review — no plan existed; records audit trail
-  but does NOT represent requirement closure). Absent → legacy: if the branch has
-  exactly ONE plan, treat as that plan's record with a warn for all record types
-  (plan-review/plan-eng-review/review — legacy closure records must not become invisible);
-  otherwise (0 or 2+ plans) → the record's closure verdict is unverifiable —
-  warn and do NOT count it toward any plan's completion.
-- Required fields (phase gate + staleness detection):
-  - \`commit\` — current HEAD short sha (\`git rev-parse --short HEAD\`).
-  - \`via\` — \`"standalone"\` (invoked directly) | \`"autoplan"\` (dispatched by autoplan).
-- Staleness detection: downstream compares the record's \`commit\` against current
-  HEAD (\`git rev-list --count <stored-commit>..HEAD\`). Records with no \`commit\`
-  field are treated as legacy — warn but do not block.
-- Optional (mirror PARAX REVIEW REPORT so jsonl is the complete machine ledger):
-  - \`issues_found\` (number), \`critical_gaps\` (number), \`unresolved\` (number)
-  - \`findings\` (array, for cross-review dedup):
-    - \`fingerprint\` = code findings: \`path:line:category\`; plan-level: \`plan.md:<section>:<dimension>\`
-    - \`severity\` = CRITICAL | INFORMATIONAL (required for all findings)
-    - \`action\` = skipped | fixed | auto-fixed
-    - \`file\` = repo-relative path or plan.md section name
-    - \`confidence\` = 1-10 integer (8-10 confirmed, 5-7 likely, 3-4 uncertain, 1-2 noise)
-  - \`risk_accepted\` (object; only when user knowingly accepts a risk without fixing):
-    \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding is real);
-    this block records a gated acceptance so downstream sees controlled risk.
-  - review-specific fields (consumed by dashboard + cross-review dedup):
-    - \`critical\` (number), \`informational\` (number), \`quality_score\` (number, 1-10)
-    - \`checklists\` (object: \`name -> {dispatched:bool, findings?:number, critical?:number, informational?:number, reason?:string}\` — per-checklist stats for adaptive gating; \`reason\` ("scope"|"gated"|"small-diff"|"forced-off"|"error") records why a skipped checklist did not run).
-    - \`source\` (string — which voices produced the record; per type:
-      adversarial-review "both" | "claude"; outside-voice "codex" | "claude" | "unavailable";
-      autoplan-voices "codex+subagent" | "codex-only" | "subagent-only" | "unavailable")
-    - \`phase\` (string — outside-voice / autoplan-voices: which review phase the
-      voices ran for, "plan-review" | "plan-eng-review")
-    - \`consensus_confirmed\` / \`consensus_disagree\` (numbers — autoplan-voices:
-      cross-voice agreement counts)
-    - \`gate\` (string — adversarial-review: "pass" | "fail" | "skipped" | "informational";
-      codex-review: "pass" | "fail" (review mode) | "advisory" (challenge/consult))
-
-Examples:
-
-\`\`\`bash
-echo '{"type":"plan-review","plan":"<basename>","ts":"2026-06-28T14:30:00Z","status":"clean","issues_found":0,"via":"standalone","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"2026-06-28T15:00:00Z","status":"clean","issues_found":3,"critical_gaps":0,"via":"autoplan","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"review","plan":"<basename-or-none>","ts":"2026-06-28T16:00:00Z","status":"issues_found","issues_found":1,"via":"standalone","commit":"a1b2c3d","quality_score":7.5,"checklists":{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}},"findings":[{"fingerprint":"src/app.ts:42:correctness","action":"skipped","file":"src/app.ts","confidence":8}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"adversarial-review","ts":"2026-06-28T16:05:00Z","status":"clean","source":"both","gate":"pass","commit":"a1b2c3d"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-\`\`\`
-
-\`status\` is determined directly from findings: blocking findings remain -> issues_found,
-all clear -> clean. The "VERDICT:" line in PARAX REVIEW REPORT is human-read text;
-jsonl's \`status\` is the machine criterion.
+rejected instead of silently written as a bad line. That check is syntax-only:
+filling the fields above correctly is this instruction's job; nothing re-checks them.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide

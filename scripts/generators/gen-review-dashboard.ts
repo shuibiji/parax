@@ -19,6 +19,14 @@ affects the closure verdict below. \`codex-review\` records are advisory, not a 
 phase — they get no table row here; the plan file's \`## PARAX REVIEW REPORT\` (written
 below) re-surfaces them via its Codex Review row and CODEX line.
 
+**Source attribution:** If the most recent record for a type has a \`via\` field,
+append it to the status label in parentheses. Example: \`plan-review\` with
+\`via:"autoplan"\` shows as "clean (via autoplan)". Records without a \`via\` field
+are standalone runs — show the bare status.
+
+Note: \`autoplan-voices\` records are audit-trail-only (forensic cross-voice
+consensus data). They get no table row and no consumer gates on them.
+
 \`\`\`
 +====================================================================+
 |                         REVIEW STATUS                              |

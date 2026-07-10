@@ -31,7 +31,7 @@ export function genOutsideVoice(skillName: string): string {
 **Ledger record.** After the challenge completes, append one machine record:
 
 \`\`\`bash
-echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","via":"standalone","phase":"${skillName}","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`
 
 \`status\` = clean if no unresolved findings from the outside voice, issues_found otherwise.

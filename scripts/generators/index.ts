@@ -72,8 +72,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     PLAN_SECTIONS: () => genPlanSections(),
     /** 置信度校准规则声明(高/中/低置信度的判据)。 */
     CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
-    /** 评审记录写入:记录类型/状态/发现的规范。 */
-    PARAX_REVIEW_LOG: () => genParaxReviewLog(),
+    /** 台账写入指令:宿主评审自己那条记录的字段与替换说明。 */
+    PARAX_REVIEW_LOG: (ctx) => genParaxReviewLog(ctx.skillName),
     /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
     /** 反走捷径提醒:列出常见偷懒模式及其后果。 */
