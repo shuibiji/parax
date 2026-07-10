@@ -46,8 +46,20 @@ this review's verdict.
 
 ## Step 0 — Pre-flight (every run)
 
-1. {{LOCATE_PLAN}}
-
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+```
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → go to the Prerequisite Skill Offer section below.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
 2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
    present and non-empty (LLM-read — there is no validator script).
    - all present and non-empty → proceed.

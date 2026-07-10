@@ -29,7 +29,7 @@
 export function genBenefitsFrom(): string {
     return `## Prerequisite Skill Offer
 
-When the plan location check above finds no plan for this branch, offer the
+When the plan check above finds no plan for this branch, offer the
 prerequisite skill instead of stopping cold.
 
 Say to the user via AskUserQuestion:
@@ -55,14 +55,14 @@ Read \`\${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md\` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
-When it completes, re-run the plan location check above.
+When it completes, re-run the plan check above.
 
 If a plan is now found, read it and continue this skill from the step after
-the location check. If none was produced (the user may have cancelled),
+the plan check above. If none was produced (the user may have cancelled),
 stop — without a plan there is nothing for this skill to work on.
 
 If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
-Do not re-offer later in the session — if the plan location check hits 0 lines
+Do not re-offer later in the session — if the plan check finds no plan
 again after a declined offer, stop with "No plan on branch <branch> — run /plan
 first."`;
 }

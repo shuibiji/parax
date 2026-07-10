@@ -537,78 +537,20 @@ _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/para
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch they were
-created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
-not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → verify BEFORE using it (a given
-  filename does not skip the branch probe):
-  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
-     apply to this path too (a key collision means the filename's branch key
-     cannot be trusted to identify one branch). Ignore its plan listing here;
-     only the guards.
-  2. Compare the filename's BRANCH segment against the current branch, both
-     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
-     mismatch → STOP. A foreign plan is NOT usable from this branch even with
-     consent: the ledger and the case file are keyed to the CURRENT branch, so
-     the records would land on the wrong requirement. Say: "plan <file> is keyed
-     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
-     if the branch was renamed, rename the plan file's branch segment to match."
-- Otherwise → run:
-
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
-if [ -z "$branch" ]; then
-  echo "PLAN: DETACHED_HEAD"
-  exit 1
-fi
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
-COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
-  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
-    echo "$b"
-  fi
-done)
-if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
-  echo "KEY_COLLISION: $COLLIDING"
-  exit 1
-fi
-# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
-FALLBACK=false
-PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
-echo "FALLBACK: $FALLBACK"
-echo "$PLANS"
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
-
-- **branch is empty (detached HEAD)** → STOP. The bash above exits 1.
-  "Detached HEAD — no branch to locate a plan on. Switch to a branch first
-  (`git checkout <branch>` or `git switch <branch>`). Without a branch the
-  skill cannot tell which plan you are working on."
-- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
-  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
-  both), so their plan/ledger/case archives would silently co-mingle.
-  "Branches <list> collide around key <branch_safe> — rename one
-  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-- **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
-  proceed with the review. Go to the "Prerequisite Skill Offer" section below
-  and offer to create the plan now.
-- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
-  belong to OTHER branches) → a foreign plan is NOT usable from this branch
-  (same reason as the filename rule above: ledger + case file are keyed to the
-  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
-  then treat as 0 lines (the rule above): switch to the owning branch, run
-  /plan here, or rename the plan file's branch segment if the branch was renamed.
-- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
-  this branch) → count only the plan-file lines after the FALLBACK echo.
-  **1 plan** → use it. State "Working on: <plan-file>".
-  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
-  (id + datetime) and let the user choose which to work on.
-
-Whether that plan is at the right phase for THIS step is decided by this
-skill's own gate below (not here).
-
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → go to the Prerequisite Skill Offer section below.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
 2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
    present and non-empty (LLM-read — there is no validator script).
    - all present and non-empty → proceed.
@@ -658,7 +600,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 
 ## Prerequisite Skill Offer
 
-When the plan location check above finds no plan for this branch, offer the
+When the plan check above finds no plan for this branch, offer the
 prerequisite skill instead of stopping cold.
 
 Say to the user via AskUserQuestion:
@@ -684,14 +626,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
-When it completes, re-run the plan location check above.
+When it completes, re-run the plan check above.
 
 If a plan is now found, read it and continue this skill from the step after
-the location check. If none was produced (the user may have cancelled),
+the plan check above. If none was produced (the user may have cancelled),
 stop — without a plan there is nothing for this skill to work on.
 
 If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
-Do not re-offer later in the session — if the plan location check hits 0 lines
+Do not re-offer later in the session — if the plan check finds no plan
 again after a declined offer, stop with "No plan on branch <branch> — run /plan
 first."
 

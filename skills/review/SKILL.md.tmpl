@@ -50,8 +50,22 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 0 — Pre-flight
 
-1. {{LOCATE_PLAN}}
-
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+```
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → **standalone review mode**: "No plan on branch <branch> —
+  standalone review: diff-first; no acceptance bar, no requirement closure."
+  Proceed.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
 2. **Gate: is there an implementation to review?**
    `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
    Three outcomes — do NOT conflate the first two:

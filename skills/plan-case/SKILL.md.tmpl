@@ -37,8 +37,20 @@ thin status table, not the substance.
 
 ## Step 0 — Pre-flight
 
-1. {{LOCATE_PLAN}}
-
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+```
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → go to the Prerequisite Skill Offer section below.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
 2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script) before building case from it.
    All present and non-empty → proceed. Sections missing or empty → BLOCKED (plan.md
@@ -106,7 +118,7 @@ thin status table, not the substance.
 ## Step 2 — Write the case file
 
 The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (the
-sanitized branch name from LOCATE_PLAN), written flat in the project dir
+\`branch_safe\` from the plan check above), written flat in the project dir
 \`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
 collide across branches. **No grouping** — case are a flat
 sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.

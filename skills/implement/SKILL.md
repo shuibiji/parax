@@ -627,84 +627,28 @@ that talks to the hosting platform (gh/glab).
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch they were
-created on (filename format: {USER}-{BRANCH}-plan-{DATETIME}.md). Locate by the branch you are on now,
-not by global recency (no backlog, no status registry).
-- Dispatched, or a plan filename was given → verify BEFORE using it (a given
-  filename does not skip the branch probe):
-  1. Run the bash block below FIRST — its detached-HEAD and KEY_COLLISION stops
-     apply to this path too (a key collision means the filename's branch key
-     cannot be trusted to identify one branch). Ignore its plan listing here;
-     only the guards.
-  2. Compare the filename's BRANCH segment against the current branch, both
-     sanitized through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch` —
-     mismatch → STOP. A foreign plan is NOT usable from this branch even with
-     consent: the ledger and the case file are keyed to the CURRENT branch, so
-     the records would land on the wrong requirement. Say: "plan <file> is keyed
-     to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
-     if the branch was renamed, rename the plan file's branch segment to match."
-- Otherwise → run:
-
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
-if [ -z "$branch" ]; then
-  echo "PLAN: DETACHED_HEAD"
-  exit 1
-fi
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——硬停
-COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
-  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
-    echo "$b"
-  fi
-done)
-if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
-  echo "KEY_COLLISION: $COLLIDING"
-  exit 1
-fi
-# Branch-specific first, then any-branch fallback (fallback is surfaced, never auto-used)
-FALLBACK=false
-PLANS=$(ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -z "$PLANS" ] && { PLANS=$(ls -t ~/.parax/projects/<slug>/*-plan-*.md 2>/dev/null); FALLBACK=true; }
-echo "FALLBACK: $FALLBACK"
-echo "$PLANS"
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
-
-- **branch is empty (detached HEAD)** → STOP. The bash above exits 1.
-  "Detached HEAD — no branch to locate a plan on. Switch to a branch first
-  (`git checkout <branch>` or `git switch <branch>`). Without a branch the
-  skill cannot tell which plan you are working on."
-- **KEY_COLLISION printed** → STOP. Two or more local branches have keys that
-  are identical or suffix-nested (`a-b` vs `b` — the filename glob would match
-  both), so their plan/ledger/case archives would silently co-mingle.
-  "Branches <list> collide around key <branch_safe> — rename one
-  (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-- **0 lines** (no plan on this branch and no any-branch fallback) → do NOT
-  stop here — this skill handles the no-plan path itself: go to Step 0.2's
-  no-plan branch (mode fork) and follow it.
-- **FALLBACK is true with 1+ lines** (no plan for THIS branch; the listed plans
-  belong to OTHER branches) → a foreign plan is NOT usable from this branch
-  (same reason as the filename rule above: ledger + case file are keyed to the
-  CURRENT branch). Show the candidates WITH their branch keys as CONTEXT only,
-  then treat as 0 lines → this skill's Step 0.2 no-plan branch (the rule above).
-- **1+ lines** (branch-specific, FALLBACK false — the plans listed belong to
-  this branch) → count only the plan-file lines after the FALLBACK echo.
-  **1 plan** → use it. State "Working on: <plan-file>".
-  **2+ plans** → do NOT auto-pick the newest. AskUserQuestion: show the candidates
-  (id + datetime) and let the user choose which to work on.
-
-Whether that plan is at the right phase for THIS step is decided by this
-skill's own gate below (not here).
-
-2. **Mode fork.** LOCATE_PLAN found a plan for THIS branch → **pipeline mode**:
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → do NOT stop — the Mode fork (item 2 below) handles the
+  no-plan path.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
+2. **Mode fork.** Step 0.1 found a plan for THIS branch → **pipeline mode**:
    read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script). All present and non-empty →
    proceed. Sections missing or empty → BLOCKED (plan.md structurally broken); plan.md
    unreadable → BLOCKED.
-   No plan for this branch (Step 0.1 found no branch-local plan; its FALLBACK/collision
-   stops still apply as-is) → first check the session: if \`SESSION_KIND\` is
+   No plan for this branch (Step 0.1 found no branch-local plan) → first check
+   the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
    explicitly request standalone implement" (the fork below has no safe default
    to auto-pick). Otherwise ask once via AskUserQuestion:

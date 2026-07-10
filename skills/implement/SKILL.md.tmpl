@@ -45,15 +45,28 @@ closure stays with the pipeline. Progress is the branch diff — no notes file.
 
 ## Step 0 — Pre-flight
 
-1. {{LOCATE_PLAN}}
-
-2. **Mode fork.** LOCATE_PLAN found a plan for THIS branch → **pipeline mode**:
+1. **Locate the plan.** Plans are flat files keyed by the git branch.
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+```
+- DETACHED_HEAD (no branch checked out) → STOP.
+- No plan found → do NOT stop — the Mode fork (item 2 below) handles the
+  no-plan path.
+- 1 plan → use it.
+- 2+ plans → AskUserQuestion to choose.
+2. **Mode fork.** Step 0.1 found a plan for THIS branch → **pipeline mode**:
    read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
    and non-empty (LLM-read — there is no validator script). All present and non-empty →
    proceed. Sections missing or empty → BLOCKED (plan.md structurally broken); plan.md
    unreadable → BLOCKED.
-   No plan for this branch (Step 0.1 found no branch-local plan; its FALLBACK/collision
-   stops still apply as-is) → first check the session: if \`SESSION_KIND\` is
+   No plan for this branch (Step 0.1 found no branch-local plan) → first check
+   the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
    explicitly request standalone implement" (the fork below has no safe default
    to auto-pick). Otherwise ask once via AskUserQuestion:

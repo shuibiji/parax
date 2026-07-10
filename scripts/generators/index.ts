@@ -11,7 +11,6 @@ import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
 import {genCodegraphProbe} from "./gen-codegraph-probe.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
 import {genPlanSections} from "./gen-plan-sections.ts";
-import {genLocatePlan} from "./gen-locate-plan.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
 import {genWebVerify} from "./gen-web-verify.ts";
 import {genConfidenceCalibration} from "./gen-confidence-calibration.ts";
@@ -58,8 +57,6 @@ export const RESOLVERS: Record<string, Resolver> = {
     PRIOR_LEARNINGS: () => genPriorLearnings(),
     /** 外部第二意见的派发逻辑和 prompt 组装。 */
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
-    /** 当前分支上的 plan 定位逻辑(ls -t 取最新);零计划分支按 skill 分流。 */
-    LOCATE_PLAN: (ctx) => genLocatePlan(ctx.skillName),
     /** 缺前置产物时的提议:当场跑 /plan 接着评审,或干净停下。 */
     BENEFITS_FROM: () => genBenefitsFrom(),
     /** 联网验证的调用规范和结果解读。 */
