@@ -1,0 +1,5 @@
+[test]
+# 每个测试跑完后还原 process.env(见 test-setup.ts)。集中防一类污染:
+# 某个测试改了 PATH/HOME 等,泄漏给同一进程里后续无关的测试,表现为
+# "Executable not found in $PATH" 或 Bun.which 返回 null。
+preload = ["./test-setup.ts"]

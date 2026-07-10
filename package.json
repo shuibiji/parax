@@ -20,8 +20,10 @@
     "postinstall": "bun setup.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "check": "bun scripts/skill-check.ts",
-    "test": "bun run check"
+    "build": "bun scripts/build-skills.ts",
+    "skill:check": "bun scripts/skill-check.ts",
+    "test": "bun run skill:check && bun test test/",
+    "check": "bun run typecheck && bun run lint && bun run test"
   },
   "devDependencies": {
     "@types/bun": "latest",
