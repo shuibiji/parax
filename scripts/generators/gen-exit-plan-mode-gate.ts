@@ -36,11 +36,11 @@ missing work — do NOT call ExitPlanMode:
    \`**UNRESOLVED DECISIONS:**\` block. BLOCKING, no "if applicable" escape — a
    bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
    status each FAILS the gate.
-5. If a plan file is in context for this skill invocation: confirm the ledger
-   write (\`parax-review-log.ts write\`) was executed and
-   \`parax-review-log.ts read <slug>\` was run at least once. If no plan file
-   is in context (e.g. a consult against a diff with no plan), this check
-   short-circuits — checks 1-4 already short-circuit when no plan file exists.
+5. If a plan file is in context for this skill invocation: confirm
+   \`parax-review-log.ts write\` was called and \`parax-review-log.ts read <slug>\`
+   was run at least once. If no plan file is in context (e.g. \`/codex consult\`
+   against a diff with no plan), this check short-circuits — checks 1-4 already
+   short-circuit when no plan file exists.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation —
 the user will see a plan whose review report is missing or stale, and will

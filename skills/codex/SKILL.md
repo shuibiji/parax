@@ -839,6 +839,14 @@ belongs to (same rule as plan location everywhere else). If this codex run alrea
 worked against a specific plan (consult mode read one), use that same file — skip
 the question.
 
+2. Read the ledger — the report table's rows for the other reviews (plan-review /
+   plan-eng-review) come from these records, not from memory:
+
+```bash
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"
+```
+
 ## Plan File Review Report
 
 After displaying the Review Status dashboard in conversation output, also update
@@ -953,11 +961,11 @@ missing work — do NOT call ExitPlanMode:
    `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable" escape — a
    bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
    status each FAILS the gate.
-5. If a plan file is in context for this skill invocation: confirm the ledger
-   write (`parax-review-log.ts write`) was executed and
-   `parax-review-log.ts read <slug>` was run at least once. If no plan file
-   is in context (e.g. a consult against a diff with no plan), this check
-   short-circuits — checks 1-4 already short-circuit when no plan file exists.
+5. If a plan file is in context for this skill invocation: confirm
+   `parax-review-log.ts write` was called and `parax-review-log.ts read <slug>`
+   was run at least once. If no plan file is in context (e.g. `/codex consult`
+   against a diff with no plan), this check short-circuits — checks 1-4 already
+   short-circuit when no plan file exists.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation —
 the user will see a plan whose review report is missing or stale, and will

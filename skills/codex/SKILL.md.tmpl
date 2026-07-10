@@ -322,6 +322,14 @@ belongs to (same rule as plan location everywhere else). If this codex run alrea
 worked against a specific plan (consult mode read one), use that same file — skip
 the question.
 
+2. Read the ledger — the report table's rows for the other reviews (plan-review /
+   plan-eng-review) come from these records, not from memory:
+
+```bash
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"
+```
+
 {{PLAN_FILE_REVIEW_REPORT}}
 
 {{EXIT_PLAN_MODE_GATE}}
