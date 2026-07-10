@@ -708,18 +708,18 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
-   - plan-eng-review's Step 6 is PARTIALLY followed, not skipped wholesale:
-     - RUN 6.1 (clean prior plan-eng-review sections), 6.2 (write `## Implementation Contract`
-       + `## Failure Modes` body sections), 6.3 (write `## Implementation Tasks` body +
+   - plan-eng-review's Step 5 is PARTIALLY followed, not skipped wholesale:
+     - RUN 5.1 (clean prior plan-eng-review sections), 5.2 (write `## Implementation Contract`
+       + `## Failure Modes` body sections), 5.3 (write `## Implementation Tasks` body +
        the per-task JSONL emit step) — these are plan-body substance the downstream
-       plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 6.3
+       plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 5.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
-     - SKIP 6.4 (write `## PARAX REVIEW REPORT`) and 6.5's ledger log — autoplan writes the
-the report is written from the ledger by the next standalone review).
-   - plan-review's "Edit plan body / Write PARAX REVIEW REPORT" step: follow the body edits,
-     SKIP the PARAX REVIEW REPORT write (the report is written from the ledger by the next standalone review).
-   - the "### Ledger write" / Review Log block (autoplan logs in Completion, via:"autoplan")
-   - Completion / Exit / Review Report scaffolding
+   - plan-review's "Step 4 — Write findings to plan.md": follow the body edits (4.1)
+   - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
+     "## EXIT PLAN MODE GATE" sections of BOTH reviews — autoplan logs the ledger
+     itself in 3.2 (via:"autoplan"); the report is written from the ledger by the
+     next standalone review
+   - Completion / Exit scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
@@ -897,8 +897,9 @@ once the user resolves them at the gate.
 ## Pre-Gate Verification
 
 Before the final gate, verify these were actually produced (check the scratch
-`## Decision Audit Trail` and plan body sections — the final `## PARAX REVIEW REPORT`
-is written AFTER A/B in 3.1, not here). Any missing → go back and produce it.
+`## Decision Audit Trail` and plan body sections — autoplan writes no
+`## PARAX REVIEW REPORT`; the next standalone review builds it from the ledger).
+Any missing → go back and produce it.
 Max 2 attempts, then proceed noting what's incomplete.
 
 - [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
@@ -956,10 +957,10 @@ Options:
   direction, so each is resolved on its own, not lumped with taste flips.)
   ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
   with updated counts. The user MUST then choose A or B (explicitly) for persistence
-  (PARAX REVIEW REPORT + ledger records + tasks) to happen. Picking B2 again without reaching
-  A or B means no final `## PARAX REVIEW REPORT`, no aggregated implementation tasks,
-  and no ledger records are written (failure-mode and body edits from review
-  phases already landed — only the finalisation steps are deferred).
+  (ledger records + aggregated tasks) to happen. Picking B2 again without reaching
+  A or B means no aggregated implementation tasks and no ledger records are written
+  (failure-mode and body edits from review phases already landed — only the
+  finalisation steps are deferred).
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the plan itself needs changing → fix in plan.md directly.
 - **E) Reject** — design unsound → back to /plan.
@@ -970,15 +971,12 @@ Options:
 
 On **A** or **B (after applying overrides)**:
 
-1. **Read plan.md** in full. Delete any existing `## PARAX REVIEW REPORT` section —
-   match the heading through the next `## ` heading or end of file, whichever comes
-   first (a stray mid-file copy gets just its own section deleted, never the content
-   after it). If the Edit fails, re-read plan.md and retry once.
-   The `## Decision Audit Trail` section lives at the end of the file and is NOT
-   deleted here — it is a standalone record of every auto-decision, not part of
-   the report. The `## PARAX REVIEW REPORT` is written separately by whichever
-   plan-review / plan-eng-review / codex runs next, from the ledger; autoplan
-   writes no report, only ledger records.
+1. **Read plan.md** in full. Do NOT touch any existing `## PARAX REVIEW REPORT` —
+   autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
+   codex runs next rebuilds it from the ledger (delete-old-write-new). The
+   `## Decision Audit Trail` section lives at the end of the file and stays
+   untouched too — it is a standalone record of every auto-decision, not part
+   of the report.
 
 2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
    glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
@@ -1034,12 +1032,10 @@ counts from the consensus tables.
 - **Sequential order.** Intake → Codex preflight → plan-review → plan-eng-review → Final Gate. Each phase builds on the last.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Implementation Contract`, `## Failure Modes`, `## Implementation Tasks`, premise/
-  constraint/wedge edits) goes into the plan BODY. Only the thin status table + the folded
-  decision-audit summary go into `## PARAX REVIEW REPORT` (delete-old-write-new).
+  constraint/wedge edits) goes into the plan BODY. The thin `## PARAX REVIEW REPORT`
+  is not autoplan's to write — the next standalone review rebuilds it from the ledger.
 
 ---
-
-## Exit
 
 ## Next Steps
 

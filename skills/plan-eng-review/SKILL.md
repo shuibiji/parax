@@ -688,7 +688,7 @@ doing the work behind it.
 - [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
+- Record the contract as a `## Implementation Contract` body section in plan.md (Step 5.2 writes it,
   before `## Failure Modes`). It is reviewed substance — plan-case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body, NOT in the thin
   `## PARAX REVIEW REPORT`.
@@ -817,11 +817,11 @@ Plan-review example:
   machine / pipeline; name the implementation files that should carry inline diagram comments.
 - **Failure modes** — the per-codepath failure table composed in dimension ④ (one realistic
   failure each; no-test-AND-no-handling-AND-silent → **critical gap**). Written to plan body
-  as `## Failure Modes` in Step 6.2.
+  as `## Failure Modes` in Step 5.2.
 
 ---
 
-## Step 3 — Evidence Rules
+## Step 2 — Evidence Rules
 
 ### MUST cite file:line
 
@@ -848,14 +848,14 @@ Every finding MUST cite a specific source location:
 
 ---
 
-## Step 4 — Finding Format Specifications
+## Step 3 — Finding Format Specifications
 
 These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
 - **Step 1 format** (`[SEVERITY] (confidence) file:line — description`): the human-readable
   finding in the review narrative.
 - **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
   checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
-- **Step 6.3 task format** (`T1 (P1)`): the aggregated task list
+- **Step 5.3 task format** (`T1 (P1)`): the aggregated task list
   for plan.md `## Implementation Tasks`.
 
 ### JSON finding schema (checklist subagent output)
@@ -990,14 +990,14 @@ not a decision.
 
 ---
 
-## Step 5 — Verdict Gate
+## Step 4 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 
 - [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
-    Step 1 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)
+    Step 1 dimension ④; the gate verifies it was done, Step 5.2 writes it to plan.md)
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
@@ -1033,9 +1033,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ---
 
 
-## Step 6 — Write findings to plan.md
+## Step 5 — Write findings to plan.md
 
-### 6.1 Clean up prior plan-eng-review sections
+### 5.1 Clean up prior plan-eng-review sections
 
 **Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
@@ -1053,7 +1053,7 @@ A re-run overwrites in place; this must never leave a second copy behind.
 	zsh errors on an unmatched glob):
 	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-plan-eng-review-*.jsonl' -delete 2>/dev/null\`
 
-### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
+### 5.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
 the executable contract plan-case writes Gherkin against and implement codes error returns
@@ -1085,7 +1085,7 @@ handling AND a silent user outcome → **critical gap**.
 Place `## Failure Modes` before `## PARAX REVIEW REPORT`. It is a body section — reviews
 can edit it in place on re-run.
 
-### 6.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
+### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
 Synthesize findings into build-actionable tasks. Write the markdown list into plan
 body AND emit a JSONL artifact that /autoplan can aggregate.
@@ -1149,6 +1149,11 @@ by the Plan File Review Report step below — do not hand-write it here.
 ---
 
 ### Ledger write
+
+**PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
+`~/.parax/` (user config directory, not project files) — the same pattern as
+the preamble's own `~/.parax/` writes. The Review Status dashboard and every
+downstream ledger gate depend on this data; skipping this write breaks them.
 
 Persist the review record (do this before the dashboard and report steps below).
 Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
@@ -1236,8 +1241,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 
 Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
 ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
-phase — they get no table row here; /review's persisted report re-surfaces them via
-its CODEX line.
+phase — they get no table row here; the plan file's `## PARAX REVIEW REPORT` (written
+below) re-surfaces them via its Codex Review row and CODEX line.
 
 ```
 +====================================================================+
@@ -1289,18 +1294,19 @@ After displaying the dashboard, check if any existing reviews may be stale:
 
 ## Plan File Review Report
 
-After displaying the Review Readiness Dashboard in conversation output, also update the
-**plan file** itself so review status is visible to anyone reading the plan.
+After displaying the Review Status dashboard in conversation output, also update
+**plan.md** itself so review status is visible to anyone reading the plan.
 
 ### Detect the plan file
 
-1. Check if there is an active plan file in this conversation (the host provides plan file
-   paths in system messages — look for plan file references in the conversation context).
-2. If not found, skip this section silently — not every review runs in plan mode.
+1. Use the plan.md this run already located (the branch plan from the plan check
+   in Step 0, or this skill's own plan-detection block above).
+2. If this invocation never located one (e.g. a consult against a diff with no
+   plan), skip this section silently — not every review runs against a plan.
 
 ### Generate the report
 
-Read the review log output you already have from the Review Readiness Dashboard step above.
+Read the review log output you already have from the Review Status step above.
 Parse each JSONL entry. Each skill logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
@@ -1311,8 +1317,9 @@ Parse each JSONL entry. Each skill logs different fields:
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
 All fields needed for the Findings column are now present in the JSONL entries.
-For the review you just completed, you may use richer details from your own Completion
-Summary. For prior reviews, use the JSONL fields directly — they contain all required data.
+For the review you just completed, you may use richer details from your own findings
+in this conversation. For prior reviews, use the JSONL fields directly — they contain
+all required data.
 
 Produce this markdown table:
 
@@ -1334,10 +1341,11 @@ branch (codex records carry no plan field — a consult against a diff has no pl
 scoping by branch keeps the row visible). Render the `gate` field (PASS | FAIL |
 advisory) in the Status column.
 
-Below the table, add these lines. **CODEX** is optional (omit when empty);
-**VERDICT** is always present:
+Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
+empty); **VERDICT** is always present:
 
 - **CODEX:** (only if codex-review ran) — one-line summary of codex findings
+- **CROSS-MODEL:** (only if both Claude and Codex reviews exist) — overlap analysis
 - **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
   If Eng Review is not CLEAR, append "eng review required".
 
@@ -1381,31 +1389,34 @@ prior versions to leave the report mid-file when an older report already lived
 there — the user then sees a plan whose review report is not at the bottom and
 (correctly) rejects it.
 
+## Next Steps
+
+Standalone review done.
+- FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
+- PASS → Next: /autoplan (complete summary, recommended) or /plan-case (BDD scenarios).
+
 ## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
-missing work — do NOT call ExitPlanMode. If no plan file is in context for this
-invocation (e.g. a consult against a diff with no plan), every check below
-short-circuits — there is no report to verify:
+missing work — do NOT call ExitPlanMode:
 
 1. Read the plan file with the Read tool (after your most recent write to it).
 2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
-   In-body prose that mentions the review does NOT count — only the structured
-   `## PARAX REVIEW REPORT` section satisfies this check.
-3. Confirm the report has a `Review | Trigger | Why | Runs | Status | Findings`
-   table and a VERDICT line.
+   In-body prose that mentions "outside voice", "codex findings", or similar
+   does NOT count — only the structured `## PARAX REVIEW REPORT` section
+   satisfies this check.
+3. Confirm the report has a Runs / Status / Findings table and a VERDICT line
+   (CODEX / CROSS-MODEL absorbed if applicable).
 4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact unbolded `NO UNRESOLVED DECISIONS`, or the last bullet of a
-   final `**UNRESOLVED DECISIONS:**` block (when items were accepted under risk).
-   BLOCKING, no "if applicable" escape — a bolded sentinel, any trailing
-   VERDICT/prose after the status, or a missing status each FAILS the gate.
-5. Confirm the ledger record for this review is on disk. The review step above
-   already wrote it — do NOT write a second record here. Run
-   `parax-review-log.ts read` once and confirm the record is present (matching
-   type and commit). If it is absent, the write silently failed: write it now,
-   then read it back again. The write command only parses JSON and appends — it
-   validates no fields — so an unverified write proves nothing. An unlogged
-   review equals an un-run review.
+   status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a bullet of a final
+   `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable" escape — a
+   bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
+   status each FAILS the gate.
+5. If a plan file is in context for this skill invocation: confirm the ledger
+   write (`parax-review-log.ts write`) was executed and
+   `parax-review-log.ts read <slug>` was run at least once. If no plan file
+   is in context (e.g. a consult against a diff with no plan), this check
+   short-circuits — checks 1-4 already short-circuit when no plan file exists.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation —
 the user will see a plan whose review report is missing or stale, and will
@@ -1413,12 +1424,6 @@ the user will see a plan whose review report is missing or stale, and will
 "done" after writing review prose into the plan body. The body prose is not
 the report. The report is a separate, structured, table-bearing section that
 must be the file's terminal heading.
-
-## Next Steps
-
-Standalone review done.
-- FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
-- PASS → Next: /autoplan (complete summary, recommended) or /plan-case (BDD scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

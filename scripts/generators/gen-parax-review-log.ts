@@ -7,6 +7,11 @@
 export function genParaxReviewLog(): string {
   return `### Ledger write
 
+**PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
+\`~/.parax/\` (user config directory, not project files) — the same pattern as
+the preamble's own \`~/.parax/\` writes. The Review Status dashboard and every
+downstream ledger gate depend on this data; skipping this write breaks them.
+
 Persist the review record (do this before the dashboard and report steps below).
 Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
 not the REPORT):

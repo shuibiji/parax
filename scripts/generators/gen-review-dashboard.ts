@@ -1,7 +1,8 @@
 /**
- * @fileoverview 评审状态速览——注入到 review/plan-review/plan-eng-review。
- * 评审写完后读评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
- * 报告落盘段只随 review 注入:plan-review/plan-eng-review 自带报告写入步,再注入会重复写。
+ * @fileoverview 评审状态速览——注入到 plan-review/plan-eng-review。
+ * 台账写完后读回评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
+ * 报告落盘是独立 token(PLAN_FILE_REVIEW_REPORT),注入 plan-review/
+ * plan-eng-review/codex;/review 两段都不带——它落盘自己的独立报告文件。
  */
 export function genReviewDashboard(_skillName: string): string {
     return `## Review Status
@@ -14,8 +15,8 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 
 Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
 ignore records older than 7 days. \`codex-review\` records are advisory, not a pipeline
-phase — they get no table row here; /review's persisted report re-surfaces them via
-its CODEX line.
+phase — they get no table row here; the plan file's \`## PARAX REVIEW REPORT\` (written
+below) re-surfaces them via its Codex Review row and CODEX line.
 
 \`\`\`
 +====================================================================+

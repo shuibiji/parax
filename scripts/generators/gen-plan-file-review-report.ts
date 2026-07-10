@@ -12,18 +12,19 @@
 export function genPlanFileReviewReport(): string {
   return `## Plan File Review Report
 
-After displaying the Review Readiness Dashboard in conversation output, also update the
-**plan file** itself so review status is visible to anyone reading the plan.
+After displaying the Review Status dashboard in conversation output, also update
+**plan.md** itself so review status is visible to anyone reading the plan.
 
 ### Detect the plan file
 
-1. Check if there is an active plan file in this conversation (the host provides plan file
-   paths in system messages — look for plan file references in the conversation context).
-2. If not found, skip this section silently — not every review runs in plan mode.
+1. Use the plan.md this run already located (the branch plan from the plan check
+   in Step 0, or this skill's own plan-detection block above).
+2. If this invocation never located one (e.g. a consult against a diff with no
+   plan), skip this section silently — not every review runs against a plan.
 
 ### Generate the report
 
-Read the review log output you already have from the Review Readiness Dashboard step above.
+Read the review log output you already have from the Review Status step above.
 Parse each JSONL entry. Each skill logs different fields:
 
 - **plan-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
@@ -34,8 +35,9 @@ Parse each JSONL entry. Each skill logs different fields:
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
 All fields needed for the Findings column are now present in the JSONL entries.
-For the review you just completed, you may use richer details from your own Completion
-Summary. For prior reviews, use the JSONL fields directly — they contain all required data.
+For the review you just completed, you may use richer details from your own findings
+in this conversation. For prior reviews, use the JSONL fields directly — they contain
+all required data.
 
 Produce this markdown table:
 
@@ -57,10 +59,11 @@ branch (codex records carry no plan field — a consult against a diff has no pl
 scoping by branch keeps the row visible). Render the \`gate\` field (PASS | FAIL |
 advisory) in the Status column.
 
-Below the table, add these lines. **CODEX** is optional (omit when empty);
-**VERDICT** is always present:
+Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
+empty); **VERDICT** is always present:
 
 - **CODEX:** (only if codex-review ran) — one-line summary of codex findings
+- **CROSS-MODEL:** (only if both Claude and Codex reviews exist) — overlap analysis
 - **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
   If Eng Review is not CLEAR, append "eng review required".
 

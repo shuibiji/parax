@@ -329,9 +329,10 @@ the question.
 ## Rules
 
 - **Repo read-only.** The adapter runs Codex in a read-only sandbox, and this skill never
-  modifies repository files. Its only writes are the plan file's Codex Review row, the
-  ledger record, and the consult session pointer (`codex-session.json`, written by the
-  adapter itself when `CODEX_SAVE_SESSION=1`) — all outside the repo, under `~/.parax/`.
+  modifies repository files. Its only writes are the plan file's `## PARAX REVIEW REPORT`
+  (rebuilt from the ledger), the ledger record, and the consult session pointer
+  (`codex-session.json`, written by the adapter itself when `CODEX_SAVE_SESSION=1`) —
+  all outside the repo, under `~/.parax/`.
 - **Verbatim first, synthesis after.** Show Codex's full output, then add your own take — never
   replace its words with a summary.
 - **Signal, not decision.** Cross-model agreement is a recommendation; the user decides.

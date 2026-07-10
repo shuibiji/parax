@@ -31,9 +31,9 @@ mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` s
 
 | # | Section | When | Consumer |
 |---|---------|------|----------|
-| — | Implementation Contract | plan-eng-review Step 6.2 | plan-case, implement, review |
-| — | Failure Modes | plan-eng-review Step 6.2 | plan-case, implement, review |
-| — | Implementation Tasks | plan-eng-review Step 6.3 | plan-case, implement |
+| — | Implementation Contract | plan-eng-review Step 5.2 | plan-case, implement, review |
+| — | Failure Modes | plan-eng-review Step 5.2 | plan-case, implement, review |
+| — | Implementation Tasks | plan-eng-review Step 5.3 | plan-case, implement |
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).

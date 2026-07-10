@@ -112,7 +112,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
 - [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
   reads/changes, what each error path returns, the data shape it produces/consumes, and any
   API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as a `## Implementation Contract` body section in plan.md (Step 6.2 writes it,
+- Record the contract as a `## Implementation Contract` body section in plan.md (Step 5.2 writes it,
   before `## Failure Modes`). It is reviewed substance — plan-case writes Gherkin against it, implement
   codes the error returns from it — so it lives in the plan body, NOT in the thin
   `## PARAX REVIEW REPORT`.
@@ -186,11 +186,11 @@ here. An "obvious fix" is still an issue and still needs explicit approval.
   machine / pipeline; name the implementation files that should carry inline diagram comments.
 - **Failure modes** — the per-codepath failure table composed in dimension ④ (one realistic
   failure each; no-test-AND-no-handling-AND-silent → **critical gap**). Written to plan body
-  as `## Failure Modes` in Step 6.2.
+  as `## Failure Modes` in Step 5.2.
 
 ---
 
-## Step 3 — Evidence Rules
+## Step 2 — Evidence Rules
 
 ### MUST cite file:line
 
@@ -217,14 +217,14 @@ Every finding MUST cite a specific source location:
 
 ---
 
-## Step 4 — Finding Format Specifications
+## Step 3 — Finding Format Specifications
 
 These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
 - **Step 1 format** (`[SEVERITY] (confidence) file:line — description`): the human-readable
   finding in the review narrative.
 - **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
   checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
-- **Step 6.3 task format** (`T1 (P1)`): the aggregated task list
+- **Step 5.3 task format** (`T1 (P1)`): the aggregated task list
   for plan.md `## Implementation Tasks`.
 
 ### JSON finding schema (checklist subagent output)
@@ -278,14 +278,14 @@ not a decision.
 
 ---
 
-## Step 5 — Verdict Gate
+## Step 4 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 
 - [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
-    Step 1 dimension ④; the gate verifies it was done, Step 6.2 writes it to plan.md)
+    Step 1 dimension ④; the gate verifies it was done, Step 5.2 writes it to plan.md)
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
 - [ ] 0 findings across all dimensions → verdict = **PASS**
@@ -321,9 +321,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ---
 
 
-## Step 6 — Write findings to plan.md
+## Step 5 — Write findings to plan.md
 
-### 6.1 Clean up prior plan-eng-review sections
+### 5.1 Clean up prior plan-eng-review sections
 
 **Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.
 Delete these FOUR sections if they exist before writing new ones (match each
@@ -341,7 +341,7 @@ A re-run overwrites in place; this must never leave a second copy behind.
 	zsh errors on an unmatched glob):
 	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-plan-eng-review-*.jsonl' -delete 2>/dev/null\`
 
-### 6.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
+### 5.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
 the executable contract plan-case writes Gherkin against and implement codes error returns
@@ -373,7 +373,7 @@ handling AND a silent user outcome → **critical gap**.
 Place `## Failure Modes` before `## PARAX REVIEW REPORT`. It is a body section — reviews
 can edit it in place on re-run.
 
-### 6.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
+### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
 Synthesize findings into build-actionable tasks. Write the markdown list into plan
 body AND emit a JSONL artifact that /autoplan can aggregate.
@@ -442,12 +442,12 @@ by the Plan File Review Report step below — do not hand-write it here.
 
 {{PLAN_FILE_REVIEW_REPORT}}
 
-{{EXIT_PLAN_MODE_GATE}}
-
 ## Next Steps
 
 Standalone review done.
 - FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
 - PASS → Next: /autoplan (complete summary, recommended) or /plan-case (BDD scenarios).
+
+{{EXIT_PLAN_MODE_GATE}}
 
 {{CAPTURE_LEARNINGS}}
