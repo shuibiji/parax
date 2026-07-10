@@ -909,14 +909,16 @@ voice automatically (standard step). Disable: `parax-config set codex_reviews di
 Then continue:
 
 **Choose one voice (run only one):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:
-- `available: true` → Codex ready. Run the challenge.
-- `available: false` + `exitCode: 2` (AUTH_FAILED) → installed but not authed.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output and
+branch on its `exitCode` field, NOT on `available` (`available` can still be
+`true` on a nonzero exit — e.g. a known-bad version):
+- `exitCode: 0` → Codex ready. Run the challenge.
+- `exitCode: 2` (AUTH_FAILED) → installed but not authed.
   "Codex not authenticated. Run `codex login` to enable outside voice.
   Falling back to Claude subagent for now."
-- `available: false` + `exitCode: 1` (NOT_INSTALLED) or command not found →
+- `exitCode: 1` (NOT_INSTALLED) or command not found →
   "Codex not installed. Falling back to Claude subagent."
-- `exitCode: <other>` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
+- any other `exitCode` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
   but has a known issue. "Codex version has a known issue — falling back to
   Claude subagent for this review." (Same path as unavailable.)
 
@@ -949,10 +951,12 @@ Then continue:
    prints the path without creating the file). Note the printed path.
 2. Write the assembled prompt to that exact path with the Write tool (NOT an
    inline heredoc — the shell must never interpolate plan content).
-3. Run it in ONE bash block (Bash timeout 300000), substituting the path:
+3. Run it in ONE bash block, substituting the path. Bash timeout 360000 — above
+   the adapter's internal 300000ms clock, so the adapter always gets to return
+   its own JSON verdict (never killed mid-answer by the outer timeout):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review < <prompt-path>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
 rm -f <prompt-path>
 ```
 
@@ -967,7 +971,7 @@ CODEX SAYS (outside voice):
 ```
 
 `source = "codex"`. If `status` is not "ok", fall back to the Claude subagent
-below — same path as unavailable; the record then takes that path's source
+below — same path as unavailable. The record then takes that path's source
 ("claude" or "unavailable"), never "codex".
 
 **Codex unavailable** → fall back to a Claude subagent (Agent tool, foreground,
@@ -1002,7 +1006,7 @@ No divergence → "No divergence — outside voice agrees with primary review."
 **Ledger record.** After the challenge completes, append one machine record:
 
 ```bash
-echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","via":"standalone","phase":"plan-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","via":"standalone","phase":"plan-review","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
