@@ -4,7 +4,7 @@
  */
 import {describe, test, expect} from "bun:test";
 import {join} from "node:path";
-import {readRepo, preambleWiringGaps, preambleAuqGaps} from "./helpers/skill-checks";
+import {readRepo, preambleWiringGaps, preambleAuqGaps} from "./helpers/skill-invariants";
 
 const facts = readRepo(join(import.meta.dir, ".."));
 

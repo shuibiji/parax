@@ -4,7 +4,7 @@
  */
 import {describe, test, expect} from "bun:test";
 import {join} from "node:path";
-import {danglingGenerators} from "./helpers/skill-checks";
+import {danglingGenerators} from "./helpers/skill-invariants";
 
 const ROOT = join(import.meta.dir, "..");
 

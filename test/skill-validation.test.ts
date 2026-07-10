@@ -13,7 +13,7 @@ import {
     topLevelVersionOffenders,
     docFileRefOffenders,
     basePlaceholderGaps,
-} from "./helpers/skill-checks";
+} from "./helpers/skill-invariants";
 
 const ROOT = join(import.meta.dir, "..");
 const facts = readRepo(ROOT);

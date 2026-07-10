@@ -5,7 +5,7 @@
 import {describe, test, expect} from "bun:test";
 import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
-import {readRepo, commentBanHits, COMMENT_BANS} from "./helpers/skill-checks";
+import {readRepo, commentBanHits, COMMENT_BANS} from "./helpers/skill-invariants";
 
 const ROOT = join(import.meta.dir, "..");
 const facts = readRepo(ROOT);
