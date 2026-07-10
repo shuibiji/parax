@@ -789,7 +789,6 @@ unticked — an unticked box means the case file is not yet the acceptance stand
 
 ```
 Case completion — <plan-file>
-Case completion — <plan-file>
 - [ ] Every Then makes a verifiable claim (LLM-check: scan for fuzzy phrases
   like "works correctly" / "successful" / "as expected" / "behaves as intended"
   / "it is fine" / "the result is valid" — reject them). This is a
@@ -803,7 +802,6 @@ Case completion — <plan-file>
   (LLM judge — count premises/constraints/scenarios as baseline; the contract
   error returns, failure-mode rows, and task Verify fields are LLM-read from
   the plan body, not script-counted)
-- [ ] Adversarial review passed; Reviewed-by line appended
 - [ ] Adversarial review passed; Reviewed-by line appended
 ```
 
