@@ -366,7 +366,7 @@ Write this brief to a temp file — it is the ONLY input the gate sub-agent rece
 
 ### 3.2 Run the gate (dual-voice)
 
-The gate runs as an independent adversarial check. Use the same dual-voice mechanism as outside-voice:
+The gate runs as an independent adversarial check, dual-voice (Codex first, Claude sub-agent fallback):
 
 1. **Check the master switch, then probe.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
    If `disabled` → skip Codex entirely, jump to step 3 (the Claude sub-agent runs the gate); print
@@ -490,7 +490,7 @@ After filling, review the assumption-tagged sections. For each one, ask:
 
 If no material assumptions remain, the plan draft is complete. Show it to the user for a glance.
 
-### 5.3 (Optional) outside voice — second opinion before finalizing
+### 5.3 Outside voice — second opinion before finalizing
 
 {{OUTSIDE_VOICE}}
 

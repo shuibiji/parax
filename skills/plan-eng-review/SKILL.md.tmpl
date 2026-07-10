@@ -37,8 +37,8 @@ review. plan-eng-review always runs — every plan gets a technical review. The 
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
-runs as a standard step (see below). It never gates on its own — its findings feed
-this review's verdict.
+runs as a standard step (see below). It is advisory and never gates this review —
+each of its findings takes effect only when the user accepts it.
 
 {{PRIOR_LEARNINGS}}
 
@@ -272,17 +272,12 @@ suppression.
 
 {{OUTSIDE_VOICE}}
 
-**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
-explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
-not a decision.
-
 ---
 
 ## Step 4 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 
-- [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
     Step 1 dimension ④; the gate verifies it was done, Step 5.2 writes it to plan.md)

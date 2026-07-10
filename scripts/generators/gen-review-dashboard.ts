@@ -13,8 +13,9 @@ After writing the review record, read the ledger and print a status table:
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 
-Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
-ignore records older than 7 days. \`codex-review\` records are advisory, not a pipeline
+Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review / outside-voice);
+ignore records older than 7 days. The outside-voice row is informational — it never
+affects the closure verdict below. \`codex-review\` records are advisory, not a pipeline
 phase — they get no table row here; the plan file's \`## PARAX REVIEW REPORT\` (written
 below) re-surfaces them via its Codex Review row and CODEX line.
 
@@ -28,6 +29,7 @@ below) re-surfaces them via its Codex Review row and CODEX line.
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
+| outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
 | VERDICT: DONE — review clean, requirement closed                  |
 +====================================================================+

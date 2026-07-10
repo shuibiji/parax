@@ -256,10 +256,6 @@ plan chose dated Y without rationale").
 
 {{CONFIDENCE_CALIBRATION}}
 
-**Outside Voice runs BEFORE the Verdict Gate in this skill** (the
-text below says "After the review sections" — for plan-review it runs
-between Step 2 and Step 3 so its findings feed the verdict).
-
 {{OUTSIDE_VOICE}}
 
 ---
@@ -267,19 +263,13 @@ between Step 2 and Step 3 so its findings feed the verdict).
 ## Step 3 — Verdict Gate
 
 **BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
-Outside Voice (above) MUST have run or been marked unavailable. EVERY Outside
-Voice point MUST be resolved: accepted+folded-into-dimension, rejected with
-user risk-acceptance, or investigated to a concrete dimension finding. No
-Outside Voice point may remain in "Investigate further" limbo — that IS an
-unresolved finding.
 
-- [ ] Outside Voice run or marked unavailable; every Outside Voice point resolved (not in limbo)
 - [ ] ALL 7 dimension boxes ticked above → proceed
 - [ ] Any box unticked → go back, complete the missing dimension, re-check
 - [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
 - [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
 - [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
-- [ ] 0 findings across all dimensions (incl. Outside Voice findings folded in) → verdict = **PASS**
+- [ ] 0 findings across all dimensions → verdict = **PASS**
 - [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL** (check this BEFORE PASS_WITH_CONCERNS)
 - [ ] Findings exist, none meeting FAIL criteria, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
 - [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)

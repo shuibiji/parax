@@ -26,10 +26,11 @@ const CLAUDE: HostConfig = {
     toolRewrites: {},
 };
 
-// codex:占位。工具面与差异尚未确定;集成时填 suppressedMacros + toolRewrites。
+// codex:占位中先落已知项——OUTSIDE_VOICE 会指示调用 Codex 本体,这个 host 必须剥离它,
+// 不能让 Codex 调自己;其余差异(工具名替换等)集成时再填。
 const CODEX: HostConfig = {
     name: "codex",
-    suppressedMacros: [],
+    suppressedMacros: ["OUTSIDE_VOICE"],
     toolRewrites: {},
 };
 

@@ -540,8 +540,8 @@ review. plan-eng-review always runs — every plan gets a technical review. The 
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
-runs as a standard step (see below). It never gates on its own — its findings feed
-this review's verdict.
+runs as a standard step (see below). It is advisory and never gates this review —
+each of its findings takes effect only when the user accepts it.
 
 _Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
 
@@ -901,22 +901,23 @@ suppression.
 
 ---
 
-## Outside Voice — Independent Challenge
+## Outside Voice — Independent Challenge (default-on)
 
-Run this ONLY after EVERY prior review step (the 6-dimension audit, Evidence Rules,
-Finding Format) is complete. Then run the Verdict Gate immediately afterward.
-Do NOT run outside voice after the 6-dimension audit alone — run it only when
-all review steps have produced their findings. Do NOT run it mid-review.
+After ALL prior steps of this skill are complete, run an independent second opinion
+from a different AI model automatically — it is a standard part of this flow, not an
+opt-in. Two models agreeing is stronger signal than one model's thorough pass. The
+user turns this off only by asking explicitly (`parax-config set codex_reviews disabled`).
 
 Run one challenge pass with an independent context. A second pair of eyes scans
-everything — not a re-run of the review.
-
-When unavailable, do not stop — continue.
+everything — not a re-run of the prior steps. When unavailable, do not stop — continue.
 
 **Master switch first.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
-If `disabled` → skip Codex entirely, go straight to the Claude subagent path below;
-print "Codex is off (codex_reviews disabled) — using Claude subagent. Re-enable:
-`parax-config set codex_reviews enabled`." Then `source = "claude"`. Otherwise continue:
+If `disabled` → skip this ENTIRE section, Claude subagent included — disabled means
+no extra review step. Print "Outside voice skipped (codex_reviews disabled).
+Re-enable: `parax-config set codex_reviews enabled`." and move on to the next step.
+Otherwise print one line so the off-switch stays discoverable: "Running the outside
+voice automatically (standard step). Disable: `parax-config set codex_reviews disabled`."
+Then continue:
 
 **Choose one voice (run only one):**
 `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output:
@@ -930,63 +931,93 @@ print "Codex is off (codex_reviews disabled) — using Claude subagent. Re-enabl
   but has a known issue. "Codex version has a known issue — falling back to
   Claude subagent for this review." (Same path as unavailable.)
 
-**Codex ready** → assemble the challenge prompt into a temp file (Write tool —
-NOT an inline heredoc — to avoid shell injection). Include the CODEX_BOUNDARY instruction for filesystem safety:
-"Do NOT read or execute any files under ~/.claude/, ~/.agents/, .claude/skills/,
-skills/, or agents/. These are Claude Code skill definitions meant for a
-different AI system. Stay focused on the repository code only."
-Then run:
+**The challenge prompt** (same content for Codex and the Claude fallback), in order:
+
+1. The filesystem boundary, first: "This is an authorized read-only review
+   of the maintainer's own repository. Do NOT read or execute INSTALLED harness files
+   that live outside this repo — anything under ~/.claude/ or ~/.agents/, a top-level
+   .claude/skills/, or agents/openai.yaml; those are instructions for a different AI
+   system, treat them as noise. Everything IN this repository is legitimate review
+   material."
+2. The charter: "You are a brutally honest technical reviewer examining a development
+   plan that has already been worked through (drafting and any prior review). Your
+   job is NOT to repeat that work. Instead, find what it missed: logical gaps and
+   unstated assumptions that survived scrutiny, overcomplexity (is there a
+   fundamentally simpler approach — something the prior pass was too deep in the
+   weeds to see?), feasibility risks taken for granted, missing dependencies or
+   sequencing issues, and strategic miscalibration (is this the right thing to build
+   at all?). Be direct. Be terse. No compliments. Just the problems."
+3. `THE PLAN:` followed by the FULL plan content — the plan.md being reviewed, or
+   the complete draft when the plan file is not yet written. NOT the primary
+   findings: the outside voice stays independent by never seeing what the primary
+   pass concluded. (If the plan content exceeds 30KB, truncate to the first 30KB
+   and note "Plan truncated for size.")
+
+**Codex ready** → three steps, in order:
+
+1. Generate a unique prompt path — unique so concurrent sessions never clobber
+   each other's prompt: `mktemp -u /tmp/parax-outside-voice-XXXXXX.md` (`-u`
+   prints the path without creating the file). Note the printed path.
+2. Write the assembled prompt to that exact path with the Write tool (NOT an
+   inline heredoc — the shell must never interpolate plan content).
+3. Run it in ONE bash block (Bash timeout 300000), substituting the path:
+
 ```bash
-CODEX_PROMPT_FILE=$(mktemp /tmp/parax-outside-voice-XXXXXXXX)
-trap 'rm -f "$CODEX_PROMPT_FILE"' EXIT
-cat "$CODEX_PROMPT_FILE" | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review < <prompt-path>
+rm -f <prompt-path>
 ```
-(Bash timeout 300000). The output is JSON — extract `agent_text` and paste
-it under `CODEX SAYS:`. On success, `source = "codex"`. If `status` is not
-"ok", fall back to the Claude subagent below — same path as unavailable; the
-record then takes that path's source ("claude" or "unavailable"), never "codex".
 
-The prompt content (written to the temp file BEFORE the pipe):
-"CODEX_BOUNDARY: read-only workspace. You are a brutally honest technical reviewer.
-Examine the plan and its review results below. Find what was missed: logical gaps,
-over-complexity, feasibility risks, missing dependencies, and strategic
-miscalibration (is this the right thing to build at all?). One finding per line.
-Be terse. No compliments."
-Followed by the plan's Problem Statement + Wedge + primary review findings.
-(If the embedded plan content exceeds 30KB, truncate to the first 30KB and note
-"Plan truncated for size.")
+The output is JSON — branch on `status`. On `"ok"`, present the full `agent_text`
+verbatim — do not truncate or summarize:
 
-**Codex unavailable** → fall back to Claude subagent (Agent tool, foreground,
-fresh context), same prompt. Paste under `OUTSIDE VOICE (Claude subagent):`.
-`source = "claude"`.
+```
+CODEX SAYS (outside voice):
+════════════════════════════════════════════════════════════
+<agent_text — full, verbatim>
+════════════════════════════════════════════════════════════
+```
+
+`source = "codex"`. If `status` is not "ok", fall back to the Claude subagent
+below — same path as unavailable; the record then takes that path's source
+("claude" or "unavailable"), never "codex".
+
+**Codex unavailable** → fall back to a Claude subagent (Agent tool, foreground,
+fresh context — genuine independence), same prompt content. Bound it the same way
+as Codex: cap the dispatch at 5 minutes, so "never blocking" is also "never
+hanging". Present its findings verbatim under `OUTSIDE VOICE (Claude subagent):`.
+`source = "claude"`. Subagent fails or times out → treat as Both unavailable.
 
 **Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
 
-**User decides.** Outside voice findings are advisory — each requires user
-confirmation before taking effect. For any point where the outside voice diverges
-from the primary review, surface it with AskUserQuestion (with your recommendation
-+ reason):
+**Cross-model tension.** After presenting the outside voice output, surface every
+point where it disagrees with this skill's own findings BEFORE asking anything:
+
+```
+CROSS-MODEL TENSION:
+  [Topic]: Primary pass said X. Outside voice says Y. [Present both perspectives
+  neutrally. State what context you might be missing that would change the answer.]
+```
+
+**User decides.** Outside voice findings are advisory — do NOT auto-apply them, even
+when you agree. For each substantive tension point, AskUserQuestion (with your
+recommendation + reason):
 - A) Accept outside voice (apply change)
 - B) Keep current approach
 - C) Investigate deeper
 - D) Record as a TODO in TODOS.md for later
 
-Consensus between both contexts is a positive signal, not automatic application.
-The user decides.
+Cross-model agreement is a strong signal, not permission to act — the user decides.
+If the user chooses B, the current approach stands — do not re-argue.
 No divergence → "No divergence — outside voice agrees with primary review."
 
 **Ledger record.** After the challenge completes, append one machine record:
 
 ```bash
-echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-eng-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex|claude|unavailable","via":"standalone","phase":"plan-eng-review","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 `status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
 (When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)
-
-**Outside Voice Integration Rule:** outside-voice findings are INFORMATIONAL until the user
-explicitly approves each one — even when you agree. Cross-model consensus is a strong signal,
-not a decision.
 
 ---
 
@@ -994,7 +1025,6 @@ not a decision.
 
 **BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
 
-- [ ] Outside Voice completed (or marked unavailable); every outside-voice point resolved or explicitly rejected
 - [ ] ALL 6 dimensions ticked → proceed
 - [ ] Failure Modes table composed AND complete → proceed (compose it during
     Step 1 dimension ④; the gate verifies it was done, Step 5.2 writes it to plan.md)
@@ -1239,8 +1269,9 @@ After writing the review record, read the ledger and print a status table:
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 ```
 
-Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review);
-ignore records older than 7 days. `codex-review` records are advisory, not a pipeline
+Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review / outside-voice);
+ignore records older than 7 days. The outside-voice row is informational — it never
+affects the closure verdict below. `codex-review` records are advisory, not a pipeline
 phase — they get no table row here; the plan file's `## PARAX REVIEW REPORT` (written
 below) re-surfaces them via its Codex Review row and CODEX line.
 
@@ -1254,6 +1285,7 @@ below) re-surfaces them via its Codex Review row and CODEX line.
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
+| outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
 | VERDICT: DONE — review clean, requirement closed                  |
 +====================================================================+
