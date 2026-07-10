@@ -849,7 +849,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"
 
 ## Plan File Review Report
 
-After displaying the Review Status dashboard in conversation output, also update
+After the ledger has been read back in the step above (the Review Status dashboard
+in the plan reviews, or this skill's own ledger-read step), also update
 **plan.md** itself so review status is visible to anyone reading the plan.
 
 ### Detect the plan file
@@ -861,17 +862,21 @@ After displaying the Review Status dashboard in conversation output, also update
 
 ### Generate the report
 
-Read the review log output you already have from the Review Status step above.
-Parse each JSONL entry. Each skill logs different fields:
+Read the review log output you already have from the ledger-read step above.
+Parse the JSON array output (the records before `---HEAD---`). Each review
+type logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues"
 - **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
+- **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
+  `status`, `issues_found`, `critical`, `informational`, `quality_score`, `commit`
+  → Findings: "{issues_found} issues, quality {quality_score}/10"
 - **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
-All fields needed for the Findings column are now present in the JSONL entries.
+All fields needed for the Findings column are present in the ledger records.
 For the review you just completed, you may use richer details from your own findings
 in this conversation. For prior reviews, use the JSONL fields directly — they contain
 all required data.
@@ -889,7 +894,9 @@ Produce this markdown table:
 \`\`\`
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
-basename. **Eng Review row** — show whichever is more recent between `type:"plan-eng-review"`
+basename. **Eng Review row** — first scope both types to the current plan basename
+(exclude `plan:"none"` and other plans' records — the same rule the Review Status
+closure judgment uses), then show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
@@ -911,8 +918,9 @@ rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bol
 does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
 (last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum `unresolved` over the latest fresh row per skill (dashboard 7-day window) after you
-DROP the current skill's row; emit the sentinel only when both are zero.
+sum `unresolved` over the latest fresh row per type (dashboard 7-day window, records
+scoped to the current plan basename first — same exclusion as the table rows) after you
+DROP the current type's row; emit the sentinel only when both are zero.
 
 ### Write to the plan file
 

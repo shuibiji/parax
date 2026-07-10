@@ -1,18 +1,19 @@
 /**
- * @fileoverview 计划文件评审报告段(注入文本)。
+ * @fileoverview 计划文件评审报告段——注入到 plan-review / plan-eng-review / codex。
  *
- * 参照实现:generatePlanFileReviewReport —— 机制原样照抄,
- * 内容按我们的评审名单(plan-review / plan-eng-review / codex,3 行)填。
- *
- * 消费方(模板写 {{PLAN_FILE_REVIEW_REPORT}},构建时替换):
- * - plan-review / plan-eng-review / codex — 各自拿到同一段文字
+ * 台账读回之后,把人读的 ## PARAX REVIEW REPORT 写进 plan.md:三行制表格
+ * (Plan / Eng / Codex)+ VERDICT + 遗留决定收尾行。历史评审只取台账记录,
+ * 不凭记忆填;本次评审允许用会话里的一手发现补充细节。写入用"删旧段、追加
+ * 到文件末尾"的流程,保证报告永远是计划文件最后一个 ## 标题——退出计划模式
+ * 的检查门靠这一点判定。
  *
  * token 名 PLAN_FILE_REVIEW_REPORT 读作"计划文件的评审报告"。
  */
 export function genPlanFileReviewReport(): string {
   return `## Plan File Review Report
 
-After displaying the Review Status dashboard in conversation output, also update
+After the ledger has been read back in the step above (the Review Status dashboard
+in the plan reviews, or this skill's own ledger-read step), also update
 **plan.md** itself so review status is visible to anyone reading the plan.
 
 ### Detect the plan file
@@ -24,17 +25,21 @@ After displaying the Review Status dashboard in conversation output, also update
 
 ### Generate the report
 
-Read the review log output you already have from the Review Status step above.
-Parse each JSONL entry. Each skill logs different fields:
+Read the review log output you already have from the ledger-read step above.
+Parse the JSON array output (the records before \`---HEAD---\`). Each review
+type logs different fields:
 
 - **plan-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues"
 - **plan-eng-review**: \`status\`, \`unresolved\`, \`critical_gaps\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
+- **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
+  \`status\`, \`issues_found\`, \`critical\`, \`informational\`, \`quality_score\`, \`commit\`
+  → Findings: "{issues_found} issues, quality {quality_score}/10"
 - **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
-All fields needed for the Findings column are now present in the JSONL entries.
+All fields needed for the Findings column are present in the ledger records.
 For the review you just completed, you may use richer details from your own findings
 in this conversation. For prior reviews, use the JSONL fields directly — they contain
 all required data.
@@ -52,7 +57,9 @@ Produce this markdown table:
 \\\`\\\`\\\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
-basename. **Eng Review row** — show whichever is more recent between \`type:"plan-eng-review"\`
+basename. **Eng Review row** — first scope both types to the current plan basename
+(exclude \`plan:"none"\` and other plans' records — the same rule the Review Status
+closure judgment uses), then show whichever is more recent between \`type:"plan-eng-review"\`
 and \`type:"review"\` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
@@ -74,8 +81,9 @@ rule) with exactly one: the exact unbolded line \`NO UNRESOLVED DECISIONS\` (a b
 does NOT count), OR a \`**UNRESOLVED DECISIONS:**\` header + one bullet per open item
 (last bullet = final line; add \`+ N unresolved from prior reviews\` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum \`unresolved\` over the latest fresh row per skill (dashboard 7-day window) after you
-DROP the current skill's row; emit the sentinel only when both are zero.
+sum \`unresolved\` over the latest fresh row per type (dashboard 7-day window, records
+scoped to the current plan basename first — same exclusion as the table rows) after you
+DROP the current type's row; emit the sentinel only when both are zero.
 
 ### Write to the plan file
 
