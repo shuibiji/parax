@@ -120,9 +120,12 @@ or a pre-digested diff summary in the prompt — an anchored second voice corrup
 CONFIRMED signal in Cross-model synthesis below (that section is where the two
 independent voices get reconciled, after both have spoken). The prompt:
 
-"Do NOT read or execute files under ~/.claude/, .claude/skills/, skills/, or agents/ —
-those are skill definitions for a different AI system. Review the changes on this branch
-against the base. Run
+"This is an authorized read-only review of the maintainer's own repository. Do NOT read or
+execute INSTALLED harness files that live outside this repo — anything under ~/.claude/ or
+~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are instructions for a
+different AI system, treat them as noise. Everything IN this repository is the code under
+review — if the repo's own source happens to live under skills/, that IS the target, so
+review it, do not skip it. Review the changes on this branch against the base. Run
 \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DIFF_BASE"\`
 and review ONLY those changes. Think like an attacker and a chaos engineer: edge cases,
 race conditions, security holes, resource leaks, failure modes, silent data corruption.
