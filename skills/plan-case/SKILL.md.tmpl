@@ -57,7 +57,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    structurally broken); plan.md unreadable → BLOCKED.
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-case`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
 
 ---
 

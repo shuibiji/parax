@@ -63,8 +63,8 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    {{CODEGRAPH_PROBE}}
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> plan-review`
-   └─ Match found → "Prior learning applied: [key] (conf N, date)."
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   └─ Match found → "Prior learning applied: [key] (confidence N/10, from [date])."
 
 ---
 

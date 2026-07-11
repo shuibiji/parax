@@ -163,7 +163,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 {{CODEGRAPH_PROBE}}
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> autoplan`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)

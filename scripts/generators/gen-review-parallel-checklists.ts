@@ -198,7 +198,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <checklist-name> --type pitfall --limit 5\`
+	  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --type pitfall --query "<checklist-name>" --limit 5\`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 

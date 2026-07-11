@@ -233,7 +233,7 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load relevant entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> <query>` (query = this skill's domain — e.g. `plan`, `plan-eng-review`, `implement`). Use `--limit 5` for focused recall. Note "Learning applied: [key] (conf N)" when one informs a step.
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence/ts fields).
@@ -263,7 +263,7 @@ derive `trusted` at write time, and the search path must filter on it.
 
 | Subcommand | Usage |
 |-----------|-------|
-| `search <slug> [query]` | Token-OR search over key + insight + files. Options: `--type <T>` to filter by type, `--limit N` to cap results. Returns matching records as JSON, sorted by effective confidence. |
+| `search <slug>` | Flags only: `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results. No `--query` returns all. Returns matching records as JSON, sorted by effective confidence. |
 | `log <slug>` | Read a single-line JSON record from command-line argument or stdin, validate schema, and append to learnings.jsonl. |
 
 The remaining operations (stats, export, prune) are LLM-read — they have no
@@ -274,10 +274,10 @@ dedicated subcommand. Read `learnings.jsonl` directly and compute:
 | stats | Read the file, count entries by type, compute average confidence, report distribution. |
 | export | Read the file, render as a markdown table with columns type/key/confidence/insight. |
 | prune | See **Prune** section below. |
-| browse recent | Run `search` with an empty query (returns all, sorted by effective confidence). |
+| browse recent | Run `search` with no `--query` (returns all, sorted by effective confidence). |
 
 Present results in a readable table. When a matching entry informs a step
-elsewhere, note "Prior learning applied: [key] (conf N, date)".
+elsewhere, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ## Prune
 

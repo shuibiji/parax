@@ -1,0 +1,108 @@
+/**
+ * @fileoverview 经验检索契约:黑盒起子进程跑 parax-learning.ts search,核对旗标解析
+ * 与检索语义。钉死的行为:纯旗标参数(--query/--type/--limit,无位置参数)、
+ * 不带词按有效置信度取前 N、多词 token-OR、skill 字段不参与匹配、
+ * 同 type+key 去重留最新、observed/inferred 随时间衰减、坏行跳过不炸。
+ */
+import {describe, test, expect, beforeAll, afterAll} from "bun:test";
+import {mkdirSync, writeFileSync, rmSync} from "node:fs";
+import {join} from "node:path";
+import {homedir} from "node:os";
+
+const ROOT = join(import.meta.dir, "..");
+const SLUG = "zz-test-learning-search";
+const DIR = join(homedir(), ".parax", "projects", SLUG);
+
+/** 距今 days 天前的 ISO 日期(yyyy-mm-dd)。 */
+function daysAgo(days: number): string {
+    return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function search(...args: string[]): Array<Record<string, unknown>> {
+    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", SLUG, ...args], {
+        cwd: ROOT,
+        stdout: "pipe",
+        stderr: "ignore",
+    });
+    // 先断言进程成功:错误路径的空输出不许伪装成"空结果"
+    expect(p.exitCode).toBe(0);
+    return JSON.parse(p.stdout.toString());
+}
+
+beforeAll(() => {
+    mkdirSync(DIR, {recursive: true});
+    const rows = [
+        // skill 字段与正文完全不同词,钉死"skill 不参与匹配"
+        {skill: "plan", type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", ts: daysAgo(2)},
+        {skill: "implement", type: "pattern", key: "batch-probe", insight: "probe codegraph before editing", confidence: 7, source: "user-stated", ts: daysAgo(3)},
+        // 同 type+key 两条,旧的应被最新覆盖
+        {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", ts: daysAgo(40)},
+        {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", ts: daysAgo(1)},
+        // observed 且 60 天前:有效置信度应衰减 2 点
+        {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", ts: daysAgo(60)},
+        // inferred 同样衰减;cross-model 不衰减;files 路径参与匹配
+        {type: "architecture", key: "old-guess", insight: "maybe queue backs up", confidence: 7, source: "inferred", ts: daysAgo(90)},
+        {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", ts: daysAgo(90), files: ["scripts/generators/gen-outside-voice.ts"]},
+    ];
+    writeFileSync(join(DIR, "learnings.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\nnot-json-line\n");
+});
+
+afterAll(() => {
+    rmSync(DIR, {recursive: true, force: true});
+});
+
+describe("检索旗标解析", () => {
+    test("不带词:返回全部(去重后)按有效置信度降序,坏行跳过", () => {
+        const all = search();
+        // 有效置信度:race-window 9 > batch-probe 7 = dual-voice 7 > bun-flag 6 = stale-obs(8-2) 6 > old-guess(7-3) 4
+        expect(all.map((r) => r.key)).toEqual(["race-window", "batch-probe", "dual-voice", "bun-flag", "stale-obs", "old-guess"]);
+    });
+
+    test("--limit 从第一个参数位就生效(不吃进查询词)", () => {
+        expect(search("--limit", "100").length).toBe(6);
+        expect(search("--limit", "2").length).toBe(2);
+    });
+
+    test("--query 多词 token-OR:任一词命中即返回", () => {
+        const hits = search("--query", "watcher codegraph");
+        expect(hits.map((r) => r.key).sort()).toEqual(["batch-probe", "race-window"]);
+    });
+
+    test("--type 过滤与 --query 可组合", () => {
+        const hits = search("--type", "pitfall", "--query", "watcher");
+        expect(hits.length).toBe(1);
+        expect(hits[0]!.key).toBe("race-window");
+    });
+});
+
+describe("检索语义", () => {
+    test("skill 字段不参与匹配:按 skill 名查返回空", () => {
+        expect(search("--query", "plan").length).toBe(0);
+        expect(search("--query", "implement").length).toBe(0);
+    });
+
+    test("同 type+key 去重留最新", () => {
+        const hits = search("--query", "bun");
+        expect(hits.length).toBe(1);
+        expect(hits[0]!.insight).toBe("bun test needs explicit dir");
+    });
+
+    test("observed/inferred 随时间衰减;user-stated/cross-model 不衰减", () => {
+        expect(search("--query", "monday")[0]!._effectiveConfidence).toBe(6);   // observed 8-2
+        expect(search("--query", "queue")[0]!._effectiveConfidence).toBe(4);    // inferred 7-3
+        expect(search("--query", "watcher")[0]!._effectiveConfidence).toBe(9);  // user-stated 原样
+        expect(search("--query", "flagged")[0]!._effectiveConfidence).toBe(7);  // cross-model 原样
+    });
+
+    test("files 路径参与匹配", () => {
+        const hits = search("--query", "outside-voice");
+        expect(hits.length).toBe(1);
+        expect(hits[0]!.key).toBe("dual-voice");
+    });
+
+    test("排序按有效置信度降序", () => {
+        const all = search();
+        const confs = all.map((r) => r._effectiveConfidence as number);
+        expect(confs).toEqual([...confs].sort((a, b) => b - a));
+    });
+});

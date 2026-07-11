@@ -1,7 +1,8 @@
 /**
- * @fileoverview 经验库:CRUD + 去重 + 置信衰减 + token-OR 检索。
- * log=追加一条经验,search=检索。
- * 用法: bun parax-learning.ts <log|search> <slug> [args...]
+ * @fileoverview 经验库:追加与检索 + 去重 + 置信衰减 + token-OR 匹配。
+ * log=追加一条经验;search=检索,纯旗标参数(--query "内容词" --type T --limit N),
+ * 不带 --query 时按有效置信度取前 N。
+ * 用法: bun parax-learning.ts <log|search> <slug> [flags...]
  */
 import {readFileSync} from "node:fs";
 import {readJsonl, appendJsonl, hasInjection} from "../lib/jsonl-store.ts";
@@ -190,9 +191,12 @@ function dispatch(cmd: string): number {
         }
         case "search": {
             const file = learningsPath(slug);
+            // 纯旗标参数,无位置参数:--query "内容词" / --type T / --limit N,
+            // 认不出的 token 静默跳过。
             let limit = 10;
             let type: LearningType | undefined;
-            for (let i = 5; i < process.argv.length; i++) {
+            let query = "";
+            for (let i = 4; i < process.argv.length; i++) {
                 if (process.argv[i] === "--limit" && i + 1 < process.argv.length) {
                     const p = parseInt(process.argv[i + 1]!, 10);
                     limit = Number.isNaN(p) ? 10 : p;
@@ -205,9 +209,12 @@ function dispatch(cmd: string): number {
                     }
                     type = t as LearningType;
                     i++;
+                } else if (process.argv[i] === "--query" && i + 1 < process.argv.length) {
+                    query = process.argv[i + 1]!;
+                    i++;
                 }
             }
-            process.stdout.write(JSON.stringify(searchLearnings(file, {query: process.argv[4] ?? "", limit, type})));
+            process.stdout.write(JSON.stringify(searchLearnings(file, {query, limit, type})));
             return 0;
         }
         default: {
