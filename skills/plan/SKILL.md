@@ -1063,28 +1063,33 @@ when they find problems, rather than routing back to /plan. There is no supersed
 mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` section
 (delete-old-write-new).
 
-#### Mandatory sections (plan writes all 10 — non-empty required)
+#### Mandatory sections (plan writes all 10)
 
-| # | Section | Content Source | Consumer |
-|---|---------|---------------|----------|
-| 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative | LLM (autoplan/plan-case/implement) |
-| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this | LLM (autoplan/plan-eng-review) |
-| 3 | Constraints | Step 2.3 Q3 (scope/red lines) + Step 5.1 design constraints, as prose | LLM (implement/review) |
-| 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice | LLM (plan-case) |
-| 5 | Non-goals | Step 2.3 Q3 (explicitly out) + Step 5.1 deferred alternatives; prevents creep | LLM (implement) |
-| 6 | Premises | Step 2.3 answers (user-evidenced) + gate evidence table (code-evidenced), each marked ✅ confirmed / ⚠️ revised / ❌ rejected | autoplan premise gate (hard: ≥1 confirmed) |
-| 7 | Recommended Approach | Step 5.1 — chosen direction with rationale; rejected alternatives noted | LLM (implement) |
-| 8 | Risks & Drawbacks | Gate evidence table (Axis C blind spots, Axis A/B falsification attempts) + Step 5.1 top risks | LLM (implement/review) |
-| 9 | Dependencies | Step 1 code investigation + gate evidence (blocking dependencies); "none" if none | LLM (implement) |
-| 10 | Open Questions | Step 2.3 (vague/unanswered motivation) + gate UNVERIFIABLE claims (Step 3.4); "none" if all settled | Human reference |
+| # | Section | Content Source |
+|---|---------|---------------|
+| 1 | Problem Statement | Step 1 code investigation + Step 2.3 motivation answers (why/cost), merged into narrative |
+| 2 | Motivation | Step 2.3 Q1 (why) + Q2 (cost of inaction); what happens if we don't do this |
+| 3 | Constraints | Step 2.3 Q3 (scope/red lines) + Step 5.1 design constraints, as prose |
+| 4 | Narrowest Wedge | Step 5.1 — the smallest independently shippable slice |
+| 5 | Non-goals | Step 2.3 Q3 (explicitly out) + Step 5.1 deferred alternatives; prevents creep |
+| 6 | Premises | Step 2.3 answers (user-evidenced) + gate evidence table (code-evidenced), each marked ✅ confirmed / ⚠️ revised / ❌ rejected |
+| 7 | Recommended Approach | Step 5.1 — chosen direction with rationale; rejected alternatives noted |
+| 8 | Risks & Drawbacks | Gate evidence table (Axis C blind spots, Axis A/B falsification attempts) + Step 5.1 top risks |
+| 9 | Dependencies | Step 1 code investigation + gate evidence (blocking dependencies); "none" if none |
+| 10 | Open Questions | Step 2.3 (vague/unanswered motivation) + gate UNVERIFIABLE claims (Step 3.4); "none" if all settled |
+
+Which skill reads which section is each reader's own business: every downstream
+skill's manual declares its own reading list (e.g. implement names the four
+sections it consumes; plan-eng-review walks `## Dependencies` and
+`## Open Questions` item by item). This file does not keep that registry.
 
 #### Technical sections (plan-eng-review appends these — NOT written by plan)
 
-| # | Section | When | Consumer |
-|---|---------|------|----------|
-| — | Implementation Contract | plan-eng-review Step 5.2 | plan-case, implement, review |
-| — | Failure Modes | plan-eng-review Step 5.2 | plan-case, implement, review |
-| — | Implementation Tasks | plan-eng-review Step 5.3 | plan-case, implement |
+| # | Section | When |
+|---|---------|------|
+| — | Implementation Contract | plan-eng-review Step 5.2 |
+| — | Failure Modes | plan-eng-review Step 5.2 |
+| — | Implementation Tasks | plan-eng-review Step 5.3 |
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
