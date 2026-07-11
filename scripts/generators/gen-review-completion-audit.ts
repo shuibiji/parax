@@ -1,7 +1,26 @@
 /**
- * @fileoverview 计划完成度审计——注入到 review(代码路径)。
- * 审代码质量前先核:plan.md 里每条该做的事,实现里到底做了没。
- * 6 段护栏:Verification dispatch / Validator detection / Honesty rule / Investigation / Learnings / Scope drift integration。
+ * @fileoverview 计划完成度审计段(注入文本)。
+ *
+ * 审代码质量之前先核账:plan.md 里每条说要做的事,实现里到底做了没——文件被碰过
+ * 不算证据,计划描述的那个功能必须真的在。流程:从 plan.md 抽出所有可执行条目
+ * (勾选框/编号步骤/祈使句/文件级说明/测试要求/数据模型,上限 50 条)→ 先分类
+ * "这条怎么才能验得动"(diff 能证的 / 在兄弟仓的 / 在外部系统的 / 要求文件长
+ * 某个样子的),diff 天生看不见仓外的事,不分类就会把没法验的当成做完的 →
+ * 对着分支 diff 逐条判 DONE/PARTIAL/NOT DONE/CHANGED/UNVERIFIABLE,判 DONE 要
+ * 苛刻、判"换了做法但目标达成"要宽、拿不准宁可判没法验 → 对缺口查原因(砍范围/
+ * 干到一半断了/理解错了/被依赖卡住/纯忘了)→ 计划来源的缺口落一条 pitfall 学习
+ * 记录 → 结果回头增强前面的范围漂移步 → 闸:NOT DONE 变 ASK 发现卡住 APPROVE,
+ * 选"推迟"必须真写进 TODOS.md 不许口头推迟;UNVERIFIABLE 逐条弹窗确认,超过
+ * 5 条先列清单问用户走哪条路。无 plan.md(独立评审模式)整段跳过,不产出任何
+ * 进裁决闸的东西——这是 plan 总开关架构的有意语义,参照实现在没计划时会拿
+ * commit 信息倒推意图,本仓不这么做。
+ *
+ * 消费方(模板写 {{REVIEW_COMPLETION_AUDIT}},构建时替换成本函数返回的流程段):
+ * - review — 唯一消费方,排在范围漂移步之后、主审计步之前;两段互相咬合:
+ *   范围漂移先跑(带"结果可用则并入"的兜底),本段跑完回头把它的输出补全。
+ *   plan 系评审不带:计划还没实现,无"交付 vs 计划"可核。
+ *
+ * token 名 REVIEW_COMPLETION_AUDIT 读作"代码评审里的计划完成度审计"。
  */
 export function genReviewCompletionAudit(): string {
   return `## Plan Completion Audit
@@ -54,7 +73,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 - **DIFF-VERIFIABLE** → cross-reference against diff (next section).
 - **CROSS-REPO** → if the sibling repo is reachable on disk (try \`~/Development/<repo>/\`, \`~/code/<repo>/\`, the parent of the current repo), run \`[ -f <path> ]\` to check file existence. File exists → DONE (cite path). File missing → NOT DONE (cite path). Path unreachable → UNVERIFIABLE (cite what needs manual check).
 - **EXTERNAL-STATE** → UNVERIFIABLE. Cite the system and the specific check the user must perform.
-- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's \`package.json\` for any script matching \`validate-*\`, \`lint-*\`, \`check-*\`, or similar. If found, invoke it with the relevant path argument. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
+- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's \`package.json\` for any script matching \`validate-*\`, \`lint-*\`, \`check-*\`, or similar. If found, invoke it with the relevant path argument; for a multi-target validator (one run covers all targets, e.g. \`--all\`), run it once and reconcile per-item from the output. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
 
 **Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, \`~/...\`, or \`<sibling-repo>/<file>\`), it MUST be classified DONE or NOT DONE based on \`[ -f <path> ]\`. UNVERIFIABLE is only valid when the path is genuinely abstract ("Cloudflare DNS", "Supabase allowlist") or the sibling root is unreachable on this machine. "I don't want to check" is not unreachable.
 
@@ -117,6 +136,10 @@ Plan completion results augment the Scope Drift step. If a plan file is found:
   findings, then offer: A) Stop and implement the missing items now,
   B) Continue anyway — record each as a P1 TODO in TODOS.md,
   C) These items were intentionally dropped — remove from scope.
+- **If B: actually write the deferral.** Append one line per item to \`TODOS.md\` in the
+  repo root (create the file if it doesn't exist):
+  \`- [ ] P1: <item> — deferred from plan: <plan-file>\`.
+  A deferral that never lands in TODOS.md is a silent drop, not a deferral.
 
 Update the scope drift output to include plan file context:
 
@@ -154,8 +177,13 @@ Plan: {plan file path}
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
   as an ASK finding; a core item NOT DONE blocks APPROVE until the user decides (implement
-  now, defer as a P1 TODO in TODOS.md, or explicitly drop from scope).
+  now, defer as a P1 TODO in TODOS.md — written per the "If B" rule above, or explicitly
+  drop from scope).
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
-  carries into the verdict as an open finding.`;
+  carries into the verdict as an open finding.
+- **More than 5 UNVERIFIABLE items** → present them as a numbered list first and ask whether
+  to (1) confirm each individually — recommended default, (2) stop and reduce scope, or
+  (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is
+  the exact failure mode the one-at-a-time rule exists to prevent.`;
 }

@@ -816,7 +816,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 - **DIFF-VERIFIABLE** → cross-reference against diff (next section).
 - **CROSS-REPO** → if the sibling repo is reachable on disk (try `~/Development/<repo>/`, `~/code/<repo>/`, the parent of the current repo), run `[ -f <path> ]` to check file existence. File exists → DONE (cite path). File missing → NOT DONE (cite path). Path unreachable → UNVERIFIABLE (cite what needs manual check).
 - **EXTERNAL-STATE** → UNVERIFIABLE. Cite the system and the specific check the user must perform.
-- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's `package.json` for any script matching `validate-*`, `lint-*`, `check-*`, or similar. If found, invoke it with the relevant path argument. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
+- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's `package.json` for any script matching `validate-*`, `lint-*`, `check-*`, or similar. If found, invoke it with the relevant path argument; for a multi-target validator (one run covers all targets, e.g. `--all`), run it once and reconcile per-item from the output. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
 
 **Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, `~/...`, or `<sibling-repo>/<file>`), it MUST be classified DONE or NOT DONE based on `[ -f <path> ]`. UNVERIFIABLE is only valid when the path is genuinely abstract ("Cloudflare DNS", "Supabase allowlist") or the sibling root is unreachable on this machine. "I don't want to check" is not unreachable.
 
@@ -879,6 +879,10 @@ Plan completion results augment the Scope Drift step. If a plan file is found:
   findings, then offer: A) Stop and implement the missing items now,
   B) Continue anyway — record each as a P1 TODO in TODOS.md,
   C) These items were intentionally dropped — remove from scope.
+- **If B: actually write the deferral.** Append one line per item to `TODOS.md` in the
+  repo root (create the file if it doesn't exist):
+  `- [ ] P1: <item> — deferred from plan: <plan-file>`.
+  A deferral that never lands in TODOS.md is a silent drop, not a deferral.
 
 Update the scope drift output to include plan file context:
 
@@ -916,10 +920,15 @@ Plan: {plan file path}
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
   as an ASK finding; a core item NOT DONE blocks APPROVE until the user decides (implement
-  now, defer as a P1 TODO in TODOS.md, or explicitly drop from scope).
+  now, defer as a P1 TODO in TODOS.md — written per the "If B" rule above, or explicitly
+  drop from scope).
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
   carries into the verdict as an open finding.
+- **More than 5 UNVERIFIABLE items** → present them as a numbered list first and ask whether
+  to (1) confirm each individually — recommended default, (2) stop and reduce scope, or
+  (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is
+  the exact failure mode the one-at-a-time rule exists to prevent.
 
 ---
 
