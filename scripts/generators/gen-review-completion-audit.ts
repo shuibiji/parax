@@ -102,7 +102,7 @@ IMPACT: {HIGH|MEDIUM|LOW} — {what breaks or degrades if this stays undelivered
 For plan-file discrepancies, log a learning so future sessions know this pattern occurred:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}'
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}'
 \`\`\`
 
 Replace \`<kebab-summary>\` with a short kebab-case description of the gap. Do NOT log learnings from commit-message-derived discrepancies (these are informational in the review output but too noisy for durable memory).

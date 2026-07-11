@@ -126,10 +126,11 @@ and optional related files. Then log it:
 
 ```bash
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log "$SLUG" '{"type":"pattern","key":"<key>","insight":"<one sentence>","ts":"<ISO-8601>","confidence":<N>,"source":"user-stated"}' || echo "Failed to log learning — check slug and JSON format, then retry"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log "$SLUG" '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' || echo "Failed to log learning — check slug and JSON format, then retry"
 ```
 
-The `log` subcommand validates the JSON schema and appends via
-`lib/jsonl-store.ts` (which handles tilde expansion, directory creation,
-and injection sanitization on the insight field). Slug is required — an
-empty slug is rejected.
+Omit `files` if the user named none. The `log` subcommand fills the timestamp
+itself, validates the core fields (type/key/insight/confidence/source — skill
+and files pass through unvalidated), and appends via `lib/jsonl-store.ts` (which
+handles tilde expansion, directory creation, and injection sanitization on the
+insight field). Slug is required — an empty slug is rejected.
