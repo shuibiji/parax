@@ -888,8 +888,8 @@ When in doubt, judge it non-trivial.
 
 ### 2.3 Motivation questions
 
-Step 2 asks three questions that clarify WHAT to build. They are mandatory.
-Ask one at a time via AskUserQuestion. Push for specifics on each.
+Step 2.3 asks three questions that clarify WHAT to build. They are mandatory.
+Ask one at a time via AskUserQuestion, waiting for each answer.
 
 #### Q1: Why — What problem does this solve? What's the concrete pain?
 
@@ -926,12 +926,9 @@ A weak answer:
 #### Common Exit
 
 - All three clear → Step 3 (falsification gate).
-- Answer is vague → push once for specifics. Still vague → mark unverified, do not block, continue.
+- Answer is vague → push once for specifics. Still vague → record it for plan.md's
+  Open Questions section (Step 5 writes it there), do not block, continue.
 - Answers reveal no real problem → stop, record why, clean up.
-
-Ask the three questions one at a time via AskUserQuestion. Wait for each answer.
-Push once for specifics on vague answers. If still vague, mark unverified — do not block.
-If answers reveal no real problem: stop, record why, clean up.
 
 ---
 

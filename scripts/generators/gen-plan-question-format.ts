@@ -1,10 +1,11 @@
 /**
- * @fileoverview plan Step 2 动机澄清——三条必问,问"做什么",不问"怎么做"。
- * 替代旧 11 题诊断池;技术排查(根因/复现/库选/测试覆盖/重构步骤/影响面)移到 plan-eng-review。
+ * @fileoverview plan Step 2.3 动机三问——问"做什么/为什么",不问"怎么做"。
+ * 技术类问题不在这里问:根因追查是 plan Step 1 代码调查的活,复现靠 implement
+ * 的 TDD(先写复现测试),怎么建/依赖取舍/影响面/测试策略归 plan-eng-review 的六维。
  */
 export function genPlanQuestionFormat(): string {
-    return `Step 2 asks three questions that clarify WHAT to build. They are mandatory.
-Ask one at a time via AskUserQuestion. Push for specifics on each.
+    return `Step 2.3 asks three questions that clarify WHAT to build. They are mandatory.
+Ask one at a time via AskUserQuestion, waiting for each answer.
 
 #### Q1: Why — What problem does this solve? What's the concrete pain?
 
@@ -41,6 +42,7 @@ A weak answer:
 #### Common Exit
 
 - All three clear → Step 3 (falsification gate).
-- Answer is vague → push once for specifics. Still vague → mark unverified, do not block, continue.
+- Answer is vague → push once for specifics. Still vague → record it for plan.md's
+  Open Questions section (Step 5 writes it there), do not block, continue.
 - Answers reveal no real problem → stop, record why, clean up.`;
 }
