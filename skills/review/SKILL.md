@@ -1402,7 +1402,19 @@ Otherwise:
 Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = available,
 continue; exit != 0 = skip, single voice.
 
-When available, pack the diff summary + Pass 1 findings into a prompt:
+When available, Codex reads the branch diff ITSELF. Do NOT include Pass 1 findings
+or a pre-digested diff summary in the prompt — an anchored second voice corrupts the
+CONFIRMED signal in Cross-model synthesis below (that section is where the two
+independent voices get reconciled, after both have spoken). The prompt:
+
+"Do NOT read or execute files under ~/.claude/, .claude/skills/, skills/, or agents/ —
+those are skill definitions for a different AI system. Review the changes on this branch
+against the base. Run
+`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DIFF_BASE"`
+and review ONLY those changes. Think like an attacker and a chaos engineer: edge cases,
+race conditions, security holes, resource leaks, failure modes, silent data corruption.
+No compliments — just the problems."
+
 `<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge`
 
 The output is JSON — extract `agent_text` and paste under `EXTERNAL VOICE (codex):`.
@@ -1446,8 +1458,8 @@ block APPROVE just like ASK findings do.
 **If no pass ran** (`baseState: no-branch-diff` — nothing to sweep): do NOT write an
 adversarial record. There was no review to audit.
 
-After all passes complete, write the adversarial result to the review ledger so downstream
-skills (dashboard, gate) can programmatically verify that adversarial review ran:
+After all passes complete, write the adversarial result to the review ledger so the
+review dashboard can programmatically verify that adversarial review ran:
 
 ```bash
 echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>

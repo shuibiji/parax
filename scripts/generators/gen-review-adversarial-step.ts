@@ -1,9 +1,23 @@
 /**
- * @fileoverview 对抗审查——注入到 review,在裁决闸之前跑。
- * 每个分支 diff 过对抗:Claude 子代理 + 外部双声 + 大 diff 结构化评审;
- * 无分支 diff(base == HEAD)则无可扫,不派任何 pass。
- * 行数不是跳过依据——5 行鉴权改动也可能致命。发现喂给裁决,不另立判决。
- * 护栏:子代理 prompt 收窄(摘要模式)/落盘 review log。
+ * @fileoverview 对抗审查段(注入文本)。
+ *
+ * 给代码评审立第二道防线:主审(清单式结构化评审)之外,每个分支 diff 再过
+ * 三道 pass——Claude 子代理带新鲜上下文全量扫(没有清单偏见,专抓主审盲区);
+ * Codex 独立挑战(跨模型第二声,自己跑 merge-base 读 diff,不喂前一道的发现——
+ * 两声各自独立,合成段才会审,"多源同发现"的确认信号才可信);大 diff(≥200 行)
+ * 再加 Codex 结构化评审出关键级门,门红了弹窗问用户:现在修,还是带着发现继续。
+ * codex_reviews 总开关管住两道 Codex pass,关掉后 Claude 子代理独声兜底。
+ * 边界:基线解析不了按大 diff 防御性全跑;无分支 diff(base == HEAD)无可扫,
+ * 不派 pass 也不落账。行数不是跳过依据——5 行鉴权改动也可能致命。
+ * 发现喂给裁决闸,不另立判决;跑完落一条 adversarial-review 台账记录,读方是
+ * 评审仪表盘。子代理对 fixture 只读摘要不读载荷(防把攻击语料当指令)。
+ *
+ * 消费方(模板写 {{REVIEW_ADVERSARIAL_STEP}},构建时替换成本函数返回的流程段):
+ * - review — 唯一消费方,排在证据闸之后、裁决闸之前。plan 系评审不带:它们审的
+ *   是计划文本,没有分支 diff 可对抗,外部第二声走 OUTSIDE_VOICE。codex 宿主
+ *   构建时本段整个被剥离(host-config 压制清单),不能让 Codex 调自己。
+ *
+ * token 名 REVIEW_ADVERSARIAL_STEP 读作"代码评审里的对抗审查步"。
  */
 export function genReviewAdversarialStep(): string {
   return `## Adversarial Review (every branch diff)
@@ -101,7 +115,19 @@ Otherwise:
 Probe: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` → exit 0 = available,
 continue; exit != 0 = skip, single voice.
 
-When available, pack the diff summary + Pass 1 findings into a prompt:
+When available, Codex reads the branch diff ITSELF. Do NOT include Pass 1 findings
+or a pre-digested diff summary in the prompt — an anchored second voice corrupts the
+CONFIRMED signal in Cross-model synthesis below (that section is where the two
+independent voices get reconciled, after both have spoken). The prompt:
+
+"Do NOT read or execute files under ~/.claude/, .claude/skills/, skills/, or agents/ —
+those are skill definitions for a different AI system. Review the changes on this branch
+against the base. Run
+\`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DIFF_BASE"\`
+and review ONLY those changes. Think like an attacker and a chaos engineer: edge cases,
+race conditions, security holes, resource leaks, failure modes, silent data corruption.
+No compliments — just the problems."
+
 \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge\`
 
 The output is JSON — extract \`agent_text\` and paste under \`EXTERNAL VOICE (codex):\`.
@@ -145,8 +171,8 @@ block APPROVE just like ASK findings do.
 **If no pass ran** (\`baseState: no-branch-diff\` — nothing to sweep): do NOT write an
 adversarial record. There was no review to audit.
 
-After all passes complete, write the adversarial result to the review ledger so downstream
-skills (dashboard, gate) can programmatically verify that adversarial review ran:
+After all passes complete, write the adversarial result to the review ledger so the
+review dashboard can programmatically verify that adversarial review ran:
 
 \`\`\`bash
 echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>

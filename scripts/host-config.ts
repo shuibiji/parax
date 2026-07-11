@@ -26,11 +26,12 @@ const CLAUDE: HostConfig = {
     toolRewrites: {},
 };
 
-// codex:占位中先落已知项——OUTSIDE_VOICE 会指示调用 Codex 本体,这个 host 必须剥离它,
-// 不能让 Codex 调自己;其余差异(工具名替换等)集成时再填。
+// codex:占位中先落已知项——OUTSIDE_VOICE 与 REVIEW_ADVERSARIAL_STEP 都会指示调用
+// Codex 本体(后者的 Pass 2/3),这个 host 必须剥离它们,不能让 Codex 调自己;
+// 其余差异(工具名替换等)集成时再填。
 const CODEX: HostConfig = {
     name: "codex",
-    suppressedMacros: ["OUTSIDE_VOICE"],
+    suppressedMacros: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP"],
     toolRewrites: {},
 };
 
