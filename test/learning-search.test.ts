@@ -43,6 +43,8 @@ beforeAll(() => {
         // inferred 同样衰减;cross-model 不衰减;files 路径参与匹配
         {type: "architecture", key: "old-guess", insight: "maybe queue backs up", confidence: 7, source: "inferred", ts: daysAgo(90)},
         {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", ts: daysAgo(90), files: ["scripts/generators/gen-outside-voice.ts"]},
+        // source 缺失且 90 天前:不衰减 —— 无从判断它是观察来的还是用户明说的,不臆断(对齐参照实现)
+        {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, ts: daysAgo(90)},
     ];
     writeFileSync(join(DIR, "learnings.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\nnot-json-line\n");
 });
@@ -54,12 +56,12 @@ afterAll(() => {
 describe("检索旗标解析", () => {
     test("不带词:返回全部(去重后)按有效置信度降序,坏行跳过", () => {
         const all = search();
-        // 有效置信度:race-window 9 > batch-probe 7 = dual-voice 7 > bun-flag 6 = stale-obs(8-2) 6 > old-guess(7-3) 4
-        expect(all.map((r) => r.key)).toEqual(["race-window", "batch-probe", "dual-voice", "bun-flag", "stale-obs", "old-guess"]);
+        // 有效置信度:race-window 9 > no-source 8(不衰减)> batch-probe 7 = dual-voice 7 > bun-flag 6 = stale-obs(8-2) 6 > old-guess(7-3) 4
+        expect(all.map((r) => r.key)).toEqual(["race-window", "no-source", "batch-probe", "dual-voice", "bun-flag", "stale-obs", "old-guess"]);
     });
 
     test("--limit 从第一个参数位就生效(不吃进查询词)", () => {
-        expect(search("--limit", "100").length).toBe(6);
+        expect(search("--limit", "100").length).toBe(7);
         expect(search("--limit", "2").length).toBe(2);
     });
 
@@ -92,6 +94,11 @@ describe("检索语义", () => {
         expect(search("--query", "queue")[0]!._effectiveConfidence).toBe(4);    // inferred 7-3
         expect(search("--query", "watcher")[0]!._effectiveConfidence).toBe(9);  // user-stated 原样
         expect(search("--query", "flagged")[0]!._effectiveConfidence).toBe(7);  // cross-model 原样
+    });
+
+    test("source 缺失不衰减(对齐参照实现:只有 observed/inferred 才掉分)", () => {
+        // 90 天前、置信 8。若把"无 source"也算进衰减,会掉到 5 —— 这正是移植时多写的那一支。
+        expect(search("--query", "tabs")[0]!._effectiveConfidence).toBe(8);
     });
 
     test("files 路径参与匹配", () => {

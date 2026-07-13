@@ -95,8 +95,10 @@ function loadLearnings(file: string): Learning[] {
     return [...byKey.values()];
 }
 
+/** 有效置信度:observed/inferred 每 30 天掉 1 分(对齐参照实现)。
+ *  source 缺失的记录不衰减 —— 无从判断它是观察来的还是用户明说的,不臆断。 */
 function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
-    const decays = !rec.source || rec.source === "observed" || rec.source === "inferred";
+    const decays = rec.source === "observed" || rec.source === "inferred";
     if (!decays) {
         return rec.confidence;
     }
