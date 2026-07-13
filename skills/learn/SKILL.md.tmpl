@@ -55,7 +55,7 @@ This is enforced by a `trusted` boolean field derived on write:
 an **allowlist** (`trusted === true`), not a denylist — legacy entries
 missing the field are excluded.
 
-SF does not yet have cross-project search, so the `trusted` field is not
+parax does not yet have cross-project search, so the `trusted` field is not
 yet persisted. When cross-project search is added, `logLearning` must
 derive `trusted` at write time, and the search path must filter on it.
 

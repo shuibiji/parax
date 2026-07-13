@@ -19,7 +19,7 @@ type LearningSource = (typeof LEARNING_SOURCES)[number];
  * 注: 缺少 `trusted` 字段。应在 log 时写入 trusted =
  * source === 'user-stated',跨项目检索以此为门禁(allowlist,不是 denylist),
  * 防止某项目 AI 生成的经验注入另一项目的评审。
- * SF 目前没有跨项目检索,暂不需要写入 trusted。加上跨项目检索时,
+ * parax 目前没有跨项目检索,暂不需要写入 trusted。加上跨项目检索时,
  * logLearning 必须补 trusted 推导,searchLearnings 必须补跨项目筛选。
  */
 interface Learning {
