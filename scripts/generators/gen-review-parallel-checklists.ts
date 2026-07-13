@@ -57,8 +57,9 @@ ${rows}
 - Small diff (< 50 changed lines): the subagent round is skipped; the main
   reviewer's critical pass covers it inline. Force flags (\`--<name>\`,
   \`--all-checklists\`) override this — they exist on the review side only.
-- Adaptive gate: a checklist with 0 findings in 10+ dispatches is skipped.
-  EXCEPTION: security and data-migration are insurance — never gated.
+- Adaptive gate (conditional checklists only — the always-on three never gate):
+  a checklist with 0 findings in 10+ dispatches across the project's whole review
+  history is skipped. EXCEPTION: security and data-migration are insurance — never gated.
 - Diff base unresolvable → LOAD all 8 defensively.
 
 **Write-time never skips a scoped-in checklist.** Undetermined scope, no file
@@ -73,7 +74,7 @@ export function genReviewParallelChecklists(): string {
     .map((r, i) => `${i + 1}. **${r.display}** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/${r.name}.md\``)
     .join("\n");
   const conditionalList = conditionalRules
-    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** (\`${r.name}\`) — if ${r.review}`)
+    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** — if ${r.review}. Read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/${r.name}.md\``)
     .join("\n");
   return `### Selection (rules, no script)
 
@@ -143,24 +144,27 @@ ${conditionalList}
 
 ### Adaptive gating
 
-Read the ledger to compute per-checklist hit rates (for each checklist, how many past dispatches found at least one finding):
+Read per-checklist hit rates across the whole project's review history (all branches,
+not just this one — a single branch never accumulates enough dispatches to judge):
+
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts
 \`\`\`
 
-For each checklist that passed scope selection:
-- If 0 findings in 10+ dispatches: skip it ("auto-gated").
-- **NEVER gate:** security and data-migration — insurance, run even when silent.
+The command prints one line per checklist with its dispatch count, finding count, hit
+rate, and a tag. Apply the tags to the **conditional** checklists that passed scope
+selection (the always-on three are never gated — they run every round):
 
-**Force flags:** \`--<name>\` force-on, \`--no-<name>\` force-off, \`--all-checklists\` force-all.
-Apply them as the LAST selection step, after scope + gating:
-- \`--no-<name>\` REMOVES the checklist from the LOAD set even if scope/always selected it →
-  record \`{dispatched:false, reason:"forced-off"}\`.
-- \`--<name>\` / \`--all-checklists\` ADDS the checklist(s) even if scope skipped, gating skipped,
-  or the small-diff rule skipped the round (a forced checklist runs sequential there — see Run).
-  Exception: \`no-branch-diff\` — an empty diff cannot be forced.
-- Precedence when combined: an explicit \`--no-<name>\` beats \`--all-checklists\` and \`--<name>\`
-  (e.g. \`--all-checklists --no-security\` = run everything except security).
+- Tagged \`[GATE_CANDIDATE]\` (0 findings in 10+ dispatches) → skip it.
+  Print: "[name] auto-gated (0 findings in N reviews)."
+- Tagged \`[NEVER_GATE]\` → always dispatch regardless of hit rate. Security and
+  data-migration are insurance checklists — they run even when silent.
+
+**Force flags:** \`--<name>\` or \`--all-checklists\` force-include a checklist regardless
+of scope selection and gating. Apply them as the LAST selection step. A force-flagged
+checklist also runs when the small-diff rule skipped the round (it runs sequential there
+— see Run). Exception: \`no-branch-diff\` — an empty diff has nothing to check, so nothing
+can be forced against it.
 
 Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
@@ -203,18 +207,20 @@ determines how to run the same LOAD set:
 
 
 	  Apply the review checklist below to the diff. Run
-	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"\`
+	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"\`
 	  (all commits on this branch), then check the diff against every item.
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
 	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
 	  For each finding output one JSON object per line:
-	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code or null>\\"}\`
+	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code>\\"}\`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, fingerprint, evidence, test_stub.
 	  If you can write a test that would catch this issue, include the skeleton
 	  in \`test_stub\` (use the detected test framework TEST_FW — minimal
-	  describe/it/test blocks, clear intent). Skip for architectural-only findings.
+	  describe/it/test blocks, clear intent). OMIT the \`test_stub\` field entirely
+	  for architectural or design-only findings — do NOT emit it with a null or
+	  empty value (the reviewer reclassifies on the field being PRESENT).
 	  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 	  Output NOTHING else — no preamble, no summary.
   CHECKLIST: {checklist file content}"
@@ -225,12 +231,32 @@ determines how to run the same LOAD set:
 ### Merge findings
 
 1. Parse each checklist's JSON lines; skip \`NO FINDINGS\` and non-JSON lines.
-2. Compute fingerprint: use \`fingerprint\` field, or \`path:line:category\` if absent.
+2. Compute each finding's fingerprint — the cross-review dedup step reads these back
+   next round, so both ends must use the SAME rule:
+   - If the \`fingerprint\` field is present, use it as-is.
+   - Otherwise: \`path:line:category\` when \`line\` is present, or \`path:category\`
+     when it is not (\`line\` is an optional field — a finding without one still needs
+     a stable fingerprint).
 3. Same fingerprint across 2+ checklists → keep highest confidence, tag
    **MULTI-CHECKLIST CONFIRMED ({checklist names})**, confidence +1 (cap 10).
 4. Apply confidence calibration gate: 7+ present, 5-6 caveat, 3-4 appendix, 1-2 suppress.
 
-Merged findings enter the Fix-First loop alongside findings from other sources.
+**Output the merged findings** before they enter Fix-First:
+
+\`\`\`
+CHECKLIST REVIEW: N findings (X critical, Y informational) from Z checklists
+
+[For each finding, in order: CRITICAL first, then INFORMATIONAL, sorted by confidence descending]
+[SEVERITY] (confidence: N/10, checklist: name) path:line — summary
+  Fix: recommended fix
+  [If MULTI-CHECKLIST CONFIRMED: show the confirming checklists]
+
+Quality Score: X/10
+\`\`\`
+
+Merged findings then enter the Fix-First loop alongside findings from other sources.
+The Fix-First heuristic applies identically — checklist findings follow the same
+AUTO-FIX vs ASK classification.
 
 ### Compute quality score
 
@@ -246,32 +272,64 @@ Record this in the review ledger record's \`quality_score\` field.
 
 ### Gap sweep (conditional)
 
-Triggers when \`baseState\` is \`unresolvable\` (diff scale unknown — run one to
-be safe) OR \`diffLines > 200\` OR any checklist produces a CRITICAL finding.
-Launch one more subagent (foreground): give it the merged findings list + diff.
-Ask it to find what the checklists missed (cross-cutting concerns, integration
-boundaries, failure modes), output JSON. Tag findings with
-\`"source":"gap-sweep"\` — use the \`source\` field, NOT \`checklist\` (that
-namespace is reserved for real checklist files). Merge its findings.
-No findings → note. Failure → silently skip.
+**Activation:** \`diffLines > 200\` OR any checklist produced a CRITICAL finding
+OR \`baseState\` is \`unresolvable\`.
+
+That last one is not an extra trigger — it is the fake-zero guard every \`diffLines\` rule in
+this file needs. When the base is unresolvable, \`diffLines\` is set to a fake \`0\` (see the
+Selection block), so \`0 > 200\` is false and the sweep would never fire — precisely in the
+one case where the scope is unknown and Selection has already decided to LOAD everything
+defensively. The \`diffLines < 50\` rule is disabled in that state for the same reason.
+
+If activated, launch ONE more subagent via the Agent tool (foreground, not background).
+It receives:
+1. The gap-sweep checklist at \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/gap-sweep.md\`
+   — read the file and pass its content, same as any other checklist.
+2. The merged findings from the step above (so it knows what was already caught).
+3. The diff command.
+
+Prompt: "You are a gap-sweep reviewer. The code has already been reviewed by N checklists
+which found the following issues: {merged findings summary}. Your job is to find what they
+MISSED. Read the checklist below, run
+\`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"\`,
+and look for gaps. Focus on cross-cutting concerns, integration boundary issues, and
+failure modes that the per-domain checklists don't cover.
+
+Output findings as JSON objects, one per line — **the same schema the checklist subagents
+use**:
+\`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"gap-sweep\\"}\`
+Required fields: severity, confidence, path, category, summary, checklist.
+Optional: line, fix, fingerprint, evidence, test_stub.
+If no findings, output \`NO FINDINGS\` on a single line and nothing else.
+
+CHECKLIST: {gap-sweep.md content}"
+
+Merge its findings into the findings list before Fix-First, using the same fingerprint
+and confidence rules as the checklist round. Gap-sweep findings are tagged
+\`"checklist":"gap-sweep"\`.
+
+If the gap sweep returns NO FINDINGS, note: "Gap sweep: no additional issues found."
+If the subagent fails or times out, skip silently and continue.
 
 ### Record hit rates (for future runs)
 
 After merging, assemble the \`checklists\` object for this round's ledger record
-(written when the review record is appended to {branch}-reviews.jsonl):
-- Each LOADed checklist → \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
+(written when the review record is appended to {branch}-reviews.jsonl). Include the
+gap sweep as an entry when it ran — it is dispatched and produces findings like any
+other checklist, and its hit rate belongs in the same history:
+- Each LOADed checklist (and the gap sweep when it ran) →
+  \`{ "dispatched": true, "findings": N, "critical": N, "informational": N }\`
 - Each SKIPped checklist → \`{ "dispatched": false, "reason": "scope" }\` (failed scope selection)
   or \`{ "dispatched": false, "reason": "gated" }\` (auto-gated on 0 findings in 10+ dispatches)
   or \`{ "dispatched": false, "reason": "small-diff" }\` (small diff skipped the step, but another
   checklist was force-flagged on so the object is present — see Select checklists above)
-  or \`{ "dispatched": false, "reason": "forced-off" }\` (user disabled it with \`--no-<name>\`
-  while other checklists ran)
   or \`{ "dispatched": false, "reason": "error" }\` (dispatched but the subagent failed or timed
   out, so it produced no result). \`dispatched:false\` entries are skips, not dispatches, so none
   of these affect adaptive hit rates — in particular a failed/timed-out run must NOT be logged as
   \`dispatched:true, findings:0\`, which would wrongly count as a real 0-finding dispatch and could
   auto-gate the checklist later.
+- Gap sweep did NOT trigger → omit it from the object entirely (not applicable, not a skip).
 
-The next review's selection step derives hit rates from this record — no
-separate file.`;
+\`bin/parax-checklist-stats.ts\` reads these records across every branch to derive the
+hit rates the next review's gating step applies — no separate stats file.`;
 }

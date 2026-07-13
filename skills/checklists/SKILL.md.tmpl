@@ -42,7 +42,14 @@ table, rendered from a single source, read at both enforcement points:
 
 {{CHECKLIST_SELECTION}}
 
-The roster it reads IS this `references/` directory.
+The roster it reads IS the eight **domain** checklists in this `references/` directory —
+the eight rows of the table above. They are the shared floor: /implement builds to them,
+/review audits against them.
+
+`references/gap-sweep.md` is NOT one of them and is NOT in that table. It is a review-only
+adversarial pass — /review dispatches it after the domain checklists have run, and hands
+it their findings so it can hunt for what they missed. It has no write-time role: there is
+nothing to "build to" in it, and /implement never reads it.
 
 ## Standalone use
 

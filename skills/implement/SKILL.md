@@ -547,7 +547,7 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 For each failing test:
 
 1. **Get the files changed on this branch:**
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --name-only`
+   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE" --name-only`
    (substitute <base> with the BASE_BRANCH detected in "Detect platform and
    base branch"; degrades to the local base when there is no remote).
    If no base ref resolves at all, fall back to: `git diff HEAD --name-only`
@@ -776,7 +776,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 The progress record is the branch diff + the tests, not a state file (nothing extra to keep
 in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE"` → the branch diff (degrades to local base when no remote).
+1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"` → the branch diff (degrades to local base when no remote).
 2. Read the branch diff + the existing tests, and judge which units are already
    covered — against the case file when present, otherwise against the logical
    units of the user's request (standalone / no-case runs).

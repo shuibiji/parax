@@ -13,7 +13,7 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 For each failing test:
 
 1. **Get the files changed on this branch:**
-   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" --name-only\`
+   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE" --name-only\`
    (substitute <base> with the BASE_BRANCH detected in "Detect platform and
    base branch"; degrades to the local base when there is no remote).
    If no base ref resolves at all, fall back to: \`git diff HEAD --name-only\`

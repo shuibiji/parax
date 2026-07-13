@@ -1,6 +1,20 @@
 /**
- * @fileoverview 范围漂移检测——注入到 review。
- * 审代码质量前先问:做的是不是请求的那件事,不多不少。意图源:plan.md→commit messages 回退链。
+ * @fileoverview 范围漂移检测段(注入文本)。
+ *
+ * 审代码质量之前先问一句:做的是不是当初说要做的那件事,不多不少。先定"当初说要做
+ * 什么"——有计划文件就读它的楔子/路线/约束三节,没有就退回读 commit 记录、TODOS.md、
+ * PR 描述;一个源都问不出来就直说"意图不明"往下走。再拿分支 diff 的文件清单对着这个
+ * 意图比:多出来的算范围蔓延,缺掉的算需求未交付。完成度审计跑在本段之后,它的结果会
+ * 回头补全本段的输出(NOT DONE 条目并进"需求未交付",diff 里对不上任何计划条目的并进
+ * "范围蔓延")。
+ *
+ * 这一步只报信、不拦人:发现写进本段自己的输出块,不进 findings 表、不进裁决闸计数。
+ * 范围是不是漂了由人判断——评审要拦的是代码缺陷,不是范围本身。
+ *
+ * 消费方(模板写 {{REVIEW_SCOPE_DRIFT}},构建时替换成本函数返回的流程段):
+ * - review — 唯一消费方,排在主审计之前、完成度审计之前。
+ *
+ * token 名 REVIEW_SCOPE_DRIFT 读作"评审时查范围漂没漂"。
  */
 export function genReviewScopeDrift(): string {
     return `## Scope Drift Detection
@@ -41,6 +55,7 @@ Delivered: <1-line summary of what the diff actually does>
 [If missing: list each unaddressed requirement]
 \`\`\`
 
-5. This is **INFORMATIONAL** — does not block the review. Carry any creep or
-   gap into the findings table with its own confidence score, then proceed.`;
+5. This is **INFORMATIONAL** — does not block the review. It reports; it does not
+   gate. Creep and gaps stay in the Scope Check block above — do NOT carry them into
+   the findings table or the Verdict Gate count. Proceed to the next step.`;
 }

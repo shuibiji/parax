@@ -11,9 +11,13 @@
  * 干到一半断了/理解错了/被依赖卡住/纯忘了)→ 计划来源的缺口落一条 pitfall 学习
  * 记录 → 结果回头增强前面的范围漂移步 → 闸:NOT DONE 变 ASK 发现卡住 APPROVE,
  * 选"推迟"必须真写进 TODOS.md 不许口头推迟;UNVERIFIABLE 逐条弹窗确认,超过
- * 5 条先列清单问用户走哪条路。无 plan.md(独立评审模式)整段跳过,不产出任何
- * 进裁决闸的东西——这是 plan 总开关架构的有意语义,参照实现在没计划时会拿
- * commit 信息倒推意图,本仓不这么做。
+ * 5 条先列清单问用户走哪条路。
+ *
+ * 没有 plan.md 时(独立评审)不是不核账,而是换意图源:从 commit 记录里读出这个分支
+ * 想干什么(带动词的算意图,WIP/squash/merge 之类的噪音跳过),再看 TODOS.md 和 PR
+ * 描述。判定用同一套,只是标明"这个意图是推出来的,不如计划文件可靠"。这类推出来的
+ * 缺口不写进经验库——太吵,不值得长期记住。连 commit 都没有(只有工作区改动)才真的
+ * 整段跳过:那时候一个意图源都问不出来。
  *
  * 消费方(模板写 {{REVIEW_COMPLETION_AUDIT}},构建时替换成本函数返回的流程段):
  * - review — 唯一消费方,排在范围漂移步之后、主审计步之前;两段互相咬合:
@@ -28,12 +32,17 @@ export function genReviewCompletionAudit(): string {
 Before judging code quality, confirm every actionable item in plan.md actually shipped. A
 file being touched is not proof — the specific functionality described must be present.
 
-### Extract actionable items
+### Pick the intent source
 
-**If no plan.md exists on this branch (standalone review mode — no plan to complete
-against): skip the completion audit entirely. Print "No plan file — skipping completion
-audit." and emit nothing to the Verdict Gate (aligned with the plan-optional
-review skips item extraction).**
+**Branch this FIRST — it decides where the items come from.**
+
+- **plan.md exists on this branch** → source = PLAN. Go to "Extract from the plan".
+- **No plan.md** (standalone review) → source = FALLBACK. Go to "Extract from fallback sources".
+
+Whichever source you land on, every item you extract carries its source. The classification,
+investigation, gate, and output below are the SAME for both — only the confidence differs.
+
+### Extract from the plan
 
 Read plan.md. Extract every item that describes work to be done. Look for:
 
@@ -52,12 +61,44 @@ Read plan.md. Extract every item that describes work to be done. Look for:
 
 **Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."
 
-**No items found:** If the plan contains no extractable actionable items, skip with:
-"Plan file contains no actionable items — skipping completion audit."
+**Plan has no extractable items** → the plan cannot be the source. Fall through to the
+fallback sources below rather than skipping the audit.
+
+### Extract from fallback sources
+
+Standalone review (or a plan with no actionable items) — there is no item list to complete
+against, but the branch still carries intent. Read these three, in order:
+
+1. **Commit messages:**
+   \`\`\`bash
+   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+   if [ -n "$DIFF_BASE" ]; then
+     git log "$DIFF_BASE"..HEAD --oneline
+   else
+     # Base unresolvable. Never run git log with an empty DIFF_BASE — git reads the
+     # resulting "..HEAD" as HEAD..HEAD and prints nothing, exit 0. The intent source
+     # would go silently blank and the audit would skip itself for the wrong reason.
+     echo "diff base unresolvable — showing the last 20 commits; some may predate this branch"
+     git log -20 --oneline
+   fi
+   \`\`\`
+   - Commits with actionable verbs ("add", "implement", "fix", "create", "remove",
+     "update") are intent signals — extract the intent BEHIND the commit, not its
+     literal words.
+   - Skip the noise: "WIP", "tmp", "squash", "merge", "chore", "typo", "fixup".
+2. **TODOS.md** (repo root, if it exists): items related to this branch or dated recently.
+3. **PR description:** \`gh pr view --json body --jq .body 2>/dev/null || true\`
+
+**None of the three yields anything** (no commits on the branch, no TODOS.md, no PR — e.g. a
+worktree-only review): skip the audit entirely. Print "No intent sources — skipping completion
+audit." and emit nothing to the Verdict Gate.
 
 For each item, note:
 - The item text (verbatim or concise summary)
 - Its category: CODE | TEST | MIGRATION | CONFIG | DOCS
+- **Its source: \`plan\` or \`fallback\`.** Fallback items are inferred intent, not a stated
+  commitment — they are lower confidence, and every place an item is reported below must
+  carry this label.
 
 ### Verification Mode
 
@@ -81,7 +122,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 ### Cross-Reference Against Diff
 
-Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" -p\`
+Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE" -p\`
 and \`git log "$DIFF_BASE"..HEAD --oneline\` (this branch's commits since diverging from base).
 
 For each extracted plan item, run the verification dispatch, then classify:
@@ -109,26 +150,34 @@ For each PARTIAL or NOT DONE item, investigate WHY:
    - **Blocked by dependency** — plan item depends on something that isn't available
    - **Genuinely forgotten** — no evidence of any attempt
 
-Output for each discrepancy:
+Output for each discrepancy — carry the item's source tag here too, so a reader can tell a
+broken promise from an unmet inference:
 \`\`\`
-DISCREPANCY: {PARTIAL|NOT_DONE} | {plan item} | {what was actually delivered}
+DISCREPANCY: {PARTIAL|NOT_DONE} | ({plan|fallback}) {item} | {what was actually delivered}
 INVESTIGATION: {likely reason with evidence from git log / code}
 IMPACT: {HIGH|MEDIUM|LOW} — {what breaks or degrades if this stays undelivered}
 \`\`\`
 
 ### Learnings Logging
 
-For plan-file discrepancies, log a learning so future sessions know this pattern occurred:
+**Branch on the item's \`source\` tag, not on whether a plan file exists** — a plan with no
+actionable items falls through to the fallback sources, and those items are inferred intent,
+not a stated commitment.
+
+- Item source is \`plan\` → log a learning so future sessions know this pattern occurred:
 
 \`\`\`bash
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}'
 \`\`\`
 
-Replace \`<kebab-summary>\` with a short kebab-case description of the gap. Do NOT log learnings from commit-message-derived discrepancies (these are informational in the review output but too noisy for durable memory).
+Replace \`<kebab-summary>\` with a short kebab-case description of the gap.
+
+- Item source is \`fallback\` → do NOT log. Commit-derived and TODOS-derived discrepancies
+  are informational in the review output but too noisy for durable memory.
 
 ### Integration with Scope Drift Detection
 
-Plan completion results augment the Scope Drift step. If a plan file is found:
+Completion results augment the Scope Drift step (whichever source the items came from):
 
 - **NOT DONE items** become additional evidence for **MISSING REQUIREMENTS** in the scope drift report.
 - **Items in the diff that don't match any plan item** become evidence for **SCOPE CREEP** detection.
@@ -137,38 +186,47 @@ Plan completion results augment the Scope Drift step. If a plan file is found:
   B) Continue anyway — record each as a P1 TODO in TODOS.md,
   C) These items were intentionally dropped — remove from scope.
 - **If B: actually write the deferral.** Append one line per item to \`TODOS.md\` in the
-  repo root (create the file if it doesn't exist):
-  \`- [ ] P1: <item> — deferred from plan: <plan-file>\`.
+  repo root (create the file if it doesn't exist). Cite the item's real origin — a fallback
+  item was never in a plan, so do not claim one:
+  - source \`plan\` → \`- [ ] P1: <item> — deferred from plan: <plan-file>\`
+  - source \`fallback\` → \`- [ ] P1: <item> — deferred from branch intent (commit/TODOS/PR)\`
+
   A deferral that never lands in TODOS.md is a silent drop, not a deferral.
 
-Update the scope drift output to include plan file context:
+Update the scope drift output with the completion context. The \`Source\` line names where the
+intent came from — omit the \`Plan\` line entirely when there is no plan file:
 
 \`\`\`
 Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]
-Intent: <from plan file — 1-line summary>
-Plan: <plan file path>
+Source: [plan | fallback (commits/TODOS/PR) — lower confidence]
+Intent: <1-line summary of what was requested, from that source>
+Plan: <plan file path>          ← only when Source is plan
 Delivered: <1-line summary of what the diff actually does>
-Plan items: N DONE, M PARTIAL, K NOT DONE
+Items: N DONE, M PARTIAL, K NOT DONE
 [If NOT DONE: list each missing item with investigation]
 [If scope creep: list each out-of-scope change not in the plan]
 \`\`\`
 
 ### Output
 
+Header names the source. Every item line carries its source tag: \`(plan)\` for items
+stated in plan.md, \`(fallback)\` for intent inferred from commits / TODOS.md / the PR
+body — a reader must be able to tell a stated commitment from an inferred one at a glance.
+
 \`\`\`
-PLAN COMPLETION AUDIT
+COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
 ═══════════════════════════════
-Plan: {plan file path}
 
 ## Implementation Items
-  [DONE]         Create UserService — src/services/user.ts (+142)
-  [PARTIAL]      Add validation — model validates, controller checks missing
-  [NOT DONE]    Add caching layer — no cache changes in diff
-  [CHANGED]      "Redis queue" → implemented with the existing job runner
+  [DONE]      (plan)     Create UserService — src/services/user.ts (+142)
+  [PARTIAL]   (plan)     Add validation — model validates, controller checks missing
+  [NOT DONE]  (plan)     Add caching layer — no cache changes in diff
+  [CHANGED]   (plan)     "Redis queue" → implemented with the existing job runner
+  [NOT DONE]  (fallback) commit says "add rate limiting" — no limiter in the diff
 
 ## Cross-Repo / External Items
-  [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
-  [UNVERIFIABLE] DNS-only on api.example.com — external system, manual check required
+  [DONE]      (plan)     sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
+  [UNVERIFIABLE] (plan)  DNS-only on api.example.com — external system, manual check required
   ─────────────────────────────────
   COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
 \`\`\`

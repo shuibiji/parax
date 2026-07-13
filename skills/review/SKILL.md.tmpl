@@ -91,11 +91,29 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 ## Step 1 — Assemble what to review
 
-- **The change**: the branch diff — \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null) && git diff "$DIFF_BASE" -p\`
+- **The change**: the branch diff —
+  ```bash
+  DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+  if [ -n "$DIFF_BASE" ]; then
+    git diff "$DIFF_BASE" -p
+  else
+    # Base unresolvable (Step 0 warned about this). The && form would short-circuit here
+    # and hand the reviewer an EMPTY diff — a review of nothing that can still reach
+    # APPROVE. Fall back to what IS knowable: the worktree against HEAD.
+    echo "diff base unresolvable — reviewing worktree changes against HEAD only"
+    git diff HEAD -p
+    git ls-files --others --exclude-standard   # new files git has never seen — no diff exists for them
+  fi
+  ```
   (all commits on this branch since diverging from base; one branch = one requirement).
+  **If neither command yields any content, STOP** — there is nothing to review, and an
+  empty diff must never reach the verdict gate.
   You MUST Read the FULL files the diff touches — not just the hunks,
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
-  branch that doesn't handle a newly added enum value).
+  branch that doesn't handle a newly added enum value). **A brand-new file that git has never
+  tracked produces no diff line at all — list them with
+  \`git ls-files --others --exclude-standard\` and Read each one in full, or it is reviewed
+  as if it did not exist.**
 - **Pipeline mode** (plan.md found):
   - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`
     (if present — the behaviours it must satisfy).
@@ -134,7 +152,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none; standalone → skip (no plan/case)
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
-- [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip)
+- [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned; standalone ASK-design → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -286,7 +304,9 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 
 - [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
-- [ ] 0 findings across ALL sources (critical pass + checklists + gap sweep + scope-drift + completion-audit + adversarial review) → verdict = **APPROVE**
+- [ ] 0 findings across ALL gating sources (critical pass + checklists + gap sweep + completion-audit + adversarial review) → verdict = **APPROVE**
+      (Scope Drift is NOT a gating source — it reports drift, it does not block. Its output
+      lives in its own Scope Check block and never enters this count.)
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
 - [ ] ASK findings resolved by verified fix, /plan route, or user-accepted skip → verdict = **APPROVE**
 - [ ] ASK findings unresolved → verdict = **BLOCKED**

@@ -26,12 +26,15 @@ const CLAUDE: HostConfig = {
     toolRewrites: {},
 };
 
-// codex:占位中先落已知项——OUTSIDE_VOICE 与 REVIEW_ADVERSARIAL_STEP 都会指示调用
-// Codex 本体(后者的 Pass 2/3),这个 host 必须剥离它们,不能让 Codex 调自己;
+// codex:剥两类宏。
+// 一类是"会指示 Codex 调用 Codex"的——OUTSIDE_VOICE 和 REVIEW_ADVERSARIAL_STEP
+// (后者的 Pass 2/3 走 Codex),留着就成了自己叫自己。
+// 一类是"依赖 Agent 工具起子代理"的——REVIEW_PARALLEL_CHECKLISTS 要求同时派出
+// 多个清单子代理,Codex 宿主根本没有 Agent 工具,这段文字留着就是让它执行不存在的动作。
 // 其余差异(工具名替换等)集成时再填。
 const CODEX: HostConfig = {
     name: "codex",
-    suppressedMacros: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP"],
+    suppressedMacros: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP", "REVIEW_PARALLEL_CHECKLISTS"],
     toolRewrites: {},
 };
 

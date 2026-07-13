@@ -56,15 +56,23 @@ table, rendered from a single source, read at both enforcement points:
 - Small diff (< 50 changed lines): the subagent round is skipped; the main
   reviewer's critical pass covers it inline. Force flags (`--<name>`,
   `--all-checklists`) override this — they exist on the review side only.
-- Adaptive gate: a checklist with 0 findings in 10+ dispatches is skipped.
-  EXCEPTION: security and data-migration are insurance — never gated.
+- Adaptive gate (conditional checklists only — the always-on three never gate):
+  a checklist with 0 findings in 10+ dispatches across the project's whole review
+  history is skipped. EXCEPTION: security and data-migration are insurance — never gated.
 - Diff base unresolvable → LOAD all 8 defensively.
 
 **Write-time never skips a scoped-in checklist.** Undetermined scope, no file
 list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).
 
-The roster it reads IS this `references/` directory.
+The roster it reads IS the eight **domain** checklists in this `references/` directory —
+the eight rows of the table above. They are the shared floor: /implement builds to them,
+/review audits against them.
+
+`references/gap-sweep.md` is NOT one of them and is NOT in that table. It is a review-only
+adversarial pass — /review dispatches it after the domain checklists have run, and hands
+it their findings so it can hunt for what they missed. It has no write-time role: there is
+nothing to "build to" in it, and /implement never reads it.
 
 ## Standalone use
 

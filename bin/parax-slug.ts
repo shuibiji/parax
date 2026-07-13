@@ -19,14 +19,18 @@ export function slugify(input: string): string {
     }
     let s = input.trim().replace(/\.git$/, "");
 
-    // git SSH: user@host:owner/repo
-    const scp = s.match(/^[^/@]+@[^:]+:(.+)$/);
-    // git HTTPS: https://host/owner/repo
+    // git HTTPS: https://host/owner/repo —— 先判它,免得 "https:" 里的冒号被下面的
+    // scp 规则当成主机名分隔符。
     const url = s.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i);
-    if (scp) {
-        s = scp[1]!;
-    } else if (url) {
+    // git SSH(scp 写法): host:owner/repo,user@ 可有可无——git 两种都认,
+    // 少了这个"可选"就会把 github.com:owner/repo 掉进 basename 只取到 repo,
+    // 结果不同 owner 的同名仓库共用一个台账桶。
+    // 主机名至少两个字符:不然 Windows 盘符路径 C:/Users/x/proj 会被当成 scp 地址吞掉。
+    const scp = s.match(/^(?:[^/@]+@)?[^/:]{2,}:(.+)$/);
+    if (url) {
         s = url[1]!;
+    } else if (scp) {
+        s = scp[1]!;
     } else {
         s = basename(s);
     }
@@ -44,13 +48,15 @@ export function slugify(input: string): string {
 }
 
 /**
- * 某个项目的专属目录。代号直接作文件夹名,不做二次清洗——
- * 全系统(散文 SLUG / 提问系 bin / 钩子 / 本函数的消费方)只有 slugify 这一套算法,
- * 写方和读方永远算出同一个路径。
+ * 某个项目的专属目录。代号在这里再过一遍 slugify 才拼进路径——
+ * 调用方多数是 bin 的命令行参数,那是外部输入,不能假定它已经洗过。少了这一道,
+ * 一个 `../../../etc` 就能让台账写到项目桶外面去。
+ * slugify 是幂等的(洗过的再洗一遍还是它自己),所以对正常代号毫无影响:
+ * 写方读方仍然永远算出同一个路径。
  * @returns 目录路径(含 ~,真正用时由 jsonl-store.ts 展开成主目录)
  */
 export function projectDir(slug: string): string {
-    return `${DATA_ROOT}/projects/${slug}`;
+    return `${DATA_ROOT}/projects/${slugify(slug)}`;
 }
 
 /**
@@ -65,6 +71,20 @@ export function sanitizeBranch(raw: string): string {
     return cleaned.length ? cleaned : "unknown";
 }
 
+/**
+ * 无参数调用时自己推导项目代号:先问 git remote,没有 remote 就拿当前目录名兜底。
+ * 散文里 `SLUG=$(parax-slug.ts)` 是最常见的写法,这条路必须能算出真代号——
+ * 从前不传参会算出空串,台账就写进了一个叫空的桶里,读的人再也找不回来。
+ */
+function deriveSlug(): string {
+    const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    const url = remote.stdout?.toString().trim() || "";
+    return slugify(url || process.cwd());
+}
+
 function main(): void {
     const cmd = process.argv[2] ?? "";
     // branch 子命令:清洗分支名(把这份清洗逻辑暴露成命令行给外面用)。
@@ -73,8 +93,8 @@ function main(): void {
         process.stdout.write(sanitizeBranch(name));
         return;
     }
-    // 默认:slugify
-    process.stdout.write(slugify(cmd));
+    // 给了字符串就 slugify 它;什么都没给就自行推导,绝不返回空串。
+    process.stdout.write(cmd ? slugify(cmd) : deriveSlug());
 }
 
 if (import.meta.main) {

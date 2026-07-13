@@ -1,8 +1,21 @@
 /**
- * @fileoverview 评审状态速览——注入到 plan-review/plan-eng-review。
- * 台账写完后读回评审记录,打印各类型评审最新状态 + 闭环判定 + 陈旧检测。
- * 报告落盘是独立 token(PLAN_FILE_REVIEW_REPORT),注入 plan-review/
- * plan-eng-review/codex;/review 两段都不带——它落盘自己的独立报告文件。
+ * @fileoverview 评审状态速览段(注入文本)。
+ *
+ * 台账写完之后读回来,打一张表:各类评审最近一次跑成什么样,以及这份计划的需求闭没闭。
+ * 判定只有两态——最近一条 review 记录 status 是 clean 且在 7 天内,就是"闸已过";
+ * 其余一律"闸未过"(没跑过 / 跑了但有未决问题 / 太久没跑了)。不做四态细分:多出来的
+ * 状态条件会互相覆盖,同一条记录能同时命中两个,判出来的结果就不可靠了。
+ *
+ * 本仓一个分支可挂多份计划,所以取数要分两种:带 plan 字段的记录(review /
+ * plan-review / plan-eng-review)按当前计划过滤,不带 plan 字段的(adversarial-review /
+ * outside-voice——它们是分支级的,记录里本来就没这个字段)保持全分支取。两者混用同一套
+ * 过滤会把后两行的数据静默丢光。
+ *
+ * 消费方(模板写 {{REVIEW_DASHBOARD}},构建时替换成本函数返回的展示段):
+ * - plan-review / plan-eng-review — 各自写完台账后读回来展示。计划文件报告段
+ *   (PLAN_FILE_REVIEW_REPORT)紧跟其后,复用本段已经读出来的台账数据,不再读第二次。
+ *
+ * token 名 REVIEW_DASHBOARD 读作"评审状态速览"。
  */
 export function genReviewDashboard(_skillName: string): string {
     return `## Review Status
@@ -13,11 +26,27 @@ After writing the review record, read the ledger and print a status table:
 bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
 \`\`\`
 
-Take the most recent record per type (plan-review / plan-eng-review / review / adversarial-review / outside-voice);
-ignore records older than 7 days. The outside-voice row is informational — it never
-affects the closure verdict below. \`codex-review\` records are advisory, not a pipeline
-phase — they get no table row here; the plan file's \`## PARAX REVIEW REPORT\` (written
-below) re-surfaces them via its Codex Review row and CODEX line.
+The output is JSON records followed by a \`---HEAD---\` marker and the current HEAD
+commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER
+it as the current HEAD (the staleness check below needs it — do not shell out for it
+again).
+
+**Which records feed which row.** Records carry a \`plan\` field only when the review
+was bound to a plan:
+- \`review\` / \`plan-review\` / \`plan-eng-review\` — scope to the CURRENT plan: keep only
+  records whose \`plan\` matches the current plan's basename. (Records from a different
+  plan on the same branch, and standalone records with \`plan: "none"\`, are excluded —
+  the basename is what prevents cross-plan misattribution.)
+- \`adversarial-review\` / \`outside-voice\` — these carry NO \`plan\` field; they are
+  branch-scoped by nature. Take the most recent on this branch, unfiltered.
+
+Then take the most recent record per type from the set you just scoped, and ignore
+records older than 7 days.
+
+The outside-voice row is informational — it never affects the verdict below.
+\`codex-review\` records are advisory, not a pipeline phase — they get no table row here;
+the plan file's \`## PARAX REVIEW REPORT\` (written below) re-surfaces them via its Codex
+Review row and CODEX line.
 
 **Source attribution:** If the most recent record for a type has a \`via\` field,
 append it to the status label in parentheses. Example: \`plan-review\` with
@@ -39,40 +68,38 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: DONE — review clean, requirement closed                  |
+| VERDICT: CLEARED — review clean, requirement closed                |
 +====================================================================+
 \`\`\`
 
-**Closure judgment (the endpoint is /review, there is no /ship).**
-Read directly from the parsed ledger records — no derived fields, no pre-computed
-verdict. Judge from the raw records:
-- Step 1: Scope records to the current plan. For \`review\` records: keep only those
-  whose \`plan\` field matches the current plan's basename (standalone records with
-  \`plan: "none"\` and records from different plans are excluded). For \`plan-review\`
-  / \`plan-eng-review\` records: keep only those whose \`plan\` field matches the current
-  plan's basename (the basename prevents cross-plan misattribution).
-- Step 2: Take the MOST RECENT (by \`ts\`) record per type FROM the scoped set.
-- **DONE** — the most recent scoped \`review\` record has \`status: "clean"\`
-  (no blocking findings), no self-contradiction, within 7 days.
-- **IN PROGRESS** — no clean \`review\` record in the scoped set (most recent
-  scoped \`review\` is absent or not \`clean\`). List what reviews the plan still needs:
-  plan-review / plan-eng-review (plan stage, always required); review (closure).
-- **OPEN ISSUES** — most recent scoped \`review\` record is \`issues_found\`, or
-  is \`clean\` but the findings array still contains unresolved items:
-  blocking findings remain.
-- **STANDALONE REVIEW** — the RAW (pre-filter) \`type: "review"\` records are non-empty
-  AND every one of them has \`plan: "none"\` (no plan existed for any review on this
-  branch). Render "VERDICT: STANDALONE REVIEW — review ran without a plan;
-  requirement NOT closed." (Plan-bound records filtered out by a wrong basename are
-  NOT standalone — they are IN PROGRESS with stale notes.)
+**Verdict (two states — the endpoint is /review, there is no /ship).**
+Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
+
+- **CLEARED** — the most recent plan-scoped \`review\` record has \`status: "clean"\`, is
+  within 7 days, AND its \`commit\` matches the current HEAD from the \`---HEAD---\` trailer.
+  The requirement is closed.
+- **NOT CLEARED** — anything else. Say which:
+  - no \`review\` record for this plan → the plan still needs review;
+  - the most recent one is \`issues_found\` → blocking findings remain;
+  - it is older than 7 days → stale by time;
+  - **its \`commit\` is not the current HEAD** → code landed after that review; what it
+    cleared is not what is on the branch now. A clean review of an older commit does not
+    clear the commits that followed it.
+
+  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to close).
+
+**Standalone reviews close nothing.** A \`review\` record with \`plan: "none"\` is an audit
+trail, not a done-marker — it never produces CLEARED. If every \`type: "review"\` record on
+this branch is standalone, render "VERDICT: NOT CLEARED — reviews ran without a plan;
+requirement not closed."
 
 **Staleness detection:**
-After displaying the dashboard, check if any existing reviews may be stale:
-- For each review entry that has a \`commit\` field: compare it against current HEAD.
-  If different, count elapsed commits: \`git rev-list --count <stored-commit>..HEAD\`.
+After displaying the table, check whether any shown review may be stale:
+- For each row whose record has a \`commit\` field: compare it against the HEAD you read
+  from the \`---HEAD---\` trailer. If they differ, count the commits since:
+  \`git rev-list --count <stored-commit>..HEAD\`.
   Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- For entries without a \`commit\` field (legacy entries): display "Note: {type}
-  review from {date} has no commit tracking — consider re-running for accurate
-  staleness detection."
-- If all reviews match the current HEAD, do not display any staleness notes`;
+- For records without a \`commit\` field (legacy rows): display "Note: {type} review from
+  {date} has no commit tracking — consider re-running for accurate staleness detection."
+- If every shown record matches the current HEAD, display no staleness notes.`;
 }
