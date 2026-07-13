@@ -129,7 +129,10 @@ review it, do not skip it. Review the changes on this branch against the base. R
 \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"\`
 and review ONLY those changes. Think like an attacker and a chaos engineer: edge cases,
 race conditions, security holes, resource leaks, failure modes, silent data corruption.
-No compliments — just the problems."
+No compliments — just the problems. End your output with ONE line in the canonical format
+\`Recommendation: <action> because <one-line reason naming the most exploitable finding>\`.
+Generic reasons like 'because it's safer' do not qualify; the reason must point to a
+specific finding or a no-fix rationale."
 
 \`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge\`
 
