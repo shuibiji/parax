@@ -68,7 +68,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     CODEGRAPH_PROBE: () => genCodegraphProbe(),
     /** plan 阶段的诊断问题池(需求澄清角度)。 */
     PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
-    /** plan.md 必需的 10 个章节模板。 */
+    /** plan.md 的 10 个章节写作模板(有就写、可省略,非准入 schema)。 */
     PLAN_SECTIONS: () => genPlanSections(),
     /** 置信度校准规则声明(高/中/低置信度的判据)。 */
     CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),

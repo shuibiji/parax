@@ -22,7 +22,9 @@ export function genReviewScopeDrift(): string {
 Before reviewing code quality, check: **did they build what was requested — nothing more, nothing less?**
 
 1. Identify the **stated intent** — what was this branch supposed to accomplish?
-   - **Primary:** read plan.md — Wedge, Approach, and Constraints sections.
+   - **Primary:** read plan.md — use its Wedge / Approach / Constraints sections when present,
+     otherwise derive the intent and boundaries from the full plan body. A missing heading is
+     not a blocker; keep reading.
    - **Fallback (no plan file — standalone review):** read commit messages (\`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline\`; degrades to the local base when there is no remote), \`TODOS.md\` (if it exists), and the PR description (\`gh pr view --json body --jq .body 2>/dev/null || true\`).
    - If no source reveals intent, state "intent unresolvable" and proceed —
      this is informational, not a blocker.

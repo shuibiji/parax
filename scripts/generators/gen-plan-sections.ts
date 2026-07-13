@@ -1,5 +1,7 @@
 /**
- * @fileoverview plan.md 结构(10 必填节 + plan-eng-review 追加 3 技术节)。
+ * @fileoverview plan.md 结构(10 个模板节 + plan-eng-review 追加 3 技术节)。
+ * 这 10 节是 plan 写作的模板,不是准入 schema:有内容就写,没有可写"none"或省略,
+ * 缺一节绝不判"计划损坏"(参照实现写设计文档时同样不做按节校验、不 fail-delete)。
  * 计划文件不是一次定稿:后续评审发现问题会直接改正文,并在末尾追加章节。
  * 各节谁来读,由读方自己的手册声明,此处不替别人记账。
  */
@@ -12,7 +14,7 @@ when they find problems, rather than routing back to /plan. There is no supersed
 mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` section
 (delete-old-write-new).
 
-#### Mandatory sections (plan writes all 10)
+#### Template sections (plan writes the ones that apply)
 
 | # | Section | Content Source |
 |---|---------|---------------|
@@ -43,21 +45,23 @@ sections it consumes; plan-eng-review walks \`## Dependencies\` and
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
 
-#### Write Rules (write → review; fail ⇒ delete)
+#### Write Rules (write → readback)
 
 - Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
   The filename convention is \`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
   the per-branch case file is \`{branch_safe}-plan-case.md\`.
 - Write the plan file directly at that path (a flat file in the project directory,
-  NOT a bare \`plan.md\` in the cwd). Then Read it back and verify the 10
-  mandatory \`## \` sections above are present and non-empty — the LLM checks
-  structure, no programmatic validator. Empty/"none" is acceptable only for
-  Dependencies and Open Questions (the rest must have substance).
-- Once verified and the user approves, plan.md is the living design doc.
+  NOT a bare \`plan.md\` in the cwd). Then Read it back and confirm it is readable and
+  communicates an identifiable requirement and a chosen direction — as CONCEPTS found
+  anywhere in the body, NOT a checklist of the 10 headings. Include the template
+  sections that apply; a section with genuinely nothing to say may be marked "none" or
+  omitted rather than padded. A missing heading is never "structurally broken".
+- Once written and the user approves, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed AND append a single \`## PARAX REVIEW REPORT\` section at the end of the file
   (delete-old-write-new). plan-eng-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
-- Fail path: validation never passes (max 3 tries) or the user walks away →
-  delete the plan file, zero traces. Any plan file that survives is validated`;
+- If the plan is too thin to identify a requirement or a direction, tell the user it is
+  thin and ask whether to revise or keep it — do NOT delete it for missing headings.
+  The user walking away (no approval) is the only path that discards the draft.`;
 }

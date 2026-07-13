@@ -60,11 +60,12 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → go to the Prerequisite Skill Offer section below.
 - 1 plan → use it.
 - 2+ plans → AskUserQuestion to choose.
-2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
-   present and non-empty (LLM-read — there is no validator script).
-   - all present and non-empty → proceed.
-   - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
-   - plan.md missing or unreadable → BLOCKED (check path / permissions).
+2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
+   as the source of truth for the requirement, constraints, and chosen direction. Review
+   whatever it contains: a thin or partial plan (a missing or empty section) is itself a
+   review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
+   writing template, not a presence gate.
+   - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
 
 3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
    dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
@@ -150,10 +151,12 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   is a **CRITICAL** finding — quote the exact rule it breaks (file + line).
 
 ### ③ Dependencies & unknowns
-- [ ] Walk plan.md's `## Dependencies` and `## Open Questions` sections item by item. Tag each:
-  **resolved** (no action) · **spike** (must investigate before coding) · **deferred** (known,
-  non-blocking, recorded). A `## Open Questions` item that is blocking AND still unresolved is a
-  finding — you cannot start coding on an open blocker.
+- [ ] If plan.md has `## Dependencies` / `## Open Questions` sections, walk them item by item;
+  otherwise inspect the plan body for dependencies and unresolved decisions wherever they are
+  stated. Tag each: **resolved** (no action) · **spike** (must investigate before coding) ·
+  **deferred** (known, non-blocking, recorded). A blocking, still-unresolved item is a finding —
+  you cannot start coding on an open blocker. A missing heading is not itself a finding; an
+  undisclosed dependency or unresolved blocker is.
 - [ ] **Falsification gate awareness:** if plan.md contains timing concerns the gate flagged as
   deferred but the user chose to proceed anyway (KILL-override or gate-unavailable path with
   accepted risk), tag them as **deferred (known, non-blocking, risk accepted)**. Do NOT flag a

@@ -61,10 +61,10 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - 1 plan → use it.
 - 2+ plans → AskUserQuestion to choose.
 2. **Mode fork.** Step 0.1 found a plan for THIS branch → **pipeline mode**:
-   read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
-   and non-empty (LLM-read — there is no validator script). All present and non-empty →
-   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken); plan.md
-   unreadable → BLOCKED.
+   read plan.md and build from whatever it contains — the 10 sections are a writing
+   template, not a presence gate, so a missing or empty section is never "structurally
+   broken" (the engineering-substance gate in Step 1.2 is a separate, real check that
+   stays). plan.md unreadable → STOP (check path / permissions).
    No plan for this branch (Step 0.1 found no branch-local plan) → first check
    the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
@@ -84,8 +84,10 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 ## Step 1 — Consume the inputs
 
-1. **plan.md** (pipeline mode, read-only): `## Narrowest Wedge` (which slice to build) ·
-   `## Constraints` (red lines) · `## Recommended Approach` · `## Risks & Drawbacks`.
+1. **plan.md** (pipeline mode, read-only): read whichever of these the plan states and use
+   them — `## Narrowest Wedge` (which slice to build) · `## Constraints` (red lines) ·
+   `## Recommended Approach` · `## Risks & Drawbacks`. A section the plan does not carry
+   simply gives no guidance from that angle; it is not a blocker.
 
 2. **Review gate + findings** (read the ledger — judge from raw records).
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
@@ -123,9 +125,9 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
-     These three plan-eng-review sections are NOT in the 10-section gate (Step 0 checks
-     the plan skeleton only). A clean plan-eng-review record with any of the three
-     missing or empty means the plan was gutted after review → BLOCK: "plan-eng-review
+     These three plan-eng-review sections are reviewed engineering substance, independent
+     of the plan-writing template (which is not gated). A clean plan-eng-review record with
+     any of the three missing or empty means the plan was gutted after review → BLOCK: "plan-eng-review
      substance missing from plan body — run /plan-eng-review (or /autoplan) again."
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
@@ -224,8 +226,9 @@ Then build:
   Pipeline mode (the plan itself is wrong, not a coding
   detail) → do NOT force it into code. STOP and tell the user.
   - Fix the problem in plan.md directly.
-  - After editing, re-validate: read plan.md, verify all 10 mandatory `## ` sections (per gen-plan-sections)
-    are present and non-empty; must pass. If not → fix and re-validate.
+  - After editing, re-read the full plan. Confirm it stays readable, the edited requirement
+    and chosen direction remain coherent, and the edit did not accidentally remove unrelated
+    plan substance. Fix any accidental damage, then re-read.
   - **You just edited the plan, so the old plan-eng-review verdict no longer covers it.**
     Hard STOP: "You edited plan.md — the old plan-eng-review no longer covers this plan.
     Run /autoplan or /plan-eng-review to re-review before continuing implement."

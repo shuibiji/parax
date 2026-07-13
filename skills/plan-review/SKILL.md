@@ -556,11 +556,12 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → go to the Prerequisite Skill Offer section below.
 - 1 plan → use it.
 - 2+ plans → AskUserQuestion to choose.
-2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are
-   present and non-empty (LLM-read — there is no validator script).
-   - all present and non-empty → proceed.
-   - sections missing or empty → BLOCKED (plan.md structurally broken — fix them).
-   - plan.md missing or unreadable → BLOCKED (check path / permissions).
+2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
+   as the source of truth for the requirement, constraints, and chosen direction. Review
+   whatever it contains: a thin or partial plan (a missing or empty section) is itself a
+   review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
+   writing template, not a presence gate.
+   - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
 
 3. **Read the plan doc** in full. This is the only artifact under review.
 
@@ -746,7 +747,7 @@ A plan with zero premises is a wishlist, not an engineering plan.
   patch, or a structure-only target with behaviour preserved. Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
-- [ ] **⑤ Consistency** — Do the mandatory plan sections describe one coherent plan?
+- [ ] **⑤ Consistency** — Do the plan's sections describe one coherent plan?
   Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
   Failure Modes are written later by plan-eng-review — not yet present here, do not chase
   them). Quote both sides of any contradiction. Check: Problem says X is the root

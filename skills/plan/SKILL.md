@@ -568,17 +568,18 @@ base branch, substitute the printed `BASE_BRANCH` wherever the instructions
 say "the base branch" or write `<base>`. Keep `PLATFORM` for any later step
 that talks to the hosting platform (gh/glab).
 
-## Iron contract — a plan.md on disk is always a validated one
+## Iron contract — a plan.md on disk is a readable one
 
-Write `plan.md` directly, then validate it (Step 6.3 — read plan.md, verify all 10
-mandatory `## ` sections are present and non-empty). It is "done"
-once (a) validation passes and (b) the user explicitly approves. plan.md is the
+Write `plan.md` directly, then read it back (Step 6.3 — confirm it is readable and
+communicates an identifiable requirement and a chosen direction; the 10 sections are the
+writing template, not a presence gate). It is "done" once (a) the readback confirms that
+and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, plan-eng-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
 round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
-(delete-old-write-new). If validation never passes (max 3 tries) or the user
-walks away, delete plan.md — zero traces.
+(delete-old-write-new). The plan is discarded only when the user walks away without
+approving — never for a missing heading.
 
 ---
 
@@ -1070,7 +1071,7 @@ when they find problems, rather than routing back to /plan. There is no supersed
 mechanism and no frontmatter. Reviews also append a `## PARAX REVIEW REPORT` section
 (delete-old-write-new).
 
-#### Mandatory sections (plan writes all 10)
+#### Template sections (plan writes the ones that apply)
 
 | # | Section | Content Source |
 |---|---------|---------------|
@@ -1101,27 +1102,29 @@ sections it consumes; plan-eng-review walks `## Dependencies` and
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
 
-#### Write Rules (write → review; fail ⇒ delete)
+#### Write Rules (write → readback)
 
 - Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
   The filename convention is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
   the per-branch case file is `{branch_safe}-plan-case.md`.
 - Write the plan file directly at that path (a flat file in the project directory,
-  NOT a bare `plan.md` in the cwd). Then Read it back and verify the 10
-  mandatory `## ` sections above are present and non-empty — the LLM checks
-  structure, no programmatic validator. Empty/"none" is acceptable only for
-  Dependencies and Open Questions (the rest must have substance).
-- Once verified and the user approves, plan.md is the living design doc.
+  NOT a bare `plan.md` in the cwd). Then Read it back and confirm it is readable and
+  communicates an identifiable requirement and a chosen direction — as CONCEPTS found
+  anywhere in the body, NOT a checklist of the 10 headings. Include the template
+  sections that apply; a section with genuinely nothing to say may be marked "none" or
+  omitted rather than padded. A missing heading is never "structurally broken".
+- Once written and the user approves, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed AND append a single `## PARAX REVIEW REPORT` section at the end of the file
   (delete-old-write-new). plan-eng-review additionally appends technical sections
   (Implementation Contract, Failure Modes, Implementation Tasks).
-- Fail path: validation never passes (max 3 tries) or the user walks away →
-  delete the plan file, zero traces. Any plan file that survives is validated
+- If the plan is too thin to identify a requirement or a direction, tell the user it is
+  thin and ask whether to revise or keep it — do NOT delete it for missing headings.
+  The user walking away (no approval) is the only path that discards the draft.
 
 ### 5.2 Fill the plan sections
 
-Fill each of the 10 mandatory sections from three sources:
+Fill the 10 template sections (the ones that apply) from three sources:
 
 - **[from user]** — the user's own words from Steps 2.1-2.3. Write these directly into the plan.
 - **[from code]** — findings from Step 1 code investigation + the gate's evidence table. Write
@@ -1256,7 +1259,7 @@ No divergence → "No divergence — outside voice agrees with primary review."
 ### 6.1 Present the complete draft
 
 Show the full plan.md draft to the user — this includes any gate outcome sections drafted
-in Step 4 plus all 10 mandatory plan sections from Step 5. "Here is the plan. Does this
+in Step 4 plus the applicable template plan sections from Step 5. "Here is the plan. Does this
 look right? Anything missing, wrong, or out of scope?"
 
 - User confirms → 6.2 (write).
@@ -1310,20 +1313,20 @@ include them after the lineage line, before `## Problem Statement`. Then `## Pro
 Reviews and /plan itself can edit any section directly in place; there is no supersede
 mechanism — one file, edited over time.
 
-### 6.3 Validate
+### 6.3 Readback
 
-Validate (LLM-read, not script-enforced — there is no programmatic validator):
-Read the plan file, verify all 10 mandatory ## sections are present and non-empty
-(Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals, Premises,
-Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions).
-Dependencies and Open Questions may say "none"; the other 8 must have substance.
-- **pass + user's explicit nod** → done. The plan file is the living design doc;
+Read the plan file back (LLM-read, not script-enforced — there is no programmatic
+validator). Confirm it is readable and communicates an identifiable requirement and a
+chosen direction — as concepts found anywhere in the body, not a checklist of headings.
+The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals,
+Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
+writing template: include the ones that apply; a section with nothing to say may be
+marked "none" or omitted. A missing heading is never "structurally broken".
+- **readback OK + user's explicit nod** → done. The plan file is the living design doc;
   downstream reviews edit its body AND append a `## PARAX REVIEW REPORT` section at the
   end (delete-old-write-new).
-- **fail** → fix the plan file per the missing/empty sections, re-validate.
-  **Max 3 attempts.** Still failing after 3 → tell the user "couldn't pass
-  structure validation in 3 tries (likely a generation issue) — here are the
-  errors", delete the plan file.
+- **too thin to identify a requirement or direction** → tell the user it is thin and ask
+  whether to revise or keep it. Do NOT delete it for missing headings.
 - **user walks away** → delete the plan file, exit with zero traces.
 
 ### 6.4 (Optional) Learnings
@@ -1332,12 +1335,12 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 ### 6.5 Exit
 
-plan.md is validated. The plan file on disk is the artifact; downstream skills
-locate it by branch and detect its stage from review records + branch divergence.
+plan.md passed readback and the user approved it. The plan file on disk is the artifact;
+downstream skills locate it by branch and detect its stage from review records + branch divergence.
 
 ## Next Steps
 
-plan.md is validated and ready. Next: /autoplan (runs plan-review + plan-eng-review in one pass).
+plan.md is ready. Next: /autoplan (runs plan-review + plan-eng-review in one pass).
 
 ---
 

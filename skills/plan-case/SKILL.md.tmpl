@@ -51,10 +51,11 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → go to the Prerequisite Skill Offer section below.
 - 1 plan → use it.
 - 2+ plans → AskUserQuestion to choose.
-2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
-   and non-empty (LLM-read — there is no validator script) before building case from it.
-   All present and non-empty → proceed. Sections missing or empty → BLOCKED (plan.md
-   structurally broken); plan.md unreadable → BLOCKED.
+2. **Read the plan doc.** Read plan.md in full — the primary source for the cases. Derive
+   cases from what the plan actually states; material a section would have carried but that
+   is absent simply yields no cases for it — do not fabricate, and never treat a missing
+   section as "structurally broken". The 10 sections are a writing template, not a presence
+   gate. plan.md missing or unreadable → STOP (nothing to build cases from).
 
 3. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
@@ -65,7 +66,9 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 ## Step 1 — Read inputs
 
-1. **plan.md** (always). Read the full plan body — this is the primary source:
+1. **plan.md** (always). Read the full plan body — this is the primary source. The list
+   below maps each section, WHEN the plan states it, to what it contributes; a section the
+   plan does not carry simply contributes no cases — do not invent them:
    - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → one verification scenario per confirmed premise
    - `## Constraints` → red lines that must hold (denial / boundary case)
@@ -164,9 +167,12 @@ Then <verifiable outcome>
    ⚠️ The script provides COUNTS only, not traceability mapping. Matching case to
    plan substance is LLM judgment — the completion gate cross-checks this.
 
-2. **Walk through every coverage source.** Acceptance case must cover the error and
-   failure behaviour plan-eng-review specified, not just the happy-path premises. Use the script
-   counts plus the plan body sections as a checklist so you don't skip any:
+2. **Walk through every coverage source the plan actually provides.** Acceptance case must
+   cover the error and failure behaviour plan-eng-review specified, not just the happy-path
+   premises. Cover every testable item the plan STATES; a source category the plan does not
+   carry (e.g. no premises recorded) contributes no coverage requirement — that is not a gap
+   to fabricate around. Use the script counts plus whichever plan body sections are present
+   as a checklist so you don't skip any that exist:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise → at least one scenario exercises it
    - Every constraint (red line) → at least one scenario asserts it holds

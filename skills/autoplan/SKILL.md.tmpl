@@ -139,10 +139,11 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → go to the Prerequisite Skill Offer section below.
 - 1 plan → use it.
 - 2+ plans → AskUserQuestion to choose.
-2. **Gate the plan doc.** Read plan.md; verify all 10 mandatory `## ` sections (per gen-plan-sections) are present
-   and non-empty (LLM-read — there is no validator script). All present and non-empty →
-   proceed. Sections missing or empty → BLOCKED (plan.md structurally broken). plan.md
-   missing or unreadable → BLOCKED.
+2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
+   as the source of truth. Review whatever it contains: a thin or partial plan (a missing
+   or empty section) is itself a finding the inline reviews raise — never "BLOCKED
+   (structurally broken)". The 10 sections are a writing template, not a presence gate.
+   plan.md missing or unreadable → STOP (nothing to review).
 
 2b. **Capture restore point.** Before any modification, copy plan.md to
    `~/.parax/projects/<slug>/{branch_safe}-autoplan-restore-{datetime}.md`.
