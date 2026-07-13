@@ -149,8 +149,13 @@ Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
+it — answer: what's the source, and how sure can you be of it? Grade every claim
+by the three layers below and cite it in the required form.
+
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
+a documented reason not to — is a separate step, run by the skills that produce a plan, a
+case, or code before their second-opinion pass. It does not replace this grading: whatever
+it turns up comes back HERE to be graded as Layer 1/2/3.)
 
 **Three-layer verification:**
 
@@ -732,22 +737,36 @@ Then <verifiable outcome>
    - Every scenario block has Given + When + Then (at minimum).
    - File is parseable markdown with one `### S<n>` block per scenario.
    - The case file missing or unreadable → re-write it in Step 2, then re-validate.
-2. **Web-verify the case** (external evidence, BEFORE the adversarial review so its
+2. **Counter-evidence — falsify the case** (BEFORE the adversarial review so its
    findings feed the challenge):
 
-   **Web-verify the standard test case for this kind of feature** (software/mixed only; skipped for document projects).
+   **Counter-evidence — try to falsify the standard test case for this kind of feature**
+
+This is the falsification half of the pair: the preamble's Search Before Building governs
+your EVIDENCE (what is the source, how sure are you); this step hunts for COUNTER-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to).
 
 Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
-findings become ammunition for the challenge:
+findings become ammunition for the challenge. Every path below ends in either a finding or
+a 🟡 mark — this step never exits silently, so a skip is always auditable:
+0. Applicability: software / mixed project → run. Pure document project (no code, nothing
+   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
-   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
-2. One targeted search (native WebSearch), at most one: "<feature type> test cases edge cases" / "<feature> case to test".
+   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+2. One targeted search (native WebSearch), at most one:
    The question to answer: What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?
-3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
-4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
-   or niche; flag for the user to confirm it is intended, not a guess".
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and
+   grade what you found with the preamble's three layers: **[Layer 1]** the official docs
+   settle it · **[Layer 2]** current practice leans this way, no hard consensus ·
+   **[Layer 3]** nothing authoritative — you are reasoning from first principles.
+   Falsification does not replace the evidence grading; it FEEDS it.
+4. Found NOTHING → absence is a signal, not a proof. A search budget this small failing to
+   surface prior art does not establish that none exists — the approach may be novel, niche,
+   or differently named, and it may equally be fabricated. Report it at that strength:
+   mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
+   and let the user settle it. Never state that no precedent EXISTS.
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
-   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
 
    Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.

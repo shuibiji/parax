@@ -151,8 +151,13 @@ Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
+it — answer: what's the source, and how sure can you be of it? Grade every claim
+by the three layers below and cite it in the required form.
+
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
+a documented reason not to — is a separate step, run by the skills that produce a plan, a
+case, or code before their second-opinion pass. It does not replace this grading: whatever
+it turns up comes back HERE to be graded as Layer 1/2/3.)
 
 **Three-layer verification:**
 

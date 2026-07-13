@@ -148,8 +148,13 @@ Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
+it — answer: what's the source, and how sure can you be of it? Grade every claim
+by the three layers below and cite it in the required form.
+
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
+a documented reason not to — is a separate step, run by the skills that produce a plan, a
+case, or code before their second-opinion pass. It does not replace this grading: whatever
+it turns up comes back HERE to be graded as Layer 1/2/3.)
 
 **Three-layer verification:**
 
@@ -799,37 +804,48 @@ Quote: "<exact plan.md sentence>"
 
 ---
 
-## Step 2.5 — Web-verify (external evidence)
+## Step 2.5 — Counter-evidence (falsification)
 
-**Web-verify the approach's maturity and precedent** (software/mixed only; skipped for document projects).
+**Counter-evidence — try to falsify the approach's maturity and precedent**
+
+This is the falsification half of the pair: the preamble's Search Before Building governs
+your EVIDENCE (what is the source, how sure are you); this step hunts for COUNTER-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to).
 
 Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
-findings become ammunition for the challenge:
+findings become ammunition for the challenge. Every path below ends in either a finding or
+a 🟡 mark — this step never exits silently, so a skip is always auditable:
+0. Applicability: software / mixed project → run. Pure document project (no code, nothing
+   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
 1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
-   internal identifiers?" Decline → skip, mark 🟡 "web-verify skipped — privacy".
-2. One targeted search (native WebSearch), at most one: "<generalized approach> best practice 2026" / "<approach> known issues / pitfalls".
+   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+2. One targeted search (native WebSearch), at most one:
    The question to answer: Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
-3. Found precedent / counter-evidence → record it as a finding WITH its source URL.
-4. Found NOTHING → that is itself a signal: mark 🟡 "no precedent found — possibly novel
-   or niche; flag for the user to confirm it is intended, not a guess".
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and
+   grade what you found with the preamble's three layers: **[Layer 1]** the official docs
+   settle it · **[Layer 2]** current practice leans this way, no hard consensus ·
+   **[Layer 3]** nothing authoritative — you are reasoning from first principles.
+   Falsification does not replace the evidence grading; it FEEDS it.
+4. Found NOTHING → absence is a signal, not a proof. A search budget this small failing to
+   surface prior art does not establish that none exists — the approach may be novel, niche,
+   or differently named, and it may equally be fabricated. Report it at that strength:
+   mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
+   and let the user settle it. Never state that no precedent EXISTS.
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
-   degrade, mark 🟡 "web-verify unavailable", do NOT block.
+   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
 
-For claims that the plan presents as industry fact ("the standard approach is X,"
-"everyone uses Y," "Z is the best practice"), verify against external sources:
+Aim it at the claims the plan presents as industry fact ("the standard approach is X,"
+"everyone uses Y," "Z is the best practice") — those are the ones a single search can
+falsify. Grading a claim's evidence (Layer 1/2/3, citation form) is the preamble's
+Search Before Building; do NOT re-do it here. This step only hunts for the counter-case.
 
-1. Search for the claim. Use web search to find authoritative sources (official
-   docs, RFCs, postmortems, widely-cited engineering blogs).
-2. If the claim is confirmed: cite the source and mark it as Layer 1
-   (established convention) or Layer 2 (emerging practice).
-3. If the claim is contradicted: flag as a Direction or Premises finding.
-   "Plan claims X is standard, but industry evidence shows Y is now dominant."
-4. If no authoritative source exists: mark as Layer 3 (first-principles
-   inference). The claim is not wrong, but it carries no external weight.
-
-Fold any precedent or counter-evidence into the Direction, Premises, and
-Alternatives findings before writing the verdict (e.g. "industry now uses X —
-plan chose dated Y without rationale").
+Fold what you find into the Direction, Premises, and Alternatives findings before writing
+the verdict:
+- **Contradicted** → "plan claims X is standard, but industry evidence shows Y is now
+  dominant" (cite the source URL).
+- **No precedent found in this search** → a signal, not a proof: the approach may be
+  novel, niche, differently named — or fabricated. Surface it for the user to confirm it
+  is intended; do not report it as "no precedent exists".
 
 ---
 

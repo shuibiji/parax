@@ -149,8 +149,13 @@ Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
+it — answer: what's the source, and how sure can you be of it? Grade every claim
+by the three layers below and cite it in the required form.
+
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
+a documented reason not to — is a separate step, run by the skills that produce a plan, a
+case, or code before their second-opinion pass. It does not replace this grading: whatever
+it turns up comes back HERE to be graded as Layer 1/2/3.)
 
 **Three-layer verification:**
 
@@ -659,6 +664,63 @@ If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
 Do not re-offer later in the session — if the plan check finds no plan
 again after a declined offer, stop with "No plan on branch <branch> — run /plan
 first."
+
+## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE, run it BEFORE the six dimensions
+
+Do this first, not last. If the framework already ships what the plan proposes to hand-roll,
+that finding must land while the design can still be CUT — reviewing six dimensions of an
+architecture that shouldn't be built is wasted work, and a scope-reduction finding that
+arrives after the review is written arrives too late to reduce anything.
+
+**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**
+
+This is the falsification half of the pair: the preamble's Search Before Building governs
+your EVIDENCE (what is the source, how sure are you); this step hunts for COUNTER-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to).
+
+Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
+findings become ammunition for the challenge. Every path below ends in either a finding or
+a 🟡 mark — this step never exits silently, so a skip is always auditable:
+0. Applicability: software / mixed project → run. Pure document project (no code, nothing
+   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+2. Three targeted searches (native WebSearch) — run each for every architectural pattern,
+   infrastructure component, or concurrency approach the plan introduces:
+   a. **built-in** — `"<framework> <pattern> built-in"`. If the runtime/framework already
+      ships this, the plan is hand-rolling it: that is a **scope reduction** finding, and it
+      is the whole reason this step runs before the review, not after.
+   b. **current best practice** — `"<pattern> best practice 2026"`. Is the chosen approach
+      still how this is done, or is it dated?
+   c. **footguns** — `"<framework> <pattern> pitfalls"` / `"<library> known CVE / deprecated"`.
+      Known CVEs, deprecations, documented anti-patterns.
+   The question to answer: Does the framework already provide this? Is the approach current? Are there known footguns?
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and
+   grade what you found with the preamble's three layers: **[Layer 1]** the official docs
+   settle it · **[Layer 2]** current practice leans this way, no hard consensus ·
+   **[Layer 3]** nothing authoritative — you are reasoning from first principles.
+   Falsification does not replace the evidence grading; it FEEDS it.
+4. Found NOTHING → absence is a signal, not a proof. A search budget this small failing to
+   surface prior art does not establish that none exists — the approach may be novel, niche,
+   or differently named, and it may equally be fabricated. Report it at that strength:
+   mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
+   and let the user settle it. Never state that no precedent EXISTS.
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
+
+Act on what you find, here, before Step 1:
+- **A built-in already does this** → STOP the review. Raise it as a **scope reduction** via
+  AskUserQuestion: name what the framework provides, what the plan would hand-roll, and ask
+  whether to cut the plan down to using it. Do not review the hand-rolled design as if the
+  built-in did not exist.
+- **Known CVE / deprecated dependency** → **CRITICAL** finding, not informational. Fold into
+  ③ Dependencies & unknowns.
+- **Documented anti-pattern / dated approach** → fold into ② How to build it + reuse and
+  ④ Impact & failure modes.
+
+If none of the above fires, say what you searched and proceed to Step 1.
+
+---
 
 ## Step 1 — Technical Review of the Plan
 

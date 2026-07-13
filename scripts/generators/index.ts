@@ -12,7 +12,7 @@ import {genCodegraphProbe} from "./gen-codegraph-probe.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
 import {genPlanSections} from "./gen-plan-sections.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
-import {genWebVerify} from "./gen-web-verify.ts";
+import {genCounterEvidence} from "./gen-counter-evidence.ts";
 import {genConfidenceCalibration} from "./gen-confidence-calibration.ts";
 import {genParaxReviewLog} from "./gen-parax-review-log.ts";
 import {genReviewScopeDrift} from "./gen-review-scope-drift.ts";
@@ -59,8 +59,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
     /** 缺前置产物时的提议:当场跑 /plan 接着评审,或干净停下。 */
     BENEFITS_FROM: () => genBenefitsFrom(),
-    /** 联网验证的调用规范和结果解读。 */
-    WEB_VERIFY: (ctx) => genWebVerify(ctx),
+    /** 反证(证伪):拿外部证据质疑方案/用例/选型;与 preamble 的 search-before-building(证据)成对。 */
+    COUNTER_EVIDENCE: (ctx) => genCounterEvidence(ctx),
     /** 经验捕获:提醒 LLM 将可复用发现写入经验库;skill 来源名构建期烤死。 */
     CAPTURE_LEARNINGS: (ctx) => genCaptureLearnings(ctx.skillName),
 

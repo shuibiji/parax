@@ -232,25 +232,22 @@ Quote: "<exact plan.md sentence>"
 
 ---
 
-## Step 2.5 — Web-verify (external evidence)
+## Step 2.5 — Counter-evidence (falsification)
 
-{{WEB_VERIFY}}
+{{COUNTER_EVIDENCE}}
 
-For claims that the plan presents as industry fact ("the standard approach is X,"
-"everyone uses Y," "Z is the best practice"), verify against external sources:
+Aim it at the claims the plan presents as industry fact ("the standard approach is X,"
+"everyone uses Y," "Z is the best practice") — those are the ones a single search can
+falsify. Grading a claim's evidence (Layer 1/2/3, citation form) is the preamble's
+Search Before Building; do NOT re-do it here. This step only hunts for the counter-case.
 
-1. Search for the claim. Use web search to find authoritative sources (official
-   docs, RFCs, postmortems, widely-cited engineering blogs).
-2. If the claim is confirmed: cite the source and mark it as Layer 1
-   (established convention) or Layer 2 (emerging practice).
-3. If the claim is contradicted: flag as a Direction or Premises finding.
-   "Plan claims X is standard, but industry evidence shows Y is now dominant."
-4. If no authoritative source exists: mark as Layer 3 (first-principles
-   inference). The claim is not wrong, but it carries no external weight.
-
-Fold any precedent or counter-evidence into the Direction, Premises, and
-Alternatives findings before writing the verdict (e.g. "industry now uses X —
-plan chose dated Y without rationale").
+Fold what you find into the Direction, Premises, and Alternatives findings before writing
+the verdict:
+- **Contradicted** → "plan claims X is standard, but industry evidence shows Y is now
+  dominant" (cite the source URL).
+- **No precedent found in this search** → a signal, not a proof: the approach may be
+  novel, niche, differently named — or fabricated. Surface it for the user to confirm it
+  is intended; do not report it as "no precedent exists".
 
 ---
 

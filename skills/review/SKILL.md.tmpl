@@ -153,6 +153,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
+- [ ] 2.4b Counter-evidence: the fixes you are about to recommend were falsified against current practice — or skipped, and you NAMED which of the two routes applied: (i) **triviality** — the only skip that is yours to judge, allowed ONLY when BOTH hold: (a) every finding is a typo / dead import / formatting / obvious rename / missing null check, AND (b) not one proposed fix touches concurrency, caching, auth, or a framework API; or (ii) **the mechanism ruled itself out** — one of the numbered degrade paths written into the 2.4b block itself; each ends in its own 🟡 mark, and that mark IS the evidence, so cite it. "Nothing worth searching" is not a route. If neither applies, run the step.
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned; standalone ASK-design → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -211,6 +212,35 @@ View/Frontend, Time Window Safety, Completeness Gaps, Distribution & CI/CD.
 ---
 
 {{REVIEW_CROSS_DEDUP}}
+
+---
+
+### 2.4b Counter-evidence — falsify your own fixes
+
+Findings are in; next you will start FIXING (2.5 auto-fixes in place). So falsify the fix
+BEFORE you write it, not after — a fix built on a dated pattern lands in the code just as
+permanently as the bug it replaced.
+
+{{COUNTER_EVIDENCE}}
+
+Scope it: run this for the fixes where being out-of-date actually bites — concurrency,
+caching, auth, and any framework-specific API you are proposing to call.
+
+**Skipping on your own judgment is allowed only when BOTH of these hold** (state them,
+don't just assert "nothing worth searching" — that is not a skip condition):
+(a) every finding is a typo / dead import / formatting / obvious rename / missing null
+    check, AND
+(b) not one proposed fix touches concurrency, caching, auth, or a framework API.
+Both are decidable from the findings you already have — you do NOT need 2.5's AUTO-FIX
+classification to answer them. If you cannot assert both, run the step.
+
+(Separately, the block above can rule ITSELF out through one of its own numbered degrade
+paths. They are written there and deliberately not restated here — a second copy would
+drift. Those are not judgment calls: each ends in its own 🟡 mark, and that mark is what
+you cite. Name whichever one applied.)
+
+If the search shows your intended fix is dated or now has a built-in, revise the
+recommendation before it reaches 2.5.
 
 ---
 

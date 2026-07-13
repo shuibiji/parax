@@ -153,8 +153,13 @@ Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source? Has anyone done this? Has anyone pointed out a
-problem with it?
+it — answer: what's the source, and how sure can you be of it? Grade every claim
+by the three layers below and cite it in the required form.
+
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
+a documented reason not to — is a separate step, run by the skills that produce a plan, a
+case, or code before their second-opinion pass. It does not replace this grading: whatever
+it turns up comes back HERE to be graded as Layer 1/2/3.)
 
 **Three-layer verification:**
 
@@ -1018,6 +1023,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
+- [ ] 2.4b Counter-evidence: the fixes you are about to recommend were falsified against current practice — or skipped, and you NAMED which of the two routes applied: (i) **triviality** — the only skip that is yours to judge, allowed ONLY when BOTH hold: (a) every finding is a typo / dead import / formatting / obvious rename / missing null check, AND (b) not one proposed fix touches concurrency, caching, auth, or a framework API; or (ii) **the mechanism ruled itself out** — one of the numbered degrade paths written into the 2.4b block itself; each ends in its own 🟡 mark, and that mark IS the evidence, so cite it. "Nothing worth searching" is not a route. If neither applies, run the step.
 - [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned; standalone ASK-design → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
@@ -1421,6 +1427,61 @@ unchanged code repeatedly is noise.
 
 Only `skipped` drives future suppression. When uncertain whether two findings
 are the same, raise rather than suppress.
+
+---
+
+### 2.4b Counter-evidence — falsify your own fixes
+
+Findings are in; next you will start FIXING (2.5 auto-fixes in place). So falsify the fix
+BEFORE you write it, not after — a fix built on a dated pattern lands in the code just as
+permanently as the bug it replaced.
+
+**Counter-evidence — try to falsify the fix you are about to recommend**
+
+This is the falsification half of the pair: the preamble's Search Before Building governs
+your EVIDENCE (what is the source, how sure are you); this step hunts for COUNTER-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to).
+
+Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
+findings become ammunition for the challenge. Every path below ends in either a finding or
+a 🟡 mark — this step never exits silently, so a skip is always auditable:
+0. Applicability: software / mixed project → run. Pure document project (no code, nothing
+   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+2. One targeted search (native WebSearch), at most one:
+   The question to answer: Is the fix pattern you are recommending still current for the framework VERSION in use? Does a newer version ship a built-in that makes your workaround unnecessary? Are the API signatures you are proposing still valid? Recommending a dated pattern is worse than not fixing. Weigh this hardest for concurrency, caching, and auth fixes.
+3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and
+   grade what you found with the preamble's three layers: **[Layer 1]** the official docs
+   settle it · **[Layer 2]** current practice leans this way, no hard consensus ·
+   **[Layer 3]** nothing authoritative — you are reasoning from first principles.
+   Falsification does not replace the evidence grading; it FEEDS it.
+4. Found NOTHING → absence is a signal, not a proof. A search budget this small failing to
+   surface prior art does not establish that none exists — the approach may be novel, niche,
+   or differently named, and it may equally be fabricated. Report it at that strength:
+   mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
+   and let the user settle it. Never state that no precedent EXISTS.
+5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
+   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
+
+Scope it: run this for the fixes where being out-of-date actually bites — concurrency,
+caching, auth, and any framework-specific API you are proposing to call.
+
+**Skipping on your own judgment is allowed only when BOTH of these hold** (state them,
+don't just assert "nothing worth searching" — that is not a skip condition):
+(a) every finding is a typo / dead import / formatting / obvious rename / missing null
+    check, AND
+(b) not one proposed fix touches concurrency, caching, auth, or a framework API.
+Both are decidable from the findings you already have — you do NOT need 2.5's AUTO-FIX
+classification to answer them. If you cannot assert both, run the step.
+
+(Separately, the block above can rule ITSELF out through one of its own numbered degrade
+paths. They are written there and deliberately not restated here — a second copy would
+drift. Those are not judgment calls: each ends in its own 🟡 mark, and that mark is what
+you cite. Name whichever one applied.)
+
+If the search shows your intended fix is dated or now has a built-in, revise the
+recommendation before it reaches 2.5.
 
 ---
 

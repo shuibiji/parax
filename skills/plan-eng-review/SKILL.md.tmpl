@@ -93,6 +93,29 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 {{BENEFITS_FROM}}
 
+## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE, run it BEFORE the six dimensions
+
+Do this first, not last. If the framework already ships what the plan proposes to hand-roll,
+that finding must land while the design can still be CUT — reviewing six dimensions of an
+architecture that shouldn't be built is wasted work, and a scope-reduction finding that
+arrives after the review is written arrives too late to reduce anything.
+
+{{COUNTER_EVIDENCE}}
+
+Act on what you find, here, before Step 1:
+- **A built-in already does this** → STOP the review. Raise it as a **scope reduction** via
+  AskUserQuestion: name what the framework provides, what the plan would hand-roll, and ask
+  whether to cut the plan down to using it. Do not review the hand-rolled design as if the
+  built-in did not exist.
+- **Known CVE / deprecated dependency** → **CRITICAL** finding, not informational. Fold into
+  ③ Dependencies & unknowns.
+- **Documented anti-pattern / dated approach** → fold into ② How to build it + reuse and
+  ④ Impact & failure modes.
+
+If none of the above fires, say what you searched and proceed to Step 1.
+
+---
+
 ## Step 1 — Technical Review of the Plan
 
 These six dimensions clarify HOW to build the plan, so a developer can start coding without
