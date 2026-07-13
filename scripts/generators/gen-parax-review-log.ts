@@ -36,7 +36,7 @@ Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
 not the REPORT):
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>","findings":[{"fingerprint":"plan.md:<section>:<dimension>","severity":"<CRITICAL|INFORMATIONAL>","action":"<fixed|auto-fixed|skipped>","file":"plan.md <section>","confidence":N}]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 \`\`\`
 
 Substitute every placeholder from this run's actual findings:
@@ -47,10 +47,6 @@ ${statusRule}
 ${countLegend}
 - \`commit\` — output of \`git rev-parse --short HEAD\` (downstream compares it
   against the then-current HEAD to detect stale reviews).
-- \`findings\` — one entry per finding; \`[]\` when the review found nothing.
-  \`fingerprint\` \`plan.md:<section>:<dimension>\` feeds cross-review dedup: a later
-  review skips re-asking about a fingerprint the user already ruled on.
-  \`confidence\` = 1-10 integer (8-10 confirmed, 5-7 likely, 3-4 uncertain, 1-2 noise).
 - \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.

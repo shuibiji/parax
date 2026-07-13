@@ -999,11 +999,10 @@ On **A** or **B (after applying overrides)**, log one record per review that ran
 reading status from that phase's findings, tagging `via:"autoplan"`:
 
 ```
-# Substitute REAL fingerprints and values from the review findings. The strings
-# "plan.md:Premises:scope" and "src/app.ts:42:correctness" are PLACEHOLDERS —
-# replace them with actual finding fingerprints from this run.
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+# Substitute REAL counts and values from this run. Plan-review records are counts-only —
+# no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
 ```
 
 (plan-eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
