@@ -38,6 +38,29 @@ echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status"
 (When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)`
     : "";
 
+  // 第二意见的实质必须留进 plan.md,否则跑完就蒸发、后续读者无从审计。存成
+  // ## Cross-Model Perspective 段落。时序按 skill 分:第二意见在写文档之前跑,所以 /plan
+  // 阶段 plan.md 尚未落盘,内容先留草稿、由 Step 6.2 写盘时含入;plan-review/plan-eng-review
+  // 阶段 plan.md 已存在,直接 Edit 写段。
+  const crossModelSubstance = `the second opinion's independent cold read —
+steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
+tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
+there is no Cross-Model Perspective — do NOT write an empty section.`;
+  const crossModelWrite = isReview
+    ? `
+
+**Persist the perspective.** plan.md already exists here, so Edit it directly: write a
+\`## Cross-Model Perspective\` section capturing ${crossModelSubstance} If the section
+already exists, delete-old-write-new. Place it BEFORE the \`## PARAX REVIEW REPORT\`
+section — that report must remain the file's last section, so Cross-Model sits above it.`
+    : `
+
+**Carry the perspective into the plan.** plan.md is not written yet at this step (Step 6.2
+writes it). Do NOT try to Edit a file that does not exist. Instead, hold the substance in the
+draft and include a \`## Cross-Model Perspective\` section when Step 6.2 writes plan.md,
+capturing ${crossModelSubstance} Place it just before any \`## PARAX REVIEW REPORT\` a later
+review will append (it is written before reviews run, so it simply sits in the plan body).`;
+
   return `## Outside Voice — Independent Challenge (default-on)
 
 After ALL prior steps of this skill are complete, run an independent second opinion
@@ -153,5 +176,5 @@ recommendation + reason):
 
 Cross-model agreement is a strong signal, not permission to act — the user decides.
 If the user chooses B, the current approach stands — do not re-argue.
-No divergence → "No divergence — outside voice agrees with primary review."${persist}`;
+No divergence → "No divergence — outside voice agrees with primary review."${crossModelWrite}${persist}`;
 }

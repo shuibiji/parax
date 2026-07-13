@@ -1,7 +1,7 @@
 /**
  * @fileoverview plan.md 结构(10 个模板节 + plan-eng-review 追加 3 技术节)。
  * 这 10 节是 plan 写作的模板,不是准入 schema:有内容就写,没有可写"none"或省略,
- * 缺一节绝不判"计划损坏"(参照实现写设计文档时同样不做按节校验、不 fail-delete)。
+ * 缺一节绝不判"计划损坏":不做按节存在性校验,也不因缺节 fail-delete。
  * 计划文件不是一次定稿:后续评审发现问题会直接改正文,并在末尾追加章节。
  * 各节谁来读,由读方自己的手册声明,此处不替别人记账。
  */
@@ -34,13 +34,24 @@ skill's manual declares its own reading list (e.g. implement names the four
 sections it consumes; plan-eng-review walks \`## Dependencies\` and
 \`## Open Questions\` item by item). This file does not keep that registry.
 
-#### Technical sections (plan-eng-review appends these — NOT written by plan)
+#### Review-appended sections (added later by review skills — NOT written by plan)
 
 | # | Section | When |
 |---|---------|------|
 | — | Implementation Contract | plan-eng-review Step 5.2 |
 | — | Failure Modes | plan-eng-review Step 5.2 |
 | — | Implementation Tasks | plan-eng-review Step 5.3 |
+
+#### Outside-Voice section (conditional — written by whichever step ran the second opinion)
+
+\`## Cross-Model Perspective\` is a CONDITIONAL section written by the Outside Voice step,
+NOT part of the plan template above. It can be written at either time: /plan writes it into
+the body at Step 6.2 (when the second opinion ran during /plan), and plan-review /
+plan-eng-review Edit it into the existing plan.md. Its substance is the second opinion's
+independent cold read — steelman, key insight, challenged premise; verbatim or close
+paraphrase. If the second opinion did NOT run (disabled / unavailable / skipped), the
+section is omitted entirely — do not write an empty one. This preserves the independent
+view for later readers instead of letting it evaporate at the terminal.
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).

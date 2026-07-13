@@ -1091,13 +1091,24 @@ skill's manual declares its own reading list (e.g. implement names the four
 sections it consumes; plan-eng-review walks `## Dependencies` and
 `## Open Questions` item by item). This file does not keep that registry.
 
-#### Technical sections (plan-eng-review appends these — NOT written by plan)
+#### Review-appended sections (added later by review skills — NOT written by plan)
 
 | # | Section | When |
 |---|---------|------|
 | — | Implementation Contract | plan-eng-review Step 5.2 |
 | — | Failure Modes | plan-eng-review Step 5.2 |
 | — | Implementation Tasks | plan-eng-review Step 5.3 |
+
+#### Outside-Voice section (conditional — written by whichever step ran the second opinion)
+
+`## Cross-Model Perspective` is a CONDITIONAL section written by the Outside Voice step,
+NOT part of the plan template above. It can be written at either time: /plan writes it into
+the body at Step 6.2 (when the second opinion ran during /plan), and plan-review /
+plan-eng-review Edit it into the existing plan.md. Its substance is the second opinion's
+independent cold read — steelman, key insight, challenged premise; verbatim or close
+paraphrase. If the second opinion did NOT run (disabled / unavailable / skipped), the
+section is omitted entirely — do not write an empty one. This preserves the independent
+view for later readers instead of letting it evaporate at the terminal.
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
@@ -1252,6 +1263,15 @@ Cross-model agreement is a strong signal, not permission to act — the user dec
 If the user chooses B, the current approach stands — do not re-argue.
 No divergence → "No divergence — outside voice agrees with primary review."
 
+**Carry the perspective into the plan.** plan.md is not written yet at this step (Step 6.2
+writes it). Do NOT try to Edit a file that does not exist. Instead, hold the substance in the
+draft and include a `## Cross-Model Perspective` section when Step 6.2 writes plan.md,
+capturing the second opinion's independent cold read —
+steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
+tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
+there is no Cross-Model Perspective — do NOT write an empty section. Place it just before any `## PARAX REVIEW REPORT` a later
+review will append (it is written before reviews run, so it simply sits in the plan body).
+
 ---
 
 ## Step 6 — Confirm and Write
@@ -1310,6 +1330,10 @@ a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with a
 Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
 (`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
 include them after the lineage line, before `## Problem Statement`. Then `## Problem Statement`.
+If the Outside Voice step ran and produced a second opinion, also write a
+`## Cross-Model Perspective` section (its substance, per that step) into the plan body here —
+there is no `## PARAX REVIEW REPORT` yet (reviews append it later), so it simply sits among
+the sections. If the outside voice did not run, omit the section.
 Reviews and /plan itself can edit any section directly in place; there is no supersede
 mechanism — one file, edited over time.
 
