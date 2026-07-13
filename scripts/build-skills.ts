@@ -6,7 +6,7 @@
  * preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
  * 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
  */
-import {readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
 import {getHostConfig, type HostConfig} from "./host-config.ts";
@@ -100,11 +100,17 @@ function applyToolRewrites(text: string, host: HostConfig): string {
 function main(): void {
     // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
-    const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true}).filter((d) => d.isDirectory());
-    // 动态技能发现:目录下含 SKILL.md.tmpl 即为合法技能
+    // 动态技能发现:跳过隐藏目录与 node_modules/.git/dist,且只认真正含 SKILL.md.tmpl 的目录 —
+    // 少了这两道,skills/ 下任何无 tmpl 的目录(或点开头目录)都会让 readFileSync 抛 ENOENT 而崩。
+    const SKIP = new Set(["node_modules", ".git", "dist"]);
+    const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true})
+        .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !SKIP.has(d.name));
     let built = 0;
     for (const d of dirs) {
         const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
+        if (!existsSync(tmplPath)) {
+            continue;
+        }
         const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
         writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
         built++;
