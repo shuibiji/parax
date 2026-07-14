@@ -1,9 +1,22 @@
 /**
- * @fileoverview preamble 段:模型补丁(TIER1 全员)。
- * 读取 model-overlays/{model}.md,注入为"模型专有行为偏好,skill 规则优先"段。
- * 支持 INHERIT 指令(例如 gpt-5.4.md 首行 {{INHERIT:gpt}} 继承 gpt.md)。
- * 文件不存在或 model 未传 → 返回空字符串(优雅降级)。
- * 对齐参照实现:generateModelOverlay(model-overlay.ts)。
+ * @fileoverview 开场白的一段:给不同模型的脾气打个补丁。
+ *
+ * 同一个 skill,不同模型跑出来的味道不一样——有的爱啰嗦,有的爱自作主张。
+ * 与其把这些迁就写进 skill 正文(那样每个 skill 都得写一遍),不如按模型单独存一份
+ * 补丁文件,构建时按 --model 参数挑一份贴进开场白。
+ *
+ * 补丁文件放在 model-overlays/{模型名}.md。首行可以写 {{INHERIT:另一个模型}}
+ * 来继承——比如某个具体版本继承它所属的大家族,只写自己多出来的那几条,
+ * 不用把家族共有的再抄一遍。继承可以套多层,同一个文件不会被套两次。
+ *
+ * 补丁只是"偏好",不是"规则":正文明确写了 skill 规则优先。补丁跟 skill
+ * 打架时,听 skill 的。
+ *
+ * 找不到对应的补丁文件、或者构建时压根没传模型 → 返回空字符串,这段就不出现。
+ * 没有补丁不是错误,只是没有而已。
+ *
+ * 消费方:所有 skill 都带。但位置有讲究——带交互协议的那些 skill 会把它挪到
+ * 提问格式那段之后再注入,免得模型把补丁当成了提问节奏的默认规矩。
  */
 import * as fs from 'fs';
 import * as path from 'path';

@@ -1,8 +1,23 @@
 /**
- * One-Way Door Classifier — belt-and-suspenders safety layer.
- * Primary safety gate is door_type in scripts/question-registry.ts.
- * This is the SECONDARY keyword-pattern fallback for questions without a registry id.
- * Order: registry lookup → keyword patterns → default two-way.
+ * @fileoverview 判断一个问题是不是"单向门"——做了就回不了头的那种。
+ *
+ * 为什么要判:用户可以设置"这个问题以后别问了,直接按我上次的答案办"。
+ * 但有些决定做错了撤不回来——删库、强推、改数据模型。这类问题**不许**替
+ * 用户自动答,必须当面问。所以得先认出哪些是这类。
+ *
+ * 怎么判,三步,前面的赢:
+ * 1. 问题带编号,且花名册(question-registry.ts)里登记过 → 直接用登记的
+ *    单向门标记。这是最准的,人工登记过的说了算。
+ * 2. 没编号、或者花名册里没有 → 拿问题的摘要去碰关键词。碰上删库、强推、
+ *    改 schema、破坏性变更这类词 → 当单向门。
+ * 3. 都不沾 → 当成可撤回的,放行。
+ *
+ * 第 2 步是兜底,不是主力:关键词只能猜个大概,漏判在所难免。真正可靠的是
+ * 第 1 步。这里宁可多拦——把可撤回的误判成单向门,顶多多问用户一次;
+ * 反过来漏判,用户就可能被自动答掉一个撤不回的决定。
+ *
+ * 谁在用:bin/parax-question-preference.ts —— 决定"这个问题能不能替用户
+ * 自动答"之前,先来这里问一句。
  */
 import { getQuestion } from './question-registry';
 

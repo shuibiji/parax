@@ -1,8 +1,20 @@
 /**
- * @fileoverview preamble 段:Plan Mode 行为说明(TIER1 全员)。
- * 告诉模型 plan mode 下什么工具可用、skill 与 plan mode 如何协作、
- * AskUserQuestion 如何触发回合结束、何时 STOP/ExitPlanMode。
- * 对齐参照实现:generatePlanModeInfo(独立函数,注入在 preamble 最顶部)。
+ * @fileoverview 开场白的一段:在计划模式里,这个 skill 该怎么跑。
+ *
+ * 计划模式本来是"只许看不许动"。但用户在计划模式里点名要跑某个 skill 时,
+ * 模型常常犯迷糊:是该老老实实按 skill 一步步走,还是怕违反计划模式而不敢动?
+ * 这段就是把话说死——skill 说了算,照着一步步执行。
+ *
+ * 说清四件事:
+ * 1. 哪些动作在计划模式里是放行的(读文件、跑命令、写 ~/.parax/、写计划文件)——
+ *    它们都是为了把计划想清楚,不算"动手改代码"。
+ * 2. skill 优先于计划模式的默认行为:把 skill 文件当成要执行的指令,不是参考资料。
+ * 3. 计划模式要求每个回合以提问收尾,而 AskUserQuestion 就满足这个要求——
+ *    所以 skill 的第一次提问是"进入计划模式",不是"违反计划模式"。
+ * 4. 遇到 STOP 就地停住,别自作主张往下跑,也别顺手退出计划模式。
+ *
+ * 消费方:所有 skill 都带(开场白第一层),排在开场白最前面——
+ * 后面的段落都默认这条规矩已经立好了。
  */
 export function genPlanMode(): string {
   return `## Plan Mode Safe Operations

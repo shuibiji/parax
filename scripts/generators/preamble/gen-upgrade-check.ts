@@ -1,8 +1,18 @@
 /**
- * @fileoverview 版本升级提示:检测 JUST_UPGRADED/UPGRADE_AVAILABLE 信号,
- * 有新版则路由到 parax-upgrade 技能执行完整升级流程(对齐参照实现:
- * preamble 只做轻检测+路由,4 选项/auto_upgrade/snooze 逻辑住在升级技能里)。
- * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,烘进技能路径
+ * @fileoverview 开场白的一段:有新版本时提醒用户,但绝不打断手头的活。
+ *
+ * 开场白的 bash 块会顺手看一眼版本,把结果 echo 出来。这段文字教模型
+ * 怎么读那个结果:
+ * 1. 刚升级完 → 报一句"现在跑的是新版",然后接着干原来的活。
+ * 2. 有新版可升 → 去读 parax-upgrade 这个 skill,照它的流程走
+ *    (自动升、还是弹窗问、用户不想升怎么记,全在那个 skill 里,这里不重复)。
+ * 3. 无人值守的会话 → 整段跳过。没人看提示,弹了也白弹。
+ *
+ * 不管走哪条,提示完都要接着干原来的活——升级是顺带的事,不是拦路的闸。
+ *
+ * 消费方:所有 skill 都带(开场白第一层)。
+ *
+ * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,用来拼出升级技能的路径
  */
 export function genUpgradeCheck(pluginRootVar: string): string {
   return `## Upgrade check
