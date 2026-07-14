@@ -8,12 +8,13 @@ import { execFileSync } from "node:child_process";
 /** 范围信号名 → 匹配模式集(文件后缀/路径片段) */
 const SCOPE_RULES: [string, RegExp[]][] = [
   ["FRONTEND", [
-    /\.(tsx|jsx|vue|svelte|astro|css|scss|less|sass|pcss|html|erb|haml)$/,
-    /\/(components|views|styles|css|pages|layouts)\//,
+    /\.(tsx|jsx|vue|svelte|astro|css|scss|less|sass|pcss|html|erb|haml|slim|hbs|ejs)$/,
+    /(^|\/)(components|views|styles|css|pages|layouts)\//,
+    /(^|\/)app\/assets\/stylesheets\//,
     /tailwind\.config\.|postcss\.config\./,
   ]],
   ["BACKEND", [
-    /\.(rb|py|go|rs|java|kt|php|ex)$/,
+    /\.(rb|py|go|rs|java|kt|php|ex|exs)$/,
     /\/(models|controllers|services|middleware|handlers|repositories)\//,
     /\bserver\.(ts|js|go|py|rb)$/,
     // 兜底:非前端的 TS/JS 全算后端(纯 TS/JS 工具文件不在任何路径规则下,
@@ -24,27 +25,28 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     /\.(c|cc|cpp|h|hpp|cs|swift|m|mm|sh|bash|zsh|ps1|pl|lua|scala|clj|hs|dart|r|jl)$/,
   ]],
   ["TESTS", [
-    /\/(test|tests|spec|__tests__|cypress|e2e)\//,
+    /(^|\/)(test|tests|spec|__tests__|cypress|e2e)\//,
     /\.(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
     /_(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
   ]],
   ["DOCS", [
     /\.(md|mdx|rst|txt)$/,
-    /\/(docs|doc|documentation)\//,
+    /(^|\/)(docs|doc|documentation)\//,
     /\b(README|CHANGELOG|CONTRIBUTING)\b/,
   ]],
   ["CONFIG", [
     /\.(json|yaml|yml|toml|ini|cfg)$/,
-    /\/(config|\.github|\.vscode)\//,
+    /(^|\/)(config|\.github|\.vscode)\//,
     /\.env\.|\.eslintrc|\.prettierrc/,
   ]],
   ["MIGRATIONS", [
-    /\/(migrations|db\/migrate)\//,
+    /(^|\/)migrations\//,
+    /(^|\/)db\/migrate\//,
     /^alembic\//,
     /\.(sql|prisma)$/,
   ]],
   ["API", [
-    /\/(api|routes|endpoints|graphql)\//,
+    /(^|\/)(api|routes|endpoints|graphql)\//,
     /\bopenapi\.|\bswagger\./,
     /\.(graphql|gql)$/,
     /controller|route|endpoint/,
