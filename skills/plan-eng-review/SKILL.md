@@ -1452,7 +1452,9 @@ rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bol
 does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
 (last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum `unresolved` over the latest fresh row per type (dashboard 7-day window, records
+sum `unresolved` over the latest fresh row of each type that records it — plan-review and
+plan-eng-review only; `review` / `codex-review` / `outside-voice` / `adversarial-review`
+carry no `unresolved` field, so they contribute nothing here (dashboard 7-day window, records
 scoped to the current plan basename first — same exclusion as the table rows) after you
 DROP the current type's row; emit the sentinel only when both are zero.
 
