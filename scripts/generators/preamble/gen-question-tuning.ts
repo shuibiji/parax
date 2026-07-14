@@ -1,11 +1,31 @@
 /**
- * @fileoverview preamble 段:提问偏好协同(TIER2)。
- * 教 skill 在每次 AskUserQuestion 前后与偏好系统配合:
- * 问前查偏好(--check)、问题文本埋 <parax-qid:> 编号标记(拦截钩子只认标记,
- * 没标记就只观察不代答)、答后补记日志、two-way 问题提供 tune: 内联调偏好。
- * 这段是系统的 agent 侧半边;hook 侧半边(拦截/抓取)由插件 hooks.json 注册。
- * @param skillName 构建期烘进日志调用的 skill 字段,运行时不靠模型自报
- * @param binDir bin/ 目录路径前缀(BuildContext 注入)
+ * @fileoverview 教 skill 怎么跟"这问题别再问我了"那套偏好系统配合。
+ *
+ * 用户可以设置某个问题以后别问、或者直接按上次的答案办。要让这套生效,
+ * skill 每次提问前后都得配合几步:
+ * 1. 问之前先查一下这题有没有设过偏好;
+ * 2. 问题文本里埋一个编号标记 <parax-qid:xxx>。**拦截钩子只认这个标记**——
+ *    没埋标记的问题,钩子只在旁边看着,不会替用户答;
+ * 3. 答完补一条日志,记下这题问了、用户选了什么;
+ * 4. 能撤回的那类问题,顺带告诉用户一句"想以后别问就打 tune: xxx"。
+ *
+ * 这段只是 agent 这半边。另外半边是拦截钩子(负责拦下问题、替用户答、抓取
+ * 回答),由插件的 hooks.json 注册,不在这个文件里。
+ *
+ * 消费方(带交互协议的 10 个 skill):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ *
+ * @param skillName 构建时就填进日志命令的 skill 字段,不靠模型运行时自报
+ * @param binDir bin/ 目录的路径前缀
  */
 
 export function genQuestionTuning(skillName: string, binDir: string): string {

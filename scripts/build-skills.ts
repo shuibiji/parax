@@ -1,10 +1,21 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 构建引擎(dev 工具,允许在 scripts/)。
- * 正则扫 skills/<name>/SKILL.md.tmpl 自发现 {{占位符}},按 generators/index.ts
- * 的 RESOLVERS 注册表解析 → 写出 SKILL.md。注册表没有的名字、解析后仍有残留、
- * preamble-tier 非法 —— 三种都在构建期抛错,绝不静默放过。
- * 同时对账:routing 名册 vs 磁盘上的 skill 目录是否一致。
+ * @fileoverview 构建器:把 SKILL.md.tmpl 里的占位符换成真内容,生成 SKILL.md。
+ *
+ * 每个 skill 有两个文件:人写的模板 SKILL.md.tmpl(里面留着 {{PREAMBLE}} 这类
+ * 占位符),和构建出来、真正被 Claude Code 读的 SKILL.md。这个脚本负责从前者
+ * 生成后者:正则扫出模板里所有占位符,拿 generators/index.ts 那张表查出对应的
+ * 生成函数,把返回的文本换上去。
+ *
+ * 换出来的文本里可能又带占位符,所以要反复扫几遍直到没有为止(有次数上限,
+ * 防止互相引用绕成死循环)。
+ *
+ * 三种情况直接在构建时报错,绝不静默产出一个坏文件:占位符在表里查不到、
+ * 换完之后还剩残留的占位符、frontmatter 里的 preamble-tier 写了非法值。
+ *
+ * 顺带对一次账:路由名册里列的 skill,和磁盘上真实的 skill 目录对不对得上。
+ *
+ * 跑法:bun run build,或者 bun run test 那条链会带着跑。开发工具,不进产物。
  */
 import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";

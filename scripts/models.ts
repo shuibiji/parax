@@ -1,7 +1,14 @@
 /**
- * @fileoverview 模型分类——中性模块,不导入 hosts/ 或 generators/。
- * 模型补丁文件在 model-overlays/{family}.md,构建时由 --model 参数选择。
- * 不对 host 自动推断模型(host ≠ model):Claude Code 可跑多种模型。
+ * @fileoverview 认一下 --model 参数传进来的模型名,归到哪个家族。
+ *
+ * 构建时用 --model 指定这批 SKILL.md 是给哪个模型用的,好挑对应的补丁文件
+ * (model-overlays/{家族名}.md)。这个文件就管认名字这一件事。
+ *
+ * 有一条是有意为之:**不从宿主去猜模型**。宿主和模型是两回事——同一个
+ * Claude Code 可以跑不同的模型,猜必错。想用哪个模型的补丁,就明确传 --model。
+ *
+ * 消费方:scripts/build-skills.ts 和 preamble/gen-model-overlay.ts。
+ * 这个文件保持中立,不 import hosts/ 也不 import generators/,免得转出循环依赖。
  */
 export const ALL_MODEL_NAMES = [
   'claude',

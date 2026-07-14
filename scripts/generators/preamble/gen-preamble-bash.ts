@@ -1,9 +1,35 @@
 /**
- * @fileoverview preamble 段:启动 bash 块(TIER1 全员底座)。
- * 每次 skill 启动时运行一次,计算项目身份 + 路由状态,
- * echo 到 stdout 供 LLM 读取后续 preamble 段时引用。
- * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(BuildContext 注入),避免在生成器里硬编码变量名
- * @param binDir bin/ 目录路径前缀(BuildContext 注入),避免在 bash 里手拼 /bin/
+ * @fileoverview 开场白最前面那个 bash 块:每次 skill 启动跑一次,把环境情况打出来。
+ *
+ * 后面每一段开场白都要看情况办事——要不要问详略偏好、要不要提议写路由、
+ * 要不要提醒升级、存档该往哪个目录写。这些情况得先探出来。与其每段各探一遍,
+ * 不如开头一次性全探完、echo 出来,后面的段直接读这些行。
+ *
+ * 探这些:插件装没装、项目标识(SLUG,决定存档路径)、这项目的 CLAUDE.md 里
+ * 写没写路由、用户是不是拒绝过路由、回答详略偏好、有没有问过详略、提问调优
+ * 开没开、会话是有人看着还是无人值守、版本有没有更新、是不是第一次跑。
+ *
+ * 详略那里探了两个信号看着重复,其实不是:一个是"问过没有"(靠标记文件),
+ * 一个是"用户显式设过没有"(靠 is-set)。因为读配置的 get 在没设过时会回落到
+ * 默认值,光看 get 分不出"用户选了默认"和"压根没设过"——引导段要靠 is-set 才
+ * 知道该不该问。
+ *
+ * 消费方(带开场白的 12 个 skill,全都有,排在开场白第一位):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
+ *
+ * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,避免在这里硬写变量名
+ * @param binDir bin/ 目录的路径前缀,避免在 bash 里手拼路径
  */
 export function genPreambleBash(pluginRootVar: string, binDir: string): string {
     return `## Preamble (run first)
