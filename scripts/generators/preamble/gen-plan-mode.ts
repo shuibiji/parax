@@ -1,20 +1,15 @@
 /**
- * @fileoverview 开场白的一段:在计划模式里,这个 skill 该怎么跑。
+ * @fileoverview 告诉模型:计划模式下被叫起来的 skill,照样一步步执行。
  *
- * 计划模式本来是"只许看不许动"。但用户在计划模式里点名要跑某个 skill 时,
- * 模型常常犯迷糊:是该老老实实按 skill 一步步走,还是怕违反计划模式而不敢动?
- * 这段就是把话说死——skill 说了算,照着一步步执行。
+ * 计划模式默认"只许看不许动",skill 却要一步步干活——两套规矩会撞。这段把
+ * 优先级定死:skill 说了算,skill 文件是要执行的指令,不是参考资料。另外说清
+ * 哪些动作照样放行(读文件、跑命令、写 ~/.parax/、写计划文件)、skill 的第一次
+ * 提问算"进入计划模式"而不是违规、遇到 STOP 就地停住别顺手退出。排在开场白
+ * 最前面,后面的段落都默认这条已经立好。
  *
- * 说清四件事:
- * 1. 哪些动作在计划模式里是放行的(读文件、跑命令、写 ~/.parax/、写计划文件)——
- *    它们都是为了把计划想清楚,不算"动手改代码"。
- * 2. skill 优先于计划模式的默认行为:把 skill 文件当成要执行的指令,不是参考资料。
- * 3. 计划模式要求每个回合以提问收尾,而 AskUserQuestion 就满足这个要求——
- *    所以 skill 的第一次提问是"进入计划模式",不是"违反计划模式"。
- * 4. 遇到 STOP 就地停住,别自作主张往下跑,也别顺手退出计划模式。
- *
- * 消费方:所有 skill 都带(开场白第一层),排在开场白最前面——
- * 后面的段落都默认这条规矩已经立好了。
+ * 谁用:带开场白的 12 个 skill 全都有——plan、plan-review、plan-eng-review、
+ * plan-case、autoplan、implement、review、codex、codegraph、learn、plan-tune、
+ * parax-upgrade。(bdd、tdd、checklists、careful、freeze、unfreeze 不带开场白。)
  */
 export function genPlanMode(): string {
   return `## Plan Mode Safe Operations
