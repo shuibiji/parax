@@ -268,7 +268,7 @@ derive `trusted` at write time, and the search path must filter on it.
 
 | Subcommand | Usage |
 |-----------|-------|
-| `search <slug>` | Flags only: `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results. No `--query` returns all. Returns matching records as JSON, sorted by effective confidence. |
+| `search <slug>` | Flags only: `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results (default 10). Without `--query`, results are still capped at `--limit`. Returns matching records as JSON, sorted by effective confidence. |
 | `log <slug>` | Read a single-line JSON record from command-line argument or stdin, validate schema, and append to learnings.jsonl. |
 
 The remaining operations (stats, export, prune) are LLM-read — they have no
@@ -279,7 +279,7 @@ dedicated subcommand. Read `learnings.jsonl` directly and compute:
 | stats | Read the file, count entries by type, compute average confidence, report distribution. |
 | export | Read the file, render as a markdown table with columns type/key/confidence/insight. |
 | prune | See **Prune** section below. |
-| browse recent | Run `search` with no `--query` (returns all, sorted by effective confidence). |
+| browse recent | Run `search` with no `--query` (returns up to `--limit`, default 10, sorted by effective confidence). |
 
 Present results in a readable table. When a matching entry informs a step
 elsewhere, note "Prior learning applied: [key] (confidence N/10, from [date])".
