@@ -8,10 +8,21 @@
  * 文件不会被套两次。补丁只是偏好不是规则——贴出来的正文写明了跟 skill 打架时
  * 听 skill 的。找不到补丁文件、或构建时没传模型 → 返回空,这段不出现,不算错。
  *
- * 谁用:带开场白的 12 个 skill 全都有。其中带交互协议的那 10 个(plan、
- * plan-review、plan-eng-review、plan-case、autoplan、implement、review、codex、
- * codegraph、plan-tune)会把它挪到提问格式那段之后再贴,免得模型把补丁当成
- * 提问节奏的默认规矩。
+ * 谁用(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
+ * 上面前 10 个带交互协议,会把这段挪到提问格式那段之后再贴,免得模型把补丁
+ * 当成提问节奏的默认规矩;learn、parax-upgrade 就贴在原位。
  */
 import * as fs from 'fs';
 import * as path from 'path';

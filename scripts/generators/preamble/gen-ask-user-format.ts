@@ -15,9 +15,18 @@
  * 4. 选项超过五个:拆成几轮问,不许偷偷砍,用户的选项集不能动。
  * 5. 发出去前自己对着清单过一遍。
  *
- * 谁用:带交互协议的 10 个 skill——plan、plan-review、plan-eng-review、plan-case、
- * autoplan、implement、review、codex、codegraph、plan-tune。(learn、
- * parax-upgrade 只带基础开场白,不问用户,所以不带这段。)
+ * 谁用(带交互协议的 10 个 skill):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * learn、parax-upgrade 只带基础开场白,不问用户,所以没有这段。
  */
 
 export function genAskUserFormat(): string {

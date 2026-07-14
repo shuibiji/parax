@@ -7,9 +7,20 @@
  * 提问算"进入计划模式"而不是违规、遇到 STOP 就地停住别顺手退出。排在开场白
  * 最前面,后面的段落都默认这条已经立好。
  *
- * 谁用:带开场白的 12 个 skill 全都有——plan、plan-review、plan-eng-review、
- * plan-case、autoplan、implement、review、codex、codegraph、learn、plan-tune、
- * parax-upgrade。(bdd、tdd、checklists、careful、freeze、unfreeze 不带开场白。)
+ * 谁用(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - learn
+ * - plan-tune
+ * - parax-upgrade
+ * 不带开场白、因而没有这段的:bdd、tdd、checklists、careful、freeze、unfreeze。
  */
 export function genPlanMode(): string {
   return `## Plan Mode Safe Operations

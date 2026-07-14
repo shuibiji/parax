@@ -7,9 +7,19 @@
  * 无人值守的会话 → 整段跳过,没人看提示。不管哪条,提示完都接着干原来的活——
  * 升级是顺带的事,不是拦路的闸。
  *
- * 谁用:带开场白的 12 个 skill 全都有(plan、plan-review、plan-eng-review、
- * plan-case、autoplan、implement、review、codex、codegraph、learn、plan-tune、
- * parax-upgrade)。
+ * 谁用(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - learn
+ * - plan-tune
+ * - parax-upgrade
  *
  * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,用来拼出升级技能的路径
  */
