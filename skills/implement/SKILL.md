@@ -623,10 +623,9 @@ repo's default branch (gh/glab API), `git symbolic-ref refs/remotes/origin/HEAD`
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
 In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
-`git merge`, PR/MR creation command, and any other command that takes the
-base branch, substitute the printed `BASE_BRANCH` wherever the instructions
-say "the base branch" or write `<base>`. Keep `PLATFORM` for any later step
-that talks to the hosting platform (gh/glab).
+`git merge`, and any other command that takes the base branch, substitute the
+printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
+`<base>`.
 
 ---
 

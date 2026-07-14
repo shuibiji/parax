@@ -17,7 +17,8 @@
  * plan、implement、review 里的探测段。
  * 讲清探测顺序(PR/MR 目标 → 平台 API 默认分支 → 本地推断 → 兜底 main),
  * 输出 PLATFORM 和 BASE_BRANCH 两行;代入规则铺到后文所有
- * git diff / log / merge-base / fetch / merge 和建 PR 的命令上。
+ * git diff / log / merge-base / fetch / merge 命令上。消费方只比分支差异,
+ * 不与托管平台对接,所以只代入 BASE_BRANCH。
  */
 const GENERIC_SECTION = `## Detect platform and base branch
 
@@ -35,16 +36,14 @@ repo's default branch (gh/glab API), \`git symbolic-ref refs/remotes/origin/HEAD
 It prints \`PLATFORM: github|gitlab|unknown\` and \`BASE_BRANCH: <name>\`.
 
 In every subsequent \`git diff\`, \`git log\`, \`git merge-base\`, \`git fetch\`,
-\`git merge\`, PR/MR creation command, and any other command that takes the
-base branch, substitute the printed \`BASE_BRANCH\` wherever the instructions
-say "the base branch" or write \`<base>\`. Keep \`PLATFORM\` for any later step
-that talks to the hosting platform (gh/glab).`;
+\`git merge\`, and any other command that takes the base branch, substitute the
+printed \`BASE_BRANCH\` wherever the instructions say "the base branch" or write
+\`<base>\`.`;
 
 /**
- * codex 里的探测段。同一条 bin 调用,三处贴身差异:
+ * codex 里的探测段。同一条 bin 调用,两处贴身差异:
  * 标题用它自己的步骤号(Step 0.5);开头点明它的利害——<base> 不解析,
- * merge-base 就为空,评审门等于白跑;末尾多一句它独有的用法:
- * 用户可以用 /codex review --base <名字> 显式指定,压过探测结果。
+ * 评审提示里的 diff 就失去基准,评审门等于白跑。
  */
 const CODEX_SECTION = `## Step 0.5 — Resolve the base branch
 
@@ -59,8 +58,7 @@ bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
 The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,
 then git-native inference (\`origin/HEAD\` → \`origin/main\` → \`origin/master\`), and falls
 back to \`main\` if nothing resolves. Substitute the printed \`BASE_BRANCH\` for \`<base>\`
-everywhere in the prompts below. The user can always override with an explicit base
-(e.g. \`/codex review --base <name>\`).`;
+everywhere in the prompts below.`;
 
 export function genBaseBranchDetect(skillName: string): string {
     if (skillName === "codex") {

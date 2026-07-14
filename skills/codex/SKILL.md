@@ -588,8 +588,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
 The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,
 then git-native inference (`origin/HEAD` → `origin/main` → `origin/master`), and falls
 back to `main` if nothing resolves. Substitute the printed `BASE_BRANCH` for `<base>`
-everywhere in the prompts below. The user can always override with an explicit base
-(e.g. `/codex review --base <name>`).
+everywhere in the prompts below.
 
 ## Step 1 — Pick the mode
 
