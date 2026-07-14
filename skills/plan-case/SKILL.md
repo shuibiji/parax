@@ -586,8 +586,8 @@ Options:
 - A) Run /plan now (recommended — we'll pick up the work right after)
 - B) Stop for now — I'll create the plan myself and re-run this skill
 
-Recommendation: A. Exception: in spawned/headless sessions choose B — an
-unattended run must not walk /plan's interactive questions.
+Recommendation: A because the plan is this skill's input — producing it now keeps
+the work in one pass.
 
 If they choose A:
 
