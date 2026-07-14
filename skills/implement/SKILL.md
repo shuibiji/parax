@@ -848,7 +848,10 @@ Then build:
   - Do NOT continue building until plan-eng-review passes again on the revised plan.
   plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
-  project's build config — /tdd reads it, never guesses). Not green → don't commit. Commit fails → STOP.
+  project's build config — /tdd reads it, never guesses). Not green → triage every failure
+  first (Test Failure Ownership Triage above). An in-branch failure blocks the commit — fix
+  it. A failure the triage classified pre-existing AND the user chose to defer or skip is not
+  this change's breakage: it does not block the commit. Commit fails → STOP.
 
 **Anti-shortcut clause for implementation:** Don't delete or weaken a test
 to make the suite green. Don't skip verify before committing. Don't claim a
@@ -891,7 +894,8 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
 ## Step 3 — Exit
 
 When every scenario / logical unit is built, all commits are in, and verify is
-fully green, the implementation is complete. The commits on the branch ARE the
+green — nothing failing except pre-existing failures the triage classified and the
+user chose to defer or skip — the implementation is complete. The commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
 via the branch-diff progress detection (Step 2.2). Ready for /review — which runs
 in standalone mode too (audit only; no requirement closes without a plan).
