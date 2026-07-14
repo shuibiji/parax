@@ -551,11 +551,22 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 
 For each failing test:
 
-1. **Get the files changed on this branch:**
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE" --name-only`
-   (substitute <base> with the BASE_BRANCH detected in "Detect platform and
-   base branch"; degrades to the local base when there is no remote).
-   If no base ref resolves at all, fall back to: `git diff HEAD --name-only`
+1. **Get the files changed on this branch** (substitute <base> with the BASE_BRANCH
+   detected in "Detect platform and base branch"):
+
+   ```bash
+   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+   if [ -z "$DIFF_BASE" ]; then
+     echo "BASE_UNRESOLVED"
+   else
+     git diff "$DIFF_BASE" --name-only
+   fi
+   ```
+
+   `BASE_UNRESOLVED` means the branch's file list is **unknown**, NOT empty. An
+   unknown list clears nothing: classify every failure as in-branch (T2) and say
+   "diff base unresolved — cannot attribute failures; treating all as in-branch."
+   Never read that state as "no files changed on this branch".
 
 2. **Classify:**
    - **In-branch** — the failing test file itself was modified on this branch,
@@ -829,7 +840,8 @@ Then build:
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
-  - Each scenario built + its verify green → one commit.
+  - Each scenario built + its verify green → one commit ("green" per the commit rule
+    below: no in-branch failure; triaged-and-accepted pre-existing ones do not count).
 - **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,

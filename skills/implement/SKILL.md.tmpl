@@ -216,7 +216,8 @@ Then build:
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
   - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
-  - Each scenario built + its verify green → one commit.
+  - Each scenario built + its verify green → one commit ("green" per the commit rule
+    below: no in-branch failure; triaged-and-accepted pre-existing ones do not count).
 - **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the 2nd example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
