@@ -1,9 +1,27 @@
 /**
- * @fileoverview preamble 段:写作风格(TIER2 管线成员+)。
- * 术语首次出现时加注,短句主动语态,关闭决策时写用户影响。
- * 术语表内联(82 个通用 CS 词,去重),构建时展开。
- * 省话模式:preamble bash echo 的 EXPLAIN_LEVEL: terse 是本段的跳过信号,
- * 标题从句 + 末条 bullet 是该信号在散文里的唯一消费者。
+ * @fileoverview 要求把术语讲人话:专业名词第一次出现时加一句注解。
+ *
+ * 管的是提问、回话、报发现这些面向用户的输出。三条:专业名词每次调用 skill 时
+ * 第一次出现要加一句注解(哪怕这词是用户自己打的);句子短、用主动语态;
+ * 拍板一个决定时要写清对用户意味着什么。
+ *
+ * 名词表(80 来个常见计算机词)直接内联在这个文件里,构建时展开进正文——
+ * 不去外部文件读,因为这段本身就要进每个 skill 的开场白。
+ *
+ * 用户选了省话模式的话,开场白的 bash 块会 echo 一个 terse 标记出来,这整段
+ * 就跳过。那个标记只有这一个地方在用:标题里那个从句和最后一条 bullet。
+ *
+ * 消费方(带交互协议的 10 个 skill):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
  */
 function jargonList(): string {
     return [

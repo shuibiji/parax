@@ -1,6 +1,34 @@
 /**
- * @fileoverview 首次运行引导:首跑时根据项目状态给一句管线引导,不阻塞,一次性。
- * 令牌来源=parax-first-task-detect,引导语用 parax 管线语言。
+ * @fileoverview 第一次用 parax 的人,给一句"从哪儿开始"的提示。就一次,不拦路。
+ *
+ * 新用户装完插件不知道该跑哪个 skill。开场白的 bash 块会探一眼这个项目现在
+ * 什么状态,吐一个标记出来;这段按标记给一句对应的建议:
+ * 空仓库 → 建议先 /plan;有代码 → /plan 或 /review;分支上有没推的活 → /review;
+ * 有没提交的改动 → 提交前先 /review;干净的主干 → 三个都行,自己挑。
+ *
+ * 说完就接着干用户原本要干的事,**绝不打断**。说完 touch 一个标记文件,
+ * 下次就不说了。
+ *
+ * 探不出状态、或者压根不是 git 仓库、或者无人值守 → 什么都不说,只把标记文件
+ * 建上,免得下次又来一遍。
+ *
+ * 还有第二条提示:已经激活过、但还没提示过完整流程的,说一次"跑完一整圈才划算:
+ * plan → autoplan → plan-case → implement → review",同样只说一次。两个提示都
+ * 说过了,整段跳过。
+ *
+ * 消费方(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
  */
 export function genFirstRunGuidance(): string {
     return `## First-run guidance (one-time)

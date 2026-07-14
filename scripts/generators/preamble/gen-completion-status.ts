@@ -1,8 +1,28 @@
 /**
- * @fileoverview preamble 段:完成状态协议 + 计划状态脚注(TIER1 全员)。
- * 四档收尾状态 + 升级条件:每次 skill 收尾都给出机器可辨的结论,不许含糊收场。
- * 脚注声明"报告后置检查是评审技能专属",防止非评审技能在 plan mode 里
- * 误以为自己也要先产出评审报告才能退出,进而卡死或凭空编造报告。
+ * @fileoverview 规定 skill 收尾必须给个明确结论,不许含糊收场。
+ *
+ * 干完活不能只说"差不多了"。必须报四档之一:**做完了**(带证据)、
+ * **做完了但有顾虑**(把顾虑列出来)、**卡住了**(说清卡在哪、试过什么)、
+ * **缺信息**(说清到底缺什么)。这样人和机器都能一眼看出这轮到底什么下场。
+ *
+ * 末尾还有一句脚注,专治一个具体的坑:计划模式退出前有道检查门,要求"计划文件
+ * 末尾得有评审报告"。但那道门**只针对评审类 skill**。不写脚注的话,别的 skill
+ * 在计划模式里会误以为自己也得先产出一份评审报告才能退出,于是要么卡死,
+ * 要么凭空编一份出来。
+ *
+ * 消费方(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
  */
 export function genCompletionStatus(_tier: number): string {
     return `## Completion Status Protocol

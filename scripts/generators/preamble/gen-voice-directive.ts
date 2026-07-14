@@ -1,9 +1,34 @@
 /**
- * @fileoverview preamble 段:写作风格,按 tier 分长短。
- * T1(工具 skill):精简 builder-to-builder,无例句。
- * T2+(管线 skill):完整产品/工程判断语气,含 Good/Bad 例句、用户结局链、"修完整条路不修 demo"。
- * 只放 skill 自己的输出口径(插件行为)。开发期编码纪律住仓库 CLAUDE.md,
- * 目标项目想要什么纪律由它自己的 CLAUDE.md 声明,会话自动加载,preamble 不代办。
+ * @fileoverview 规定 skill 说话的口气:直给、具体、点名文件和影响,不放空话。
+ *
+ * 按档出两个版本:
+ * - 第 1 档(learn、parax-upgrade)—— 短版。这俩是工具型的,把话说清就行,
+ *   不用带例句。
+ * - 第 2 档(管线里那 10 个)—— 全版。多了产品/工程判断的口气、Good/Bad 例句、
+ *   "一直讲到用户会怎样"的要求,以及"要修就修整条路,别只修个能演示的样子"。
+ *
+ * 两个版本都禁一批 AI 腔的词(delve、crucial、robust、comprehensive 之类),
+ * 禁破折号堆砌,要求短段落、结尾说清下一步该干嘛。还有一条:用户掌握的信息比
+ * 模型多,两个模型都同意也只是建议,**最后由用户拍板**。
+ *
+ * 这里只管 skill 自己输出时的口气,也就是这个插件的行为。开发这个仓库时的编码
+ * 纪律住在仓库自己的 CLAUDE.md;别人拿 parax 去开发他的项目、他想要什么纪律,
+ * 由他项目的 CLAUDE.md 声明(会话会自动加载),开场白不越俎代庖。
+ *
+ * 消费方(带开场白的 12 个 skill,全都有,只是分到的版本不同):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
+ * 上面前 10 个拿全版,learn 和 parax-upgrade 拿短版。
  */
 
 /**

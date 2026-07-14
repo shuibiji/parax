@@ -1,8 +1,27 @@
 /**
- * @fileoverview 举证纪律,跨 skill 共享:任何主张先找证据再动手。
- * 这是"证据"这一半——出处在哪、可信度几级。另一半"证伪"(世上真有人这么干吗?
- * 废弃了吗?搜不到就报警)归 COUNTER_EVIDENCE,只注入产出方案/用例/代码的 skill。
- * 两者不要混:这里只判证据成色,不负责去找反例。
+ * @fileoverview 立个规矩:每句话都得有出处,动手前先说清楚这话是哪来的。
+ *
+ * 不管是用户说的还是模型自己想的,都要回答两件事:出处在哪?有多信得过?
+ * 可信度分三档:官方文档白纸黑字(最硬)、业界普遍这么做但没定论(中)、
+ * 什么权威依据都没有、纯靠推理(最软)。每条主张都要标上档位、按规定格式引用。
+ *
+ * 这只是"证据"这一半。另一半是"证伪"——世上真有人这么干吗?是不是已经废弃了?
+ * 有没有反例?那半归 COUNTER_EVIDENCE,只贴给要产出方案/用例/代码的 skill。
+ * 两半别混:**这里只管评估证据成色,不负责去找反例。**
+ *
+ * 消费方(带开场白的 12 个 skill,全都有):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ * - learn
+ * - parax-upgrade
  */
 
 export function genSearchBeforeBuilding(): string {

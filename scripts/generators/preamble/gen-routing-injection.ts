@@ -1,9 +1,28 @@
 /**
- * @fileoverview preamble 段:首跑路由注入(TIER2 管线成员+)。
- * 首次会话把路由块写入项目 CLAUDE.md;已注入或用户已拒绝则静默跳过。
- * 拒绝记录在全局配置键 routing_declined:一次拒绝,所有项目不再问,
- * 用户可随时 set false 恢复询问。
- * @param binDir bin/ 目录路径前缀(BuildContext 注入),拼配置命令用
+ * @fileoverview 第一次在某个项目里跑时,提议往它的 CLAUDE.md 写一段路由规则。
+ *
+ * 路由规则就是几行对照表:用户说"做个计划"就去调 /parax:plan,说"评审"就调
+ * /parax:review。写进项目的 CLAUDE.md 之后,以后用户不用记 skill 名字,说人话
+ * 就能被路由到对应的 skill。
+ *
+ * 已经写过了、或者用户拒绝过 → 整段静默跳过,不啰嗦。无人值守的会话也跳过。
+ *
+ * 拒绝是记在**全局**配置里的(不是按项目记):拒一次,所有项目都不再问。
+ * 想恢复询问就把那个配置键设回 false。
+ *
+ * 消费方(带交互协议的 10 个 skill):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - codex
+ * - codegraph
+ * - plan-tune
+ *
+ * @param binDir bin/ 目录的路径前缀,用来拼写配置的命令
  */
 const ROUTING_PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "learn"] as const;
 
