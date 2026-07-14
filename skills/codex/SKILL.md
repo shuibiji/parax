@@ -653,8 +653,12 @@ prompt text since the adapter does not pass `--base`):
 
 > `<boundary>`
 > Review the changes on this branch against its base. Run
-> `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"`
-> and review ONLY those changes. Mark each finding `[P1]` (critical, must fix) or `[P2]`
+> `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; fi`
+> and review ONLY those changes. If it printed `BASE_UNRESOLVED` the base could not be resolved and
+> there is no branch diff to read — that is NOT evidence the branch is clean, and `git diff HEAD`
+> is NOT a substitute (it is the worktree, not the branch). Report a `[P1]` ("diff base
+> unresolvable — the branch diff could not be read") instead of passing the gate on a diff you
+> never obtained. Mark each finding `[P1]` (critical, must fix) or `[P2]`
 > (advisory). End with exactly one line:
 > `Recommendation: <action> because <one-line reason naming the strongest finding>`.
 
@@ -704,8 +708,11 @@ Build the adversarial prompt (append the user's focus, e.g. "security", if they 
 
 > `<boundary>`
 > Find every way the changes on this branch fail in production. First run
-> `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"`
-> to see the changes. Hunt edge cases, race conditions, security holes, resource leaks, failure
+> `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; fi`
+> to see the changes. If it printed `BASE_UNRESOLVED` the base could not be resolved and there is
+> no branch diff — say so plainly instead of concluding the branch is clean, and do not substitute
+> `git diff HEAD` (that is the worktree, not the branch).
+> Hunt edge cases, race conditions, security holes, resource leaks, failure
 > modes, and silent data-corruption paths. Be adversarial, be thorough, no compliments —
 > just the problems.[ Focus specifically on: `<focus>`.] End with exactly one line:
 > `Recommendation: <action> because <one-line reason naming the most exploitable finding>`.

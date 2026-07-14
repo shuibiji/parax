@@ -25,14 +25,20 @@ Before reviewing code quality, check: **did they build what was requested — no
    - **Primary:** read plan.md — use its Wedge / Approach / Constraints sections when present,
      otherwise derive the intent and boundaries from the full plan body. A missing heading is
      not a blocker; keep reading.
-   - **Fallback (no plan file — standalone review):** read commit messages (\`git log $(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null)..HEAD --oneline\`; degrades to the local base when there is no remote), \`TODOS.md\` (if it exists), and the PR description (\`gh pr view --json body --jq .body 2>/dev/null || true\`).
+   - **Fallback (no plan file — standalone review):** read commit messages —
+     \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git log "$DIFF_BASE"..HEAD --oneline; else echo "base unresolvable — showing the last 20 commits; some may predate this branch"; git log -20 --oneline; fi\`
+     (never run \`git log ..HEAD\` with an empty base: git reads it as \`HEAD..HEAD\`, prints
+     nothing and exits 0, so the intent source would go silently blank) — plus \`TODOS.md\`
+     (if it exists) and the PR description (\`gh pr view --json body --jq .body 2>/dev/null || true\`).
    - If no source reveals intent, state "intent unresolvable" and proceed —
      this is informational, not a blocker.
 
 2. Compare the files changed against the stated intent:
-   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "") && git diff "$DIFF_BASE" --stat\`
-   (If DIFF_BASE is empty — base is unresolvable — the diff is unavailable;
-   state "diff unresolvable" and proceed with commit-message analysis only.)
+   \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE" --stat; else echo "BASE_UNRESOLVED"; fi\`
+   If it printed \`BASE_UNRESOLVED\` the base could not be resolved, so the branch diff is
+   UNAVAILABLE — not empty. Never run \`git diff ""\` (bad revision) and never substitute
+   \`git diff HEAD\` (that is the worktree, not the branch). State "diff unresolvable" and
+   proceed with commit-message analysis only.
 
 3. Evaluate with skepticism (incorporating plan completion results if available from the
    completion audit step — NOT DONE items become MISSING REQUIREMENTS, items in the

@@ -122,8 +122,16 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 ### Cross-Reference Against Diff
 
-Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE" -p\`
-and \`git log "$DIFF_BASE"..HEAD --oneline\` (this branch's commits since diverging from base).
+Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")\`.
+
+- \`DIFF_BASE\` non-empty → \`git diff "$DIFF_BASE" -p\` and \`git log "$DIFF_BASE"..HEAD --oneline\`
+  (this branch's commits since diverging from base).
+- \`DIFF_BASE\` EMPTY (base unresolvable — the same state the intent step above already handles)
+  → the branch diff is UNKNOWN, not empty. Do NOT fall back to \`git diff HEAD\` and treat the
+  result as the branch: an empty diff there would mark every plan item NOT DONE and the audit
+  would report a delivery gap that does not exist. Instead say "diff base unresolvable — cannot
+  verify plan items against the branch diff", classify every item UNVERIFIABLE (not NOT DONE),
+  and let the UNVERIFIABLE path below ask the user.
 
 For each extracted plan item, run the verification dispatch, then classify:
 

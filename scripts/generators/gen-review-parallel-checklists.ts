@@ -108,8 +108,16 @@ elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
   baseState=no-branch-diff
   diffLines=0
 else
-  baseState=resolved
-  diffLines=$(git diff "$DIFF_BASE" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
+  # 先把 diff 落到变量再数行:直接 | wc -l 会把 git diff 自己的失败吞掉,
+  # 数出来是 0 —— 于是"命令失败"被当成"改动很小",整轮清单审查就被跳过了。
+  _diff=$(git diff "$DIFF_BASE")
+  if [ $? -ne 0 ]; then
+    baseState=unresolvable
+    diffLines=0
+  else
+    baseState=resolved
+    diffLines=$(printf '%s\\n' "$_diff" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
+  fi
 fi
 echo "baseState: $baseState | diffLines: $diffLines"
 \`\`\`
@@ -207,8 +215,13 @@ determines how to run the same LOAD set:
 
 
 	  Apply the review checklist below to the diff. Run
-	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"\`
-	  (all commits on this branch), then check the diff against every item.
+	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; git diff HEAD; fi\`
+	  (all commits on this branch). If it printed \`BASE_UNRESOLVED\` the base is unresolvable,
+	  so that command reviewed only uncommitted work, NOT the branch: an empty or thin diff
+	  there is NOT evidence the branch is clean. In that case output exactly one line —
+	  \`{"severity":"CRITICAL","confidence":10,"path":"<repo>","category":"review-integrity","summary":"diff base unresolvable — this checklist could not see the branch diff","checklist":"<name>"}\`
+	  — and nothing else. Never report NO FINDINGS off a diff you could not obtain.
+	  Otherwise check the diff against every item.
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
 	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
@@ -291,8 +304,11 @@ It receives:
 Prompt: "You are a gap-sweep reviewer. The code has already been reviewed by N checklists
 which found the following issues: {merged findings summary}. Your job is to find what they
 MISSED. Read the checklist below, run
-\`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || git rev-parse HEAD) && git diff "$DIFF_BASE"\`,
-and look for gaps. Focus on cross-cutting concerns, integration boundary issues, and
+\`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; git diff HEAD; fi\`.
+If it printed \`BASE_UNRESOLVED\` the base is unresolvable and you saw only uncommitted work, not
+the branch — say so in one CRITICAL finding (\`"category":"review-integrity"\`, \`"checklist":"gap-sweep"\`)
+and do NOT report NO FINDINGS off a diff you could not obtain. Otherwise
+look for gaps. Focus on cross-cutting concerns, integration boundary issues, and
 failure modes that the per-domain checklists don't cover.
 
 Output findings as JSON objects, one per line — **the same schema the checklist subagents
