@@ -10,7 +10,7 @@
  * 查得到就以它为准,查不到才轮到关键词猜(见 one-way-doors.ts)。
  * 现在只登记三条,原则是先少后多:哪个问题真烦到用户了再补进来。
  *
- * 谁用:
+ * 消费方:
  * - one-way-doors.ts —— 拿编号查 door_type
  * - bin/parax-question-preference.ts 和它的拦截钩子 —— 靠编号记住"用户说过
  *   这题别问了"

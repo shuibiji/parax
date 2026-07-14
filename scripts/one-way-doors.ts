@@ -11,7 +11,7 @@
  * 第 2 步只是兜底,关键词就那么几十个、肯定有漏网的说法,所以取向是宁可拦错
  * 也不放过:拦错顶多多问用户一次,漏了就是替用户答掉一个撤不回的决定。
  *
- * 谁用:bin/parax-question-preference.ts —— 它决定"这题要不要替用户答"之前
+ * 消费方:bin/parax-question-preference.ts —— 它决定"这题要不要替用户答"之前
  * 先来问一声。不注入任何 skill,是纯代码模块。
  */
 import { getQuestion } from './question-registry';
