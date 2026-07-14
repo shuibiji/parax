@@ -1,14 +1,24 @@
 /**
- * @fileoverview 台账落盘指令——注入到 plan-review / plan-eng-review,按宿主生成
- * 各自的一条写入命令(只含该评审自己写的字段)。
+ * @fileoverview 让评审把自己这一轮的结果记一笔到台账里。
  *
- * 顺序:评审逐发现确认、改完 plan.md 正文之后,先执行本指令把机器记录追加进
- * {branch}-reviews.jsonl;随后的 Review Status 仪表盘和 PARAX REVIEW REPORT
- * 都从这份台账读出。reviews.jsonl 是下游门禁的真相源;REPORT 是人读仪表盘,
- * 不参与机器判定。
+ * 台账是 {branch}-reviews.jsonl,一行一条机器记录。它是下游判断"这个需求评审
+ * 过没有、过没过"的**唯一依据**;写给人看的那份 PARAX REVIEW REPORT 只是展示,
+ * 不参与任何机器判定。所以这一步跳了,等于这轮评审没发生过。
  *
- * 其余写台账的 skill(review / codex / autoplan / 外声 / 对抗步)在各自手册里
- * 自带写入块,不经过本文件。
+ * 什么时候写:评审把发现逐条跟用户确认完、plan.md 正文也改完之后,先写台账,
+ * 再打仪表盘、再写报告——后两步都是从这份台账里读出来的。
+ *
+ * 两个评审记的字段不一样,所以这个文件按 skill 生成各自的那条命令:
+ * plan-eng-review 多记一个 critical_gaps。
+ *
+ * 只管这两个评审。其余写台账的地方(review、codex、autoplan、外部意见、对抗步)
+ * 各自在自己手册里带着写入块,不走这里。
+ *
+ * 模板里写 {{PARAX_REVIEW_LOG}},构建时换成这个函数的返回值。
+ *
+ * 消费方(2 个):
+ * - plan-review
+ * - plan-eng-review
  */
 export function genParaxReviewLog(skillName: string): string {
     const eng = skillName === "plan-eng-review";

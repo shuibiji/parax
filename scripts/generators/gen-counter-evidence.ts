@@ -1,10 +1,36 @@
 /**
- * @fileoverview 反证(证伪):拿外部证据去质疑我们自己的方案/用例/选型。
- * 与 preamble 的 search-before-building 是一对:那条管"证据"——你说的每句话出处在哪、
- * 可信度几级;这条管"证伪"——世上真有人这么干吗?废弃了吗?有反例吗?
- * 搜不到先例本身就是发现(可能是生造的),这是本机制独有的语义。
- * 复用同一套联网纪律(查前问、只用泛化词、引用 URL、查不到也标注、至多一搜)。
- * 各 skill 证伪的目标不同:评审证伪方案先例,用例证伪覆盖度,实现证伪技术/库的现状。
+ * @fileoverview 上网找反例,试着推翻我们自己的方案/用例/选型。
+ *
+ * 和开场白里的 search-before-building 是一对,分工不同:那条管"证据"——你说的
+ * 每句话出处在哪、有多可信;这条管"证伪"——世上真有人这么干吗?这写法是不是
+ * 已经废弃了?有没有记录在案的坑?
+ *
+ * 有一条语义是这里独有的:**搜不到先例,本身就是个发现**——可能这方案是凭空
+ * 造出来的。但也只能说到这份上:就搜一次没搜着,不等于世上没有,所以只标一个
+ * 🟡 让用户来定,绝不能写成"查无此法"。
+ *
+ * 每条路径都以"一个发现"或"一个 🟡"收尾,不许无声跳过——这样跳过了也是可审计的。
+ * 联网纪律沿用开场白那套:搜之前先问用户、只用泛化词不带项目名、找到要贴 URL、
+ * 找到的证据还要按开场白的三档可信度分级。
+ *
+ * 每个 skill 要证伪的对象不一样,所以这个文件按 skill 分支出不同文案:
+ * - plan-review —— 证伪方案本身有没有先例、是不是过时或生造的
+ * - plan-eng-review —— 证伪选的库和架构。这里给三条独立搜索(而不是一条),
+ *   因为"框架是不是自带了这个"是唯一能砍掉整个实现的一问,压成一条会稀释它
+ * - plan-case —— 证伪用例覆盖够不够,同类功能业界常测的边界这里漏没漏
+ * - implement —— 证伪正在用的库/API 是不是当前的、有没有废弃
+ * - review —— 证伪的是**你打算推荐的修法**,不是被审的代码。review 会真动手改,
+ *   拿一个过时写法去"修"人家的代码,比不修更糟
+ *
+ * 模板里写 {{COUNTER_EVIDENCE}},构建时换成这个函数的返回值。不在下面这个名单里
+ * 的 skill 拿到的是空串。
+ *
+ * 消费方(5 个):
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - implement
+ * - review
  */
 import type {BuildContext} from "./index.ts";
 
@@ -18,8 +44,8 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
             );
         case "plan-eng-review":
-            // 缩范围门:三条独立搜索,built-in 排头 —— 它是唯一能砍掉整个实现的那一问。
-            // 压成一条会稀释它,所以这里显式给足预算(对齐参照实现的 Search check)。
+            // 三条独立搜索,built-in 排头 —— 它是唯一能砍掉整个实现的那一问,
+            // 压成一条会稀释它,所以这里显式给足预算。
             return counter(
                 "the libraries / patterns / architecture chosen",
                 "(see the three searches above)",
@@ -64,9 +90,9 @@ export function genCounterEvidence(ctx: BuildContext): string {
  * @param target 证伪对象
  * @param query 搜索式示例
  * @param ask 要回答的批判性问题
- * @param budget 搜索预算。默认一搜(够用且省)。plan-eng-review 是缩范围门 —— 参照实现在那里
- *   跑三条独立搜索(built-in / best-practice / pitfalls),压成一条会让 built-in 那问被稀释,
- *   而它恰恰是唯一能砍掉整个实现的那一问,所以那里显式给足预算。
+ * @param budget 搜索预算。默认一搜(够用且省)。只有 plan-eng-review 例外,给三条独立搜索
+ *   (built-in / best-practice / pitfalls):压成一条会让 built-in 那问被稀释,而它恰恰是
+ *   唯一能砍掉整个实现的那一问。
  */
 function counter(target: string, query: string, ask: string, budget = "One targeted search (native WebSearch), at most one:"): string {
     return `**Counter-evidence — try to falsify ${target}**

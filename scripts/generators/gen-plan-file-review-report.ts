@@ -1,13 +1,24 @@
 /**
- * @fileoverview 计划文件评审报告段——注入到 plan-review / plan-eng-review / codex。
+ * @fileoverview 把评审结果写成一段人能读的报告,追加到 plan.md 末尾。
  *
- * 台账读回之后,把人读的 ## PARAX REVIEW REPORT 写进 plan.md:三行制表格
- * (Plan / Eng / Codex)+ VERDICT + 遗留决定收尾行。历史评审只取台账记录,
- * 不凭记忆填;本次评审允许用会话里的一手发现补充细节。写入用"删旧段、追加
- * 到文件末尾"的流程,保证报告永远是计划文件最后一个 ## 标题——退出计划模式
- * 的检查门靠这一点判定。
+ * 台账是给机器读的,这段是给人读的:任何人打开 plan.md 就能看见这份计划被审过
+ * 几轮、结果如何。内容是一张三行表(计划评审 / 技术评审 / Codex)、一行裁决,
+ * 最后一行必须是遗留决定的状态。
  *
- * token 名 PLAN_FILE_REVIEW_REPORT 读作"计划文件的评审报告"。
+ * 数据从哪来:历史评审只从台账记录里取,不许凭记忆填;只有这一轮自己刚审出来的
+ * 发现,才允许拿会话里的一手内容补细节。
+ *
+ * 怎么写进去:先把旧的那段整段删掉,再把新的追加到文件最末尾——不是就地替换。
+ * 这么绕是为了保证报告**永远是文件的最后一个 ## 标题**:退出计划模式前的检查门
+ * 就是靠"最后一个标题是不是它"来判断报告写了没有。就地替换的话,旧报告在文件
+ * 中间,新报告也就留在中间,那道门直接失效。
+ *
+ * 模板里写 {{PLAN_FILE_REVIEW_REPORT}},构建时换成这个函数的返回值。
+ *
+ * 消费方(3 个):
+ * - plan-review
+ * - plan-eng-review
+ * - codex
  */
 export function genPlanFileReviewReport(): string {
   return `## Plan File Review Report

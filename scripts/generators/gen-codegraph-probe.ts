@@ -1,6 +1,25 @@
 /**
- * @fileoverview 查代码的共享规则:codegraph 优先 → Glob/Read/grep 降级 + 来源标注。
- * 凡是要读代码结构的 skill 共用(plan/plan-review/plan-eng-review/implement)。
+ * @fileoverview 规定查代码结构时怎么查、查不到怎么降级、结论怎么标来源。
+ *
+ * 好几个 skill 都要摸清代码结构(有哪些模块、谁调用谁、改这里会波及哪)。
+ * codegraph 这个外部适配器能直接给出这些事实,比自己 grep 准得多,所以优先用它。
+ * 但它不一定装了、装了也可能索引过期,所以这段把三种情况和对应的降级路径写死:
+ * 能用就用;索引过期就照用但关键结论要 Read 复核;用不了就退回 Glob + Read + grep。
+ * codegraph 自己会做可用性探测,调用方不要重复探一遍。
+ *
+ * 最要紧的一条是标来源:每个事实要么出自 codegraph、要么出自 Read,否则必须
+ * 标成"未核实"。降级查来的也要标明是降级来的(比如 grep 出的调用方可能有漏)。
+ * 不许编。
+ *
+ * 模板里写 {{CODEGRAPH_PROBE}},构建时换成这个函数的返回值。
+ *
+ * 消费方(6 个):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - autoplan
+ * - implement
+ * - review
  */
 
 export function genCodegraphProbe(): string {

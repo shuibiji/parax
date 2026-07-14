@@ -1,9 +1,19 @@
 /**
- * @fileoverview RESOLVERS 注册表:{{占位符名}} → 生成函数。
- * 注入引擎(build-skills)用正则扫模板自发现占位符,按本表解析;表里没有的名字 = 构建报错。
- * 每个 resolver 收构建上下文,返回替换文本。要按 skill 出不同内容的,
- * 传 ctx.skillName 进生成器里分支(OUTSIDE_VOICE、ANTI_SHORTCUT 都是这么做的);
- * "整段对某些 skill 直接不出"的门控形态今天没有消费方,真有那天再加。
+ * @fileoverview 占位符总表:{{占位符名}} 对应哪个生成函数。
+ *
+ * skill 模板里写 {{PREAMBLE}} 这种占位符,构建时得知道换成什么。构建器
+ * (build-skills.ts)拿正则把模板里所有占位符扫出来,然后按这张表去找对应的
+ * 生成函数。**表里没有的名字直接构建报错**,不会静默留在产物里。
+ *
+ * 每个生成函数拿到一份构建上下文(当前 skill 名、tier、路径前缀、模型),
+ * 返回一段文本换上去。要按 skill 出不同内容的,就把 ctx.skillName 传进生成器
+ * 里自己分支——OUTSIDE_VOICE、ANTI_SHORTCUT、COUNTER_EVIDENCE 都是这么干的。
+ *
+ * 没有"整段对某些 skill 直接不出"的门控形态:今天没人需要,真需要那天再加。
+ * 不需要那段的 skill,模板里不写那个占位符就是了。
+ *
+ * 消费方:scripts/build-skills.ts —— 构建时来这里查表。不注入任何 skill,
+ * 是纯代码模块。
  */
 
 import {genPreamble} from "./gen-preamble.ts";
