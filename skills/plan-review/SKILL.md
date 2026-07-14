@@ -620,8 +620,11 @@ Options:
 - A) Run /plan now (recommended — we'll pick up the work right after)
 - B) Stop for now — I'll create the plan myself and re-run this skill
 
-Recommendation: A. Exception: in spawned/headless sessions choose B — an
-unattended run must not walk /plan's interactive questions.
+Recommendation: A. Exception — this overrides the preamble's AskUserQuestion
+failure fallback: when that fallback fires in a `spawned` session it would
+auto-choose the recommended option (A), which walks an unattended child straight
+into /plan's interactive questions. Choose B instead. `headless` follows the
+preamble's BLOCKED rule unchanged.
 
 If they choose A:
 

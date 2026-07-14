@@ -13,7 +13,10 @@
  * 2. 选 B(拒绝提议)→ 干净退出;同一会话不再第二次提议,之后再遇到
  *    没计划就直接停。选 A 后用户中途放弃(没产出计划)→ 也停下,
  *    没有计划这几本就没活可干。
- * 3. 无人值守会话(spawned/headless)自动选 B——弹窗没人答,不能挂死。
+ * 3. spawned 会话选 B,并显式声明压过 preamble 的提问失败兜底——那条兜底
+ *    只在提问工具不可用/调用失败时才生效,一旦生效会自动选推荐项(这里是 A),
+ *    等于把没人看着的子会话推进 /plan 的交互提问。headless 照 preamble 的
+ *    BLOCKED 规则,本段不另立。
  *
  * 消费方(模板写 {{BENEFITS_FROM}},构建时替换成本函数返回的提议段):
  * - autoplan / plan-review / plan-eng-review / plan-case — 都排在定位段
@@ -43,8 +46,11 @@ Options:
 - A) Run /plan now (recommended — we'll pick up the work right after)
 - B) Stop for now — I'll create the plan myself and re-run this skill
 
-Recommendation: A. Exception: in spawned/headless sessions choose B — an
-unattended run must not walk /plan's interactive questions.
+Recommendation: A. Exception — this overrides the preamble's AskUserQuestion
+failure fallback: when that fallback fires in a \`spawned\` session it would
+auto-choose the recommended option (A), which walks an unattended child straight
+into /plan's interactive questions. Choose B instead. \`headless\` follows the
+preamble's BLOCKED rule unchanged.
 
 If they choose A:
 
