@@ -1,19 +1,24 @@
 /**
- * @fileoverview 历史经验检索段(注入文本)。
+ * @fileoverview 提醒模型:动手前先搜一遍这个项目以前记下的经验。
  *
- * 每个 skill 开场时提醒 LLM:动手前先翻本项目的 learnings.jsonl,别把踩过的
- * 坑再踩一遍。默认不带查询词:按有效置信度降序取前 10(同分才比时间)。要缩小
- * 范围时用 --query 传内容关键词——匹配经验的标题/正文/文件路径;记录方 skill
- * 字段不参与匹配,所以技能名不是有效查询词。命中后引用"Prior learning applied"
- * 行以便追溯。
+ * 贴在 skill 开头,让模型先去 learnings.jsonl 捞历史记录,别把踩过的坑再踩
+ * 一遍。不带查询词时按有效置信度取前 10 条(同分才比时间)。要缩小范围就加
+ * --query 传内容关键词——匹配的是经验的标题、正文和文件路径;记录方那个
+ * skill 字段不参与匹配,所以拿技能名当查询词是搜不到的。命中了要在输出里写
+ * 一行 "Prior learning applied",让人看得见是哪条经验起了作用。
  *
- * 消费方(模板写 {{PRIOR_LEARNINGS}},构建时替换成本函数返回的提醒段):
- * - plan / plan-review / plan-eng-review / plan-case / autoplan / implement /
- *   review / learn — 八个 skill 注入同一段。与经验捕获段基本同名单:干真活的都带;
- *   learn 本身是经验库的读侧界面所以带查不带记,codegraph 只记结构发现所以
- *   带记不带查。
+ * 模板里写 {{PRIOR_LEARNINGS}},构建时换成这个函数的返回值。
  *
- * token 名 PRIOR_LEARNINGS 读作"先看看以前学到过什么"。
+ * 消费方(8 个):
+ * - plan
+ * - plan-review
+ * - plan-eng-review
+ * - plan-case
+ * - autoplan
+ * - implement
+ * - review
+ * - learn
+ * 和记录段(CAPTURE_LEARNINGS)的名单只差一处:learn 只搜不记,codegraph 只记不搜。
  */
 export function genPriorLearnings(): string {
     return `_Prior learnings_: load prior entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10\` (top entries by effective confidence). To narrow, add \`--query "content keywords"\` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".`;
