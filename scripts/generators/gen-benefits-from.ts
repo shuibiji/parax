@@ -13,9 +13,7 @@
  * 2. 选 B(拒绝提议)→ 干净退出;同一会话不再第二次提议,之后再遇到
  *    没计划就直接停。选 A 后用户中途放弃(没产出计划)→ 也停下,
  *    没有计划这几本就没活可干。
- * 3. 无人值守会话不在本段设例外:该走 preamble 的 AskUserQuestion 通用规矩
- *    (spawned 自动选推荐项,headless 停下等)。本段再立一条相反的例外,
- *    两条规矩会对同一情况给出相反答案。
+ * 3. 无人值守会话(spawned/headless)自动选 B——弹窗没人答,不能挂死。
  *
  * 消费方(模板写 {{BENEFITS_FROM}},构建时替换成本函数返回的提议段):
  * - autoplan / plan-review / plan-eng-review / plan-case — 都排在定位段
@@ -45,8 +43,8 @@ Options:
 - A) Run /plan now (recommended — we'll pick up the work right after)
 - B) Stop for now — I'll create the plan myself and re-run this skill
 
-Recommendation: A because the plan is this skill's input — producing it now keeps
-the work in one pass.
+Recommendation: A. Exception: in spawned/headless sessions choose B — an
+unattended run must not walk /plan's interactive questions.
 
 If they choose A:
 
