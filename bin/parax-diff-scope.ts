@@ -40,7 +40,8 @@ const SCOPE_RULES: [string, RegExp[]][] = [
   ]],
   ["MIGRATIONS", [
     /\/(migrations|db\/migrate)\//,
-    /\.sql$/,
+    /^alembic\//,
+    /\.(sql|prisma)$/,
   ]],
   ["API", [
     /\/(api|routes|endpoints|graphql)\//,
