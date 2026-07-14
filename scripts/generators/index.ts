@@ -9,8 +9,9 @@
  * 返回一段文本换上去。要按 skill 出不同内容的,就把 ctx.skillName 传进生成器
  * 里自己分支——OUTSIDE_VOICE、ANTI_SHORTCUT、COUNTER_EVIDENCE 都是这么干的。
  *
- * 没有"整段对某些 skill 直接不出"的门控形态:今天没人需要,真需要那天再加。
- * 不需要那段的 skill,模板里不写那个占位符就是了。
+ * "整段不出"有两种做法:模板里干脆不写那个占位符(最常见);或者生成函数自己
+ * 按 skill 名返回空串——COUNTER_EVIDENCE 就是这么干的,不在它名单里的 skill
+ * 拿到空串。注册表这一层没有额外的门控开关,也不需要。
  *
  * 消费方:scripts/build-skills.ts —— 构建时来这里查表。不注入任何 skill,
  * 是纯代码模块。

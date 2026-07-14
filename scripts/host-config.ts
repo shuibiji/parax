@@ -11,10 +11,11 @@
  * 单独成文件也是这个道理:它是加新宿主时唯一要动的地方,填一份配置进来就行,
  * 构建器本身不用改。
  *
- * 今天只有 claude 是真在用的(它那份配置全是恒等,等于什么都不改);
- * codex 那份是给已知的近期需求占的位。
+ * 现在有两个宿主。claude 是默认的,它那份配置全是恒等,等于什么都不改。
+ * codex 那份是真会生效的:构建时设 PARAX_HOST=codex 就会按它的配置抹段、换工具名
+ * (test/host-suppression.test.ts 盯着这个行为)。
  *
- * 消费方:scripts/build-skills.ts —— 构建时按当前宿主查这里。
+ * 消费方:scripts/build-skills.ts —— 构建时按 PARAX_HOST 查这里,不设就是 claude。
  */
 
 /**
