@@ -412,14 +412,43 @@ On **A** or **B (after applying overrides)**:
    untouched too — it is a standalone record of every auto-decision, not part
    of the report.
 
-2. **Aggregate per-phase tasks** into the plan body. Run (find first so a missing
-   glob does not abort under zsh, and so zero task files yield "_No tasks_" instead
-   of jq trying to open a literal `tasks-*.jsonl` or blocking on stdin):
-   `TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null); if ! command -v jq >/dev/null 2>&1; then echo "_jq not installed — install jq to aggregate task lists. Skipping._"; elif [ -n "$TASK_FILES" ]; then echo "$TASK_FILES" | xargs jq -s '[.[]]'; else echo "_No tasks_"; fi`
-   and write its output into plan.md as the `## Implementation Tasks` section
-   (place before `## Decision Audit Trail`). If the aggregator returns "_No tasks_",
-   write `## Implementation Tasks\n\n_No tasks emitted from any review phase._\n`
-   (likewise, if it prints the jq-missing note, write that note as the section body).
+2. **Aggregate per-phase tasks** into the plan body — rendered as the `T1 (P1)`
+   markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
+   format implement's Files fields and plan-case's Verify fields parse). Never
+   write raw JSON into plan.md. Run:
+
+```bash
+TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+if ! command -v jq >/dev/null 2>&1; then
+  AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
+elif [ -z "$TASK_FILES" ]; then
+  AGG="_No tasks emitted from any review phase._"
+else
+  # while-read, not xargs: spaces in paths cannot split the list. jq -Rc 'fromjson?'
+  # salvages the valid lines of a damaged file, the object filter drops stray JSON
+  # scalars, and files_of tolerates a mistyped files field — one bad record must
+  # never blank the whole section.
+  AGG=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
+    [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
+  done | jq -rs 'def oneline: tostring | gsub("\r?\n"; " ");
+    def files_of: (.files // []) | if type=="array" then . else [.] end;
+    map(select(type=="object"))
+    | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
+    | if length == 0 then "_No tasks emitted from any review phase._"
+      else map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(tostring|gsub("\r?\n"; " ")) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")
+      end')
+fi
+```
+
+   Write `$AGG` verbatim (it is already a markdown list or a one-line note) as the
+   body of the `## Implementation Tasks` section, delete-old-write-new (same
+   convention as the review report): first delete every existing
+   `## Implementation Tasks` section — from its heading up to, but NOT including,
+   the next `## ` heading (or end of file) — then write exactly one fresh
+   `## Implementation Tasks` section immediately before `## Decision Audit Trail`
+   (at end of file if that heading is absent). Never delete or move the
+   `## Decision Audit Trail` heading itself. A zero-task run renders the
+   no-tasks line — never a bare `[]`.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
 
