@@ -744,12 +744,15 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
     either is absent, derive the boundary from the full plan body. A missing heading is not
     itself a violation.
-  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if an
-    plan-eng-review record exists, read its substance from the plan.md BODY sections —
+  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if a
+    plan-eng-review record exists whose `plan` field matches this plan's basename
+    (legacy records without `plan`: match only when this branch has exactly one plan,
+    warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
     `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
-    The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no review
-    records exist, warn — the implementation was built without prior review.)
+    The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no
+    plan-eng-review record matches this plan — none at all, or only other plans' records —
+    warn: the implementation was built without prior review of THIS plan.)
 - **Standalone mode** (no plan.md — diff-first, reference-aligned):
   - Acceptance bar → none (no plan, no case).
   - Boundaries → none (no plan, no Wedge/Constraints).

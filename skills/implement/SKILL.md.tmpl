@@ -105,7 +105,13 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
      THEN take the most recent by `ts` per type:
      - A `type: "plan-eng-review"` record with `status: "clean"` exists → proceed.
-     - No clean plan-eng-review record → BLOCK:
+     - The most recent plan-eng-review record has `status: "issues_found"` AND carries a
+       `risk_accepted` block (`{by, reason, mitigations}` — written only when the user
+       knowingly accepted the risk without fixing) → proceed WITH a warning:
+       "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
+       Honour its mitigations during implementation." This is the one sanctioned
+       path past a non-clean eng-review; the ledger records who accepted it and why.
+     - Otherwise (no clean and no risk-accepted plan-eng-review record) → BLOCK:
        "Plan has not passed plan-eng-review. Run /plan-eng-review first."
      - A `type: "plan-review"` record with `status: "clean"` exists — this is
        a positive signal but NOT sufficient alone; the plan-eng-review gate above
@@ -116,7 +122,11 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    - **Staleness detection**: compare the plan-eng-review record's `commit` field
      against current HEAD: `git rev-list --count <record-commit>..HEAD`.
      - > 0 commits → warn: "N commits since plan-eng-review — the review may no
-       longer cover this plan. Run /plan-eng-review to re-review." Proceed.
+       longer cover this plan. Run /plan-eng-review to re-review." Proceed —
+       UNLESS the gate passed via `risk_accepted` (not clean): an acceptance was
+       given against the plan as it stood then, so on a stale record do not
+       silently proceed; re-confirm via AskUserQuestion that the acceptance
+       still stands for the current plan state.
      - = 0 → the reviewed plan is at the current HEAD; proceed.
      - No `commit` field (legacy record) → warn "plan-eng-review predates commit
        tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
@@ -126,9 +136,11 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary
      These three plan-eng-review sections are reviewed engineering substance, independent
-     of the plan-writing template (which is not gated). A clean plan-eng-review record with
-     any of the three missing or empty means the plan was gutted after review → BLOCK: "plan-eng-review
-     substance missing from plan body — run /plan-eng-review (or /autoplan) again."
+     of the plan-writing template (which is not gated). A clean OR risk-accepted
+     plan-eng-review record with any of the three missing or empty means the plan was
+     gutted after review → BLOCK: "plan-eng-review substance missing from plan body —
+     run /plan-eng-review (or /autoplan) again." (The risk-accepted path skips no
+     substance check — it only waives the clean-status requirement.)
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
