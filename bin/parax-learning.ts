@@ -42,7 +42,7 @@ function validateLearning(rec: Omit<Learning, "ts">): void {
         throw new RangeError(`learning: illegal type "${rec.type}"`);
     }
     if (typeof rec.key !== "string" || !/^[a-z0-9_-]+$/.test(rec.key)) {
-        throw new RangeError("learning: key must be a kebab-case string");
+        throw new RangeError("learning: key must be a string of lowercase letters, digits, hyphens, or underscores");
     }
     if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10) {
         throw new RangeError("learning: confidence must be int 1-10");

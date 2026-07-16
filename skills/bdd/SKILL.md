@@ -15,8 +15,8 @@ metadata:
   version: "1.0.0"
 ---
 
-A reference rule-set, not a flow. Read by plan-case during Step 2 (Generate) and Step 3
-(adversarial validation), and consultable directly. Case are concrete examples of behavior —
+A reference rule-set, not a flow. Read by plan-case during Step 2 (write the case file),
+and consultable directly. Case are concrete examples of behavior —
 specification by example, readable as living documentation.
 
 ## Two levels — apply abstraction rules to the requirement's level
@@ -44,8 +44,8 @@ goal you self-check (see /plan-case' coverage walk), not a set of mandatory `##`
 
 Each scenario is:
 
-- a `### S<n>: <title>` block (recommended title form; the validator accepts any `### `
-  heading followed by Given/When/Then),
+- a `### S<n>: <title>` block (recommended title form; the structure check below accepts
+  any `### ` heading followed by Given/When/Then),
 - containing `Given` / `When` / `Then` in strict order.
 
 Structure check (LLM-read, not script-enforced — no validator exists): verify the
