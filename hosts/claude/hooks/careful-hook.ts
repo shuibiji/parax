@@ -85,8 +85,11 @@ async function main(): Promise<void> {
     if (verdict === "ASK") {
         const command = input.tool_input?.command ?? "unknown";
         process.stdout.write(JSON.stringify({
-            permissionDecision: "ask",
-            message: `[careful] potentially destructive command: ${command}. Confirm to proceed.`,
+            hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "ask",
+                permissionDecisionReason: `[careful] potentially destructive command: ${command}. Confirm to proceed.`,
+            },
         }));
     } else {
         process.stdout.write(JSON.stringify({}));

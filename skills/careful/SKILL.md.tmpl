@@ -59,7 +59,7 @@ The hook script (`hosts/claude/hooks/careful-hook.ts`) reads the Bash command fr
 the hook JSON payload, then calls `checkCareful()`:
 
 - no command / empty → `{}` (PASS, silent)
-- matched destructive pattern → `{ permissionDecision: "ask", message: "..." }` (warn, user can proceed)
+- matched destructive pattern → `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "..." } }` (warn, user can proceed)
 - build-artifact whitelist match → `{}` (PASS, no warning)
 - unparseable command → `{}` (PASS, fail-open — never block normal work)
 

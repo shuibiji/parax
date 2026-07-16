@@ -42,15 +42,20 @@ function readFreezeState(): { frozen: boolean; boundary: string | null } {
     return {frozen: true, boundary: b.length > 0 ? b : null};
 }
 
+/** PreToolUse deny in the contract shape: decision nested under hookSpecificOutput,
+ *  reason in permissionDecisionReason (a top-level permissionDecision is ignored). */
+function deny(reason: string): void {
+    process.stdout.write(JSON.stringify({
+        hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason},
+    }));
+}
+
 async function main(): Promise<void> {
     let input: { tool_input?: { file_path?: string } } = {};
     try {
         input = JSON.parse(await Bun.stdin.text());
     } catch {
-        process.stdout.write(JSON.stringify({
-            permissionDecision: "deny",
-            message: "[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift."
-        }));
+        deny("[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift.");
         return;
     }
     const {frozen, boundary} = readFreezeState();
@@ -59,10 +64,7 @@ async function main(): Promise<void> {
         return;
     }
     if (boundary === null) {
-        process.stdout.write(JSON.stringify({
-            permissionDecision: "deny",
-            message: "[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift."
-        }));
+        deny("[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift.");
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
@@ -71,7 +73,7 @@ async function main(): Promise<void> {
         const message = filePath
             ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
             : `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid or the hook payload is malformed. Use /unfreeze to lift.`;
-        process.stdout.write(JSON.stringify({permissionDecision: "deny", message}));
+        deny(message);
     } else {
         process.stdout.write(JSON.stringify({}));
     }
@@ -80,9 +82,6 @@ async function main(): Promise<void> {
 if (import.meta.main) {
     main().catch((e) => {
         process.stderr.write(`[freeze-hook] ${(e as Error).message}\n`);
-        process.stdout.write(JSON.stringify({
-            permissionDecision: "deny",
-            message: "[freeze] unexpected error — denying write (fail-closed)."
-        }));
+        deny("[freeze] unexpected error — denying write (fail-closed).");
     });
 }
