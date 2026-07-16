@@ -347,15 +347,18 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ### 5.1 Clean up prior plan-eng-review sections
 
 **Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.
-Delete these FOUR sections if they exist before writing new ones (match each
+Delete these THREE sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file). If an Edit fails (e.g. a
 concurrent edit changed the content), re-read plan.md and retry once:
 - `## Implementation Contract`
 - `## Failure Modes`
 - `## Implementation Tasks`
-- `## PARAX REVIEW REPORT` (through the next `## ` heading or end of file, whichever
-  comes first — if a stray copy sits mid-file, delete just that section, never
-  the content after it)
+Do NOT delete `## PARAX REVIEW REPORT` here. The report's own write step
+(Plan File Review Report) uses a delete-then-append flow that removes any prior
+copy — mid-file included — before re-emitting it at the end, so it never
+accumulates. Deleting it here would erase the report on the `/autoplan` path,
+which runs this 5.1 cleanup but intentionally skips the report-write step (the
+report is rebuilt from the ledger by the next standalone review).
 A re-run overwrites in place; this must never leave a second copy behind.
 	Also delete stale plan-eng-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
 	resurrect tasks from prior runs (find avoids a shell-glob abort when none exist —
