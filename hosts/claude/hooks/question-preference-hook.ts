@@ -251,8 +251,9 @@ async function main(): Promise<void> {
     const summary = (q.question || '').replace(MARKER_RE, '').trim();
     const opts = optionLabels(q.options || []);
     // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,
-    // 一次调用带多题时不加后缀会只落第一条,其余全被当重复丢掉
-    const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id}-q${i + 1}` : undefined;
+    // 一次调用带多题时不加后缀会只落第一条,其余全被当重复丢掉。
+    // 先把 base 切到 120 给后缀留位:logAutoDecided 末尾会再 slice(128),超长 id 不预留会把 -qN 削掉。
+    const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id.slice(0, 120)}-q${i + 1}` : undefined;
     logAutoDecided(d.id, summary, d.recommended, opts.length, stdin.session_id, perQuestionToolUseId, stdin.cwd);
   }
 

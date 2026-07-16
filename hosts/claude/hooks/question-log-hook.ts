@@ -142,12 +142,16 @@ async function main(): Promise<void> {
     const recommended = extractRecommended(stripped_question, opts);
     const summary = stripped_question.slice(0, 200);
     const choice = choices[i] || { choice: '__unknown__' };
+    // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,一次调用带多题时
+    // 不加后缀会只落第一条、其余全被当重复丢掉(对齐 question-preference-hook 的代答路径)。
+    // 先把 base 切到 120,给后缀留位——若 append 后再切 128,超长 id 会把 -qN 削掉、又撞回去。
+    const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id.slice(0, 120)}-q${i + 1}` : undefined;
 
     const payload: Record<string, unknown> = {
       skill: 'unknown', question_id: id, question_summary: summary,
       options_count: opts.length, user_choice: String(choice.choice).slice(0, 64),
       source: choice.free_text ? 'auq-other' : 'hook',
-      session_id: stdin.session_id?.slice(0, 64), tool_use_id: stdin.tool_use_id?.slice(0, 128),
+      session_id: stdin.session_id?.slice(0, 64), tool_use_id: perQuestionToolUseId,
     };
     if (recommended) payload.recommended = recommended.slice(0, 64);
     if (choice.free_text) payload.free_text = String(choice.free_text);
