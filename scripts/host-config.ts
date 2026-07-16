@@ -52,7 +52,13 @@ const CODEX: HostConfig = {
 
 const HOSTS: Record<string, HostConfig> = {claude: CLAUDE, codex: CODEX};
 
-/** 取 host 配置;未知名回退 claude。 */
+/** 取 host 配置;未知名直接报错——静默回退 claude 会把打错的 PARAX_HOST 悄悄构建成
+ *  默认宿主的产物,错了没人知道。不设 PARAX_HOST 的默认值在调用处(build-skills.ts)给,
+ *  不走这里的未知名分支。 */
 export function getHostConfig(name: string): HostConfig {
-    return HOSTS[name] ?? CLAUDE;
+    const config = HOSTS[name];
+    if (!config) {
+        throw new Error(`Unknown host '${name}'. Valid hosts: ${Object.keys(HOSTS).join(", ")}`);
+    }
+    return config;
 }
