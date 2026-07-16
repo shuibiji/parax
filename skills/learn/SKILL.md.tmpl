@@ -40,25 +40,6 @@ fix this before?"
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence/ts fields).
 
-### Trusted field (future cross-project gate)
-
-Each learning has a `source` field: `observed` (AI noticed a pattern),
-`user-stated` (human explicitly declared), `inferred` (AI deduced from
-context), or `cross-model` (from another model's output). When
-**cross-project search** is added (searching learnings from other parax
-projects), only `user-stated` entries should cross the project boundary.
-This prevents AI-generated learnings from one project from silently
-influencing reviews in another — a prompt-injection vector.
-
-This is enforced by a `trusted` boolean field derived on write:
-`trusted = (source === 'user-stated')`. The cross-project search gate is
-an **allowlist** (`trusted === true`), not a denylist — legacy entries
-missing the field are excluded.
-
-parax does not yet have cross-project search, so the `trusted` field is not
-yet persisted. When cross-project search is added, `logLearning` must
-derive `trusted` at write time, and the search path must filter on it.
-
 ## Operations
 
 `bin/parax-learning.ts` provides two machine subcommands:
@@ -68,13 +49,15 @@ derive `trusted` at write time, and the search path must filter on it.
 | `search <slug>` | Flags only: `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results (default 10). Without `--query`, results are still capped at `--limit`. Returns matching records as JSON, sorted by effective confidence. |
 | `log <slug>` | Read a single-line JSON record from command-line argument or stdin, validate schema, and append to learnings.jsonl. |
 
-The remaining operations (stats, export, prune) are LLM-read — they have no
-dedicated subcommand. Read `learnings.jsonl` directly and compute:
+The remaining operations have no dedicated subcommand. Export goes through `search`
+(so its output passes the same read guard — validation + known-field projection — as
+every other consumer); only stats and prune read `learnings.jsonl` directly (stats
+needs the raw line count to report raw-vs-deduped; prune must rewrite the file):
 
 | Operation | How |
 |-----------|-----|
 | stats | Read the file, count entries by type, compute average confidence, report distribution. |
-| export | Read the file, render as a markdown table with columns type/key/confidence/insight. |
+| export | Run `search <slug> --limit 50`, render the JSON as a markdown table with columns type/key/confidence/insight. |
 | prune | See **Prune** section below. |
 | browse recent | Run `search` with no `--query` (returns up to `--limit`, default 10, sorted by effective confidence). |
 
