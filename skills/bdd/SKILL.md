@@ -41,6 +41,8 @@ acceptance standard — there is no separate numbered criteria list it points ba
 file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
 boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
 goal you self-check (see /plan-case' coverage walk), not a set of mandatory `##` headings.
+(One trailing `## Cross-Model Review` section may follow the scenarios — plan-case's
+adversarial step appends it when problems were found; it is a record, not a scenario group.)
 
 Each scenario is:
 

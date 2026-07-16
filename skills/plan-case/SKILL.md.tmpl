@@ -127,6 +127,9 @@ The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (th
 \`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
 collide across branches. **No grouping** — case are a flat
 sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.
+(The one \`## \` heading the file may carry is the trailing \`## Cross-Model Review\`
+record Step 4 appends when the adversarial review found problems — a record,
+not a scenario group.)
 
 Before writing, read \`\${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md\` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
@@ -235,8 +238,14 @@ Then <verifiable outcome>
     case does NOT auto-invoke the next skill. Count the cycles explicitly
     in your response); still unresolved → fix in plan.md directly for a real redesign.
 
-4. **After adversarial review passes**, append a Reviewed-by line to the file:
-   `Reviewed-by: codex` or `Reviewed-by: claude-fallback` (never both).
+4. **Record the adversarial outcome in the file** (the case file mirrors plan.md's
+   cross-model convention): if the adversarial review raised problems — scenario blocks
+   fixed, gaps added, or a challenge worth preserving — append ONE `## Cross-Model Review`
+   section at the END of the file, one line per problem:
+   `<what was flagged> → <what changed>` plus the voice that raised it (codex / claude).
+   A clean review writes NOTHING — never an empty section (same rule as plan.md's
+   `## Cross-Model Perspective`). This section is a record, not a scenario group;
+   the scenarios stay the file's first and main content.
 
 ---
 
@@ -260,7 +269,8 @@ Case completion — <plan-file>
   (LLM judge — count premises/constraints/scenarios as baseline; the contract
   error returns, failure-mode rows, and task Verify fields are LLM-read from
   the plan body, not script-counted)
-- [ ] Adversarial review passed; Reviewed-by line appended
+- [ ] Adversarial review done; problems (if any) recorded in `## Cross-Model Review`
+  (clean review → no section, and that is a pass, not a gap)
 ```
 
 Any box unticked → go back and complete it. You MUST NOT proceed to exit until all are ticked.
