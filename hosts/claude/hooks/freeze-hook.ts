@@ -13,7 +13,6 @@ const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
 function checkFreeze(
     boundary: string | null,
     filePath: string | null,
-    stateFile?: string,
 ): "PASS" | "DENY" {
     if (!boundary) {
         return "PASS";
@@ -23,9 +22,6 @@ function checkFreeze(
         return "DENY";
     }
     if (!filePath) {
-        return "PASS";
-    }
-    if (stateFile && resolve(filePath) === resolve(stateFile)) {
         return "PASS";
     }
     const b = resolve(expanded);
@@ -70,7 +66,7 @@ async function main(): Promise<void> {
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
-    const verdict = checkFreeze(boundary, filePath, FREEZE_STATE);
+    const verdict = checkFreeze(boundary, filePath);
     if (verdict === "DENY") {
         const message = filePath
             ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
