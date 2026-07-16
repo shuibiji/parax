@@ -127,7 +127,7 @@ The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (th
 \`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
 collide across branches. **No grouping** — case are a flat
 sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.
-(The one \`## \` heading the file may carry is the trailing \`## Cross-Model Review\`
+(The one \`## \` heading the file may carry is the trailing \`## Cross-Model Perspective\`
 record Step 4 appends when the adversarial review found problems — a record,
 not a scenario group.)
 
@@ -240,7 +240,7 @@ Then <verifiable outcome>
 
 4. **Record the adversarial outcome in the file** (the case file mirrors plan.md's
    cross-model convention): if the adversarial review raised problems — scenario blocks
-   fixed, gaps added, or a challenge worth preserving — append ONE `## Cross-Model Review`
+   fixed, gaps added, or a challenge worth preserving — append ONE `## Cross-Model Perspective`
    section at the END of the file, one line per problem:
    `<what was flagged> → <what changed>` plus the voice that raised it (codex / claude).
    A clean review writes NOTHING — never an empty section (same rule as plan.md's
@@ -269,7 +269,7 @@ Case completion — <plan-file>
   (LLM judge — count premises/constraints/scenarios as baseline; the contract
   error returns, failure-mode rows, and task Verify fields are LLM-read from
   the plan body, not script-counted)
-- [ ] Adversarial review done; problems (if any) recorded in `## Cross-Model Review`
+- [ ] Adversarial review done; problems (if any) recorded in `## Cross-Model Perspective`
   (clean review → no section, and that is a pass, not a gap)
 ```
 
