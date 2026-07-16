@@ -109,9 +109,12 @@ Present each flagged entry via AskUserQuestion:
 - B) Keep it
 - C) Update it (I'll tell you what to change)
 
-For removals, read the learnings.jsonl file and remove the matching line, then write
-back. For updates, append a new entry with the corrected insight (append-only, the
-latest entry wins).
+For removals, read the learnings.jsonl file and remove EVERY line whose `type` + `key`
+matches the entry being removed — not just the one line you saw. Search collapses each
+`type::key` to its latest entry (parax-learning.ts `loadLearnings`), so deleting only the
+newest line would revive a superseded older line with the same key and the learning would
+reappear. Then write back. For updates, append a new entry with the corrected insight
+(append-only, the latest entry wins).
 
 Confidence decay is NEVER used to auto-delete — it only drives sort order and
 display in search results. Only items the user explicitly chooses to remove
@@ -130,7 +133,10 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log "$SLUG" '{"skill":"learn","t
 ```
 
 Omit `files` if the user named none. The `log` subcommand fills the timestamp
-itself, validates the core fields (type/key/insight/confidence/source — skill
-and files pass through unvalidated), and appends via `lib/jsonl-store.ts` (which
-handles tilde expansion, directory creation, and injection sanitization on the
-insight field). Slug is required — an empty slug is rejected.
+itself and validates every field before writing: type/key/insight/confidence/source
+against the schema, `files` must be a string array, `skill` must be a string, and
+`insight`, every `files` entry, and `skill` are rejected if they carry instruction-like
+(injection) text — the check lives in `parax-learning.ts` (`validateLearning`), and it
+rejects rather than sanitizes. Only known fields are persisted; any unknown field is
+dropped. `lib/jsonl-store.ts` then handles tilde expansion, directory creation, and the
+append. Slug is required — an empty slug is rejected.

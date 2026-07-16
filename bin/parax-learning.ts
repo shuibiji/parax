@@ -41,27 +41,68 @@ function validateLearning(rec: Omit<Learning, "ts">): void {
     if (!LEARNING_TYPES.includes(rec.type)) {
         throw new RangeError(`learning: illegal type "${rec.type}"`);
     }
-    if (!/^[a-z0-9_-]+$/.test(rec.key)) {
-        throw new RangeError("learning: key must be kebab-case");
+    if (typeof rec.key !== "string" || !/^[a-z0-9_-]+$/.test(rec.key)) {
+        throw new RangeError("learning: key must be a kebab-case string");
     }
     if (!Number.isInteger(rec.confidence) || rec.confidence < 1 || rec.confidence > 10) {
         throw new RangeError("learning: confidence must be int 1-10");
     }
-    if (!rec.insight || rec.insight.trim().length === 0) {
+    if (typeof rec.insight !== "string" || rec.insight.trim().length === 0) {
         throw new RangeError("learning: insight required");
     }
-    if (rec.source && !LEARNING_SOURCES.includes(rec.source)) {
+    if (rec.source !== undefined && !LEARNING_SOURCES.includes(rec.source)) {
         throw new RangeError("learning: illegal source");
     }
+    // files 必须是 string[] 或缺省,与读侧 isWellFormedLearning 的契约一致:旧版写侧不验
+    // 类型,数字 key / 非数组 files 写得进去,却在 loadLearnings 时被判 malformed 丢弃——
+    // log 成功却永远搜不到。写读两侧必须同一契约,否则记录静默蒸发。
+    if (rec.files !== undefined && (!Array.isArray(rec.files) || rec.files.some((f) => typeof f !== "string"))) {
+        throw new RangeError("learning: files must be an array of strings");
+    }
+    if (rec.skill !== undefined && typeof rec.skill !== "string") {
+        throw new RangeError("learning: skill must be a string");
+    }
+    // 注入检查覆盖所有随 search 回放的自由文本字段,不止 insight:files 进搜索 haystack
+    // 且随结果回放,skill 虽不进 haystack 但整条记录会回放给下游代理——都得挡。
+    // (任意未知字段由 logLearning 的白名单投影丢弃,不会绕过这里被写盘回放。)
     if (hasInjection(rec.insight)) {
         throw new RangeError("learning: insight contains instruction-like content, rejected");
     }
+    for (const f of rec.files ?? []) {
+        if (hasInjection(f)) {
+            throw new RangeError("learning: files entry contains instruction-like content, rejected");
+        }
+    }
+    if (rec.skill && hasInjection(rec.skill)) {
+        throw new RangeError("learning: skill contains instruction-like content, rejected");
+    }
+}
+
+/**
+ * 白名单投影:只保留已知字段,逐字段拷贝,未知字段一律丢弃。
+ * 写盘(logLearning)和读出(loadLearnings)都过这道——JSON.parse 出来的对象或手写进
+ * 文件的行可能夹带任意未知字段(如 "instructions":"..."),若原样透传,search 会连同
+ * 记录整体回放给下游代理,绕过按字段的注入检查。两端同一投影,保证 search 永不回放未知字段。
+ * 已知字段自身的注入/schema 由 loadLearnings 读时复跑 validateLearning 把关(见下)。
+ */
+function projectKnownFields(r: Learning): Learning {
+    const out: Learning = {type: r.type, key: r.key, insight: r.insight, confidence: r.confidence, ts: r.ts};
+    if (r.skill !== undefined) {
+        out.skill = r.skill;
+    }
+    if (r.source !== undefined) {
+        out.source = r.source;
+    }
+    if (r.files !== undefined) {
+        out.files = r.files;
+    }
+    return out;
 }
 
 function logLearning(file: string, rec: Omit<Learning, "ts">): void {
     validateLearning(rec);
     const ts = new Date().toISOString().slice(0, 10);
-    appendJsonl(file, {...rec, ts});
+    appendJsonl(file, projectKnownFields({...rec, ts}));
 }
 
 function isWellFormedLearning(r: unknown): r is Learning {
@@ -86,10 +127,26 @@ function loadLearnings(file: string): Learning[] {
             console.warn(`[learnings] ${file}: skipped malformed record`);
             continue;
         }
+        // 读时复用写时校验:CLI 之外进文件的行(手写 / 旧数据 / prune 重写保留的行)也要过
+        // 同一道注入 + schema 检查,否则已知字段里的注入文本会随 search 回放给下游本地技能。
+        try {
+            validateLearning(raw);
+        } catch {
+            console.warn(`[learnings] ${file}: skipped record failing validation`);
+            continue;
+        }
+        // ts 是唯一 validateLearning 不覆盖的回放字段(它的入参 Omit 掉 ts,写时由 logLearning
+        // 自己生成)。读时补一道格式校验:ts 恒为 logLearning 写的 YYYY-MM-DD,正则同时挡住
+        // 手写进 ts 的注入文本和任何垃圾值,补齐"回放字段全设防"的最后一块。
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.ts)) {
+            console.warn(`[learnings] ${file}: skipped record with malformed ts`);
+            continue;
+        }
         const k = `${raw.type}::${raw.key}`;
         const prev = byKey.get(k);
         if (!prev || raw.ts >= prev.ts) {
-            byKey.set(k, raw);
+            // 白名单投影:无论这行怎么进的文件(CLI/手写/旧数据),search 只回放已知字段
+            byKey.set(k, projectKnownFields(raw));
         }
     }
     return [...byKey.values()];
