@@ -24,8 +24,8 @@ export function genPlanSections(): string {
 plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
-mechanism and no frontmatter. Reviews also append a \`## PARAX REVIEW REPORT\` section
-(delete-old-write-new).
+mechanism and no frontmatter. A standalone plan-review / plan-eng-review / codex run
+also appends a \`## PARAX REVIEW REPORT\` section (delete-old-write-new).
 
 #### Template sections (plan writes the ones that apply)
 
@@ -82,9 +82,11 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   omitted rather than padded. A missing heading is never "structurally broken".
 - Once written and the user approves, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
-  needed AND append a single \`## PARAX REVIEW REPORT\` section at the end of the file
-  (delete-old-write-new). plan-eng-review additionally appends technical sections
-  (Implementation Contract, Failure Modes, Implementation Tasks).
+  needed. The \`## PARAX REVIEW REPORT\` section is appended (delete-old-write-new) by a
+  standalone plan-review / plan-eng-review / codex run — NOT by autoplan, which only
+  logs the review to the ledger; the next standalone review writes the report from that
+  ledger. plan-eng-review additionally appends technical sections (Implementation
+  Contract, Failure Modes, Implementation Tasks).
 - If the plan is too thin to identify a requirement or a direction, tell the user it is
   thin and ask whether to revise or keep it — do NOT delete it for missing headings.
   The user walking away (no approval) is the only path that discards the draft.`;

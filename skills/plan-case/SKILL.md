@@ -799,8 +799,10 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
      yourself. Ask the user, then send the problem back to whoever reviewed this
      requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
      plan-review / plan-eng-review). The re-review reads three things together — plan.md
-     (plan.md is the living design doc) + the current `## PARAX REVIEW REPORT` + this new problem
-     — and rewrites the `## PARAX REVIEW REPORT` in place (delete-old-write-new). Then
+     (plan.md is the living design doc) + the current `## PARAX REVIEW REPORT` + this new problem.
+     A standalone plan-review / plan-eng-review rewrites the `## PARAX REVIEW REPORT` in
+     place (delete-old-write-new); autoplan instead logs the fresh verdict to the ledger,
+     from which the next standalone review rebuilds the report. Then
      re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`, re-generate only the affected scenario blocks,
      and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —

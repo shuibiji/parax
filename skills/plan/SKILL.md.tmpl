@@ -50,8 +50,9 @@ and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, plan-eng-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
-round-trip. Reviews also append a single `## PARAX REVIEW REPORT` section at the end
-(delete-old-write-new). The plan is discarded only when the user walks away without
+round-trip. A standalone plan-review / plan-eng-review / codex run also appends a single
+`## PARAX REVIEW REPORT` section at the end (delete-old-write-new); autoplan logs to the
+ledger instead, and the next standalone review writes the report from it. The plan is discarded only when the user walks away without
 approving — never for a missing heading.
 
 ---
@@ -566,8 +567,9 @@ Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions)
 writing template: include the ones that apply; a section with nothing to say may be
 marked "none" or omitted. A missing heading is never "structurally broken".
 - **readback OK + user's explicit nod** → done. The plan file is the living design doc;
-  downstream reviews edit its body AND append a `## PARAX REVIEW REPORT` section at the
-  end (delete-old-write-new).
+  downstream reviews edit its body; a standalone plan-review / plan-eng-review / codex
+  run appends the `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan
+  logs to the ledger instead.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
   whether to revise or keep it. Do NOT delete it for missing headings.
 - **user walks away** → delete the plan file, exit with zero traces.

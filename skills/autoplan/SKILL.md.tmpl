@@ -30,8 +30,8 @@ design doc — reviews edit it directly. autoplan runs each review's methodology
 ITS OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding
 every intermediate question with the six principles below. The summary, the
 decision audit trail, and each review's findings are written into the ledger
-(via:"autoplan") and the standalone `## Decision Audit Trail` section at the end
-of plan.md. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
+(via:"autoplan") and the standalone `## Decision Audit Trail` section in
+plan.md. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
 plan-review / plan-eng-review / codex runs next.
 
 (Running a review standalone — `/plan-review`, `/plan-eng-review` — also edits the
@@ -314,13 +314,15 @@ Build the eng consensus table (same rules as Phase 1).
 
 ## Decision Audit Trail
 
-After each auto-decision, append a row to the `## Decision Audit Trail` section at the end of
-plan.md via Edit, so the audit lives on disk, not in conversation context. This is a standalone
-section — not part of `## PARAX REVIEW REPORT`. It remains at the end of the file; the next
-standalone review appends the report after it:
+After each auto-decision, append a row to the `## Decision Audit Trail` section via Edit,
+so the audit lives on disk, not in conversation context. This is a standalone
+section — not part of `## PARAX REVIEW REPORT`. It sits at the tail of the plan, immediately
+before `## PARAX REVIEW REPORT` when a report already exists (autoplan preserves that report);
+otherwise it is the last section until the next standalone review appends the report after it.
+The report always remains the last `## ` heading:
 
 ```markdown
-### Decision Audit Trail
+## Decision Audit Trail
 | # | Phase | Decision | Classification | Principle | Rationale |
 |---|-------|----------|----------------|-----------|-----------|
 ```
@@ -410,8 +412,9 @@ On **A** or **B (after applying overrides)**:
 1. **Read plan.md** in full. Do NOT touch any existing `## PARAX REVIEW REPORT` —
    autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
    codex runs next rebuilds it from the ledger (delete-old-write-new). The
-   `## Decision Audit Trail` section lives at the end of the file and stays
-   untouched too — it is a standalone record of every auto-decision, not part
+   `## Decision Audit Trail` section sits at the tail of the plan — immediately
+   before `## PARAX REVIEW REPORT` when one exists, otherwise last — and stays
+   untouched too: it is a standalone record of every auto-decision, not part
    of the report.
 
 2. **Aggregate per-phase tasks** into the plan body — rendered as the `T1 (P1)`
@@ -448,8 +451,9 @@ fi
    `## Implementation Tasks` section — from its heading up to, but NOT including,
    the next `## ` heading (or end of file) — then write exactly one fresh
    `## Implementation Tasks` section immediately before `## Decision Audit Trail`
-   (at end of file if that heading is absent). Never delete or move the
-   `## Decision Audit Trail` heading itself. A zero-task run renders the
+   (if that heading is absent: before `## PARAX REVIEW REPORT` when a report exists,
+   otherwise at end of file — the report must stay the last `## ` heading). Never
+   delete or move the `## Decision Audit Trail` heading itself. A zero-task run renders the
    no-tasks line — never a bare `[]`.
 
 ### 3.2 Persist the review records (A or B only, after 3.1)
