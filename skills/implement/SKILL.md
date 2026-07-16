@@ -743,11 +743,55 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
    examples that drive the build. Absent → classic TDD.
-   **Freshness:** if the plan-eng-review record's `ts` is newer than the case file's
-   mtime (`stat -c %Y` / `stat -f %m`), the case predates the latest plan-eng-review —
-   its scenarios may not cover the revised Contract/Failure Modes. Warn: "case is
-   older than the latest plan-eng-review — re-run /plan-case, or confirm the scenarios
-   still match." Proceed only on the user's confirmation.
+   **Freshness:** the plan-eng-review record's `ts` is an ISO-8601 string while the case file's
+   mtime is a Unix epoch — compare in the SAME unit (epoch seconds), never string-compare the
+   ISO timestamp against the epoch integer. Do NOT hand-paste the ts into the shell — the
+   ledger value is untrusted text; the snippet below pipes the ledger straight into bun, so
+   the ts never touches shell syntax:
+```bash
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
+PLAN_BASE=$(basename "$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)" 2>/dev/null || true)
+PLAN_COUNT=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | wc -l | tr -d ' ' || true)
+if [ -f "$CASE" ]; then
+  CASE_MTIME=$(stat -c %Y "$CASE" 2>/dev/null || stat -f %m "$CASE")   # GNU || BSD
+  # Latest plan-eng-review ts → epoch seconds, read PROGRAMMATICALLY from the ledger
+  # (bun behaves identically on Linux/macOS). Same selection rule as the Review gate in
+  # item 2: scope to the located plan's basename (legacy records without a plan field are
+  # only a fallback), then most recent by ts — never bare append order, which could pick a
+  # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
+  # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
+  # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
+  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG" 2>/dev/null | bun -e '
+    const raw = await Bun.stdin.text();
+    let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
+    if (!Array.isArray(recs)) process.exit(0);
+    const er = recs.filter(r => r && r.type === "plan-eng-review" && typeof r.ts === "string");
+    const base = (Bun.argv[1] || "").trim();
+    let cand = base ? er.filter(r => r.plan === base) : [];
+    // Legacy records without a plan field: same rule as the item-2 gate — attributable
+    // only when this branch has exactly one plan file; otherwise ignore.
+    if (!cand.length && (Bun.argv[2] || "").trim() === "1") cand = er.filter(r => r.plan === undefined);
+    let max = null;
+    for (const r of cand) {
+      let s = r.ts.trim().replace(" ", "T");
+      if (/\d:\d/.test(s) && !/[Zz]|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
+      const v = Date.parse(s);
+      if (!Number.isNaN(v)) { const e = Math.floor(v / 1000); if (max === null || e > max) max = e; }
+    }
+    if (max !== null) console.log(max);
+  ' "$PLAN_BASE" "$PLAN_COUNT" 2>/dev/null || true)
+  if [ -n "$TS_EPOCH" ] && [ "$TS_EPOCH" -gt "$CASE_MTIME" ]; then
+    echo "STALE: case older than the latest plan-eng-review"
+  fi
+fi
+```
+   A `STALE` line means the case predates the latest plan-eng-review — its scenarios may not
+   cover the revised Contract/Failure Modes. Warn: "case is older than the latest
+   plan-eng-review — re-run /plan-case, or confirm the scenarios still match." Proceed only on
+   the user's confirmation. An empty `TS_EPOCH` (no record / unparseable ts) skips the check
+   rather than false-warning.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe

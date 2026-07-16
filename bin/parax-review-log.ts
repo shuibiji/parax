@@ -74,5 +74,7 @@ function dispatch(cmd: string): number {
 }
 
 if (import.meta.main) {
-    process.exit(dispatch(process.argv[2] ?? ""));
+    // exitCode 而非 exit():read 的输出可超过管道缓冲(64KB+),process.exit 会在
+    // stdout 排空前杀掉进程,下游拿到截断的 JSON(实测 1 万条记录截在 164KB)。
+    process.exitCode = dispatch(process.argv[2] ?? "");
 }
