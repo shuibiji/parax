@@ -558,7 +558,9 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - DETACHED_HEAD (no branch checked out) → STOP.
 - No plan found → go to the Prerequisite Skill Offer section below.
 - 1 plan → use it.
-- 2+ plans → AskUserQuestion to choose.
+- 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
+  same current-plan rule every other locator uses. One branch tracks one current
+  plan; older plan files are superseded history, not alternatives to pick between.
 2. **Read the plan doc.** Read plan.md in full — the primary source for the cases. Derive
    cases from what the plan actually states; material a section would have carried but that
    is absent simply yields no cases for it — do not fabricate, and never treat a missing

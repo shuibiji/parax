@@ -656,7 +656,9 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → do NOT stop — the Mode fork (item 2 below) handles the
   no-plan path.
 - 1 plan → use it.
-- 2+ plans → AskUserQuestion to choose.
+- 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
+  same current-plan rule every other locator uses. One branch tracks one current
+  plan; older plan files are superseded history, not alternatives to pick between.
 2. **Mode fork.** Step 0.1 found a plan for THIS branch → **pipeline mode**:
    read plan.md and build from whatever it contains — the 10 sections are a writing
    template, not a presence gate, so a missing or empty section is never "structurally
