@@ -1,0 +1,13 @@
+{
+  "skill": "plan",
+  "version": 1,
+  "note": "PASSIVE registry. Fields are IDs, file paths, human titles, and human-readable trigger text ONLY. The skeleton's decision-tree prose is the ONLY place that decides WHEN to read a section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "plan-writing",
+      "file": "plan-writing.md",
+      "title": "Draft the plan, outside voice, confirm and write plan.md",
+      "trigger": "drafting and writing plan.md (Steps 5-6, only after the investigation, the three questions, and the falsification gate are done)"
+    }
+  ]
+}

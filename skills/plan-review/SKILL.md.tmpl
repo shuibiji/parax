@@ -30,6 +30,8 @@ the authority — reviews edit it in place.
 
 {{PRIOR_LEARNINGS}}
 
+{{SECTION_INDEX:plan-review}}
+
 ---
 
 ## Step 0 — Pre-flight (every run)
@@ -109,197 +111,15 @@ A plan with zero premises is a wishlist, not an engineering plan.
 
 ---
 
-## Step 2 — Seven-dimension Audit
+{{SECTION:review-sections}}
 
-**Copy this checklist into your response. Tick each box as you finish.**
-**You MUST NOT move to verdict with any box unticked.**
+## Section self-check (before you finish)
 
-### Dimension checklist
-
-- [ ] **① Direction** — Is this a real problem or a guessed one? Does the plan
-  cite user evidence (bug reports, support tickets, user interviews, analytics)?
-  Is there a fundamentally simpler path to the same outcome — something the plan
-  didn't consider because it was too deep in its own framing?
-  MUST cite the specific sentence(s) from plan.md that establish the problem.
-  If the problem is inferred rather than observed, flag that explicitly.
-
-  **Falsification gate awareness:** if plan.md contains an evidence table from
-  plan Step 3 (the falsification gate), start there. Claims with SURVIVED verdict
-  already passed adversarial verification — do NOT re-verify them. Claims tagged
-  UNVERIFIABLE were deferred to the user as premise questions — check whether
-  the user's answers appear in the plan body. Focus your review on what the gate
-  COULD NOT verify: user-reported evidence quality, external claims, inferred
-  pain, and whether the direction conclusion follows from the evidence.
-
-- [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
-  Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
-  every claim in Problem and Approach is accounted for. Catch any premise Step 1
-  missed (unstated assumptions, claims passed without evidence). Use Step 1's
-  classification rules. Unstated assumptions that
-  the plan takes for granted ("we already have a database," "the API is fast")
-  count too — name them.
-
-- [ ] **③ Scope** — What are we building AND what are we explicitly NOT building?
-  The boundaries must be written down. MUST quote the exact text that defines
-  scope. If boundaries are absent: flag as a finding. Track scope negotiation
-  explicitly:
-  - **proposed** — expansions surfaced during review (N items)
-  - **accepted** — added to plan (N items; each with one-line rationale)
-  - **deferred** — moved to TODOs or future work (N items; each with one-line
-    rationale)
-  - **held** — original scope unchanged (record as "held" when no changes
-    were accepted or deferred)
-  Scope creep detection: any file or work item described in the plan that is
-  unrelated to the stated problem → flag under this dimension.
-
-- [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
-  read from the plan body (the problem + the `## Recommended Approach (includes rejected alternatives)` section), not
-  from a stored label.
-
-  **Work with real alternatives** (a new capability where the shape is open — several
-  defensible directions exist) — require ≥2 genuine alternatives. Are they real, or is
-  one a strawman? Did the plan consider: (a) doing nothing, (b) using an existing
-  library/tool, (c) a fundamentally different architecture? MUST name each
-  alternative considered and why it was rejected or deferred. If every alternative
-  looks like a weaker version of the chosen approach, the plan hasn't done real
-  tradeoff analysis — flag the missing category. For each: record accepted /
-  rejected (with reason) / deferred (with criteria for revisiting). Two should
-  anchor the extremes — one "minimal viable" (fewest files, smallest diff) and one
-  "ideal architecture" (best long-term trajectory), EQUAL weight. Flag it if the
-  plan defaulted to the smaller one just because it's smaller, with no case made on
-  the goal.
-
-  **Work with one sound path** (a bug has one root-cause fix; a refactor has one
-  target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
-  second alternative, a missing "ideal architecture" pole, or a single-entry
-  `## Recommended Approach (includes rejected alternatives)` — that is what /plan prescribes, not a defect. Judge
-  instead that the ONE path is the right one: the root-cause fix and not a symptom
-  patch, or a structure-only target with behaviour preserved. Flag ONLY if a
-  genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
-
-- [ ] **⑤ Consistency** — Do the plan's sections describe one coherent plan?
-  Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
-  Failure Modes are written later by plan-eng-review — not yet present here, do not chase
-  them). Quote both sides of any contradiction. Check: Problem says X is the root
-  cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
-  describes behaviour the Approach does not produce. Check: Recommended Approach
-  reaches past a stated Constraint or the Narrowest Wedge (silent scope broadening).
-  Check: a dependency the Approach relies on is missing from `## Dependencies`, or a
-  listed dependency no approach uses.
-
-- [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not
-  verifiable. "From 2 hours to 5 minutes" is (IEEE 29148 standard).
-  Quote any unverifiable promise. Check every goal and premise in plan.md: does it
-  name a specific, measurable outcome? Check every "should" / "must" /
-  "will" statement in the Approach: can someone who didn't write the plan
-  determine whether it was achieved? Verifiability is binary — a statement
-  either names a measurable outcome or it doesn't.
-
-- [ ] **⑦ Completeness** — Does the plan account for the unhappy paths, or only the happy one?
-  A plan that handles only the success case is incomplete (IEEE 830: a spec must respond to all
-  realizable input classes, including invalid inputs). Walk the plan and check whether it addresses:
-  - **invalid / malformed input** — empty, out-of-range, wrong-type, missing fields
-  - **failure paths** — the thing it depends on is down / errors / times out
-  - **boundary cases** — zero items, one item, the maximum, concurrent access
-  For each gap, quote the plan section that should have covered it and name what is missing.
-  **Boundary with ③ Scope:** this dimension flags only cases the plan never mentions (a real
-  omission). A case the plan *explicitly* declares out of scope ("this round does not handle X")
-  is a scope decision — that belongs to ③, do NOT double-report it here.
-
-### Evidence rule
-
-- Every finding MUST quote the specific sentence from plan.md that triggered it.
-- "Looks fine" / "Seems reasonable" is NOT a finding — it is a skipped
-  evaluation. If you cannot articulate what is wrong AND cite the plan text,
-  do not log a finding.
-- For Direction findings: the plan sentence PLUS the counter-evidence (code
-  path, doc URL, data point) that contradicts or strengthens it.
-- Confidence < 5 → suppress to appendix only. These are hunches, not findings.
-- Confidence ≥ 7 → gate on severity: HIGH severity + confidence ≥ 7 = FAIL.
-- If you find yourself wanting to write a finding without a plan quote, stop —
-  you are reviewing your own inference, not the plan.
-
-### Finding format
-
-`[SEVERITY] (confidence: N/10) <dimension> — <description>`
-Quote: "<exact plan.md sentence>"
-
-### Mandatory outputs (regardless of findings)
-
-- **Premise Gate**: confirmed N · revised N · rejected N (from Step 1)
-- **Scope negotiation**: proposed N / accepted N / deferred N (from ③ Scope)
-- **NOT in scope**: work considered and explicitly deferred, with one-line
-  rationale per item.
-- **What already exists**: existing work / documents / code that already
-  partially solve sub-problems. Cite file paths or artifact names.
-
----
-
-## Step 2.5 — Counter-evidence (falsification)
-
-{{COUNTER_EVIDENCE}}
-
-Aim it at the claims the plan presents as industry fact ("the standard approach is X,"
-"everyone uses Y," "Z is the best practice") — those are the ones a single search can
-falsify. Grading a claim's evidence (Layer 1/2/3, citation form) is the preamble's
-Search Before Building; do NOT re-do it here. This step only hunts for the counter-case.
-
-Fold what you find into the Direction, Premises, and Alternatives findings before writing
-the verdict:
-- **Contradicted** → "plan claims X is standard, but industry evidence shows Y is now
-  dominant" (cite the source URL).
-- **No precedent found in this search** → a signal, not a proof: the approach may be
-  novel, niche, differently named — or fabricated. Surface it for the user to confirm it
-  is intended; do not report it as "no precedent exists".
-
----
-
-{{CONFIDENCE_CALIBRATION}}
-
-{{OUTSIDE_VOICE}}
-
----
-
-## Step 3 — Verdict Gate
-
-**BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
-
-- [ ] ALL 7 dimension boxes ticked above → proceed
-- [ ] Any box unticked → go back, complete the missing dimension, re-check
-- [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
-- [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
-- [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
-- [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL** (check this BEFORE PASS_WITH_CONCERNS)
-- [ ] Findings exist, none meeting FAIL criteria, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
-- [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
-
-If the gate fails: go back to the unchecked dimension, evaluate it, return here.
-Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s)
-unevaluated".
-
-{{ANTI_SHORTCUT}}
-
-## Step 4 — Write findings to plan.md
-
-### 4.1 Edit plan body sections directly
-
-The plan-review's substance is direction/scope/premise work. Edit the plan body
-sections directly when findings demand a change (e.g. revise a premise, add a
-constraint, narrow the wedge). This is what "plan.md is the living design doc"
-means — reviews edit it in place.
-
-The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
-by the Plan File Review Report step below — do not hand-write it here.
-
-
----
-
-{{PARAX_REVIEW_LOG}}
-
-{{REVIEW_DASHBOARD}}
-
-{{PLAN_FILE_REVIEW_REPORT}}
+Confirm you Read the review section the Section index named, and executed every
+audit dimension (all seven), the counter-evidence pass, the outside voice, the
+verdict gate, and the review report in full. If you produced findings or the
+review report from memory without Reading `sections/review-sections.md`, stop
+and Read it now.
 
 ## Next Steps
 

@@ -1,0 +1,13 @@
+{
+  "skill": "plan-review",
+  "version": 1,
+  "note": "PASSIVE registry. Fields are IDs, file paths, human titles, and human-readable trigger text ONLY. The skeleton's decision-tree prose is the ONLY place that decides WHEN to read a section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "review-sections",
+      "file": "review-sections.md",
+      "title": "Seven-dimension audit, counter-evidence, outside voice, verdict, review report",
+      "trigger": "running the seven-dimension audit, counter-evidence, outside voice, verdict gate, and the review report (only after Step 0 pre-flight and the Step 1 premise gate)"
+    }
+  ]
+}

@@ -81,7 +81,7 @@ describe("SECTION 宿主感知", () => {
     });
 
     test("无 manifest 的技能用 SECTION 构建期报错", () => {
-        expect(() => renderTemplate("---\npreamble-tier: 2\n---\n{{SECTION:x}}", "plan", getHostConfig("claude"))).toThrow(/missing/);
+        expect(() => renderTemplate("---\npreamble-tier: 2\n---\n{{SECTION:x}}", "learn", getHostConfig("claude"))).toThrow(/missing/);
     });
 
     test("既有无参占位符不受带参正则影响", () => {

@@ -39,6 +39,8 @@ learnings store — these are the only allowed side-effect writes.
 
 {{PRIOR_LEARNINGS}}
 
+{{SECTION_INDEX:plan}}
+
 {{BASE_BRANCH_DETECT}}
 
 ## Iron contract — a plan.md on disk is a readable one
@@ -439,149 +441,14 @@ but downstream reviews will flag the missing gate. Continue unverified, or retry
 
 ---
 
-## Step 5 — Draft Plan
+{{SECTION:plan-writing}}
 
-The requirement survived (or was reframed). Now design the approach and write the plan.
+## Section self-check (before you finish)
 
-### 5.1 How to do it
-
-How this step runs depends on whether this work has genuine design alternatives — judge that
-from the work itself, not from a pre-judged label:
-
-**The work has real alternatives** (typically a new capability where the shape is still open and
-several defensible directions exist) — produce them; this is where the decision is made:
-B1. Cost of status quo
-B2. Smallest independently verifiable unit
-B3. Top risks
-B4. 2-3 approaches, each with: source / precedent / known issues. Anchor the spread at two poles:
-    one **minimal viable** (smallest diff, ships fastest) and one **ideal architecture** (best
-    long-term); an optional third can be a creative/lateral take.
-B5. State a **recommendation** with a one-line reason, then let the user pick (direction choice —
-    implementation alternatives live in the autoplan Concerns). A clear winner is still a choice
-    the user makes, not one you make for them.
-
-**Machine gate (alternatives case):** fewer than 2 approaches → stop.
-  "I only thought of 1 approach. Think of at least one more: the opposite direction,
-  or the simplified version. Two side by side lets you see the difference."
-  0 approaches → return to B4.
-
-**There is genuinely one sound path** (a bug has one root-cause fix; a refactor has one target
-structure) — do NOT force 2-3 alternatives. State the single path as the Recommended Approach,
-SAY WHY it is the only sound one, note the cost of status quo + top risks, and still confirm it
-with the user in Step 6.
-
-{{PLAN_SECTIONS}}
-
-### 5.2 Fill the plan sections
-
-Fill the 10 template sections (the ones that apply) from three sources:
-
-- **[from user]** — the user's own words from Steps 2.1-2.3. Write these directly into the plan.
-- **[from code]** — findings from Step 1 code investigation + the gate's evidence table. Write
-  these directly. Do NOT ask the user about things the code already answers.
-- **[assumption]** — gaps neither source covers. Fill these with your best inference, mark them
-  clearly as assumptions.
-
-After filling, review the assumption-tagged sections. For each one, ask:
-  "If this assumption is wrong, does the plan change materially?"
-  - No → the assumption stands. Do not ask the user.
-  - Yes → convert to ONE AskUserQuestion. Present two competing readings + a falsifier.
-    "Your situation: A or B?" Max 5 such questions total. Usually 0-3.
-
-If no material assumptions remain, the plan draft is complete. Show it to the user for a glance.
-
-{{OUTSIDE_VOICE}}
-
----
-
-## Step 6 — Confirm and Write
-
-### 6.1 Present the complete draft
-
-Show the full plan.md draft to the user — this includes any gate outcome sections drafted
-in Step 4 plus the applicable template plan sections from Step 5. "Here is the plan. Does this
-look right? Anything missing, wrong, or out of scope?"
-
-- User confirms → 6.2 (write).
-- User points out an error → fix it, show the changed section, confirm again.
-- User is gone (no response) → delete draft, no trace.
-
-### 6.2 Write plan.md
-
-The plan is keyed by the git branch you are on (the branch is read, never invented).
-Generate the filename and write the file:
-
-```bash
-branch=$(git branch --show-current)
-# detached HEAD 的键会退化成 "unknown",建出串档的孤儿计划——先硬停
-if [ -z "$branch" ]; then
-  echo "PLAN: DETACHED_HEAD"; exit 1
-fi
-user=$(git config user.name)
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——建档前硬停
-COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
-  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
-    echo "$b"
-  fi
-done)
-if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
-  echo "KEY_COLLISION: $COLLIDING"; exit 1
-fi
-user_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$user")
-ts=$(date +%Y%m%d-%H%M%S)
-plan_id="${user_safe}-${branch_safe}-plan-${ts}"
-plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
-```
-
-`PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch first;
-the plan is keyed by branch." `KEY_COLLISION` printed → STOP: "Branches <list>
-collide around key <branch_safe> — rename one (`git branch -m <old> <new>`) so
-each requirement keys apart, then re-run."
-
-The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
-On `main`? The plan keys to `main` — allowed, but several plans on main pile up
-together; be on a feature branch if you want each requirement keyed apart.
-
-Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
-a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
-`> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
-Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
-(`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
-include them after the lineage line, before `## Problem Statement`. Then `## Problem Statement`.
-If the Outside Voice step ran and produced a second opinion, also write a
-`## Cross-Model Perspective` section (its substance, per that step) into the plan body here —
-there is no `## PARAX REVIEW REPORT` yet (reviews append it later), so it simply sits among
-the sections. If the outside voice did not run, omit the section.
-Reviews and /plan itself can edit any section directly in place; there is no supersede
-mechanism — one file, edited over time.
-
-### 6.3 Readback
-
-Read the plan file back (LLM-read, not script-enforced — there is no programmatic
-validator). Confirm it is readable and communicates an identifiable requirement and a
-chosen direction — as concepts found anywhere in the body, not a checklist of headings.
-The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals,
-Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
-writing template: include the ones that apply; a section with nothing to say may be
-marked "none" or omitted. A missing heading is never "structurally broken".
-- **readback OK + user's explicit nod** → done. The plan file is the living design doc;
-  downstream reviews edit its body; a standalone plan-review / plan-eng-review / codex
-  run appends the `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan
-  logs to the ledger instead.
-- **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Do NOT delete it for missing headings.
-- **user walks away** → delete the plan file, exit with zero traces.
-
-### 6.4 (Optional) Learnings
-
-Only if this session produced a durable insight (see Capture learnings below).
-
-### 6.5 Exit
-
-plan.md passed readback and the user approved it. The plan file on disk is the artifact;
-downstream skills locate it by branch and detect its stage from review records + branch divergence.
+Confirm you Read the plan-writing section the Section index named, and executed
+the draft (Step 5), the outside voice, and the confirm-and-write flow (Step 6)
+in full. If you drafted or wrote plan.md from memory without Reading
+`sections/plan-writing.md`, stop and Read it now.
 
 ## Next Steps
 
