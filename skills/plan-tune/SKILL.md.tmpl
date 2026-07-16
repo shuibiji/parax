@@ -105,7 +105,12 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
    "
    ```
 
-5. Confirm: "Set `<id>` → `<preference>`. Active immediately."
+5. Confirm, matching the `question_tuning` value from the Master switch check
+   above (never claim "active" while the master switch is off — that note already
+   told the user hooks stay dormant until enabled):
+   - enabled → "Set `<id>` → `<preference>`. Active immediately."
+   - disabled → "Set `<id>` → `<preference>`. Stored — it takes effect once you
+     enable question_tuning (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`); until then hooks neither auto-decide nor log."
 
 ---
 
