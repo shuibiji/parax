@@ -21,3 +21,4 @@ dist/
 
 # codegraph 索引产物(MCP 工具生成,非项目源)
 .codegraph/
+/.agents/

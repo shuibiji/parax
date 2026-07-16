@@ -235,7 +235,7 @@ substitute. Follow the **failure fallback** below.
 ### When AskUserQuestion is unavailable or a call fails
 
 1. **Auto-decide (NOT a failure).** The result contains [plan-tune auto-decide] <id> → <option>
-   — the preference hook working as designed. Proceed with that option.
+   — a stored preference resolved the question. Proceed with that option.
    Do NOT retry, do NOT fall back to prose.
 
 2. **Genuine failure** — no variant in your tool list, OR the variant is present
@@ -347,8 +347,8 @@ revise one option without re-running the chain.
 For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
 
 question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
-≤64 chars, `-2`/`-3` suffix on collision). The runtime checker
-(`parax-question-preference.ts`) and the PreToolUse hook both refuse `never-ask`
+≤64 chars, `-2`/`-3` suffix on collision). The preference checker
+(`parax-question-preference.ts`) refuses `never-ask`
 on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 

@@ -246,7 +246,7 @@ substitute. Follow the **failure fallback** below.
 ### When AskUserQuestion is unavailable or a call fails
 
 1. **Auto-decide (NOT a failure).** The result contains [plan-tune auto-decide] <id> → <option>
-   — the preference hook working as designed. Proceed with that option.
+   — a stored preference resolved the question. Proceed with that option.
    Do NOT retry, do NOT fall back to prose.
 
 2. **Genuine failure** — no variant in your tool list, OR the variant is present
@@ -358,8 +358,8 @@ revise one option without re-running the chain.
 For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
 
 question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
-≤64 chars, `-2`/`-3` suffix on collision). The runtime checker
-(`parax-question-preference.ts`) and the PreToolUse hook both refuse `never-ask`
+≤64 chars, `-2`/`-3` suffix on collision). The preference checker
+(`parax-question-preference.ts`) refuses `never-ask`
 on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
@@ -975,8 +975,8 @@ _QT=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/n
 if [ ! -f "$_NUDGE_MARKER" ] && [ "$_QT" = "false" ]; then
   echo ""
   echo "parax can learn from your AskUserQuestion answers. Run /plan-tune to opt in"
-  echo "— it captures which prompts you find valuable vs noisy and (with hooks installed)"
-  echo "auto-decides your never-ask preferences."
+  echo "— it captures which prompts you find valuable vs noisy and lets you set"
+  echo "per-question preferences (never-ask / always-ask)."
   touch "$_NUDGE_MARKER"
 fi
 ```

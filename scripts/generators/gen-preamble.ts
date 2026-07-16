@@ -76,7 +76,7 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
  * 补丁是从属偏好;顺序反了模型会把补丁当默认节奏,评审提问节奏退化。
  * 因此这里给 tier1 传 undefined 抑制其补丁位,在 AUQ 段之后单独注入。
  */
-function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string): string {
+function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
   return [
     tier1(tier, pluginRootVar, binDir, undefined),
     genAskUserFormat(),
@@ -86,8 +86,8 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
     genConfusionProtocol(),
     genWritingStyle(),
     genContextHealth(),
-    genQuestionTuning(skillName, binDir),
-  ].join("\n");
+    genQuestionTuning(skillName, binDir, hostName),
+  ].filter(Boolean).join("\n");
 }
 
 /**
@@ -97,7 +97,7 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
  * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
  * @param skillName skill 目录名,烘进 TIER2 提问日志调用的 skill 字段
  */
-export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string): string {
-  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName, model) : tier1(tier, pluginRootVar, binDir, model);
+export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
+  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName, model, hostName) : tier1(tier, pluginRootVar, binDir, model);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

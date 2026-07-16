@@ -10,7 +10,7 @@ import {describe, test, expect, beforeAll, afterAll} from "bun:test";
 import {mkdirSync, writeFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {renderTemplate} from "../scripts/build-skills.ts";
-import {getHostConfig} from "../scripts/host-config.ts";
+import {getHostConfig} from "../hosts/index.ts";
 
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 const SKILL = "zz-test-sections";

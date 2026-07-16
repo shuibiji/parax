@@ -20,10 +20,20 @@
  *
  * 跑法:bun run build,或者 bun run test 那条链会带着跑。开发工具,不进产物。
  */
-import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
-import {getHostConfig, type HostConfig} from "./host-config.ts";
+import {getHostConfig} from "../hosts/index.ts";
+import {validateHostConfig, type HostConfig} from "./host-config.ts";
+import {
+    applyPathRewrites,
+    extractHookSafetyProse,
+    externalSkillName,
+    extractNameAndDescription,
+    condenseOpenAIShortDescription,
+    generateOpenAIYaml,
+    transformFrontmatter,
+} from "./host-docs.ts";
 import {RESOLVERS, type BuildContext} from "./generators/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 
@@ -69,7 +79,7 @@ export function renderTemplate(
         model: MODEL_VALUE,
         hostName: host.name,
     };
-    const suppressed = new Set(host.suppressedMacros);
+    const suppressed = new Set(host.suppressedResolvers ?? []);
     // 占位符两种形态:{{NAME}} 和带冒号参数的 {{NAME:arg}}(SECTION 系用;arg 允许连字符)。
     const onePass = (input: string): string =>
         input.replace(/\{\{(\w+)(?::([\w-]+))?\}\}/g, (_match, name: string, arg: string | undefined) => {
@@ -107,20 +117,101 @@ function readTier(tmpl: string): number | null {
 /** 渲染后按 host 改工具名(claude 恒等)。整串替换;codex 落地填值时如遇误伤再收紧匹配。 */
 function applyToolRewrites(text: string, host: HostConfig): string {
     let out = text;
-    for (const [from, to] of Object.entries(host.toolRewrites)) {
+    for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
         out = out.split(from).join(to);
     }
     return out;
 }
 
+/** 外宿主产物头:提醒别手改(源是 .tmpl,重新生成会覆盖)。 */
+const GENERATED_HEADER = "<!-- AUTO-GENERATED from {{SOURCE}} — do not edit directly -->\n<!-- Regenerate: PARAX_HOST=<host> bun run build -->\n";
+
+/**
+ * 给一个外宿主构建一份技能:渲染(含抹段/工具名)→ 路径改写 → 钩子安全提示 →
+ * frontmatter 变换 → 生成头 → 写进宿主生成目录;需要伴生元数据的宿主再写 openai.yaml。
+ * 外宿主不产 sections/ 文件——SECTION 解析器对非 claude 宿主直接内联,主文件即全集。
+ */
+function buildExternalSkill(host: HostConfig, dirName: string, tmplPath: string, repoRoot: string): string {
+    const tmplContent = readFileSync(tmplPath, "utf8");
+    let content = renderTemplate(tmplContent, dirName, host);
+    content = applyPathRewrites(content, host);
+
+    // 先取安全提示再变换 frontmatter(变换会把 hooks 字段剥掉)
+    const safetyProse = extractHookSafetyProse(tmplContent);
+    content = transformFrontmatter(content, host);
+    if (safetyProse) {
+        const bodyStart = content.indexOf("\n---") + 4;
+        content = content.slice(0, bodyStart) + "\n" + safetyProse + "\n" + content.slice(bodyStart);
+    }
+
+    // 生成头插在 frontmatter 闭合线之后
+    const header = GENERATED_HEADER.replace("{{SOURCE}}", `${dirName}/SKILL.md.tmpl`).replace("<host>", host.name);
+    const fmEnd = content.indexOf("---", content.indexOf("---") + 3);
+    if (fmEnd !== -1) {
+        const insertAt = content.indexOf("\n", fmEnd) + 1;
+        content = content.slice(0, insertAt) + header + content.slice(insertAt);
+    } else {
+        content = header + content;
+    }
+
+    const extName = externalSkillName(dirName);
+    const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
+    mkdirSync(outputDir, {recursive: true});
+    writeFileSync(join(outputDir, "SKILL.md"), content, "utf8");
+
+    if (host.generation.generateMetadata) {
+        const {description} = extractNameAndDescription(content);
+        const agentsDir = join(outputDir, "agents");
+        mkdirSync(agentsDir, {recursive: true});
+        writeFileSync(join(agentsDir, "openai.yaml"), generateOpenAIYaml(extName, condenseOpenAIShortDescription(description)), "utf8");
+    }
+    return extName;
+}
+
 function main(): void {
-    // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置抑制宏 / 改工具名。
+    // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置变换。
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
     // 动态技能发现:跳过隐藏目录与 node_modules/.git/dist,且只认真正含 SKILL.md.tmpl 的目录 —
     // 少了这两道,skills/ 下任何无 tmpl 的目录(或点开头目录)都会让 readFileSync 抛 ENOENT 而崩。
     const SKIP = new Set(["node_modules", ".git", "dist"]);
     const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !SKIP.has(d.name));
+
+    // 非 claude 宿主:产物路由到宿主生成目录(如 .agents/skills/parax-*),绝不
+    // 覆盖 skills/ 下的正式产物——那是 claude 宿主的、进 git 的镜像。
+    if (host.name !== "claude") {
+        const repoRoot = join(import.meta.dir, "..");
+        // rmSync 会删 <hostSubdir>/skills——先过配置校验,挡住 hostSubdir 里的 ./../
+        // 遍历(否则 PARAX_HOST=x bun build 能绕过 setup 的校验直接删到仓库外或删源)。
+        const cfgErrors = validateHostConfig(host);
+        if (cfgErrors.length > 0) {
+            for (const e of cfgErrors) {
+                console.error(`host-config [${host.name}]: ${e}`);
+            }
+            process.exit(1);
+        }
+        // 先清空上次的生成目录:技能目录后来进了 skipSkills(或不复存在)时,
+        // 它的旧产物会留在这里变尸体,安装器按目录扫描会把尸体照装不误。
+        rmSync(join(repoRoot, host.hostSubdir, "skills"), {recursive: true, force: true});
+        let built = 0;
+        for (const d of dirs) {
+            const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
+            if (!existsSync(tmplPath)) {
+                continue;
+            }
+            if (host.generation.includeSkills?.length && !host.generation.includeSkills.includes(d.name)) {
+                continue;
+            }
+            if (host.generation.skipSkills?.includes(d.name)) {
+                continue;
+            }
+            buildExternalSkill(host, d.name, tmplPath, repoRoot);
+            built++;
+        }
+        console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/`);
+        return;
+    }
+
     let built = 0;
     let sections = 0;
     for (const d of dirs) {

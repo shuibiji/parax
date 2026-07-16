@@ -9,7 +9,7 @@ import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {renderTemplate} from "../scripts/build-skills.ts";
-import {getHostConfig} from "../scripts/host-config.ts";
+import {getHostConfig} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const REVIEW_TMPL = readFileSync(join(ROOT, "skills/review/SKILL.md.tmpl"), "utf8");

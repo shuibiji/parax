@@ -27,9 +27,16 @@
  *
  * @param skillName 构建时就填进日志命令的 skill 字段,不靠模型运行时自报
  * @param binDir bin/ 目录的路径前缀
+ * @param hostName 目标宿主名;非 claude 宿主没有拦截钩子,整段返回空串——
+ *   不能给没钩子的宿主留"钩子会执法/记账"的假承诺。
  */
 
-export function genQuestionTuning(skillName: string, binDir: string): string {
+export function genQuestionTuning(skillName: string, binDir: string, hostName?: string): string {
+  // 这套偏好机制的执法/记账半边全靠 Claude 的 PreToolUse/PostToolUse 钩子。
+  // 其他宿主没有钩子机制,把这段发过去只剩"钩子会自动答/自动记"的空头支票。
+  if (hostName && hostName !== "claude") {
+    return "";
+  }
   return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
 
 Runtime-gated by the preamble echo: when \`QUESTION_TUNING: false\`, do NOT run any

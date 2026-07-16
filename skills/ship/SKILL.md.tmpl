@@ -346,8 +346,8 @@ _QT=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/n
 if [ ! -f "$_NUDGE_MARKER" ] && [ "$_QT" = "false" ]; then
   echo ""
   echo "parax can learn from your AskUserQuestion answers. Run /plan-tune to opt in"
-  echo "— it captures which prompts you find valuable vs noisy and (with hooks installed)"
-  echo "auto-decides your never-ask preferences."
+  echo "— it captures which prompts you find valuable vs noisy and lets you set"
+  echo "per-question preferences (never-ask / always-ask)."
   touch "$_NUDGE_MARKER"
 fi
 ```
