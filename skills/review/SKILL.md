@@ -1172,8 +1172,8 @@ the `unresolvable` branch under Run below). The `diffLines < 50` rule does NOT a
 
 **If `baseState` is `no-branch-diff`** (base == HEAD — the branch has no commits, so there is
 NO branch diff to review): dispatch NOTHING (force flags included — an empty diff has nothing to
-check) and OMIT the `checklists` object. Pipeline mode: Step 0 already STOPs this
-run; standalone mode: the critical pass (Step 2.3) is the coverage for worktree-only
+check) and OMIT the `checklists` object. With no branch diff there is nothing for
+subagents to check; the main reviewer's critical pass is the coverage for worktree-only
 reviews — no subagents dispatch against an empty branch diff.
 
 **Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
@@ -1233,8 +1233,8 @@ determines how to run the same LOAD set:
   unreliable `0`. Selection already chose LOAD-all (scope unknown); run
   parallel (treat as large diff).
   Warn: "diff base unresolvable — running full parallel review defensively."
-- **`baseState: no-branch-diff`** → nothing runs. Pipeline: Step 0 already STOPs
-  this; standalone: the critical pass (Step 2.3) covers worktree-only reviews
+- **`baseState: no-branch-diff`** → nothing runs. With no branch diff there is
+  nothing to dispatch against; the main reviewer's critical pass covers worktree-only reviews
   — no subagents dispatch against an empty branch diff.
 - **`diffLines < 50`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
@@ -1626,8 +1626,8 @@ echo "baseState: $baseState | diffLines: $diffLines"
   diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
 - `baseState: no-branch-diff` → base == HEAD: there is NO branch diff to sweep.
-  In pipeline mode Step 0 already STOPs this run; in standalone mode the
-  critical pass (Step 2.3) is the coverage for worktree-only reviews.
+  With no branch diff there is nothing to sweep; the main reviewer's critical
+  pass is the coverage for worktree-only reviews.
   Dispatch no pass.
 - `baseState: resolved` and `diffLines < 200`: skip Pass 3 (Codex structured review).
   Pass 1 still runs.

@@ -39,6 +39,8 @@ import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-p
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
 import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
+import {genSection, genSectionIndex} from "./gen-sections.ts";
+import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -52,10 +54,12 @@ export interface BuildContext {
     binDir: string;
     /** 模型 family(来自 --model CLI 参数,构建入口未传时默认 'claude');undefined 仅出现在直调 renderTemplate 的场景 → 不注入模型补丁段。 */
     model?: string;
+    /** 目标宿主名(host-config 的 name);undefined 按 claude 处理。SECTION 类宿主感知生成器用。 */
+    hostName?: string;
 }
 
-/** 一个占位符的解析函数。 */
-export type Resolver = (ctx: BuildContext) => string;
+/** 一个占位符的解析函数。arg 是 {{NAME:arg}} 形态的冒号参数,无参形态为 undefined。 */
+export type Resolver = (ctx: BuildContext, arg?: string) => string;
 
 export const RESOLVERS: Record<string, Resolver> = {
     /** 开场白:通用前置检查 + 环境配置,按 preamble-tier 组装。 */
@@ -107,6 +111,12 @@ export const RESOLVERS: Record<string, Resolver> = {
     EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
     /** 计划文件评审报告:从台账重画汇总表,删整节→追加末尾。 */
     PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
+    /** 分段指针:claude 出"STOP 先读分段文件"指针,其他宿主内联分段内容。 */
+    SECTION: (ctx, arg) => genSection(ctx, arg),
+    /** 分段索引表:claude 出"情况→分段"表(数据来自 sections/manifest.json),其他宿主空串。 */
+    SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
+    /** 提交合著者签名行:按目标宿主署对应模型名。 */
+    CO_AUTHOR_TRAILER: (ctx) => genCoAuthorTrailer(ctx),
 };
 
 /** PREAMBLE 的 tier 验证:接线门禁(skill-check)管"声明与 token 成对",

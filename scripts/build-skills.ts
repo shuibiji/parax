@@ -67,18 +67,20 @@ export function renderTemplate(
         pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
         binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
         model: MODEL_VALUE,
+        hostName: host.name,
     };
     const suppressed = new Set(host.suppressedMacros);
+    // 占位符两种形态:{{NAME}} 和带冒号参数的 {{NAME:arg}}(SECTION 系用;arg 允许连字符)。
     const onePass = (input: string): string =>
-        input.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
+        input.replace(/\{\{(\w+)(?::([\w-]+))?\}\}/g, (_match, name: string, arg: string | undefined) => {
             if (suppressed.has(name)) {
                 return "";
             }
             const resolve = RESOLVERS[name];
             if (!resolve) {
-                throw new Error(`unknown placeholder {{${name}}} in skill "${skillName}"`);
+                throw new Error(`unknown placeholder {{${name}${arg ? `:${arg}` : ""}}} in skill "${skillName}"`);
             }
-            return resolve(ctx);
+            return resolve(ctx, arg);
         });
 
     let out = tmpl;
@@ -120,6 +122,7 @@ function main(): void {
     const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !SKIP.has(d.name));
     let built = 0;
+    let sections = 0;
     for (const d of dirs) {
         const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
         if (!existsSync(tmplPath)) {
@@ -128,8 +131,21 @@ function main(): void {
         const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
         writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
         built++;
+        // 分段技能:sections/ 下每个 <id>.md.tmpl 单独渲染成 <id>.md(claude 运行时按
+        // SECTION 指针读它;其他宿主内联进主文件,镜像仍生成以保持产物稳定)。
+        const sectionsDir = join(SKILLS_DIR, d.name, "sections");
+        if (existsSync(sectionsDir)) {
+            for (const f of readdirSync(sectionsDir)) {
+                if (!f.endsWith(".md.tmpl")) {
+                    continue;
+                }
+                const rendered = renderTemplate(readFileSync(join(sectionsDir, f), "utf8"), d.name, host);
+                writeFileSync(join(sectionsDir, f.slice(0, -".tmpl".length)), rendered, "utf8");
+                sections++;
+            }
+        }
     }
-    console.log(`built ${built} SKILL.md`);
+    console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""}`);
 }
 
 if (import.meta.main) {

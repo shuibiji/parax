@@ -1,0 +1,223 @@
+#!/usr/bin/env bun
+/**
+ * @fileoverview /ship 的版本状态分类器 + 写入器(确定性部分)。
+ *
+ * 幂等分类和"VERSION + package.json 双写"是纯确定性逻辑,放进有测试的代码里,
+ * 消掉 /ship 最坏的一颗雷——把已经升过号的分支再升一次。什么留给 agent 判断
+ * (不在这里):升哪一级(micro/patch vs minor/major,遇功能信号要问用户)和
+ * 排号撞车时的选择;选空号本身是 parax-next-version 的活。这个 CLI 只回答两件事:
+ * "我现在处于什么状态"和"把这个确切的号写进去"。
+ *
+ * 子命令:
+ *   classify --base <branch> [--version-path <p>]
+ *       比对 VERSION vs origin/<base>:VERSION vs package.json.version。
+ *       输出 JSON:{ state, baseVersion, currentVersion, pkgVersion, pkgExists }
+ *       state ∈ FRESH | ALREADY_BUMPED | DRIFT_STALE_PKG | DRIFT_UNEXPECTED
+ *       可判定状态一律 exit 0(含 DRIFT_UNEXPECTED——那是要调用方处理的真实状态);
+ *       参数错 / base 解析不了才 exit 2。
+ *   write --version <X.Y.Z.W> [--version-path <p>]
+ *       校验 4 段格式,写 VERSION + package.json.version。半写(VERSION 落了、
+ *       package.json 失败)exit 3,让调用方知道存在漂移;下次 classify 会报
+ *       DRIFT_STALE_PKG,repair 能修。
+ *   repair [--version-path <p>]
+ *       DRIFT_STALE_PKG 的出路:把 package.json.version 同步成 VERSION 文件
+ *       当前值。不升号。先校验 VERSION 格式,坏格式拒绝传播。
+ *
+ * 契约:classify 绝不写;write/repair 只动 VERSION 和 package.json。不动 git、
+ * 不碰网络。与 parax-next-version 的"纯读者/写入者"分工互补,/ship 组合两者。
+ */
+
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {join} from "node:path";
+
+const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/;
+const DEFAULT = "0.0.0.0";
+
+type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
+
+function fail(msg: string, code = 2): never {
+    process.stderr.write(`parax-version-bump: ${msg}\n`);
+    process.exit(code);
+}
+
+function argVal(args: string[], flag: string): string | undefined {
+    const i = args.indexOf(flag);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
+}
+
+/** VERSION 文件路径解析:--version-path 旗标 > 仓库根 .parax/version-path 钉子文件 > "VERSION"。 */
+function resolveVersionPath(cwd: string, explicit?: string): string {
+    if (explicit) {
+        return join(cwd, explicit);
+    }
+    const pin = join(cwd, ".parax", "version-path");
+    if (existsSync(pin)) {
+        const p = readFileSync(pin, "utf8").trim();
+        if (p) {
+            return join(cwd, p);
+        }
+    }
+    return join(cwd, "VERSION");
+}
+
+function readVersionFile(p: string): string {
+    try {
+        const v = readFileSync(p, "utf8").replace(/[\r\n\s]/g, "");
+        return v || DEFAULT;
+    } catch {
+        return DEFAULT;
+    }
+}
+
+/** package.json 的 version 与存在性(直接解析,不起子进程)。 */
+function readPkgVersion(cwd: string): { exists: boolean; version: string } {
+    const pkgPath = join(cwd, "package.json");
+    if (!existsSync(pkgPath)) {
+        return {exists: false, version: ""};
+    }
+    let raw: string;
+    try {
+        raw = readFileSync(pkgPath, "utf8");
+    } catch {
+        return {exists: true, version: ""};
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        fail("package.json is not valid JSON. Fix the file before re-running /ship.", 2);
+    }
+    const version = (parsed as { version?: unknown })?.version;
+    return {exists: true, version: typeof version === "string" ? version : ""};
+}
+
+function writePkgVersion(cwd: string, version: string): void {
+    const pkgPath = join(cwd, "package.json");
+    const raw = readFileSync(pkgPath, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    parsed.version = version;
+    writeFileSync(pkgPath, JSON.stringify(parsed, null, 2) + "\n");
+}
+
+function baseVersion(cwd: string, base: string, versionRel: string): string {
+    // base 引用必须真实可解析,否则整个分类都建立在空中楼阁上。
+    try {
+        execFileSync("git", ["rev-parse", "--verify", `origin/${base}`], {cwd, stdio: "ignore"});
+    } catch {
+        fail(`Unable to resolve origin/${base}. Run 'git fetch origin' or verify the base branch exists.`, 2);
+    }
+    try {
+        const out = execFileSync("git", ["show", `origin/${base}:${versionRel}`], {cwd}).toString();
+        const v = out.replace(/[\r\n\s]/g, "");
+        return v || DEFAULT;
+    } catch {
+        // base 上没有 VERSION(新仓库 / 新文件)→ 按 0.0.0.0 处理。
+        return DEFAULT;
+    }
+}
+
+function classifyState(current: string, base: string, pkgExists: boolean, pkgVersion: string): State {
+    if (current === base) {
+        // VERSION 相对 base 没动。package.json 却不同 → 有人绕过 /ship 手改了
+        // package.json,猜哪边权威都不安全。
+        if (pkgExists && pkgVersion && pkgVersion !== current) {
+            return "DRIFT_UNEXPECTED";
+        }
+        return "FRESH";
+    }
+    // VERSION 已经领先 base。
+    if (pkgExists && pkgVersion && pkgVersion !== current) {
+        return "DRIFT_STALE_PKG";
+    }
+    return "ALREADY_BUMPED";
+}
+
+function cmdClassify(args: string[], cwd: string): void {
+    const base = argVal(args, "--base");
+    if (!base) {
+        fail("classify requires --base <branch>", 2);
+    }
+    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
+    const versionRel = argVal(args, "--version-path") ?? "VERSION";
+    const current = readVersionFile(versionPath);
+    const baseV = baseVersion(cwd, base!, versionRel);
+    const pkg = readPkgVersion(cwd);
+    const state = classifyState(current, baseV, pkg.exists, pkg.version);
+    process.stdout.write(
+        JSON.stringify({
+            state,
+            baseVersion: baseV,
+            currentVersion: current,
+            pkgVersion: pkg.version || null,
+            pkgExists: pkg.exists,
+        }) + "\n",
+    );
+    // DRIFT_UNEXPECTED 也是判定成功:调用方要在它上面停,但分类本身没失败,exit 0。
+}
+
+function cmdWrite(args: string[], cwd: string): void {
+    const version = argVal(args, "--version");
+    if (!version) {
+        fail("write requires --version <X.Y.Z.W>", 2);
+    }
+    if (!VERSION_RE.test(version!)) {
+        fail(`NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH.MICRO. Aborting.`, 2);
+    }
+    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
+    writeFileSync(versionPath, version + "\n");
+    if (existsSync(join(cwd, "package.json"))) {
+        try {
+            writePkgVersion(cwd, version!);
+        } catch {
+            fail(
+                "failed to update package.json. VERSION was written but package.json is now stale. " +
+                    "Re-run — classify will report DRIFT_STALE_PKG and repair will sync it.",
+                3,
+            );
+        }
+    }
+    process.stdout.write(JSON.stringify({wrote: version, packageJson: existsSync(join(cwd, "package.json"))}) + "\n");
+}
+
+function cmdRepair(args: string[], cwd: string): void {
+    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
+    const current = readVersionFile(versionPath);
+    if (!VERSION_RE.test(current)) {
+        fail(
+            `VERSION file contents (${current}) do not match MAJOR.MINOR.PATCH.MICRO. ` +
+                "Refusing to propagate invalid semver into package.json. Fix VERSION, then re-run /ship.",
+            2,
+        );
+    }
+    if (!existsSync(join(cwd, "package.json"))) {
+        fail("repair: no package.json to sync.", 2);
+    }
+    try {
+        writePkgVersion(cwd, current);
+    } catch {
+        fail("drift repair failed — could not update package.json.", 3);
+    }
+    process.stdout.write(JSON.stringify({repaired: current}) + "\n");
+}
+
+// 纯逻辑导出给单元测试(无 I/O)。
+export {classifyState, VERSION_RE, type State};
+
+if (import.meta.main) {
+    const [sub, ...rest] = process.argv.slice(2);
+    const cwd = process.cwd();
+    switch (sub) {
+        case "classify":
+            cmdClassify(rest, cwd);
+            break;
+        case "write":
+            cmdWrite(rest, cwd);
+            break;
+        case "repair":
+            cmdRepair(rest, cwd);
+            break;
+        default:
+            fail("usage: parax-version-bump <classify|write|repair> [flags]", 2);
+    }
+}

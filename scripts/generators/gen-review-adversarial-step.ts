@@ -58,8 +58,8 @@ echo "baseState: $baseState | diffLines: $diffLines"
   diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
 - \`baseState: no-branch-diff\` → base == HEAD: there is NO branch diff to sweep.
-  In pipeline mode Step 0 already STOPs this run; in standalone mode the
-  critical pass (Step 2.3) is the coverage for worktree-only reviews.
+  With no branch diff there is nothing to sweep; the main reviewer's critical
+  pass is the coverage for worktree-only reviews.
   Dispatch no pass.
 - \`baseState: resolved\` and \`diffLines < 200\`: skip Pass 3 (Codex structured review).
   Pass 1 still runs.

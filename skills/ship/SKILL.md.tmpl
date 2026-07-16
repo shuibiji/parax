@@ -1,0 +1,388 @@
+---
+name: ship
+preamble-tier: 2
+description: |
+  Ship workflow, the pipeline's final phase: detect + merge base branch, run
+  tests, pre-landing review, bump VERSION, update CHANGELOG, commit in
+  bisectable chunks, push, create the PR. Two modes: pipeline (a plan exists on
+  this branch — audits plan completion and records the ship in the ledger) and
+  standalone (no plan — pure ship; plan-scoped steps skip themselves).
+  Use when asked to "ship", "deploy", "push to main", "create a PR", "merge and
+  push", or "get it deployed". Proactively invoke this skill (do NOT push/PR
+  directly) when the user says code is ready or asks to create a PR.
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - Grep
+  - Glob
+  - Agent
+  - AskUserQuestion
+triggers:
+  - ship it
+  - create a pr
+  - push to main
+  - deploy this
+  - 发布
+metadata:
+  version: "1.0.0"
+---
+
+{{PREAMBLE}}
+
+{{BASE_BRANCH_DETECT}}
+
+# Ship: Fully Automated Ship Workflow
+
+You are running the `/ship` workflow. This is a **non-interactive, fully automated**
+workflow. Do NOT ask for confirmation at any step. The user said `/ship` which means
+DO IT. Run straight through and output the PR URL at the end.
+
+**Two modes, keyed by the branch's plan (same rule as implement/review):**
+- **Pipeline** (a plan exists for this branch): the plan-completion audit runs against
+  plan.md + the case file, and Step 20 records the ship in the ledger scoped to that
+  plan's basename.
+- **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
+  nothing blocks a plain "merge, test, push, PR" ship.
+
+**Only stop for:**
+- On the base branch (abort)
+- Merge conflicts that can't be auto-resolved (stop, show conflicts)
+- In-branch test failures (pre-existing failures are triaged, not auto-blocking)
+- Pre-landing review finds ASK items that need user judgment
+- MINOR or MAJOR version bump needed (ask — see Step 12)
+- AI-assessed coverage below minimum threshold (hard gate with user override — see Step 7)
+- Plan items NOT DONE with no user override (see Step 8)
+- Plan verification failures (see Step 8.1)
+
+**Never stop for:**
+- Uncommitted changes (always include them)
+- Version bump choice (auto-pick MICRO or PATCH — see Step 12)
+- CHANGELOG content (auto-generate from diff)
+- Commit message approval (auto-commit)
+- Multi-file changesets (auto-split into bisectable commits)
+- Auto-fixable review findings (dead code, N+1, stale comments — fixed automatically)
+- Test coverage gaps within target threshold (auto-generate and commit, or flag in PR body)
+
+**Re-run behavior (idempotency):**
+Re-running `/ship` means "run the whole checklist again." Every verification step
+(tests, coverage audit, plan completion, pre-landing review, adversarial review,
+VERSION/CHANGELOG check) runs on every invocation. Only *actions* are idempotent:
+- Step 12: If VERSION already bumped, skip the bump but still read the version
+- Step 17: If already pushed, skip the push command
+- Step 19: If PR exists, update the body instead of creating a new PR
+Never skip a verification step because a prior `/ship` run already performed it.
+
+---
+
+{{SECTION_INDEX:ship}}
+
+---
+
+## Step 1: Pre-flight
+
+1. Check the current branch. If on the base branch or the repo's default branch,
+   **abort**: "You're on the base branch. Ship from a feature branch."
+
+2. Run `git status` (never use `-uall`). Uncommitted changes are always included —
+   no need to ask.
+
+3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to
+   understand what's being shipped.
+
+4. Check review readiness:
+
+{{REVIEW_DASHBOARD}}
+
+If there is no clean `review` (code review) record for this branch's plan:
+
+Print: "No prior code review found — ship will run its own pre-landing review in Step 9."
+
+Check diff size: `git diff <base>...HEAD --stat | tail -1`. If the diff is >200 lines,
+add: "Note: This is a large diff. Consider running `/plan-eng-review` or `/autoplan`
+for architecture-level review before shipping."
+
+If plan-review is missing, mention as informational ("plan-review not run —
+recommended for direction-level changes") but do NOT block.
+
+Continue to Step 2 — do NOT block or ask. Ship runs its own review in Step 9.
+
+---
+
+## Step 2: Distribution Pipeline Check
+
+If the diff introduces a new standalone artifact (CLI binary, library package, tool) —
+not a web service with existing deployment — verify that a distribution pipeline exists.
+
+1. Check if the diff adds a new `cmd/` directory, `main.go`, or `bin/` entry point:
+   ```bash
+   git diff origin/<base> --name-only | grep -E '(cmd/.*/main\.go|bin/|Cargo\.toml|setup\.py|package\.json)' | head -5
+   ```
+
+2. If new artifact detected, check for a release workflow:
+   ```bash
+   ls .github/workflows/ 2>/dev/null | grep -iE 'release|publish|dist'
+   grep -qE 'release|publish|deploy' .gitlab-ci.yml 2>/dev/null && echo "GITLAB_CI_RELEASE"
+   ```
+
+3. **If no release pipeline exists and a new artifact was added:** Use AskUserQuestion:
+   - "This PR adds a new binary/tool but there's no CI/CD pipeline to build and publish
+     it. Users won't be able to download the artifact after merge."
+   - A) Add a release workflow now (GitHub Actions or GitLab CI depending on platform)
+   - B) Defer — note it in the PR body so the gap is visible to reviewers
+   - C) Not needed — this is internal/web-only, existing deployment covers it
+
+4. **If release pipeline exists:** Continue silently.
+5. **If no new artifact detected:** Skip silently.
+
+---
+
+## Step 3: Merge the base branch (BEFORE tests)
+
+Fetch and merge the base branch into the feature branch so tests run against the
+merged state:
+
+```bash
+git fetch origin <base> && git merge origin/<base> --no-edit
+```
+
+**If there are merge conflicts:** Try to auto-resolve if they are simple (VERSION,
+schema.rb, CHANGELOG ordering). If conflicts are complex or ambiguous, **STOP** and
+show them.
+
+**If already up to date:** Continue silently.
+
+---
+
+{{SECTION:tests}}
+
+{{SECTION:test-coverage}}
+
+{{SECTION:plan-completion}}
+
+{{SECTION:review-army}}
+
+{{SECTION:adversarial}}
+
+## Step 12: Version bump (auto-decide)
+
+The deterministic version-state logic is the tested **`parax-version-bump`** CLI
+(classify / write / repair). The bump-LEVEL decision and queue-collision handling
+stay agent judgment; the slot pick stays `parax-next-version`.
+
+1. **Classify state** — pure reader, never writes:
+   ```bash
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify --base <base>
+   ```
+   Read the JSON `state` and dispatch:
+   - **FRESH** → do the bump (steps 2-4).
+   - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3) with
+     the reported `currentVersion`. If the queue moved (next free version differs),
+     **AskUserQuestion**: rebump to the new version (rewrites CHANGELOG header + PR
+     title) or keep current (a version-gate in CI may reject until resolved).
+   - **DRIFT_STALE_PKG** → run `parax-version-bump.ts repair` (syncs package.json to
+     VERSION). No re-bump; reuse `currentVersion` for CHANGELOG + PR.
+   - **DRIFT_UNEXPECTED** → **STOP**. package.json disagrees with VERSION while VERSION
+     matches base — a manual edit bypassed /ship. Reconcile manually, then re-run.
+
+2. **Decide the bump level** from the diff (agent judgment):
+   - **MICRO**: <50 lines, trivial tweaks/config. **PATCH**: 50+ lines, no feature signals.
+   - **MINOR**: **ASK** if any feature signal (new route/page, migration, new module),
+     OR 500+ lines. **MAJOR**: **ASK** — milestones or breaking changes only.
+   Save as `BUMP_LEVEL`. The level is the user-intended bump; queue-aware placement may
+   advance the slot without changing the level.
+
+3. **Queue-aware pick** (workspace-aware ship):
+   ```bash
+   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$BASE_VERSION" 2>/dev/null || echo '{"offline":true}')
+   NEW_VERSION=$(echo "$QUEUE_JSON" | jq -r '.version // empty')
+   ```
+   If `offline`/util fails: fall back to local `BUMP_LEVEL` arithmetic and print
+   `⚠ workspace-aware ship offline — using local bump only`. If `claimed` is non-empty,
+   render the queue table so the user sees landing order. If an active sibling
+   workspace holds a version `>= NEW_VERSION`, **AskUserQuestion**: advance past
+   (unrelated work) or abort and sync with the sibling.
+
+4. **Write the bump** (FRESH, or an approved rebump):
+   ```bash
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts write --version "$NEW_VERSION"
+   ```
+   The CLI validates the 4-digit `MAJOR.MINOR.PATCH.MICRO` pattern and writes **both**
+   VERSION and package.json. On a half-write (VERSION written, package.json failed) it
+   exits 3 — re-run, and classify will report DRIFT_STALE_PKG for `repair` to fix.
+
+{{SECTION:changelog}}
+
+## Step 15: Commit (bisectable chunks)
+
+**Goal:** Create small, logical commits that work well with `git bisect` and help LLMs
+understand what changed.
+
+1. Analyze the diff and group changes into logical commits. Each commit should
+   represent **one coherent change** — not one file, but one logical unit.
+
+2. **Commit ordering** (earlier commits first):
+   - **Infrastructure:** migrations, config changes, route additions
+   - **Models & services:** new models, services, concerns (with their tests)
+   - **Controllers & views:** controllers, views, JS/React components (with their tests)
+   - **VERSION + CHANGELOG:** always in the final commit
+
+3. **Rules for splitting:**
+   - A model and its test file go in the same commit
+   - A service and its test file go in the same commit
+   - A controller, its views, and its test go in the same commit
+   - Migrations are their own commit (or grouped with the model they support)
+   - Config/route changes can group with the feature they enable
+   - If the total diff is small (< 50 lines across < 4 files), a single commit is fine
+
+4. **Each commit must be independently valid** — no broken imports, no references to
+   code that doesn't exist yet. Order commits so dependencies come first.
+
+5. Compose each commit message:
+   - First line: `<type>: <summary>` (type = feat/fix/chore/refactor/docs)
+   - Body: brief description of what this commit contains
+   - Only the **final commit** (VERSION + CHANGELOG) gets the version tag and
+     co-author trailer:
+
+```bash
+git commit -m "$(cat <<'EOF'
+chore: bump version and changelog (vX.Y.Z.W)
+
+{{CO_AUTHOR_TRAILER}}
+EOF
+)"
+```
+
+---
+
+## Step 16: Verification Gate
+
+**IRON LAW: NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE.**
+
+Before pushing, re-verify if code changed during Steps 4-5:
+
+1. **Test verification:** If ANY code changed after Step 5's test run (fixes from
+   review findings; CHANGELOG edits don't count), re-run the test suite. Paste fresh
+   output. Stale output from Step 5 is NOT acceptable.
+
+2. **Build verification:** If the project has a build step, run it. Paste output.
+
+3. **Rationalization prevention:**
+   - "Should work now" → RUN IT.
+   - "I'm confident" → Confidence is not evidence.
+   - "I already tested earlier" → Code changed since then. Test again.
+   - "It's a trivial change" → Trivial changes break production.
+
+**If tests fail here:** STOP. Do not push. Fix the issue and return to Step 5.
+
+Claiming work is complete without verification is dishonesty, not efficiency.
+
+---
+
+## Step 17: Push
+
+**Idempotency check:** Check if the branch is already pushed and up to date.
+
+```bash
+git fetch origin <branch-name> 2>/dev/null
+LOCAL=$(git rev-parse HEAD)
+REMOTE=$(git rev-parse origin/<branch-name> 2>/dev/null || echo "none")
+echo "LOCAL: $LOCAL  REMOTE: $REMOTE"
+[ "$LOCAL" = "$REMOTE" ] && echo "ALREADY_PUSHED" || echo "PUSH_NEEDED"
+```
+
+If `ALREADY_PUSHED`, skip the push but continue to Step 19. Otherwise push with
+upstream tracking:
+
+```bash
+git push -u origin <branch-name>
+```
+
+**You are NOT done.** The code is pushed but PR creation is a mandatory final step.
+Continue to Step 19.
+
+---
+
+**PR/MR title invariant (always applies — do not skip even if you don't open the
+section below):** Any PR or MR you create OR update in the next step MUST have a title
+that starts with `v$NEW_VERSION` (the version bumped in Step 12), in the format
+`v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
+prefix. Compute the correct title with the single source of truth helper:
+`${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.sh "$NEW_VERSION" "<current title>"`.
+The full create/update procedure (idempotency, self-check) is in the section below.
+
+{{SECTION:pr-body}}
+
+## Step 20: Persist ship metrics
+
+Log coverage and plan completion data to the ledger so later sessions can track trends.
+Substitute REAL values from earlier steps; `plan` is the located plan's basename
+(pipeline mode) or `"none"` (standalone):
+
+```bash
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+```
+
+Substitute from earlier steps:
+- **COVERAGE_PCT**: coverage percentage from Step 7 (integer, or -1 if undetermined)
+- **PLAN_TOTAL**: total plan items extracted in Step 8 (0 if no plan file)
+- **PLAN_DONE**: count of DONE + CHANGED items from Step 8 (0 if no plan file)
+- **verification_result**: "pass", "fail", or "skipped" from Step 8.1
+- **VERSION**: from the VERSION file (or "none" if the repo has no version file)
+
+This step is automatic — never skip it, never ask for confirmation.
+
+---
+
+## Step 21: Plan-tune discoverability nudge (first-successful-ship only)
+
+After a successful ship, surface /plan-tune once per machine. Single line,
+non-blocking, marker-gated so it never re-fires.
+
+```bash
+_NUDGE_MARKER="$HOME/.parax/.plan-tune-nudge-shown"
+_QT=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+if [ ! -f "$_NUDGE_MARKER" ] && [ "$_QT" = "false" ]; then
+  echo ""
+  echo "parax can learn from your AskUserQuestion answers. Run /plan-tune to opt in"
+  echo "— it captures which prompts you find valuable vs noisy and (with hooks installed)"
+  echo "auto-decides your never-ask preferences."
+  touch "$_NUDGE_MARKER"
+fi
+```
+
+If the marker exists, OR question_tuning is already on, the nudge is a no-op. The
+marker guarantees at-most-once per machine. To re-enable:
+`rm ~/.parax/.plan-tune-nudge-shown` before next ship.
+
+---
+
+## Section self-check (before you finish)
+
+You ran a carved skill. For your situation, list every section the Section index named
+as applying, and confirm you issued a Read for each one. If you executed any of those
+steps from memory without reading its section, you skipped the source of truth — STOP,
+Read it now, and redo that step. Deterministic version work goes through
+`parax-version-bump`; never hand-roll the VERSION/package.json write.
+
+---
+
+## Important Rules
+
+- **Never skip tests.** If tests fail, stop.
+- **Never skip the pre-landing review.** If the checklist macros are unreadable, stop.
+- **Never force push.** Use regular `git push` only.
+- **Never ask for trivial confirmations** (e.g., "ready to push?", "create PR?"). DO
+  stop for: version bumps (MINOR/MAJOR), pre-landing review findings (ASK items), and
+  adversarial-review P1 findings (large diffs only).
+- **Always use the 4-digit version format** from the VERSION file.
+- **Date format in CHANGELOG:** `YYYY-MM-DD`
+- **Split commits for bisectability** — each commit = one logical change.
+- **Never push without fresh verification evidence.** If code changed after Step 5
+  tests, re-run before pushing.
+- **Step 7 generates coverage tests.** They must pass before committing. Never commit
+  failing tests.
+- **The goal is: user says `/ship`, next thing they see is the review + PR URL.**
+
+{{CAPTURE_LEARNINGS}}

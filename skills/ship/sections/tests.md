@@ -1,0 +1,260 @@
+## Step 4: Test Framework Bootstrap
+
+**Detect existing test framework and project runtime:**
+
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+# Detect project runtime
+[ -f Gemfile ] && echo "RUNTIME:ruby"
+[ -f package.json ] && echo "RUNTIME:node"
+[ -f requirements.txt ] || [ -f pyproject.toml ] && echo "RUNTIME:python"
+[ -f go.mod ] && echo "RUNTIME:go"
+[ -f Cargo.toml ] && echo "RUNTIME:rust"
+[ -f composer.json ] && echo "RUNTIME:php"
+[ -f mix.exs ] && echo "RUNTIME:elixir"
+# Detect sub-frameworks
+[ -f Gemfile ] && grep -q "rails" Gemfile 2>/dev/null && echo "FRAMEWORK:rails"
+[ -f package.json ] && grep -q '"next"' package.json 2>/dev/null && echo "FRAMEWORK:nextjs"
+# Check for existing test infrastructure
+ls jest.config.* vitest.config.* playwright.config.* .rspec pytest.ini pyproject.toml phpunit.xml 2>/dev/null
+ls -d test/ tests/ spec/ __tests__/ cypress/ e2e/ 2>/dev/null
+# Check opt-out marker
+[ -f .parax/no-test-bootstrap ] && echo "BOOTSTRAP_DECLINED"
+```
+
+**If test framework detected** (config files or test directories found):
+Print "Test framework detected: {name} ({N} existing tests). Skipping bootstrap."
+Read 2-3 existing test files to learn conventions (naming, imports, assertion style,
+setup patterns). Store conventions as prose context for Step 7. **Skip the rest of
+bootstrap.**
+
+**If BOOTSTRAP_DECLINED** appears: Print "Test bootstrap previously declined —
+skipping." **Skip the rest of bootstrap.**
+
+**If NO runtime detected** (no config files found): Use AskUserQuestion:
+"I couldn't detect your project's language. What runtime are you using?"
+Options: A) Node.js/TypeScript B) Ruby/Rails C) Python D) Go E) Rust F) PHP G) Elixir
+H) This project doesn't need tests.
+If user picks H → write `.parax/no-test-bootstrap` and continue without tests.
+
+**If runtime detected but no test framework — bootstrap:**
+
+### B2. Research best practices
+
+Use WebSearch to find current best practices for the detected runtime:
+- `"[runtime] best test framework 2025 2026"`
+- `"[framework A] vs [framework B] comparison"`
+
+If WebSearch is unavailable, use this built-in knowledge table:
+
+| Runtime | Primary recommendation | Alternative |
+|---------|----------------------|-------------|
+| Ruby/Rails | minitest + fixtures + capybara | rspec + factory_bot + shoulda-matchers |
+| Node.js | vitest + @testing-library | jest + @testing-library |
+| Next.js | vitest + @testing-library/react + playwright | jest + cypress |
+| Python | pytest + pytest-cov | unittest |
+| Go | stdlib testing + testify | stdlib only |
+| Rust | cargo test (built-in) + mockall | — |
+| PHP | phpunit + mockery | pest |
+| Elixir | ExUnit (built-in) + ex_machina | — |
+
+### B3. Framework selection
+
+Use AskUserQuestion:
+"I detected this is a [Runtime/Framework] project with no test framework. I researched
+current best practices. Here are the options:
+A) [Primary] — [rationale]. Includes: [packages]. Supports: unit, integration, smoke, e2e
+B) [Alternative] — [rationale]. Includes: [packages]
+C) Skip — don't set up testing right now
+RECOMMENDATION: Choose A because [reason based on project context]"
+
+If user picks C → write `.parax/no-test-bootstrap`. Tell user: "If you change your mind
+later, delete `.parax/no-test-bootstrap` and re-run." Continue without tests.
+
+If multiple runtimes detected (monorepo) → ask which runtime to set up first, with
+option to do both sequentially.
+
+### B4. Install and configure
+
+1. Install the chosen packages (npm/bun/gem/pip/etc.)
+2. Create minimal config file
+3. Create directory structure (test/, spec/, etc.)
+4. Create one example test matching the project's code to verify setup works
+
+If package installation fails → debug once. If still failing → revert with
+`git checkout -- package.json package-lock.json` (or equivalent for the runtime).
+Warn user and continue without tests.
+
+### B4.5. First real tests
+
+Generate 3-5 real tests for existing code:
+
+1. **Find recently changed files:** `git log --since=30.days --name-only --format="" | sort | uniq -c | sort -rn | head -10`
+2. **Prioritize by risk:** Error handlers > business logic with conditionals > API
+   endpoints > pure functions
+3. **For each file:** Write one test that tests real behavior with meaningful
+   assertions. Never `expect(x).toBeDefined()` — test what the code DOES.
+4. Run each test. Passes → keep. Fails → fix once. Still fails → delete silently.
+5. Generate at least 1 test, cap at 5.
+
+Never import secrets, API keys, or credentials in test files. Use environment
+variables or test fixtures.
+
+### B5. Verify
+
+```bash
+# Run the full test suite to confirm everything works
+{detected test command}
+```
+
+If tests fail → debug once. If still failing → revert all bootstrap changes and warn user.
+
+### B5.5. CI/CD pipeline
+
+```bash
+# Check CI provider
+ls -d .github/ 2>/dev/null && echo "CI:github"
+ls .gitlab-ci.yml .circleci/ bitrise.yml 2>/dev/null
+```
+
+If `.github/` exists (or no CI detected — default to GitHub Actions):
+Create `.github/workflows/test.yml` with:
+- `runs-on: ubuntu-latest`
+- Appropriate setup action for the runtime (setup-node, setup-ruby, setup-python, etc.)
+- The same test command verified in B5
+- Trigger: push + pull_request
+
+If non-GitHub CI detected → skip CI generation with note: "Detected {provider} — CI
+pipeline generation supports GitHub Actions only. Add test step to your existing
+pipeline manually."
+
+### B6. Create TESTING.md
+
+First check: If TESTING.md already exists → read it and update/append rather than
+overwriting. Never destroy existing content.
+
+Write TESTING.md with:
+- Philosophy: "100% test coverage is the key to great vibe coding. Tests let you move
+  fast, trust your instincts, and ship with confidence — without them, vibe coding is
+  just yolo coding. With tests, it's a superpower."
+- Framework name and version
+- How to run tests (the verified command from B5)
+- Test layers: Unit tests (what, where, when), Integration tests, Smoke tests, E2E tests
+- Conventions: file naming, assertion style, setup/teardown patterns
+
+### B7. Update CLAUDE.md
+
+First check: If CLAUDE.md already has a `## Testing` section → skip. Don't duplicate.
+
+Append a `## Testing` section:
+- Run command and test directory
+- Reference to TESTING.md
+- Test expectations:
+  - 100% test coverage is the goal — tests make vibe coding safe
+  - When writing new functions, write a corresponding test
+  - When fixing a bug, write a regression test
+  - When adding error handling, write a test that triggers the error
+  - When adding a conditional (if/else, switch), write tests for BOTH paths
+  - Never commit code that makes existing tests fail
+
+### B8. Commit
+
+```bash
+git status --porcelain
+```
+
+Only commit if there are changes. Stage all bootstrap files (config, test directory,
+TESTING.md, CLAUDE.md, .github/workflows/test.yml if created):
+`git commit -m "chore: bootstrap test framework ({framework name})"`
+
+---
+
+## Step 5: Run tests (on merged code)
+
+Run the project's REAL test command — the one discovered in Step 4 (from the build
+config / existing test setup), never a guessed habit. Capture output:
+
+```bash
+{detected test command} 2>&1 | tee /tmp/ship_tests.txt
+```
+
+If the project has multiple suites (e.g. backend + frontend), run them in parallel,
+tee each to its own file, and `wait`. After completion, read the output files and
+check pass/fail.
+
+**If any test fails:** Do NOT immediately stop. Apply the Test Failure Ownership Triage:
+
+## Test Failure Ownership Triage
+
+When tests fail, do NOT immediately stop. First, determine ownership.
+
+### T1 — Classify each failure
+
+For each failing test:
+
+1. **Get the files changed on this branch** (substitute <base> with the BASE_BRANCH
+   detected in "Detect platform and base branch"):
+
+   ```bash
+   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+   if [ -z "$DIFF_BASE" ]; then
+     echo "BASE_UNRESOLVED"
+   else
+     git diff "$DIFF_BASE" --name-only
+   fi
+   ```
+
+   `BASE_UNRESOLVED` means the branch's file list is **unknown**, NOT empty. An
+   unknown list clears nothing: classify every failure as in-branch (T2) and say
+   "diff base unresolved — cannot attribute failures; treating all as in-branch."
+   Never read that state as "no files changed on this branch".
+
+2. **Classify:**
+   - **In-branch** — the failing test file itself was modified on this branch,
+     OR the test output references code that was changed on this branch, OR you
+     can trace the failure to a change in the branch diff.
+   - **Likely pre-existing** — neither the test file nor the code it tests was
+     modified on this branch, AND the failure is unrelated to any branch change
+     you can identify.
+   - **When ambiguous, default to in-branch.** It is safer to stop than to let
+     a broken test ship. Only classify as pre-existing when you are confident.
+
+   This classification is heuristic — use your judgment reading the diff and
+   the test output; you do not have a programmatic dependency graph.
+
+### T2 — Handle in-branch failures
+
+**STOP.** These are your failures. Show them and do not proceed. The developer
+must fix their own broken tests before shipping.
+
+### T3 — Handle pre-existing failures
+
+Use AskUserQuestion (follow the AUQ format from the preamble), one question per
+failure group:
+- Title: "N pre-existing test failures — not from your changes"
+- List each failure with file:line and a brief error description.
+- Options: A) Investigate and fix now (human ~2-4h / CC ~15min) —
+  B) Add as P0 TODO, fix after this branch lands — C) Skip — I know about
+  this, ship anyway.
+- Recommendation: A (fix now while the context is fresh), Completeness: 9/10.
+
+### T4 — Execute the chosen action
+
+If **"Investigate and fix now"**:
+- Root cause first, then minimal fix.
+- Commit the fix separately from the branch's changes:
+  `git commit -m "fix: pre-existing test failure in <test-file>"`
+- Re-run the tests to confirm green, then continue with the workflow.
+
+If **"Add as P0 TODO"**:
+- If `TODOS.md` exists, append the entry; if it does not exist, create it
+  with a standard header first.
+- The entry must include: a title, the error output, which branch it was
+  noticed on, and priority P0.
+- Continue with the workflow — treat the pre-existing failure as non-blocking.
+
+If **"Skip"**:
+- Continue with the workflow.
+- Note in output: "Pre-existing test failure skipped: <test-name>"
+
+---
