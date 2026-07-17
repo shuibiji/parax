@@ -612,7 +612,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 | running the test suites (Steps 4-5) | `sections/tests.md` |
 | auditing test coverage of the diff (Step 7) | `sections/test-coverage.md` |
 | auditing plan completion, verification, and scope drift (Step 8) | `sections/plan-completion.md` |
-| the pre-landing review and checklist dispatch (Step 9) | `sections/review-army.md` |
+| the pre-landing review and checklist dispatch (Step 9) | `sections/pre-merge-review.md` |
 | the adversarial review and learnings capture (Step 11) | `sections/adversarial.md` |
 | writing the CHANGELOG entry (Step 13) | `sections/changelog.md` |
 | creating or updating the PR/MR (Step 19) | `sections/pr-body.md` |
@@ -786,7 +786,7 @@ show them.
 > **STOP.** Before auditing plan completion, verification, and scope drift (Step 8), Read `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/plan-completion.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-> **STOP.** Before the pre-landing review and checklist dispatch (Step 9), Read `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/review-army.md` and execute it
+> **STOP.** Before the pre-landing review and checklist dispatch (Step 9), Read `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/pre-merge-review.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 > **STOP.** Before the adversarial review and learnings capture (Step 11), Read `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/adversarial.md` and execute it

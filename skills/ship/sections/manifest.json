@@ -22,8 +22,8 @@
       "trigger": "auditing plan completion, verification, and scope drift (Step 8)"
     },
     {
-      "id": "review-army",
-      "file": "review-army.md",
+      "id": "pre-merge-review",
+      "file": "pre-merge-review.md",
       "title": "Pre-landing review (parallel checklists)",
       "trigger": "the pre-landing review and checklist dispatch (Step 9)"
     },

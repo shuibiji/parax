@@ -13,7 +13,8 @@
  * 什么时候读哪段由主文件的散文决定,manifest 不做机器判定);其他宿主上是空串
  * (全内联了,索引就是噪音)。
  *
- * 消费方:scripts/build-skills.ts(构建时查表)。目前唯一的分段技能:ship。
+ * 消费方:scripts/build-skills.ts(构建时查表)。哪些技能分段,以
+ * skills/<skill>/sections/manifest.json 的存在为准,这里不留名单。
  */
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
