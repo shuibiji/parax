@@ -167,9 +167,10 @@ GATE: PASS | FAIL
 GATE: FAIL → AskUserQuestion: A) investigate and fix the `[P1]` findings now (recommended)
 B) note them and continue. Then surface Codex's own `Recommendation:` line.
 
-This is advisory: the `/review` pipeline owns the requirement's verdict — a standalone
+This is advisory: the `/review` pipeline owns the verdict — a standalone
 `/codex review` never changes the pipeline gate. It DOES leave a trace: persist one
-ledger record so the dashboard and the plan file can see that a codex review ran:
+ledger record so the plan file's review report can show that a codex review ran
+(the dashboard gives codex-review no row of its own):
 
 ```bash
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")

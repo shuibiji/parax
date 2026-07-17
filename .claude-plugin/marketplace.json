@@ -5,7 +5,7 @@
     {
       "name": "parax",
       "source": "./",
-      "description": "PRD-driven, gated, traceable skills pipeline (plan → autoplan → plan-case → implement → review) + guards (careful/freeze/unfreeze), codex second-opinion, bdd/tdd/learn. All-TypeScript engine, zero runtime shell."
+      "description": "PRD-driven, gated, traceable skills pipeline (plan → autoplan → plan-case → implement → review → ship) + guards (careful/freeze/unfreeze), codex second-opinion, bdd/tdd/learn. All-TypeScript engine, zero runtime shell."
     }
   ]
 }

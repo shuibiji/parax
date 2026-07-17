@@ -185,7 +185,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -433,6 +433,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -629,7 +630,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-5. **Read the plan doc** in full, and scan the relevant codebase areas.
+5. **Scan the relevant codebase areas** the plan touches.
 
 6. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`

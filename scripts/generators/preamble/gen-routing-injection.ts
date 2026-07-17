@@ -24,7 +24,7 @@
  *
  * @param binDir bin/ 目录的路径前缀,用来拼写配置的命令
  */
-const ROUTING_PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "learn"] as const;
+const ROUTING_PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship", "learn"] as const;
 
 export function genRoutingInjection(_tier: number, binDir: string): string {
     const routingRules = ROUTING_PHASES.map(

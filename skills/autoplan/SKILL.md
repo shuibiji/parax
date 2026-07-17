@@ -185,7 +185,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -433,6 +433,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -660,9 +661,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    If autoplan goes wrong mid-flight, this restore point lets you recover the
    pre-review plan state. Do NOT skip this step.
 
-3. **Read plan.md in full.**
-
-3a. **Probe codegraph once for both inline review phases.** autoplan skips each review
+3. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
    Phase 2 (plan-eng-review) both need codegraph for direction/scope and blast-radius.
 

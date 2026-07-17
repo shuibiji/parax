@@ -294,9 +294,10 @@ finding above. Run with Claude Code or Codex; checkbox as each task lands.
   - Verify: <test command or manual check>
 ```
 
-Rules: P1 must land before closure — /review's completion audit marks an unfinished
-P1 as NOT DONE, which becomes a blocking finding at its verdict gate; P2 should
-land on this branch; P3 is a follow-up TODO. If a
+Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
+NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
+audit re-checks it at delivery; P2 should land on this branch; P3 is a
+follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit `_No new tasks from <section>._`
 

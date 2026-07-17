@@ -191,7 +191,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -439,6 +439,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -682,16 +683,17 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — review clean, requirement closed                |
+| VERDICT: CLEARED — clean review; branch cleared for /ship          |
 +====================================================================+
 ```
 
-**Verdict (two states — the endpoint is /review, there is no /ship).**
+**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship. /review grants
+clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
   within 7 days, AND its `commit` matches the current HEAD from the `---HEAD---` trailer.
-  The requirement is closed.
+  The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no `review` record for this plan → the plan still needs review;
   - the most recent one is `issues_found` → blocking findings remain;
@@ -700,12 +702,13 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
     cleared is not what is on the branch now. A clean review of an older commit does not
     clear the commits that followed it.
 
-  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to close).
+  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 
-**Standalone reviews close nothing.** A `review` record with `plan: "none"` is an audit
-trail, not a done-marker — it never produces CLEARED. If every `type: "review"` record on
-this branch is standalone, render "VERDICT: NOT CLEARED — reviews ran without a plan;
-requirement not closed."
+**Standalone reviews grant no plan-scoped clearance.** A `review` record with `plan: "none"`
+is an audit trail — it never produces CLEARED (this verdict is plan-scoped; a plan-less
+/ship run relies on its own pre-merge review instead). If every `type: "review"` record on
+this branch is standalone, render "VERDICT: NOT CLEARED — no plan-scoped review on this
+branch."
 
 **Staleness detection:**
 After displaying the table, check whether any shown review may be stale:

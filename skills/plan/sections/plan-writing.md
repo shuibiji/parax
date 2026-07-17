@@ -295,8 +295,8 @@ The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
-Write the plan directly at `$plan_file` (a flat file in the project directory — NOT
-a bare `plan.md` in the cwd). There is NO frontmatter — the file starts with an optional
+Write the plan directly at `$plan_file` (a flat file in the parax project dir
+`~/.parax/projects/<slug>/` — NOT a bare `plan.md` in the repo). There is NO frontmatter — the file starts with an optional
 `> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
 (`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
@@ -332,5 +332,5 @@ Only if this session produced a durable insight (see Capture learnings below).
 ### 6.5 Exit
 
 plan.md passed readback and the user approved it. The plan file on disk is the artifact;
-downstream skills locate it by branch and detect its stage from review records + branch divergence.
+downstream skills locate it by branch.
 

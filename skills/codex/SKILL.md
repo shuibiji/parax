@@ -185,7 +185,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -433,6 +433,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -688,9 +689,10 @@ GATE: PASS | FAIL
 GATE: FAIL → AskUserQuestion: A) investigate and fix the `[P1]` findings now (recommended)
 B) note them and continue. Then surface Codex's own `Recommendation:` line.
 
-This is advisory: the `/review` pipeline owns the requirement's verdict — a standalone
+This is advisory: the `/review` pipeline owns the verdict — a standalone
 `/codex review` never changes the pipeline gate. It DOES leave a trace: persist one
-ledger record so the dashboard and the plan file can see that a codex review ran:
+ledger record so the plan file's review report can show that a codex review ran
+(the dashboard gives codex-review no row of its own):
 
 ```bash
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
@@ -907,7 +909,7 @@ Produce this markdown table:
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Eng Review row** — first scope both types to the current plan basename
 (exclude `plan:"none"` and other plans' records — the same rule the Review Status
-closure judgment uses), then show whichever is more recent between `type:"plan-eng-review"`
+verdict uses), then show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;

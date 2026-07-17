@@ -2,9 +2,9 @@
 name: plan
 description: |
   First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  validated plan.md as a flat file in the project directory. Search before building,
-  evidence over claims, the user decides.
-  plan produces the plan.md (a flat file in the project directory).
+  validated plan.md, stored as a flat file in the parax project dir
+  (~/.parax/projects/<slug>/). Search before building, evidence over claims,
+  the user decides.
   Use when asked to "plan a feature", "break down a requirement", "design X".
 allowed-tools:
   - Bash
@@ -27,9 +27,9 @@ metadata:
 
 {{PREAMBLE}}
 
-Turn a fuzzy request into a plan.md (a flat file in the project directory).
-Downstream reads it as a why-snapshot; execution truth lives in the
-implementation.
+Turn a fuzzy request into a plan.md (a flat file in the parax project dir
+`~/.parax/projects/<slug>/`). Downstream reads it as a why-snapshot; execution
+truth lives in the implementation.
 
 **HARD GATE:** plan produces a flat plan file as its primary artifact. Do NOT
 write implementation code, invoke /implement, or take any build action. Reading
@@ -110,17 +110,11 @@ rename one (`git branch -m <old> <new>`) so each requirement keys apart, then re
 (glob filters to this branch; case files end in -plan-case.md, so naturally excluded)
 → the latest plan file on this branch.
 - **Empty** → no prior work; proceed to Step 1 (fresh requirement).
-- **A latest exists** → is it done? Ask the ledger, not the files. Run
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`
-  and apply the four-part **completed** definition from Related Plan Discovery Row 1 (below) —
-  the single canonical place that spells it out. Meets it → **Done**, proceed to Step 1 for
-  the new requirement.
-  - **Anything else** (no clean final `review`, no clean `plan-eng-review` for this
-    plan, or commits after the review's recorded commit) → **In-flight**. Ask via AskUserQuestion:
-    "An in-flight requirement exists: <plan-file>. Continue it, or start a new one
-    (the new one becomes the latest)?"
-    - **Continue** → EXIT plan; point the user at its next step.
-    - **Start new** → Step 1.
+- **A latest exists** → ask once via AskUserQuestion:
+  "A plan already exists on this branch: <plan-file>. Continue it, or start a new one
+  (the new one becomes the latest)?"
+  - **Continue** → EXIT plan; the existing plan stays current.
+  - **Start new** → Step 1.
 
 Only check ONCE. Do not force.
 
@@ -178,89 +172,21 @@ fi
   keyword hits on future runs. **LLM judges relevance**: is this genuinely
   about the same problem space? Skip unreadable plan.md files.
 
-**Determine status and stage for each genuinely related plan.**
+**Surface each genuinely related plan.** For each one, state: the plan filename,
+its plan branch key (sanitized — may differ from the real git branch name; call
+it "plan branch key", not "branch"), and a 1-line Problem Statement summary
+naming the key overlap.
 
-Stage from **ledger as machine truth**, not from grepping `## PARAX REVIEW REPORT`
-in the file (the report is human-facing; ledger is authoritative). Use
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` → read
-the raw records directly (parax-review-log does not compute derived fields — you judge from the records).
-Supplement with filesystem + git for signals the ledger doesn't carry
-(`{branch_safe}-plan-case.md` presence, branch divergence from base). **Check strongest signal first**
-(top row wins):
-
-| # | Conditions (cumulative AND) | Stage | Next command |
-|---|---|---|---|
-| 1 | `status: "clean"` (most recent `review` AND `plan-eng-review` records, both with `plan` field matching this plan's basename) **and** HEAD sits exactly at the final review's recorded commit: `git merge-base --is-ancestor <review-record-commit> HEAD` succeeds AND `git rev-list --count <review-record-commit>..HEAD` prints 0 (the ancestor check stops a branch reset to BEFORE the review from reading as "no new commits"; legacy record without `commit`: fall back to comparing commit dates against the review `ts` and note it) | **completed** | (N/A — user picks "Build on" to create a linked new plan) |
-| 2 | Branch has diverged from base (`git merge-base origin/<base> HEAD 2>/dev/null \|\| git merge-base <base> HEAD 2>/dev/null` differs from HEAD), not completed | **building** | `/implement`(resume) |
-| 3 | `{branch_safe}-plan-case.md` present in the project dir, branch NOT diverged from base | **ready to build** | `/implement` |
-| 4 | Most recent `review` record has `status: "clean"` AND `plan` field matches this plan's basename (reviews passed), no `{branch_safe}-plan-case.md` | **reviewed** | `/plan-case`(if no unresolved findings); `/autoplan`(if issues found) |
-| 5 | Most recent review record has `status: "issues_found"` AND `plan` field matches this plan's basename (reviews ran, findings open) | **needs re-review** | `/autoplan` |
-| 6 | No review records found (no reviews yet) | **planned** | `/autoplan` |
-
-**Row 4 verdict check.** Most recent review `status: "clean"` AND `plan` matches
-this plan's basename → `/plan-case` then `/implement`. Records with `plan: "none"`
-(standalone reviews) or a different plan basename NEVER satisfy any Row — they
-are not about this plan. If the ledger shows any `unresolved > 0` among the
-latest review records with matching plan, route to `/autoplan` instead. Never
-send a plan with unresolved findings to plan-case/implement.
-
-**Scope ledger records to the selected plan FIRST, then pick the newest.**
-For ALL Rows (1-6): filter ledger records to those whose \`plan\` field
-matches the selected plan's basename (or, for legacy records without \`plan\`,
-treat as matching only when this branch has exactly one plan — warn).
-Records with
-\`plan: "none"\` (standalone reviews) or a non-matching basename are invisible to
-ALL Rows — they are not about this plan.
-
-**Row 1 completion guard.** "Completed" means the final review is clean AND
-no new commits were made on this branch after that review. If commits post-date
-the clean review, the plan is **building** (row 2), not completed — stale
-clean reviews must not misclassify actively-changing plans.
-
-**Commit detection.** Check branch divergence: \`git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null\`
-differs from HEAD → the branch has commits; otherwise → no implementation yet. (Degrades to
-the local base when there is no remote — without the fallback a local-only repo yields an
-empty result that always reads as "diverged".)
-
-**Surface to the user.** For each genuinely related plan, state:
-the plan filename, its branch key (sanitized — may differ from the real git
-branch name; call it "plan branch key", not "branch"), Problem Statement
-summary(1 line), stage, and next command.
-
-**Ask (one AskUserQuestion).** The verb is different for Unfinished vs Done
-plans — do NOT use the same word for both. Unfinished = **Resume**(go back to
-that branch and pick it up). Done = **Build on**(create a new linked plan on
-the CURRENT branch).
-
-Also: if the Step 0 in-flight check already surfaced a plan file, **exclude it**
-from this list — the user already decided whether to continue it. Don't ask
-twice about the same plan.
+**Ask (one AskUserQuestion).** Also: if the Step 0 check already surfaced a plan
+file, **exclude it** from this list — the user already decided whether to
+continue it. Don't ask twice about the same plan.
 
 - **0 genuinely related** → proceed silently to Step 1.
-- **Status unknown**(ledger unreadable, branch deleted, plan file missing):
-  show the match as 🟡 informational only. **Only "Start fresh" is offered.**
-- **1 match, Unfinished**: "Related plan found: <id>, plan branch key <key>
-  (<stage>). Resume it, or start fresh?"
-  - **Resume** → EXIT /plan. Tell user:
-    1. "The plan branch key is sanitized (e.g. `feature-auth`); your real git
-       branch may differ (e.g. `feature/Auth`). Check with `git branch`
-       before switching."
-    2. "Commit or stash any uncommitted changes before switching branches."
-    3. "Then run <next-command>." State the exact command from the table above.
-  - **Start fresh** → Step 1.
-- **1 match, Done**: "Related plan found: <id> (completed, plan branch key <key>).
-  Build on it (new plan on current branch, linked), or start fresh?"
+- **1+ matches** → one choice per match — "Build on <id> (plan branch key <key>)"
+  (a new linked plan on the CURRENT branch) — plus a final "None — start fresh".
   - **Build on** → Step 1. The new plan.md will carry
-    `> Continues: <old-plan-file>` as its first line. Old plan is unchanged.
-  - **Start fresh** → Step 1.
-- **2+ matches** → numbered list, each choice labelled by its action:
-  "Resume <id> (<stage>, plan branch key <key>)" for Unfinished,
-  "Build on <id> (completed, plan branch key <key>)" for Done,
-  🟡 informational entries for unknown-status plans,
-  plus a final "None — start fresh". Exactly one choice per match plus the
-  None option.
-  - User picks a match → same handling as 1-match above.
-  - User picks "None" → Step 1.
+    `> Continues: <old-plan-file>` as its first line. The old plan is unchanged.
+  - **None — start fresh** → Step 1.
 
 **Guard.** This step is advisory ONLY. The user can always say "start fresh"
 and proceed. It MUST NOT block /plan. The search is best-effort:

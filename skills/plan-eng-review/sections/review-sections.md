@@ -486,9 +486,10 @@ finding above. Run with Claude Code or Codex; checkbox as each task lands.
   - Verify: <test command or manual check>
 ```
 
-Rules: P1 must land before closure — /review's completion audit marks an unfinished
-P1 as NOT DONE, which becomes a blocking finding at its verdict gate; P2 should
-land on this branch; P3 is a follow-up TODO. If a
+Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
+NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
+audit re-checks it at delivery; P2 should land on this branch; P3 is a
+follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit `_No new tasks from <section>._`
 
@@ -622,16 +623,17 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — review clean, requirement closed                |
+| VERDICT: CLEARED — clean review; branch cleared for /ship          |
 +====================================================================+
 ```
 
-**Verdict (two states — the endpoint is /review, there is no /ship).**
+**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship. /review grants
+clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
   within 7 days, AND its `commit` matches the current HEAD from the `---HEAD---` trailer.
-  The requirement is closed.
+  The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no `review` record for this plan → the plan still needs review;
   - the most recent one is `issues_found` → blocking findings remain;
@@ -640,12 +642,13 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
     cleared is not what is on the branch now. A clean review of an older commit does not
     clear the commits that followed it.
 
-  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to close).
+  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 
-**Standalone reviews close nothing.** A `review` record with `plan: "none"` is an audit
-trail, not a done-marker — it never produces CLEARED. If every `type: "review"` record on
-this branch is standalone, render "VERDICT: NOT CLEARED — reviews ran without a plan;
-requirement not closed."
+**Standalone reviews grant no plan-scoped clearance.** A `review` record with `plan: "none"`
+is an audit trail — it never produces CLEARED (this verdict is plan-scoped; a plan-less
+/ship run relies on its own pre-merge review instead). If every `type: "review"` record on
+this branch is standalone, render "VERDICT: NOT CLEARED — no plan-scoped review on this
+branch."
 
 **Staleness detection:**
 After displaying the table, check whether any shown review may be stale:
@@ -706,7 +709,7 @@ Produce this markdown table:
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Eng Review row** — first scope both types to the current plan basename
 (exclude `plan:"none"` and other plans' records — the same rule the Review Status
-closure judgment uses), then show whichever is more recent between `type:"plan-eng-review"`
+verdict uses), then show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;

@@ -7,7 +7,8 @@ description: |
   substance (\`## Implementation Contract\`, \`## Failure Modes\`,
   \`## Implementation Tasks\`) plus the ledger gate. Standalone mode (no plan
   on this branch): build directly from the user's request with the same TDD +
-  checklists discipline — closes nothing; closure stays with the pipeline.
+  checklists discipline — review clearance and delivery stay with the
+  pipeline (/review, then /ship).
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -187,7 +188,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -435,6 +436,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -540,8 +542,8 @@ Two modes, keyed by the branch's plan — announce which one you are in.
 deliverable); plan.md is the map and can be edited by reviews; the requirement's
 case file, when present, is the acceptance standard that drives the work.
 **Standalone** (no plan on this branch): build the user's request directly; TDD
-and the coding standards still apply, but nothing here closes a requirement —
-closure stays with the pipeline. Progress is the branch diff — no notes file.
+and the coding standards still apply; review clearance and delivery stay with
+the pipeline (/review, then /ship). Progress is the branch diff — no notes file.
 
 ## Test Failure Ownership Triage
 
@@ -670,8 +672,8 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    explicitly request standalone implement" (the fork below has no safe default
    to auto-pick). Otherwise ask once via AskUserQuestion:
    > No plan on this branch. How do you want to build?
-   > A) Run /plan first (recommended) — full pipeline: reviews gate the work, /review closes the requirement
-   > B) Standalone — build from your description now; TDD + checklists still apply, but nothing gets closed
+   > A) Run /plan first (recommended) — full pipeline: reviews gate the work, /review clears it for /ship
+   > B) Standalone — build from your description now; TDD + checklists still apply; review clearance stays with the pipeline
    If A: stop here; tell the user to run /plan, then re-run /implement.
    If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no ledger gate, no
    case file to consume) and continue from Step 1.4.
@@ -979,7 +981,7 @@ green — nothing failing except pre-existing failures the triage classified and
 user chose to defer or skip — the implementation is complete. The commits on the branch ARE the
 record — there is no status file to write. Stopped early → the next /implement run resumes
 via the branch-diff progress detection (Step 2.2). Ready for /review — which runs
-in standalone mode too (audit only; no requirement closes without a plan).
+in standalone mode too (audit only).
 
 ## Next Steps
 

@@ -1,12 +1,11 @@
 ---
 name: review
 description: |
-  Code-review phase, last in the pipeline. Two modes:
+  Code-review phase — the shipping gate before /ship delivers. Two modes:
   - **Pipeline** — review a requirement's implementation against its plan.md and
-    case file; an APPROVE verdict closes the requirement (done).
+    case file; an APPROVE verdict clears the branch for /ship.
   - **Standalone** — no plan on the branch (reference-aligned, diff-first); reviews
-    the implementation against the branch diff only; verdict records audit trail
-    but closes nothing.
+    the implementation against the branch diff only; verdict records audit trail.
   Reviews the implementation, not the plan.
   Use when asked to "review the code", "code review", "check my diff".
 allowed-tools:
@@ -189,7 +188,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -437,6 +436,7 @@ Routing rules:
 - plan-case → invoke /parax:plan-case
 - implement → invoke /parax:implement
 - review → invoke /parax:review
+- ship → invoke /parax:ship
 - learn → invoke /parax:learn
 ```
 
@@ -539,10 +539,10 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 Review one requirement's implementation against the standard it was built to.
 **Pipeline mode** (plan.md found): review against the plan (boundaries) and its
-case file (acceptance bar); APPROVE verdict closes the requirement (done).
-**Standalone mode** (no plan.md — reference-aligned: diff-first, no requirement
-closure): review against the branch diff only; verdict is the review result
-(clean / issues_found), records audit trail, closes nothing.
+case file (acceptance bar); an APPROVE verdict clears the branch for /ship.
+**Standalone mode** (no plan.md — reference-aligned: diff-first, audit only):
+review against the branch diff only; verdict is the review result
+(clean / issues_found), recorded as audit trail.
 Code-level fixes can be completed inside review with /tdd discipline;
 pipeline design holes → fix directly in plan.md; standalone design holes →
 surface as findings, route to /plan.
@@ -659,7 +659,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - No plan found → **standalone review mode**: "No plan on branch <branch> —
-  standalone review: diff-first; no acceptance bar, no requirement closure."
+  standalone review: diff-first; no acceptance bar, audit only."
   Proceed.
 - 1 plan → use it.
 - 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
@@ -1904,9 +1904,9 @@ re-ask them here. Surface the verdict (and any user-facing decision it carries) 
 AskUserQuestion (format in the preamble).
 
 **APPROVE** → write the review file (the human-readable report). Pipeline: the ledger row
-logged below is the machine done-marker (the md file is the human done-marker).
-Standalone: the md file + ledger row together form the audit trail (no done-marker —
-standalone review closes nothing).
+logged below is the machine clearance record the review dashboard reads (the md file is
+the human report).
+Standalone: the md file + ledger row together form the audit trail.
 Generate a review filename:
 - **Pipeline:** `review-<YYYYMMDD-HHmmss>.md`
 - **Standalone:** `review-{branch_safe}-<YYYYMMDD-HHmmss>.md` (branch-keyed — no plan file to reference)
@@ -1923,7 +1923,7 @@ Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write �
 |--------|--------|----------|
 | Review | APPROVE (pipeline) / CLEAN (standalone) | N |
 
-VERDICT: APPROVE | VERDICT: CLEAN — standalone review; requirement NOT closed
+VERDICT: APPROVE | VERDICT: CLEAN — standalone review; audit only
 
 ### Findings
 | dimension | file:line | severity | confidence | note |
@@ -1938,9 +1938,8 @@ NO UNRESOLVED DECISIONS
 ```
 
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
-Pipeline: the md file is the human done-marker; the jsonl row is the machine counterpart.
-Standalone: the md file + jsonl row together form the human+machine audit trail
-(no done-marker — the review closes nothing).
+Pipeline: the md file is the human report; the jsonl row is the machine counterpart.
+Standalone: the md file + jsonl row together form the human+machine audit trail.
 
 ```
 echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
@@ -1953,23 +1952,23 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
   round's merged findings only; `10.0` when no checklist round ran.
 - `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
 - Include `findings` only when there are per-finding actions to preserve.
-- This ledger row is the done-marker /plan reads to decide the requirement is closed
-  (pipeline mode — `plan` field carries the plan basename). **Standalone mode** (`plan: "none"`):
-  records audit trail but does NOT represent requirement closure — /plan ignores it.
+- This ledger row is the clearance record the review dashboard (and /ship's pre-flight
+  check) reads (pipeline mode — `plan` field carries the plan basename). **Standalone
+  mode** (`plan: "none"`): records audit trail only — it grants no plan-scoped clearance.
 
 **BLOCKED** → do NOT write the review `.md` file. The
-ledger row logged below with `status:"issues_found"` is what keeps the requirement "not done"
+ledger row logged below with `status:"issues_found"` is what keeps the branch NOT CLEARED
 (pipeline) or records the audit finding (standalone).
 Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
 - design/architecture hole → **pipeline:** fix the problem in plan.md directly;
   **standalone:** no plan.md — surface as finding, route to /plan;
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
-(The `issues_found` ledger row keeps the requirement not-done; /plan reads the ledger, not the file.)
+(The `issues_found` ledger row keeps the branch NOT CLEARED; the dashboard reads the ledger, not the file.)
 
 **Still log the jsonl record** (same command as APPROVE but `status:"issues_found"`).
-Pipeline: the `.md` (human done-marker) stays absent; the jsonl row is the machine trail.
-Standalone: the jsonl row is the audit trail (no done-marker — the review closes nothing).
+Pipeline: the `.md` (human report) stays absent; the jsonl row is the machine trail.
+Standalone: the jsonl row is the audit trail.
 its `checklists` records per-checklist dispatch stats and its `findings` feed cross-review
 dedup, both of which need this round's data even though the verdict is BLOCKED. The only
 case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
@@ -1979,17 +1978,17 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 ## Step 5 — Exit
 
 - **APPROVE** → the `{branch}-reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`,
-  `plan` field non-none) is the machine done-marker: /plan reads it to see this requirement is
-  reviewed and closed. The `review-*.md` you wrote is the human-readable report. **Standalone**
-  (plan:"none"): the row records audit trail but closes nothing — /plan ignores it.
-- **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the requirement in flight.
+  `plan` field non-none) is the machine clearance record: the review dashboard reads it as
+  CLEARED for /ship. The `review-*.md` you wrote is the human-readable report. **Standalone**
+  (plan:"none"): the row records audit trail only.
+- **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the branch NOT CLEARED.
 
 
 ## Next Steps
 
-Pipeline: Verdict APPROVED → requirement closed. Standalone: Verdict CLEAN → audit trail
-recorded, requirement NOT closed (no plan existed). BLOCKED → fix unresolved findings
-first, then re-run. No further pipeline steps after review.
+APPROVED / CLEAN → the branch is ready to deliver: run /ship (merge base, tests, version
+bump, push, PR). BLOCKED → fix unresolved findings first, then re-run.
+Never commit, push, or create a PR from review — delivery is /ship's job.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

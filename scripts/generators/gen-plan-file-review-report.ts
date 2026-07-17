@@ -70,7 +70,7 @@ Produce this markdown table:
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
 basename. **Eng Review row** — first scope both types to the current plan basename
 (exclude \`plan:"none"\` and other plans' records — the same rule the Review Status
-closure judgment uses), then show whichever is more recent between \`type:"plan-eng-review"\`
+verdict uses), then show whichever is more recent between \`type:"plan-eng-review"\`
 and \`type:"review"\` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
