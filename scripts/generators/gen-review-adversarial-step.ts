@@ -58,7 +58,7 @@ echo "baseState: $baseState | diffLines: $diffLines"
   diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
 - \`baseState: no-branch-diff\` → base == HEAD: there is NO branch diff to sweep.
-  With no branch diff there is nothing to sweep; the main reviewer's critical
+  With no branch diff there is nothing to sweep; the main critical
   pass is the coverage for worktree-only reviews.
   Dispatch no pass.
 - \`baseState: resolved\` and \`diffLines < 200\`: skip Pass 3 (Codex structured review).
@@ -73,7 +73,7 @@ diff exists — \`no-branch-diff\` remains unforceable (nothing to review).
 ### Pass 1 — Claude Adversarial Subagent (runs whenever a branch diff exists)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
-structural bias, so it catches the primary reviewer's blind spots.
+structural bias, so it covers gaps the primary pass does not examine.
 
 Subagent prompt:
 
@@ -145,7 +145,7 @@ review it, do not skip it. Review the changes on this branch against the base. R
 and review ONLY those changes. If it printed \`BASE_UNRESOLVED\` the base could not be resolved and
 there is no branch diff — report that as the finding rather than concluding the branch is clean,
 and do NOT substitute \`git diff HEAD\` (that is the worktree, not the branch).
-Think like an attacker and a chaos engineer: edge cases,
+Hunt for: edge cases,
 race conditions, security holes, resource leaks, failure modes, silent data corruption.
 No compliments — just the problems. End your output with ONE line in the canonical format
 \`Recommendation: <action> because <one-line reason naming the most exploitable finding>\`.

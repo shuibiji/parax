@@ -678,7 +678,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      changes not yet committed — warn "branch not diverged from base; only unstaged changes
      (if any) are reviewed" and continue. Note: checklist subagents and adversarial review
      skip when there is no branch diff to dispatch against (the three-state baseState
-     logic in those steps respects the no-branch-diff guard); the main reviewer's critical
+     logic in those steps respects the no-branch-diff guard); the main critical
      pass (Step 2.3) covers worktree-only standalone reviews.
    - Otherwise → `git diff "$DIFF_BASE" --stat` shows the implementation; proceed.
 
@@ -724,7 +724,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
     git diff "$DIFF_BASE" -p
   else
     # Base unresolvable (Step 0 warned about this). The && form would short-circuit here
-    # and hand the reviewer an EMPTY diff — a review of nothing that can still reach
+    # and leave an EMPTY diff to review — a review of nothing that can still reach
     # APPROVE. Fall back to what IS knowable: the worktree against HEAD.
     echo "diff base unresolvable — reviewing worktree changes against HEAD only"
     git diff HEAD -p
@@ -1086,7 +1086,7 @@ Wedge + Constraints when stated, otherwise the intent derived from the full plan
 deviation — is it a justified improvement, or a problematic departure? Flag departures for
 the user. (A boundary the plan never stated is not a violation to flag.)
 
-### 2.3 Critical pass (main reviewer)
+### 2.3 Critical pass (inline)
 
 Before dispatching the checklist subagents, apply the categories against the diff yourself first.
 This gives you diff orientation; on a small diff this pass IS the checklist coverage.
@@ -1173,11 +1173,11 @@ the `unresolvable` branch under Run below). The `diffLines < 50` rule does NOT a
 **If `baseState` is `no-branch-diff`** (base == HEAD — the branch has no commits, so there is
 NO branch diff to review): dispatch NOTHING (force flags included — an empty diff has nothing to
 check) and OMIT the `checklists` object. With no branch diff there is nothing for
-subagents to check; the main reviewer's critical pass is the coverage for worktree-only
+subagents to check; the main critical pass is the coverage for worktree-only
 reviews — no subagents dispatch against an empty branch diff.
 
 **Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
-(unless a checklist is force-flagged on — see Force flags below) — the main reviewer's critical
+(unless a checklist is force-flagged on — see Force flags below) — the main critical
 pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely
@@ -1234,7 +1234,7 @@ determines how to run the same LOAD set:
   parallel (treat as large diff).
   Warn: "diff base unresolvable — running full parallel review defensively."
 - **`baseState: no-branch-diff`** → nothing runs. With no branch diff there is
-  nothing to dispatch against; the main reviewer's critical pass covers worktree-only reviews
+  nothing to dispatch against; the main critical pass covers worktree-only reviews
   — no subagents dispatch against an empty branch diff.
 - **`diffLines < 50`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
@@ -1246,7 +1246,7 @@ determines how to run the same LOAD set:
   - Use `subagent_type: "general-purpose"`
   - Do NOT use `run_in_background` — all checklists must complete before merge
   - Each subagent has fresh context — no prior review bias. Do NOT include the
-    main reviewer's Step 2.3 findings or any other prior conclusions in the prompt;
+    Step 2.3 critical-pass findings or any other prior conclusions in the prompt;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
@@ -1276,7 +1276,7 @@ determines how to run the same LOAD set:
 	  in `test_stub` (use the detected test framework TEST_FW — minimal
 	  describe/it/test blocks, clear intent). OMIT the `test_stub` field entirely
 	  for architectural or design-only findings — do NOT emit it with a null or
-	  empty value (the reviewer reclassifies on the field being PRESENT).
+	  empty value (reclassification keys on the field being PRESENT).
 	  If no findings, output `NO FINDINGS` on a single line and nothing else.
 	  Output NOTHING else — no preamble, no summary.
   CHECKLIST: {checklist file content}"
@@ -1344,7 +1344,7 @@ It receives:
 2. The merged findings from the step above (so it knows what was already caught).
 3. The diff command.
 
-Prompt: "You are a gap-sweep reviewer. The code has already been reviewed by N checklists
+Prompt: "The code has already been reviewed by N checklists
 which found the following issues: {merged findings summary}. Your job is to find what they
 MISSED. Read the checklist below, run
 `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; git diff HEAD; fi`.
@@ -1626,7 +1626,7 @@ echo "baseState: $baseState | diffLines: $diffLines"
   diff, run all three passes. Warn: "diff base unresolvable — running full
   adversarial defensively." Do not skip any pass.
 - `baseState: no-branch-diff` → base == HEAD: there is NO branch diff to sweep.
-  With no branch diff there is nothing to sweep; the main reviewer's critical
+  With no branch diff there is nothing to sweep; the main critical
   pass is the coverage for worktree-only reviews.
   Dispatch no pass.
 - `baseState: resolved` and `diffLines < 200`: skip Pass 3 (Codex structured review).
@@ -1641,7 +1641,7 @@ diff exists — `no-branch-diff` remains unforceable (nothing to review).
 ### Pass 1 — Claude Adversarial Subagent (runs whenever a branch diff exists)
 
 Dispatch via Agent tool. The subagent gets a fresh context — no checklist-review
-structural bias, so it catches the primary reviewer's blind spots.
+structural bias, so it covers gaps the primary pass does not examine.
 
 Subagent prompt:
 
@@ -1713,7 +1713,7 @@ review it, do not skip it. Review the changes on this branch against the base. R
 and review ONLY those changes. If it printed `BASE_UNRESOLVED` the base could not be resolved and
 there is no branch diff — report that as the finding rather than concluding the branch is clean,
 and do NOT substitute `git diff HEAD` (that is the worktree, not the branch).
-Think like an attacker and a chaos engineer: edge cases,
+Hunt for: edge cases,
 race conditions, security holes, resource leaks, failure modes, silent data corruption.
 No compliments — just the problems. End your output with ONE line in the canonical format
 `Recommendation: <action> because <one-line reason naming the most exploitable finding>`.

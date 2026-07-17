@@ -743,7 +743,7 @@ Prompt shape:
 > — or, for a plan review —
 >
 > `<boundary>`
-> You are a blunt technical reviewer. Review this plan for logical gaps, unstated assumptions,
+> Review this plan for logical gaps, unstated assumptions,
 > missing error handling / edge cases, overcomplexity (is there a simpler path?), feasibility
 > risks, and missing dependencies or sequencing. Be direct and terse, no compliments — just
 > the problems. Referenced source files to read: `<list, if any>`. End with exactly one line:

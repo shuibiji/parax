@@ -81,7 +81,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      changes not yet committed — warn "branch not diverged from base; only unstaged changes
      (if any) are reviewed" and continue. Note: checklist subagents and adversarial review
      skip when there is no branch diff to dispatch against (the three-state baseState
-     logic in those steps respects the no-branch-diff guard); the main reviewer's critical
+     logic in those steps respects the no-branch-diff guard); the main critical
      pass (Step 2.3) covers worktree-only standalone reviews.
    - Otherwise → `git diff "$DIFF_BASE" --stat` shows the implementation; proceed.
 
@@ -100,7 +100,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
     git diff "$DIFF_BASE" -p
   else
     # Base unresolvable (Step 0 warned about this). The && form would short-circuit here
-    # and hand the reviewer an EMPTY diff — a review of nothing that can still reach
+    # and leave an EMPTY diff to review — a review of nothing that can still reach
     # APPROVE. Fall back to what IS knowable: the worktree against HEAD.
     echo "diff base unresolvable — reviewing worktree changes against HEAD only"
     git diff HEAD -p
@@ -190,7 +190,7 @@ Wedge + Constraints when stated, otherwise the intent derived from the full plan
 deviation — is it a justified improvement, or a problematic departure? Flag departures for
 the user. (A boundary the plan never stated is not a violation to flag.)
 
-### 2.3 Critical pass (main reviewer)
+### 2.3 Critical pass (inline)
 
 Before dispatching the checklist subagents, apply the categories against the diff yourself first.
 This gives you diff orientation; on a small diff this pass IS the checklist coverage.

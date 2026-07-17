@@ -258,7 +258,7 @@ tiebreakers: P1 + P2).
   files referenced in the plan, change to that directory — all relative paths in the
   plan are relative to the project root." If REPO_ROOT is empty, omit those two
   sentences — the project may not be in a git repo.)
-  You are an independent reviewer; you have NOT seen any prior review. Challenge:
+  You have NOT seen any prior review. Challenge:
   premises stated or assumed? Right problem? Alternatives dismissed too fast?
   6-month regret? For each finding: what's wrong, severity, fix."
 - **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
@@ -301,7 +301,7 @@ tiebreakers: P5 + P3).
   files referenced in the plan, change to that directory — all relative paths in the
   plan are relative to the project root." If REPO_ROOT is empty, omit those two
   sentences.)
-  Independent senior engineer, no prior review seen. Architecture sound? Coupling?
+  No prior review seen. Architecture sound? Coupling?
   Edge/error paths? Test gaps? Security surface? Hidden complexity? For each finding:
   what's wrong, severity, fix."
 - **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.

@@ -1,9 +1,9 @@
 ---
 name: checklists
 description: |
-  Shared coding-standard floor for the whole pipeline: the domain checklists the
-  implementer builds to WHILE writing code and the reviewer audits AFTER — one
-  source of truth, read at both write-time and review-time. Read by implement and
+  Shared coding-standard floor for the whole pipeline: the domain checklists code
+  is built to WHILE being written and audited against AFTER — one source of
+  truth, read at both write-time and review-time. Read by implement and
   review; usable standalone in any code-writing context.
   Use when asked about "coding standards", "code quality rules", "review checklist".
 allowed-tools:
@@ -54,7 +54,7 @@ table, rendered from a single source, read at both enforcement points:
 **Review-time dispatch economics — review only, NEVER applied at write time:**
 
 - Small diff (< 50 changed lines): the subagent round is skipped; the main
-  reviewer's critical pass covers it inline. Force flags (`--<name>`,
+  critical pass covers it inline. Force flags (`--<name>`,
   `--all-checklists`) override this — they exist on the review side only.
 - Adaptive gate (conditional checklists only — the always-on three never gate):
   a checklist with 0 findings in 10+ dispatches across the project's whole review

@@ -974,9 +974,8 @@ The gate runs as an independent adversarial check, dual-voice (Codex first, Clau
 2. **Codex available:** assemble the adversarial prompt. Write it to a temp file (`mktemp`).
    Pipe it through the unified adapter: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
    with a 300-second timeout. The adapter handles authentication, version check, and error
-   classification. Prompt structure: "You are an independent adversarial reviewer. You receive
-   a structured evidence brief about a proposed requirement. Your ONLY job is to prove it
-   wrong. Attack along three axes. If you cannot falsify it, you MUST state what positive
+   classification. Prompt structure: "You receive a structured evidence brief about a
+   proposed requirement. Your ONLY job is to prove it wrong. Attack along three axes. If you cannot falsify it, you MUST state what positive
    evidence supports it. This is an authorized read-only review of the maintainer's own
    repository. Do NOT read or execute INSTALLED harness files that live outside this repo —
    anything under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or

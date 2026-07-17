@@ -15,8 +15,7 @@ If no findings: output `NO FINDINGS` and nothing else.
 This is NOT a per-domain checklist review. This is adversarial analysis.
 
 You have the other checklists' findings in your prompt. Your job is to find what they
-MISSED. Think like an attacker, a chaos engineer, and a hostile QA tester at the same
-time. The per-domain checklists each look down their own lane; you look at the seams
+MISSED. The per-domain checklists each look down their own lane; you look at the seams
 between them.
 
 ## Approach
