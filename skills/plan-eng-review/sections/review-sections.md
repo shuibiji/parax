@@ -433,10 +433,8 @@ accumulates. Deleting it here would erase the report on the `/autoplan` path,
 which runs this 5.1 cleanup but intentionally skips the report-write step (the
 report is rebuilt from the ledger by the next standalone review).
 A re-run overwrites in place; this must never leave a second copy behind.
-	Also delete stale plan-eng-review task JSONL files so \`jq -s ... tasks-*.jsonl\` does not
-	resurrect tasks from prior runs (find avoids a shell-glob abort when none exist —
-	zsh errors on an unmatched glob):
-	\`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-plan-eng-review-*.jsonl' -delete 2>/dev/null\`
+	(Task JSONL files from prior runs are NOT deleted — the aggregator scopes to this
+	branch and keeps only the latest run per phase, so stale files are inert.)
 
 ### 5.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
 

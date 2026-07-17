@@ -662,13 +662,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 3. **Read plan.md in full.**
 
-3a. **Clean stale task files (re-run guard).** On re-run, old \`tasks-*.jsonl\`
-   from a prior plan-eng-review pass would be resurrected by the task aggregation step.
-   Delete them now so only this run's fresh tasks are aggregated (find avoids a
-   shell-glob abort when no task files exist — zsh errors on an unmatched glob):
-   \`find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' -delete 2>/dev/null\`
-
-3b. **Probe codegraph once for both inline review phases.** autoplan skips each review
+3a. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
    Phase 2 (plan-eng-review) both need codegraph for direction/scope and blast-radius.
 
@@ -998,6 +992,10 @@ On **A** or **B (after applying overrides)**:
    write raw JSON into plan.md. Run:
 
 ```bash
+BRANCH_KEY=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+# Commit window: last 5 commits on this branch — drops task lists left behind by
+# stale standalone runs whose commit is no longer near HEAD.
+COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\n' '|' | sed 's/|$//')
 TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
 if ! command -v jq >/dev/null 2>&1; then
   AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
@@ -1008,13 +1006,24 @@ else
   # salvages the valid lines of a damaged file, the object filter drops stray JSON
   # scalars, and files_of tolerates a mistyped files field — one bad record must
   # never blank the whole section.
+  # Selection, in order: this branch's records only (task files sit at project
+  # level, so other branches' lists must never mix in) → inside the recent-commit
+  # window → the latest run_id per phase. A re-run supersedes older emissions this
+  # way, so stale files are inert and nothing is ever deleted.
   AGG=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
     [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
-  done | jq -rs 'def oneline: tostring | gsub("\r?\n"; " ");
+  done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
+    def oneline: tostring | gsub("\r?\n"; " ");
     def files_of: (.files // []) | if type=="array" then . else [.] end;
     map(select(type=="object"))
+    | ($commits | split("|")) as $win
+    | map(select(.branch == $branch and (.commit | IN($win[]))))
+    | group_by(.phase)
+    | map((max_by(.run_id) // null) as $latest
+        | if $latest then map(select(.run_id == $latest.run_id)) else [] end)
+    | add // []
     | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
-    | if length == 0 then "_No tasks emitted from any review phase._"
+    | if length == 0 then "_No tasks emitted from any review phase for this branch._"
       else map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(tostring|gsub("\r?\n"; " ")) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")
       end')
 fi
