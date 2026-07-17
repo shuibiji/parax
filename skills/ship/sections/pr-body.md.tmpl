@@ -20,13 +20,13 @@ body content from a prior run.
 
 **Always update the PR title to start with `v$NEW_VERSION`.** PR titles use the format
 `v<NEW_VERSION> <type>: <summary>` — version ALWAYS first, no exceptions, no "custom
-title kept intentionally" escape hatch. The shared helper `parax-pr-title-rewrite.sh`
+title kept intentionally" escape hatch. The shared helper `parax-pr-title-rewrite.ts`
 is the single source of truth for the rule.
 
 1. Read the current title: `CURRENT=$(gh pr view --json title -q .title)` (or
    `glab mr view -F json | jq -r .title`).
 2. Compute the corrected title:
-   `NEW_TITLE=$(${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.sh "$NEW_VERSION" "$CURRENT")`.
+   `NEW_TITLE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$CURRENT")`.
    The helper handles three cases: title already correct (no-op), title has a
    different `v<X.Y.Z.W>` prefix (replace it), or title has no version prefix
    (prepend one).

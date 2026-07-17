@@ -1,7 +1,7 @@
 /**
  * @fileoverview 版本三件套契约:parax-version-bump 的状态分类与双写、
  * parax-next-version 的号位运算与撞车语义、parax-pr-title-rewrite 的标题改写。
- * 纯函数直接 import 测;write/repair 走子进程在临时目录里真跑(不碰真仓库)。
+ * 纯函数直接 import 测;write/repair 与 CLI 入参契约走子进程真跑(不碰真仓库)。
  */
 import {describe, test, expect} from "bun:test";
 import {mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync} from "node:fs";
@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {classifyState, VERSION_RE} from "../bin/parax-version-bump.ts";
 import {parseVersion, bumpVersion, cmpVersion, pickNextSlot, markActiveSiblings, resolveVersionPath} from "../bin/parax-next-version.ts";
+import {rewriteTitle} from "../bin/parax-pr-title-rewrite.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -114,22 +115,40 @@ describe("next-version 号位运算(纯函数)", () => {
     });
 });
 
-describe("pr-title-rewrite(沙箱 CLI)", () => {
+describe("pr-title-rewrite 三种情况(纯函数)", () => {
+    test("已带正确前缀 → 不变", () => {
+        expect(rewriteTitle("1.2.3.4", "v1.2.3.4 feat: x")).toBe("v1.2.3.4 feat: x");
+    });
+    test("带旧版本前缀 → 替换(两段/三段/四段都认)", () => {
+        expect(rewriteTitle("1.2.3.4", "v1.2.3.3 feat: x")).toBe("v1.2.3.4 feat: x");
+        expect(rewriteTitle("1.2.3.4", "v1.2 feat: x")).toBe("v1.2.3.4 feat: x");
+    });
+    test("无前缀 → 前置;不误剥普通词和一段的 v5", () => {
+        expect(rewriteTitle("1.2.3.4", "feat: x")).toBe("v1.2.3.4 feat: x");
+        expect(rewriteTitle("1.2.3.4", "version 5 things")).toBe("v1.2.3.4 version 5 things");
+        expect(rewriteTitle("1.2.3.4", "v5 things")).toBe("v1.2.3.4 v5 things");
+    });
+});
+
+describe("pr-title-rewrite CLI 契约(沙箱)", () => {
     const run = (...args: string[]) => {
-        const p = Bun.spawnSync(["bash", join(ROOT, "bin", "parax-pr-title-rewrite.sh"), ...args], {stdout: "pipe", stderr: "pipe"});
+        const p = Bun.spawnSync(["bun", join(ROOT, "bin", "parax-pr-title-rewrite.ts"), ...args], {stdout: "pipe", stderr: "pipe"});
         return {code: p.exitCode, out: p.stdout.toString().trim()};
     };
-    test("已带正确前缀 → 不变", () => {
-        expect(run("1.2.3.4", "v1.2.3.4 feat: x").out).toBe("v1.2.3.4 feat: x");
+    test("正常改写走 stdout,exit 0", () => {
+        const r = run("1.2.3.4", "v1.2.3.3 feat: x");
+        expect(r.code).toBe(0);
+        expect(r.out).toBe("v1.2.3.4 feat: x");
     });
-    test("带旧版本前缀 → 替换", () => {
-        expect(run("1.2.3.4", "v1.2.3.3 feat: x").out).toBe("v1.2.3.4 feat: x");
-    });
-    test("无前缀 → 前置;不误剥普通词", () => {
-        expect(run("1.2.3.4", "feat: x").out).toBe("v1.2.3.4 feat: x");
-        expect(run("1.2.3.4", "version 5 things").out).toBe("v1.2.3.4 version 5 things");
-    });
-    test("畸形 NEW_VERSION 拒(exit 2)", () => {
+    test("畸形 NEW_VERSION 拒(exit 2):shell 元字符、嵌换行都算", () => {
         expect(run("1.2;rm", "feat: x").code).toBe(2);
+        expect(run("1\nabc", "feat: x").code).toBe(2);
+    });
+    test("参数不足拒(exit 2)", () => {
+        expect(run("1.2.3.4").code).toBe(2);
+    });
+    test("标题尾随换行剥掉,输出恒定单个换行结尾", () => {
+        const p = Bun.spawnSync(["bun", join(ROOT, "bin", "parax-pr-title-rewrite.ts"), "1.2.3.4", "feat: x\n"], {stdout: "pipe"});
+        expect(p.stdout.toString()).toBe("v1.2.3.4 feat: x\n");
     });
 });

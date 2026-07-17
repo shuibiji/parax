@@ -309,7 +309,7 @@ section below):** Any PR or MR you create OR update in the next step MUST have a
 that starts with `v$NEW_VERSION` (the version bumped in Step 12), in the format
 `v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
 prefix. Compute the correct title with the single source of truth helper:
-`${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.sh "$NEW_VERSION" "<current title>"`.
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "<current title>"`.
 The full create/update procedure (idempotency, self-check) is in the section below.
 
 {{SECTION:pr-body}}
