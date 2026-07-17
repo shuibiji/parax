@@ -65,19 +65,17 @@ sections it consumes; plan-eng-review walks `## Dependencies` and
 | — | Failure Modes | plan-eng-review Step 5.2 |
 | — | Implementation Tasks | plan-eng-review Step 5.3 |
 
-#### Outside-Voice section (conditional — written by whichever step ran the second opinion)
+#### Outside-Voice section (conditional — written at plan creation only)
 
-`## Cross-Model Perspective` is a CONDITIONAL section written by the Outside Voice step,
-NOT part of the plan template above. It can be written at either time: /plan writes it into
-the body at Step 6.2 (when the second opinion ran during /plan), and plan-review /
-plan-eng-review Edit it into the existing plan.md. Its substance is the second opinion's
-independent cold read — steelman, key insight, challenged premise; verbatim or close
-paraphrase. If the second opinion did NOT run (disabled / unavailable / skipped), the
-section is omitted entirely — do not write an empty one. This preserves the independent
-view for later readers instead of letting it evaporate at the terminal.
-Exception — autoplan: its per-phase dual voices do NOT write this section; they persist
-as `autoplan-voices` ledger records (audit-trail-only) and surface at the final gate's
-consensus tables instead. Only /plan and the standalone reviews write the section.
+`## Cross-Model Perspective` is a CONDITIONAL section, NOT part of the plan template
+above. It is written exactly once, by /plan Step 6.2, when the second opinion ran during
+/plan. Its substance is the second opinion's independent cold read — steelman, key
+insight, challenged premise; verbatim or close paraphrase. If the second opinion did NOT
+run (disabled / unavailable / skipped), the section is omitted entirely — do not write an
+empty one. Later second opinions do not touch it: the standalone reviews present their
+outside voice in conversation and persist a `type:"outside-voice"` ledger record;
+autoplan's per-phase dual voices persist as `autoplan-voices` ledger records
+(audit-trail-only) and surface at the final gate's consensus tables.
 
 Acceptance criteria are NOT a doc section: the per-plan cases produced by
 plan-case ARE the acceptance standard (so there is no separate Success Criteria section).

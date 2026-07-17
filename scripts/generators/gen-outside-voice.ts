@@ -38,10 +38,9 @@ echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status"
 (When running under autoplan, skip this section — autoplan manages its own dual-voice and ledger.)`
     : "";
 
-  // 第二意见的实质必须留进 plan.md,否则跑完就蒸发、后续读者无从审计。存成
-  // ## Cross-Model Perspective 段落。时序按 skill 分:第二意见在写文档之前跑,所以 /plan
-  // 阶段 plan.md 尚未落盘,内容先留草稿、由 Step 6.2 写盘时含入;plan-review/plan-eng-review
-  // 阶段 plan.md 已存在,直接 Edit 写段。
+  // ## Cross-Model Perspective 只在建档时写一次:/plan 阶段第二意见先跑、Step 6.2 写盘时
+  // 把实质含进正文。评审阶段(plan-review/plan-eng-review)的第二意见不改文档——结果当面
+  // 呈现 + 账本一条 type:"outside-voice" 记录,到此为止。
   const crossModelSubstance = `the second opinion's independent cold read —
 steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
 tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
@@ -49,10 +48,9 @@ there is no Cross-Model Perspective — do NOT write an empty section.`;
   const crossModelWrite = isReview
     ? `
 
-**Persist the perspective.** plan.md already exists here, so Edit it directly: write a
-\`## Cross-Model Perspective\` section capturing ${crossModelSubstance} If the section
-already exists, delete-old-write-new. Place it BEFORE the \`## PARAX REVIEW REPORT\`
-section — that report must remain the file's last section, so Cross-Model sits above it.`
+**No document write.** The outside voice's findings live in this conversation and in the
+ledger record below — do NOT write or edit any \`## Cross-Model Perspective\` section in
+plan.md here (that section is written once, at plan creation, by /plan Step 6.2).`
     : `
 
 **Carry the perspective into the plan.** plan.md is not written yet at this step (Step 6.2

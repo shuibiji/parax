@@ -339,13 +339,9 @@ Cross-model agreement is a strong signal, not permission to act — the user dec
 If the user chooses B, the current approach stands — do not re-argue.
 No divergence → "No divergence — outside voice agrees with primary review."
 
-**Persist the perspective.** plan.md already exists here, so Edit it directly: write a
-`## Cross-Model Perspective` section capturing the second opinion's independent cold read —
-steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
-tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
-there is no Cross-Model Perspective — do NOT write an empty section. If the section
-already exists, delete-old-write-new. Place it BEFORE the `## PARAX REVIEW REPORT`
-section — that report must remain the file's last section, so Cross-Model sits above it.
+**No document write.** The outside voice's findings live in this conversation and in the
+ledger record below — do NOT write or edit any `## Cross-Model Perspective` section in
+plan.md here (that section is written once, at plan creation, by /plan Step 6.2).
 
 **Ledger record.** After the challenge completes, append one machine record:
 

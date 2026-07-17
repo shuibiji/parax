@@ -248,7 +248,9 @@ A re-run overwrites in place; this must never leave a second copy behind.
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
 the executable contract plan-case writes Gherkin against and implement codes error returns
-from. Place it before `## Failure Modes`:
+from. Place it before `## Failure Modes` when that section exists; otherwise above the
+plan's tail block — before the FIRST existing of `## Implementation Tasks` /
+`## Decision Audit Trail` / `## PARAX REVIEW REPORT` (none present → append at end):
 
 ```markdown
 ## Implementation Contract
@@ -273,13 +275,18 @@ substance that downstream (plan-case, implement) reads directly:
 One row per new codepath the plan introduces. A failure mode with no test AND no error
 handling AND a silent user outcome → **critical gap**.
 
-Place `## Failure Modes` before `## PARAX REVIEW REPORT`. It is a body section — reviews
-can edit it in place on re-run.
+Place `## Failure Modes` above the plan's tail block — before the FIRST existing of
+`## Implementation Tasks` / `## Decision Audit Trail` / `## PARAX REVIEW REPORT`
+(none present → append at end of file). The tail keeps one fixed order:
+Implementation Tasks → Decision Audit Trail → PARAX REVIEW REPORT (always last).
+It is a body section — reviews can edit it in place on re-run.
 
 ### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
 Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate.
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
+the same tail order: immediately before `## Decision Audit Trail` when present,
+else before `## PARAX REVIEW REPORT` when present, else at end of file.
 
 **Markdown section** (write into plan body):
 

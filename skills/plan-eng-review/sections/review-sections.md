@@ -354,13 +354,9 @@ Cross-model agreement is a strong signal, not permission to act — the user dec
 If the user chooses B, the current approach stands — do not re-argue.
 No divergence → "No divergence — outside voice agrees with primary review."
 
-**Persist the perspective.** plan.md already exists here, so Edit it directly: write a
-`## Cross-Model Perspective` section capturing the second opinion's independent cold read —
-steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
-tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
-there is no Cross-Model Perspective — do NOT write an empty section. If the section
-already exists, delete-old-write-new. Place it BEFORE the `## PARAX REVIEW REPORT`
-section — that report must remain the file's last section, so Cross-Model sits above it.
+**No document write.** The outside voice's findings live in this conversation and in the
+ledger record below — do NOT write or edit any `## Cross-Model Perspective` section in
+plan.md here (that section is written once, at plan creation, by /plan Step 6.2).
 
 **Ledger record.** After the challenge completes, append one machine record:
 
@@ -440,7 +436,9 @@ A re-run overwrites in place; this must never leave a second copy behind.
 
 First write (or update) a `## Implementation Contract` body section from dimension ① —
 the executable contract plan-case writes Gherkin against and implement codes error returns
-from. Place it before `## Failure Modes`:
+from. Place it before `## Failure Modes` when that section exists; otherwise above the
+plan's tail block — before the FIRST existing of `## Implementation Tasks` /
+`## Decision Audit Trail` / `## PARAX REVIEW REPORT` (none present → append at end):
 
 ```markdown
 ## Implementation Contract
@@ -465,13 +463,18 @@ substance that downstream (plan-case, implement) reads directly:
 One row per new codepath the plan introduces. A failure mode with no test AND no error
 handling AND a silent user outcome → **critical gap**.
 
-Place `## Failure Modes` before `## PARAX REVIEW REPORT`. It is a body section — reviews
-can edit it in place on re-run.
+Place `## Failure Modes` above the plan's tail block — before the FIRST existing of
+`## Implementation Tasks` / `## Decision Audit Trail` / `## PARAX REVIEW REPORT`
+(none present → append at end of file). The tail keeps one fixed order:
+Implementation Tasks → Decision Audit Trail → PARAX REVIEW REPORT (always last).
+It is a body section — reviews can edit it in place on re-run.
 
 ### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
 Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate.
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
+the same tail order: immediately before `## Decision Audit Trail` when present,
+else before `## PARAX REVIEW REPORT` when present, else at end of file.
 
 **Markdown section** (write into plan body):
 
