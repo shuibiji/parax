@@ -1,0 +1,61 @@
+1. **Read plan.md** in full. Do NOT touch any existing `## PARAX REVIEW REPORT` —
+   autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
+   codex runs next rebuilds it from the ledger (delete-old-write-new). The
+   `## Decision Audit Trail` section sits at the tail of the plan — immediately
+   before `## PARAX REVIEW REPORT` when one exists, otherwise last — and stays
+   untouched too: it is a standalone record of every auto-decision, not part
+   of the report.
+
+2. **Aggregate per-phase tasks** into the plan body — rendered as the `T1 (P1)`
+   markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
+   format implement's Files fields and plan-case's Verify fields parse). Never
+   write raw JSON into plan.md. Run:
+
+```bash
+BRANCH_KEY=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+# Commit window: last 5 commits on this branch — drops task lists left behind by
+# stale standalone runs whose commit is no longer near HEAD.
+COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\n' '|' | sed 's/|$//')
+TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+if ! command -v jq >/dev/null 2>&1; then
+  AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
+elif [ -z "$TASK_FILES" ]; then
+  AGG="_No tasks emitted from any review phase._"
+else
+  # while-read, not xargs: spaces in paths cannot split the list. jq -Rc 'fromjson?'
+  # salvages the valid lines of a damaged file, the object filter drops stray JSON
+  # scalars, and files_of tolerates a mistyped files field — one bad record must
+  # never blank the whole section.
+  # Selection, in order: this branch's records only (task files sit at project
+  # level, so other branches' lists must never mix in) → inside the recent-commit
+  # window → the latest run_id per phase. A re-run supersedes older emissions this
+  # way, so stale files are inert and nothing is ever deleted.
+  AGG=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
+    [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
+  done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
+    def oneline: tostring | gsub("\r?\n"; " ");
+    def files_of: (.files // []) | if type=="array" then . else [.] end;
+    map(select(type=="object"))
+    | ($commits | split("|")) as $win
+    | map(select(.branch == $branch and (.commit | IN($win[]))))
+    | group_by(.phase)
+    | map((max_by(.run_id) // null) as $latest
+        | if $latest then map(select(.run_id == $latest.run_id)) else [] end)
+    | add // []
+    | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
+    | if length == 0 then "_No tasks emitted from any review phase for this branch._"
+      else map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(tostring|gsub("\r?\n"; " ")) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")
+      end')
+fi
+```
+
+   Write `$AGG` verbatim (it is already a markdown list or a one-line note) as the
+   body of the `## Implementation Tasks` section, delete-old-write-new (same
+   convention as the review report): first delete every existing
+   `## Implementation Tasks` section — from its heading up to, but NOT including,
+   the next `## ` heading (or end of file) — then write exactly one fresh
+   `## Implementation Tasks` section immediately before `## Decision Audit Trail`
+   (if that heading is absent: before `## PARAX REVIEW REPORT` when a report exists,
+   otherwise at end of file — the report must stay the last `## ` heading). Never
+   delete or move the `## Decision Audit Trail` heading itself. A zero-task run renders the
+   no-tasks line — never a bare `[]`.

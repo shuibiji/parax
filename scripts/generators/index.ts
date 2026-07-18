@@ -41,6 +41,7 @@ import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
 import {genSection, genSectionIndex} from "./gen-sections.ts";
 import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
+import {genTasksSectionEmit, genTasksSectionAggregate} from "./gen-tasks-section.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -115,6 +116,10 @@ export const RESOLVERS: Record<string, Resolver> = {
     SECTION: (ctx, arg) => genSection(ctx, arg),
     /** 分段索引表:claude 出"情况→分段"表(数据来自 sections/manifest.json),其他宿主空串。 */
     SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
+    /** 单个评审阶段发任务:markdown 清单写入 plan 正文 + 每阶段 JSONL 落盘(阶段名走白名单)。 */
+    TASKS_SECTION_EMIT: (_ctx, arg) => genTasksSectionEmit(arg),
+    /** autoplan 跨阶段汇总各评审的 JSONL(按 phase 取最新 run、不去重),写回 plan.md。 */
+    TASKS_SECTION_AGGREGATE: () => genTasksSectionAggregate(),
     /** 提交合著者签名行:按目标宿主署对应模型名。 */
     CO_AUTHOR_TRAILER: (ctx) => genCoAuthorTrailer(ctx),
 };

@@ -1,0 +1,156 @@
+/**
+ * @fileoverview 任务发射 + 任务聚合两段指令的动态构建源。
+ *   {{TASKS_SECTION_EMIT:<阶段>}}  — 单个评审阶段发任务(markdown 清单 + 每阶段 JSONL)
+ *   {{TASKS_SECTION_AGGREGATE}}    — autoplan 跨阶段汇总,写回 plan.md
+ *
+ * 评审阶段把发现合成"要写代码的活"清单时,既写进 plan.md 的 ## Implementation Tasks,
+ * 又落一份机器可读的 JSONL(每阶段一个文件),供 autoplan 汇总。这两段指令原先手抄在
+ * plan-eng-review 的发任务步骤 和 autoplan 的聚合步骤 两处;抽成本文件两个函数后,模板
+ * 只留占位符,构建期替换。抽取不改行为:返回值与原手抄段逐字一致(单测 tasks-section
+ * 用完整快照守这条底线)。
+ *
+ * JSONL 每行字段(唯一真相,当前无第二处程序化消费):
+ *   phase / run_id / branch / commit / id / priority / component / files /
+ *   title / source_finding / verify
+ * 当前只有一个发射阶段,聚合按 phase 取各自最新 run_id、不做跨阶段去重。聚合结果写回
+ * plan.md(不是当面念一遍)——因为 implement 读 Files、plan-case 读 Verify,是下游契约。
+ *
+ * 消费方(模板写占位符,构建期替换):
+ * - plan-eng-review — 发任务(EMIT,阶段填 plan-eng-review)
+ * - autoplan — 聚合任务(AGGREGATE,无参)
+ */
+
+/** 允许发任务的阶段白名单。拼错的阶段名在构建期直接抛错,不静默写错文件。 */
+const EMIT_PHASES = ["plan-eng-review"] as const;
+
+/** {{TASKS_SECTION_EMIT:<阶段>}} — 单个评审阶段发任务:markdown 清单写入 plan 正文 + JSONL 落盘。 */
+export function genTasksSectionEmit(phase?: string): string {
+  if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
+    throw new Error(
+      `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
+    );
+  }
+  return `Synthesize findings into build-actionable tasks. Write the markdown list into plan
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
+the same tail order: immediately before \`## Decision Audit Trail\` when present,
+else before \`## PARAX REVIEW REPORT\` when present, else at end of file.
+
+**Markdown section** (write into plan body):
+
+\`\`\`markdown
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific
+finding above. Run with Claude Code or Codex; checkbox as each task lands.
+
+- [ ] **T1 (P1)** — <component> — <imperative title>
+  - Surfaced by: <dimension name> — <specific finding text>
+  - Files: <paths to touch>
+  - Verify: <test command or manual check>
+\`\`\`
+
+Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
+NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
+audit re-checks it at delivery; P2 should land on this branch; P3 is a
+follow-up TODO. If a
+finding produced no actionable task, do not invent one. If a section had zero
+findings, emit \`_No new tasks from <section>._\`
+
+**JSONL artifact** (always write, even if zero tasks). \`/autoplan\` reads this file
+to aggregate across phases. Build each line with \`jq -nc\` so titles and source
+findings containing quotes, newlines, or backslashes serialize cleanly — never use
+hand-rolled \`echo\` / \`printf\`.
+
+Compute run identifiers once, then repeat ONE \`jq -nc\` invocation per task:
+
+\`\`\`bash
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+BRANCH=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+TASKS_DIR="$HOME/.parax/projects/<slug>"
+mkdir -p "$TASKS_DIR"
+TASKS_FILE="$TASKS_DIR/tasks-${phase}-$(date +%Y%m%d-%H%M%S).jsonl"
+# Repeat ONE jq invocation per task; substitute the shell vars per task
+# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
+jq -nc \\
+  --arg phase '${phase}' \\
+  --arg run_id "$RUN_ID" \\
+  --arg branch "$BRANCH" \\
+  --arg commit "$COMMIT" \\
+  --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \\
+  --argjson files "$FILES_JSON" --arg title "$TITLE" \\
+  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \\
+  '{phase:$phase,run_id:$run_id,branch:$branch,commit:$commit,id:$id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \\
+  >> "$TASKS_FILE"
+\`\`\`
+
+If zero tasks were identified, still touch the JSONL file (\`: > "$TASKS_FILE"\`) so
+the aggregator sees that the phase produced output this run (an empty file means
+"ran, no findings" — distinct from "didn't run").
+\`jq\` not installed → skip the JSONL write and warn the user (autoplan aggregation
+needs jq); never hand-roll JSONL.`;
+}
+
+/** {{TASKS_SECTION_AGGREGATE}} — autoplan 跨阶段汇总各评审的 JSONL,写回 plan.md(无参)。 */
+export function genTasksSectionAggregate(): string {
+  return `1. **Read plan.md** in full. Do NOT touch any existing \`## PARAX REVIEW REPORT\` —
+   autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
+   codex runs next rebuilds it from the ledger (delete-old-write-new). The
+   \`## Decision Audit Trail\` section sits at the tail of the plan — immediately
+   before \`## PARAX REVIEW REPORT\` when one exists, otherwise last — and stays
+   untouched too: it is a standalone record of every auto-decision, not part
+   of the report.
+
+2. **Aggregate per-phase tasks** into the plan body — rendered as the \`T1 (P1)\`
+   markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
+   format implement's Files fields and plan-case's Verify fields parse). Never
+   write raw JSON into plan.md. Run:
+
+\`\`\`bash
+BRANCH_KEY=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+# Commit window: last 5 commits on this branch — drops task lists left behind by
+# stale standalone runs whose commit is no longer near HEAD.
+COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\\n' '|' | sed 's/|$//')
+TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+if ! command -v jq >/dev/null 2>&1; then
+  AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
+elif [ -z "$TASK_FILES" ]; then
+  AGG="_No tasks emitted from any review phase._"
+else
+  # while-read, not xargs: spaces in paths cannot split the list. jq -Rc 'fromjson?'
+  # salvages the valid lines of a damaged file, the object filter drops stray JSON
+  # scalars, and files_of tolerates a mistyped files field — one bad record must
+  # never blank the whole section.
+  # Selection, in order: this branch's records only (task files sit at project
+  # level, so other branches' lists must never mix in) → inside the recent-commit
+  # window → the latest run_id per phase. A re-run supersedes older emissions this
+  # way, so stale files are inert and nothing is ever deleted.
+  AGG=$(printf '%s\\n' "$TASK_FILES" | while IFS= read -r f; do
+    [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
+  done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
+    def oneline: tostring | gsub("\\r?\\n"; " ");
+    def files_of: (.files // []) | if type=="array" then . else [.] end;
+    map(select(type=="object"))
+    | ($commits | split("|")) as $win
+    | map(select(.branch == $branch and (.commit | IN($win[]))))
+    | group_by(.phase)
+    | map((max_by(.run_id) // null) as $latest
+        | if $latest then map(select(.run_id == $latest.run_id)) else [] end)
+    | add // []
+    | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
+    | if length == 0 then "_No tasks emitted from any review phase for this branch._"
+      else map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(tostring|gsub("\\r?\\n"; " ")) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")
+      end')
+fi
+\`\`\`
+
+   Write \`$AGG\` verbatim (it is already a markdown list or a one-line note) as the
+   body of the \`## Implementation Tasks\` section, delete-old-write-new (same
+   convention as the review report): first delete every existing
+   \`## Implementation Tasks\` section — from its heading up to, but NOT including,
+   the next \`## \` heading (or end of file) — then write exactly one fresh
+   \`## Implementation Tasks\` section immediately before \`## Decision Audit Trail\`
+   (if that heading is absent: before \`## PARAX REVIEW REPORT\` when a report exists,
+   otherwise at end of file — the report must stay the last \`## \` heading). Never
+   delete or move the \`## Decision Audit Trail\` heading itself. A zero-task run renders the
+   no-tasks line — never a bare \`[]\`.`;
+}

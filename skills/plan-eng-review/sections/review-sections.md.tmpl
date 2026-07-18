@@ -283,64 +283,7 @@ It is a body section — reviews can edit it in place on re-run.
 
 ### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
-Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
-the same tail order: immediately before `## Decision Audit Trail` when present,
-else before `## PARAX REVIEW REPORT` when present, else at end of file.
-
-**Markdown section** (write into plan body):
-
-```markdown
-## Implementation Tasks
-Synthesized from this review's findings. Each task derives from a specific
-finding above. Run with Claude Code or Codex; checkbox as each task lands.
-
-- [ ] **T1 (P1)** — <component> — <imperative title>
-  - Surfaced by: <dimension name> — <specific finding text>
-  - Files: <paths to touch>
-  - Verify: <test command or manual check>
-```
-
-Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
-NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
-audit re-checks it at delivery; P2 should land on this branch; P3 is a
-follow-up TODO. If a
-finding produced no actionable task, do not invent one. If a section had zero
-findings, emit `_No new tasks from <section>._`
-
-**JSONL artifact** (always write, even if zero tasks). `/autoplan` reads this file
-to aggregate across phases. Build each line with `jq -nc` so titles and source
-findings containing quotes, newlines, or backslashes serialize cleanly — never use
-hand-rolled `echo` / `printf`.
-
-Compute run identifiers once, then repeat ONE `jq -nc` invocation per task:
-
-```bash
-RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
-BRANCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
-TASKS_DIR="$HOME/.parax/projects/<slug>"
-mkdir -p "$TASKS_DIR"
-TASKS_FILE="$TASKS_DIR/tasks-plan-eng-review-$(date +%Y%m%d-%H%M%S).jsonl"
-# Repeat ONE jq invocation per task; substitute the shell vars per task
-# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
-jq -nc \
-  --arg phase 'plan-eng-review' \
-  --arg run_id "$RUN_ID" \
-  --arg branch "$BRANCH" \
-  --arg commit "$COMMIT" \
-  --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
-  --argjson files "$FILES_JSON" --arg title "$TITLE" \
-  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
-  '{phase:$phase,run_id:$run_id,branch:$branch,commit:$commit,id:$id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \
-  >> "$TASKS_FILE"
-```
-
-If zero tasks were identified, still touch the JSONL file (`: > "$TASKS_FILE"`) so
-the aggregator sees that the phase produced output this run (an empty file means
-"ran, no findings" — distinct from "didn't run").
-`jq` not installed → skip the JSONL write and warn the user (autoplan aggregation
-needs jq); never hand-roll JSONL.
+{{TASKS_SECTION_EMIT:plan-eng-review}}
 
 The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
 by the Plan File Review Report step below — do not hand-write it here.
