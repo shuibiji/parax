@@ -13,7 +13,7 @@ import { DATA_ROOT } from "./parax-slug.ts";
 
 interface KeySpec {
   default: string;
-  values: readonly string[];
+  values: readonly string[] | "freeform";
 }
 
 /** 偏好 key 的单一真相:默认值 + 闭集。新增偏好只往这里加一行。 */
@@ -24,6 +24,9 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   auto_upgrade: { default: "false", values: ["true", "false"] },
   codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
   question_tuning: { default: "false", values: ["true", "false"] },
+  // 自由格式路径键:ship 排号器扫兄弟 worktree 的根目录。默认 ~/conductor/workspaces;
+  // 字面量 "null" 关闭扫描;空串被拒(见 validateSet)。
+  workspace_root: { default: `${homedir()}/conductor/workspaces`, values: "freeform" },
 };
 
 /** 非 CLI 消费方(hooks / codex 适配器)读配置:走与 CLI 同一套回落默认逻辑。 */
@@ -46,19 +49,28 @@ function isKnownKey(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
-function validateSet(key: string, value: string): string | null {
+/** 值是否合法:闭集键查白名单;自由格式键收任意非空串(空串拒——空值会静默回落
+ *  默认,与"配置失败"无法区分)。validateSet 与 loadStored 的脏值检查共用此谓词。 */
+export function isValueValid(spec: KeySpec, value: string): boolean {
+  return spec.values === "freeform" ? value.length > 0 : spec.values.includes(value);
+}
+
+export function validateSet(key: string, value: string): string | null {
   if (!isKnownKey(key)) {
     return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
   }
   const spec = CONFIG_KEYS[key]!;
-  if (!spec.values.includes(value)) {
+  if (!isValueValid(spec, value)) {
+    if (spec.values === "freeform") {
+      return `illegal value "${value}" for "${key}" (expected a non-empty path, or "null" to disable)`;
+    }
     return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
   }
   return null;
 }
 
 /** 取 key 的当前值:已存就用存的,否则回落默认。未知 key → null。 */
-function resolveGet(stored: Record<string, string>, key: string): string | null {
+export function resolveGet(stored: Record<string, string>, key: string): string | null {
   if (!isKnownKey(key)) {
     return null;
   }
@@ -109,7 +121,7 @@ function loadStored(): Record<string, string> {
       }
       // 已知键读到闭集外的值(只会来自绕过 set 的手工编辑):告警并按未设处理,
       // 读取端回落默认——开关消费方都是精确匹配,放行脏值会让开关静默失效。
-      if (isKnownKey(key) && !CONFIG_KEYS[key]!.values.includes(value)) {
+      if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {
         // JSON.stringify 转义控制字符:手改的值藏换行也伪造不出第二行告警
         process.stderr.write(
           `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${CONFIG_KEYS[key]!.default}"\n`,
