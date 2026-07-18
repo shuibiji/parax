@@ -179,6 +179,11 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
        the per-task JSONL emit step) — these are plan-body substance the downstream
        plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 5.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
+     - RUN 5.4 (worktree split) too, for a DIFFERENT reason: it is advisory only —
+       present its lanes/conflict output in this review's transcript; it writes nothing
+       to plan.md and no downstream skill reads it. With plan-eng-review the only task
+       emitter, the tasks 5.3 just wrote are the same set 3.1 will aggregate, so 5.4 runs
+       correctly here in Phase 2.
    - plan-review's "Step 4 — Write findings to plan.md": follow the body edits (4.1)
    - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
      "## EXIT PLAN MODE GATE" sections of BOTH reviews — autoplan logs the ledger

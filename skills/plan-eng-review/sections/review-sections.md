@@ -535,15 +535,45 @@ by the Plan File Review Report step below — do not hand-write it here.
 
 ### 5.4 Implementation worktree split (advisory)
 
-Analyze the Implementation Tasks above for parallel execution opportunities — this
-helps the user split the *build work* across git worktrees (via Claude Code's Agent
-tool with `isolation: "worktree"`, or manual parallel worktrees). This is a planning
-aid, NOT the parallel checklist review owned by /review: it splits the implementation
-work, not the review checks.
+Analyze the Implementation Tasks above for parallel execution opportunities. This helps
+the user split the build work across git worktrees (via Claude Code's Agent tool with
+`isolation: "worktree"` or parallel workspaces). This is advisory only — present it in
+the review output; do NOT write it into `## Implementation Tasks` or any other plan.md
+section (a later re-run or /autoplan aggregation rewrites that section, and /ship
+extracts its checkboxes as deliverables).
 
-**Skip if:** all tasks touch the same primary module, or there are fewer than 2
-independent workstreams. In that case, write: "Sequential implementation, no
-parallelization opportunity."
+Derive each task's **module set** by rolling its `Files` up to their directories —
+e.g. `["auth/login.ts", "db/schema.ts"]` → `{auth/, db/}` (a task may touch several).
+Compare at the directory level, not the file level. Two module sets overlap when they
+share a directory OR when one's directory is an ancestor of the other's
+(`auth/` overlaps `auth/oauth/`). A task whose `Files` is empty or unknown → treat its
+module set as UNKNOWN: never call it independent, always sequence it (no parallel claim).
+
+**Skip if:** every task's module set is essentially the same set of directories, or
+there are fewer than 2 independent workstreams. In that case, write:
+"Sequential implementation, no parallelization opportunity."
+
+**Otherwise, produce:**
+
+1. **Dependency table** — one row per task:
+
+| Task | Modules touched | Depends on |
+|------|----------------|------------|
+| T1 | (directory set rolled up from its `Files`, e.g. `auth/, db/`) | (other tasks, or —) |
+
+2. **Parallel lanes** — group tasks into lanes:
+   - Tasks with no overlapping module set and no dependency go in separate lanes (parallel)
+   - Tasks whose module sets overlap go in the same lane (sequential)
+   - Tasks depending on other tasks go in later lanes
+
+   Format: `Lane A: T1 → T2 (sequential, shared auth/)` / `Lane B: T3 (independent)`
+
+3. **Execution order** — which lanes launch in parallel, which wait.
+   Example: "Launch A + B in parallel worktrees. Merge both. Then C."
+
+4. **Conflict flags** — if two parallel lanes share a directory, flag it:
+   "Lanes X and Y both touch `db/` — potential merge conflict. Consider sequential
+   execution or careful coordination."
 
 ---
 
