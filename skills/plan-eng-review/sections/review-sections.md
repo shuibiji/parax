@@ -533,6 +533,18 @@ needs jq); never hand-roll JSONL.
 The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
 by the Plan File Review Report step below — do not hand-write it here.
 
+### 5.4 Implementation worktree split (advisory)
+
+Analyze the Implementation Tasks above for parallel execution opportunities — this
+helps the user split the *build work* across git worktrees (via Claude Code's Agent
+tool with `isolation: "worktree"`, or manual parallel worktrees). This is a planning
+aid, NOT the parallel checklist review owned by /review: it splits the implementation
+work, not the review checks.
+
+**Skip if:** all tasks touch the same primary module, or there are fewer than 2
+independent workstreams. In that case, write: "Sequential implementation, no
+parallelization opportunity."
+
 ---
 
 ### Ledger write
