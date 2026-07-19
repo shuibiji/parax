@@ -100,11 +100,6 @@ else
   export PARAX_PLAN_MODE="inactive"
 fi
 echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
-
-# 会话标记:留本次痕迹,顺手清两小时前的旧标记,防目录无限累积
-mkdir -p ~/.parax/sessions
-touch ~/.parax/sessions/"$PPID" || true
-find ~/.parax/sessions -mmin +120 -type f -exec rm {} + 2>/dev/null || true
 ```
 ## Plan Mode Safe Operations
 
