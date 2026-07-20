@@ -66,7 +66,8 @@ Compute run identifiers once, then repeat ONE \`jq -nc\` invocation per task:
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 BRANCH=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
-TASKS_DIR="$HOME/.parax/projects/<slug>"
+SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+TASKS_DIR="$HOME/.parax/projects/$SLUG"
 mkdir -p "$TASKS_DIR"
 TASKS_FILE="$TASKS_DIR/tasks-${phase}-$(date +%Y%m%d-%H%M%S).jsonl"
 # Repeat ONE jq invocation per task; substitute the shell vars per task
@@ -107,10 +108,13 @@ export function genTasksSectionAggregate(): string {
 
 \`\`\`bash
 BRANCH_KEY=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+# SLUG must be recomputed here — shell state does not persist across Bash calls, so
+# the preamble's $SLUG is not visible in this block. Do not simplify this away.
+SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 # Commit window: last 5 commits on this branch — drops task lists left behind by
 # stale standalone runs whose commit is no longer near HEAD.
 COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\\n' '|' | sed 's/|$//')
-TASK_FILES=$(find ~/.parax/projects/<slug> -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+TASK_FILES=$(find "$HOME/.parax/projects/$SLUG" -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
 if ! command -v jq >/dev/null 2>&1; then
   AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
 elif [ -z "$TASK_FILES" ]; then
@@ -141,16 +145,36 @@ else
       else map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(tostring|gsub("\\r?\\n"; " ")) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")
       end')
 fi
+
+# Guard: overwrite only when $AGG is a real task list (first line \`- [ ]\`). Any
+# degradation/empty note (\`_..._\`) leaves the existing ## Implementation Tasks
+# section untouched — it was written by plan-eng-review Step 5.3 and is the most
+# trustworthy content; autoplan has no better info here (same "do not touch" stance
+# it takes toward ## PARAX REVIEW REPORT above). Quotes keep \`[ ]\` literal, not a
+# glob character class. Unexpected/empty AGG falls to OVERWRITE=0 — fail toward
+# keeping data, never toward silently overwriting it.
+case "$AGG" in
+  "- [ ]"*) OVERWRITE=1 ;;
+  *)        OVERWRITE=0 ;;
+esac
 \`\`\`
 
-   Write \`$AGG\` verbatim (it is already a markdown list or a one-line note) as the
-   body of the \`## Implementation Tasks\` section, delete-old-write-new (same
-   convention as the review report): first delete every existing
-   \`## Implementation Tasks\` section — from its heading up to, but NOT including,
-   the next \`## \` heading (or end of file) — then write exactly one fresh
-   \`## Implementation Tasks\` section immediately before \`## Decision Audit Trail\`
-   (if that heading is absent: before \`## PARAX REVIEW REPORT\` when a report exists,
-   otherwise at end of file — the report must stay the last \`## \` heading). Never
-   delete or move the \`## Decision Audit Trail\` heading itself. A zero-task run renders the
-   no-tasks line — never a bare \`[]\`.`;
+   Act on \`$OVERWRITE\`:
+
+   - **\`OVERWRITE=0\`** (AGG is a degradation/empty note) — leave any existing
+     \`## Implementation Tasks\` section exactly as-is; do NOT delete or rewrite it. It
+     was written by plan-eng-review Step 5.3 and is the most trustworthy content. Only
+     if the plan body has NO \`## Implementation Tasks\` section at all (Step 5.3 never
+     ran) write \`$AGG\` as a placeholder section (before \`## Decision Audit Trail\` when
+     present, else before \`## PARAX REVIEW REPORT\`, else at end of file), so implement's
+     gate does not misread the plan as gutted.
+
+   - **\`OVERWRITE=1\`** (AGG is a real task list) — Write \`$AGG\` verbatim as the body of
+     the \`## Implementation Tasks\` section, delete-old-write-new (same convention as the
+     review report): first delete every existing \`## Implementation Tasks\` section — from
+     its heading up to, but NOT including, the next \`## \` heading (or end of file) — then
+     write exactly one fresh \`## Implementation Tasks\` section immediately before
+     \`## Decision Audit Trail\` (if that heading is absent: before \`## PARAX REVIEW REPORT\`
+     when a report exists, otherwise at end of file — the report must stay the last \`## \`
+     heading). Never delete or move the \`## Decision Audit Trail\` heading itself.`;
 }

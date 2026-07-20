@@ -34,7 +34,8 @@ Compute run identifiers once, then repeat ONE `jq -nc` invocation per task:
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 BRANCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
-TASKS_DIR="$HOME/.parax/projects/<slug>"
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+TASKS_DIR="$HOME/.parax/projects/$SLUG"
 mkdir -p "$TASKS_DIR"
 TASKS_FILE="$TASKS_DIR/tasks-plan-eng-review-$(date +%Y%m%d-%H%M%S).jsonl"
 # Repeat ONE jq invocation per task; substitute the shell vars per task
