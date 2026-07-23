@@ -131,8 +131,9 @@ else
   AGG=$(printf '%s\\n' "$TASK_FILES" | while IFS= read -r f; do
     [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
   done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
-    def oneline: tostring | gsub("\\r?\\n"; " ");
+    def oneline: tostring | gsub("[\\r\\n]"; " ");
     def files_of: (.files // []) | if type=="array" then . else [.] end;
+    def blank: if type=="string" then (gsub("[ \\t\\r\\n]"; "") == "") else true end;
     map(select(type=="object"))
     | ($commits | split("|")) as $win
     | map(select(.branch == $branch and (.commit | IN($win[]))))
@@ -142,7 +143,9 @@ else
     | add // []
     | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
     | if length == 0 then "_No tasks emitted from any review phase for this branch._"
-      else map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(tostring|gsub("\\r?\\n"; " ")) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")
+      elif any(.[]; (.id|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
+        then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
+      else map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(oneline) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")
       end')
 fi
 
@@ -167,7 +170,9 @@ esac
      if the plan body has NO \`## Implementation Tasks\` section at all (Step 5.3 never
      ran) write \`$AGG\` as a placeholder section (before \`## Decision Audit Trail\` when
      present, else before \`## PARAX REVIEW REPORT\`, else at end of file), so implement's
-     gate does not misread the plan as gutted.
+     gate does not misread the plan as gutted. If \`$AGG\` is the MALFORMED note (a
+     corrupt task record was found), also tell the user plainly — that is a data
+     problem to fix, not a normal "no tasks" outcome.
 
    - **\`OVERWRITE=1\`** (AGG is a real task list) — Write \`$AGG\` verbatim as the body of
      the \`## Implementation Tasks\` section, delete-old-write-new (same convention as the
