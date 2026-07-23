@@ -37,7 +37,7 @@ missing work — do NOT call ExitPlanMode:
    bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
    status each FAILS the gate.
 5. If a plan file is in context for this skill invocation: confirm
-   \`parax-review-log.ts write\` was called and \`parax-review-log.ts read <slug>\`
+   \`parax-review-log.ts write\` was called and \`parax-review-log.ts read\`
    was run at least once. If no plan file is in context (e.g. \`/codex consult\`
    against a diff with no plan), this check short-circuits — checks 1-4 already
    short-circuit when no plan file exists.

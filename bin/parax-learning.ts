@@ -1,12 +1,12 @@
 /**
  * @fileoverview 经验库:追加与检索 + 去重 + 置信衰减 + token-OR 匹配。
- * log=追加一条经验;search=检索,纯旗标参数(--query "内容词" --type T --limit N),
- * 不带 --query 时按有效置信度取前 N。
- * 用法: bun parax-learning.ts <log|search> <slug> [flags...]
+ * log=追加一条经验(JSON 从 stdin 读);search=检索,纯旗标参数(--query "内容词" --type T --limit N)。
+ * slug 内部自算:工具自己算、调用方不传,不再接受位置参数。
+ * 用法: printf '%s' '<json>' | bun parax-learning.ts log   |   bun parax-learning.ts search [flags...]
  */
 import {readFileSync} from "node:fs";
 import {readJsonl, appendJsonl, hasInjection} from "../lib/jsonl-store.ts";
-import {projectDir} from "./parax-slug.ts";
+import {projectDir, deriveSlug} from "./parax-slug.ts";
 
 const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;
 type LearningType = (typeof LEARNING_TYPES)[number];
@@ -212,34 +212,42 @@ function searchLearnings(
 /* ---- dispatch ---- */
 
 function dispatch(cmd: string): number {
-    const slug = process.argv[3] ?? "";
-    if (!slug) {
-        process.stderr.write("learning: slug required\n");
-        return 1;
-    }
+    // slug 内部自算:工具自己算、调用方不传。projectDir 内部再 slugify,
+    // 幂等且防目录穿越。子命令后的参数各自校验——不再有 slug 位置参数。
+    const slug = deriveSlug();
     switch (cmd) {
         case "log": {
-            const file = learningsPath(slug);
-            // argv[4] first (direct arg), fall back to stdin
-            let text = process.argv[4] ?? "";
-            if (!text) {
-                try {
-                    text = readFileSync("/dev/stdin", "utf8").trim();
-                } catch {
-                    // stdin unavailable
-                }
-            }
-            if (!text) {
-                process.stderr.write("learning log: empty input, skipping\n");
+            // JSON 只从 stdin 读(与 parax-review-log write 的 stdin 约定一致;单脚本
+            // $1 位置参数在 parax 的子命令槽下无法字面对齐)。log 后不接受任何位置参数——
+            // 残留的 slug/JSON 一律报错,不静默(否则漏改的调用会静默丢记录,守卫也难抓)。
+            if (process.argv[3] !== undefined) {
+                process.stderr.write(`learning log: unexpected positional argument "${process.argv[3]}" — slug is auto-derived, JSON must come from stdin (printf '%s' '<json>' | ... log)\n`);
                 return 1;
             }
-            let rec: Record<string, unknown>;
+            const file = learningsPath(slug);
+            let text = "";
             try {
-                rec = JSON.parse(text) as Record<string, unknown>;
+                text = readFileSync("/dev/stdin", "utf8").trim();
+            } catch {
+                // stdin unavailable
+            }
+            if (!text) {
+                process.stderr.write("learning log: empty input — JSON must come from stdin\n");
+                return 1;
+            }
+            let parsed: unknown;
+            try {
+                parsed = JSON.parse(text);
             } catch {
                 process.stderr.write("learning: invalid JSON\n");
                 return 1;
             }
+            // JSON.parse 对 null/数组/字符串/数字都成功——类型断言挡不住,得运行时验。
+            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+                process.stderr.write("learning: record must be a JSON object\n");
+                return 1;
+            }
+            const rec = parsed as Record<string, unknown>;
             try {
                 logLearning(file, rec as Parameters<typeof logLearning>[1]);
             } catch (e) {
@@ -250,27 +258,53 @@ function dispatch(cmd: string): number {
         }
         case "search": {
             const file = learningsPath(slug);
-            // 纯旗标参数,无位置参数:--query "内容词" / --type T / --limit N,
-            // 认不出的 token 静默跳过。
+            // 纯旗标参数,slug 已自算不占位:flags 从 argv[3] 起。只认 --limit/--type/--query;
+            // 缺值报错、未知选项报错、残留位置参数报错(和 log 对称,不静默跳过)。
             let limit = 10;
             let type: LearningType | undefined;
             let query = "";
-            for (let i = 4; i < process.argv.length; i++) {
-                if (process.argv[i] === "--limit" && i + 1 < process.argv.length) {
-                    const p = parseInt(process.argv[i + 1]!, 10);
-                    limit = Number.isNaN(p) ? 10 : p;
+            // 取值前先确认下一项存在且不是另一个旗标——否则 `--limit --type` 会把 --type
+            // 吃成 limit 的值,未知选项检查被绕过、非法值静默回落默认。
+            const takeValue = (i: number, flag: string): string | null => {
+                const v = process.argv[i + 1];
+                if (v === undefined || v.startsWith("--")) {
+                    process.stderr.write(`learning search: ${flag} requires a value\n`);
+                    return null;
+                }
+                return v;
+            };
+            for (let i = 3; i < process.argv.length; i++) {
+                const tok = process.argv[i]!;
+                if (tok === "--limit") {
+                    const v = takeValue(i, "--limit");
+                    if (v === null) { return 1; }
                     i++;
-                } else if (process.argv[i] === "--type" && i + 1 < process.argv.length) {
-                    const t = process.argv[i + 1]!;
-                    if (!(LEARNING_TYPES as readonly string[]).includes(t)) {
-                        process.stderr.write(`learning: illegal --type "${t}" (allowed: ${LEARNING_TYPES.join("|")})\n`);
+                    // 严格正整数:默认值只在"没传 --limit"时用,不能给非法值兜底
+                    if (!/^[1-9]\d*$/.test(v)) {
+                        process.stderr.write(`learning search: illegal --limit "${v}" (expect a positive integer)\n`);
                         return 1;
                     }
-                    type = t as LearningType;
+                    limit = parseInt(v, 10);
+                } else if (tok === "--type") {
+                    const v = takeValue(i, "--type");
+                    if (v === null) { return 1; }
                     i++;
-                } else if (process.argv[i] === "--query" && i + 1 < process.argv.length) {
-                    query = process.argv[i + 1]!;
+                    if (!(LEARNING_TYPES as readonly string[]).includes(v)) {
+                        process.stderr.write(`learning: illegal --type "${v}" (allowed: ${LEARNING_TYPES.join("|")})\n`);
+                        return 1;
+                    }
+                    type = v as LearningType;
+                } else if (tok === "--query") {
+                    const v = takeValue(i, "--query");
+                    if (v === null) { return 1; }
                     i++;
+                    query = v;
+                } else if (tok.startsWith("--")) {
+                    process.stderr.write(`learning search: unknown option "${tok}"\n`);
+                    return 1;
+                } else {
+                    process.stderr.write(`learning search: unexpected positional argument "${tok}" — slug is auto-derived; only flags allowed\n`);
+                    return 1;
                 }
             }
             process.stdout.write(JSON.stringify(searchLearnings(file, {query, limit, type})));

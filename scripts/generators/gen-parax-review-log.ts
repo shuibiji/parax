@@ -46,7 +46,7 @@ Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
 not the REPORT):
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Substitute every placeholder from this run's actual findings:

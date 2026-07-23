@@ -75,8 +75,10 @@ export function sanitizeBranch(raw: string): string {
  * 无参数调用时自己推导项目代号:先问 git remote,没有 remote 就拿当前目录名兜底。
  * 散文里 `SLUG=$(parax-slug.ts)` 是最常见的写法,这条路必须能算出真代号——
  * 从前不传参会算出空串,台账就写进了一个叫空的桶里,读的人再也找不回来。
+ * 导出供 parax-review-log.ts / parax-learning.ts 内部自算 slug:工具自己算、
+ * 调用方不传。import 无副作用(main 走 import.meta.main 门)。
  */
-function deriveSlug(): string {
+export function deriveSlug(): string {
     const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
         stdout: "pipe",
         stderr: "pipe",

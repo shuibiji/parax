@@ -532,7 +532,7 @@ Review the plan doc's approach and write findings directly to plan.md.
 Every finding MUST cite a specific sentence from the plan doc. The file is
 the authority — reviews edit it in place.
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ## Section index — Read each section when its situation applies
 
@@ -604,7 +604,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Neither available → mark "🟡 not obtained"
 
 4. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
    └─ Match found → "Prior learning applied: [key] (confidence N/10, from [date])."
 
 ---
@@ -722,7 +722,7 @@ missing work — do NOT call ExitPlanMode:
    bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
    status each FAILS the gate.
 5. If a plan file is in context for this skill invocation: confirm
-   `parax-review-log.ts write` was called and `parax-review-log.ts read <slug>`
+   `parax-review-log.ts write` was called and `parax-review-log.ts read`
    was run at least once. If no plan file is in context (e.g. `/codex consult`
    against a diff with no plan), this check short-circuits — checks 1-4 already
    short-circuit when no plan file exists.
@@ -737,7 +737,7 @@ must be the file's terminal heading.
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-review","files":["path/to/file"]}'
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-review","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.

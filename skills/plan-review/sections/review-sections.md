@@ -346,7 +346,7 @@ plan.md here (that section is written once, at plan creation, by /plan Step 6.2)
 **Ledger record.** After the challenge completes, append one machine record:
 
 ```bash
-echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"plan-review","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 `status` = clean if no unresolved findings from the outside voice, issues_found otherwise.
@@ -411,7 +411,7 @@ Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
 not the REPORT):
 
 ```bash
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","unresolved":N,"issues_found":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","unresolved":N,"issues_found":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every placeholder from this run's actual findings:
@@ -444,7 +444,7 @@ of what the REPORT says.
 After writing the review record, read the ledger and print a status table:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
 ```
 
 The output is JSON records followed by a `---HEAD---` marker and the current HEAD

@@ -73,7 +73,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
    dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
-   Read the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`);
+   Read the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`);
    find the most recent `plan-review` record whose `plan` field matches the located
    plan's basename (legacy without `plan`: treat as matching only when this branch
    has exactly one plan — warn). Compare the record's `commit` against current HEAD
@@ -90,7 +90,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 5. **Scan the relevant codebase areas** the plan touches.
 
 6. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 

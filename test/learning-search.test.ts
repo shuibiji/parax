@@ -5,13 +5,16 @@
  * 同 type+key 去重留最新、observed/inferred 随时间衰减、坏行跳过不炸。
  */
 import {describe, test, expect, beforeAll, afterAll} from "bun:test";
-import {mkdirSync, writeFileSync, rmSync} from "node:fs";
+import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
-import {homedir} from "node:os";
+import {tmpdir} from "node:os";
 
 const ROOT = join(import.meta.dir, "..");
-const SLUG = "zz-test-learning-search";
-const DIR = join(homedir(), ".parax", "projects", SLUG);
+// 工具自算 slug(对齐 gstack:调用方不传)。cwd=ROOT 有 origin,桶名由 parax-slug 动态推出;
+// HOME 沙箱化(此前直写真实 ~/.parax 是脏点),写临时目录不碰真实数据。
+const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {cwd: ROOT, stdout: "pipe", stderr: "ignore"}).stdout.toString().trim();
+let HOME = "";
+let DIR = "";
 
 /** 距今 days 天前的 ISO 日期(yyyy-mm-dd)。 */
 function daysAgo(days: number): string {
@@ -19,8 +22,9 @@ function daysAgo(days: number): string {
 }
 
 function search(...args: string[]): Array<Record<string, unknown>> {
-    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", SLUG, ...args], {
+    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
+        env: {...process.env, HOME},
         stdout: "pipe",
         stderr: "ignore",
     });
@@ -30,6 +34,8 @@ function search(...args: string[]): Array<Record<string, unknown>> {
 }
 
 beforeAll(() => {
+    HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
+    DIR = join(HOME, ".parax", "projects", SLUG);
     mkdirSync(DIR, {recursive: true});
     const rows = [
         // skill 字段与正文完全不同词,钉死"skill 不参与匹配"
@@ -50,7 +56,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-    rmSync(DIR, {recursive: true, force: true});
+    rmSync(HOME, {recursive: true, force: true});
 });
 
 describe("检索旗标解析", () => {

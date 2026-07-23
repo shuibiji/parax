@@ -233,7 +233,7 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 (a JSONL file with type/key/confidence/ts fields).
@@ -244,8 +244,8 @@ The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 
 | Subcommand | Usage |
 |-----------|-------|
-| `search <slug>` | Flags only: `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results (default 10). Without `--query`, results are still capped at `--limit`. Returns matching records as JSON, sorted by effective confidence. |
-| `log <slug>` | Read a single-line JSON record from command-line argument or stdin, validate schema, and append to learnings.jsonl. |
+| `search` | Flags only, no positional args (slug is derived by the tool): `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results (default 10, must be a positive integer). Without `--query`, results are still capped at `--limit`. Returns matching records as JSON, sorted by effective confidence. |
+| `log` | Read a single-line JSON record from **stdin** (pipe it in: `printf '%s' '<json>' \| ... log`), validate schema, and append to learnings.jsonl. Takes no positional args. |
 
 The remaining operations have no dedicated subcommand. Export goes through `search`
 (so its output passes the same read guard — validation + known-field projection — as
@@ -255,7 +255,7 @@ needs the raw line count to report raw-vs-deduped; prune must rewrite the file):
 | Operation | How |
 |-----------|-----|
 | stats | Read the file, count entries by type, compute average confidence, report distribution. |
-| export | Run `search <slug> --limit 50`, render the JSON as a markdown table with columns type/key/confidence/insight. |
+| export | Run `search --limit 50`, render the JSON as a markdown table with columns type/key/confidence/insight. |
 | prune | See **Prune** section below. |
 | browse recent | Run `search` with no `--query` (returns up to `--limit`, default 10, sorted by effective confidence). |
 
@@ -267,8 +267,7 @@ elsewhere, note "Prior learning applied: [key] (confidence N/10, from [date])".
 Check learnings for staleness and contradictions.
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search "$SLUG" --limit 100 2>/dev/null || echo "No learnings yet."
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 100 2>/dev/null || echo "No learnings yet."
 ```
 
 The search output is JSON — each record carries `_effectiveConfidence` computed
@@ -309,8 +308,7 @@ investigation), a short key, the insight (one sentence), confidence (an integer 
 and optional related files. Then log it:
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log "$SLUG" '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' || echo "Failed to log learning — check slug and JSON format, then retry"
+printf '%s' '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log || echo "Failed to log learning — check slug and JSON format, then retry"
 ```
 
 Omit `files` if the user named none. The `log` subcommand fills the timestamp

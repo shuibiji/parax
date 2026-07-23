@@ -542,7 +542,7 @@ plan-review / plan-eng-review / codex runs next.
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ---
 
@@ -689,7 +689,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
    - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
@@ -1070,8 +1070,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 ```
 # Substitute REAL counts and values from this run. Plan-review records are counts-only —
 # no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 (plan-eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
@@ -1085,8 +1085,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -1120,7 +1120,7 @@ Reviews written to plan.md.
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}'
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.

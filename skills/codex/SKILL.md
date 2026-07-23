@@ -691,7 +691,7 @@ ledger record so the plan file's review report can show that a codex review ran
 
 ```bash
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write "$SLUG"
+echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute: status = "clean" if GATE PASS, "issues_found" if FAIL; findings = count of
@@ -852,7 +852,7 @@ the question.
 
 ```bash
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
 ```
 
 ## Plan File Review Report
@@ -980,7 +980,7 @@ missing work — do NOT call ExitPlanMode:
    bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
    status each FAILS the gate.
 5. If a plan file is in context for this skill invocation: confirm
-   `parax-review-log.ts write` was called and `parax-review-log.ts read <slug>`
+   `parax-review-log.ts write` was called and `parax-review-log.ts read`
    was run at least once. If no plan file is in context (e.g. `/codex consult`
    against a diff with no plan), this check short-circuits — checks 1-4 already
    short-circuit when no plan file exists.

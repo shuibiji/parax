@@ -24,7 +24,7 @@ export function genReviewDashboard(_skillName: string): string {
 After writing the review record, read the ledger and print a status table:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
 \`\`\`
 
 The output is JSON records followed by a \`---HEAD---\` marker and the current HEAD

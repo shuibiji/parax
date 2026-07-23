@@ -616,7 +616,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ## Detect platform and base branch
 
@@ -741,7 +741,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
     either is absent, derive the boundary from the full plan body. A missing heading is not
     itself a violation.
-  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>\` → if a
+  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read\` → if a
     plan-eng-review record exists whose `plan` field matches this plan's basename
     (legacy records without `plan`: match only when this branch has exactly one plan,
     warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
@@ -958,7 +958,7 @@ not a stated commitment.
 - Item source is `plan` → log a learning so future sessions know this pattern occurred:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}'
+printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 Replace `<kebab-summary>` with a short kebab-case description of the gap.
@@ -1248,7 +1248,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --type pitfall --query "<checklist-name>" --limit 5`
+	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
@@ -1397,7 +1397,7 @@ unchanged code repeatedly is noise.
 
 1. Read the machine ledger (not the human-readable report):
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
    ```
    Parse the JSON array output (the records before `---HEAD---`).
 
@@ -1762,7 +1762,7 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 ```bash
-echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 STATUS = "clean" if no findings across ALL passes, "issues_found" if any pass found
@@ -1937,7 +1937,7 @@ Pipeline: the md file is the human report; the jsonl row is the machine counterp
 Standalone: the md file + jsonl row together form the human+machine audit trail.
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -1988,7 +1988,7 @@ Never commit, push, or create a PR from review — delivery is /ship's job.
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"review","files":["path/to/file"]}'
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"review","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.

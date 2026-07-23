@@ -11,13 +11,17 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 
 const ROOT = join(import.meta.dir, "..");
-const SLUG = "zz-test-log-validation";
+// 工具自算 slug(对齐 gstack:调用方不传)。测试 cwd=ROOT 有 origin,桶名由 parax-slug
+// 动态推出(不硬编码,仓库改名也不挂);HOME 沙箱化,写临时目录不碰真实账本。
+const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {cwd: ROOT, stdout: "pipe", stderr: "ignore"}).stdout.toString().trim();
 let HOME = "";
 
 function log(rec: unknown): number {
-    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "log", SLUG, JSON.stringify(rec)], {
+    // JSON 走 stdin(新契约),不再作位置参数;slug 工具自算,不传。
+    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "log"], {
         cwd: ROOT,
         env: {...process.env, HOME},
+        stdin: Buffer.from(JSON.stringify(rec)),
         stdout: "ignore",
         stderr: "ignore",
     });
@@ -25,7 +29,7 @@ function log(rec: unknown): number {
 }
 
 function search(...args: string[]): Array<Record<string, unknown>> {
-    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", SLUG, ...args], {
+    const p = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
         env: {...process.env, HOME},
         stdout: "pipe",

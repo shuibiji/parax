@@ -18,7 +18,7 @@ Worked examples (ship-specific): good keywords are `learnings-search`, `pacing`,
 `worktree-ship`. Bad: `the branch headline`, `v1.31.1.0`, `feat: token-or search`.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --query "<your-keyword>" --limit 5 2>/dev/null || true
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --query "<your-keyword>" --limit 5 2>/dev/null || true
 ```
 
 If any learnings come back, name which one applies to the version bump or CHANGELOG

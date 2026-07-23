@@ -321,7 +321,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute from earlier steps:

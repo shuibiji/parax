@@ -179,7 +179,7 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 ```bash
-echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 STATUS = "clean" if no findings across ALL passes, "issues_found" if any pass found
@@ -203,7 +203,7 @@ Worked examples (ship-specific): good keywords are `learnings-search`, `pacing`,
 `worktree-ship`. Bad: `the branch headline`, `v1.31.1.0`, `feat: token-or search`.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --query "<your-keyword>" --limit 5 2>/dev/null || true
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --query "<your-keyword>" --limit 5 2>/dev/null || true
 ```
 
 If any learnings come back, name which one applies to the version bump or CHANGELOG

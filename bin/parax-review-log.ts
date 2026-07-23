@@ -6,7 +6,7 @@
  */
 import {readFileSync} from "node:fs";
 import {appendJsonl, readJsonl} from "../lib/jsonl-store.ts";
-import {projectDir, sanitizeBranch} from "./parax-slug.ts";
+import {projectDir, sanitizeBranch, deriveSlug} from "./parax-slug.ts";
 
 /** 分支消毒:获取当前分支并过 sanitize,失败回退 unknown。 */
 function safeBranch(): string {
@@ -26,11 +26,14 @@ function reviewLogPath(slug: string): string {
 }
 
 function dispatch(cmd: string): number {
-    const slug = process.argv[3] ?? "";
-    if (!slug) {
-        process.stderr.write("review-log: slug required\n");
+    // slug 内部自算:工具自己算、调用方不传。projectDir 内部再 slugify,
+    // 幂等且防目录穿越。argv[3] 起不再接受任何位置参数——残留 slug/JSON 一律报错,
+    // 不静默忽略(否则漏改的调用会静默写错桶,守卫又难抓)。
+    if (process.argv[3] !== undefined) {
+        process.stderr.write(`review-log: unexpected positional argument "${process.argv[3]}" — slug is auto-derived, JSON goes to stdin (write) or no args (read)\n`);
         return 1;
     }
+    const slug = deriveSlug();
 
     if (cmd === "write") {
         // stdin 读 JSON,验合法性后追加。先验后落,不裸 echo。
@@ -45,12 +48,24 @@ function dispatch(cmd: string): number {
             process.stderr.write("review-log write: empty input, skipping\n");
             return 1;
         }
+        // 解析与写盘分开 catch:合在一起时磁盘不可写/建目录失败会被误报成"非法 JSON",
+        // 排障方向全错。
+        let record: unknown;
         try {
-            const record = JSON.parse(text);
+            record = JSON.parse(text);
+        } catch (e) {
+            process.stderr.write(`review-log write: invalid JSON — ${(e as Error).message}\n`);
+            return 1;
+        }
+        if (typeof record !== "object" || record === null || Array.isArray(record)) {
+            process.stderr.write("review-log write: record must be a JSON object\n");
+            return 1;
+        }
+        try {
             appendJsonl(reviewLogPath(slug), record);
             return 0;
         } catch (e) {
-            process.stderr.write(`review-log write: invalid JSON — ${(e as Error).message}\n`);
+            process.stderr.write(`review-log write: failed to append — ${(e as Error).message}\n`);
             return 1;
         }
     }

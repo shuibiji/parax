@@ -535,7 +535,7 @@ Contract, Failure Modes, Implementation Tasks) and write the case file
 as the acceptance standard for this requirement. The `## PARAX REVIEW REPORT` is only the
 thin status table, not the substance.
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ---
 
@@ -564,7 +564,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    gate. plan.md missing or unreadable → STOP (nothing to build cases from).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -627,7 +627,7 @@ first."
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>` and read the raw
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read` and read the raw
    JSONL array. Find the most recent record per type (`plan-review` / `plan-eng-review`
    ONLY — strictly exclude `type: "review"` records; standalone reviews are not
    plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
@@ -802,7 +802,7 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
      A standalone plan-review / plan-eng-review rewrites the `## PARAX REVIEW REPORT` in
      place (delete-old-write-new); autoplan instead logs the fresh verdict to the ledger,
      from which the next standalone review rebuilds the report. Then
-     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`, re-generate only the affected scenario blocks,
+     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`, re-generate only the affected scenario blocks,
      and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
     case does NOT auto-invoke the next skill. Count the cycles explicitly
@@ -859,7 +859,7 @@ Case file is the acceptance standard. Next: /implement (build against these scen
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-case","files":["path/to/file"]}'
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-case","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.

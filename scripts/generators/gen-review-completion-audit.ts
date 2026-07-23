@@ -175,7 +175,7 @@ not a stated commitment.
 - Item source is \`plan\` → log a learning so future sessions know this pattern occurred:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}'
+printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 \`\`\`
 
 Replace \`<kebab-summary>\` with a short kebab-case description of the gap.

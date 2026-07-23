@@ -81,7 +81,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    case file to consume) and continue from Step 1.4.
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -93,7 +93,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    simply gives no guidance from that angle; it is not a blocker.
 
 2. **Review gate + findings** (read the ledger — judge from raw records).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array of all review records, followed by `---HEAD---`
    with the current commit.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
@@ -167,7 +167,7 @@ if [ -f "$CASE" ]; then
   # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
   # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
   # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
-  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG" 2>/dev/null | bun -e '
+  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
     const raw = await Bun.stdin.text();
     let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
     if (!Array.isArray(recs)) process.exit(0);

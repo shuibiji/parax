@@ -613,7 +613,7 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ## Detect platform and base branch
 
@@ -674,7 +674,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    case file to consume) and continue from Step 1.4.
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -686,7 +686,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    simply gives no guidance from that angle; it is not a blocker.
 
 2. **Review gate + findings** (read the ledger — judge from raw records).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>`.
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array of all review records, followed by `---HEAD---`
    with the current commit.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
@@ -760,7 +760,7 @@ if [ -f "$CASE" ]; then
   # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
   # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
   # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
-  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read "$SLUG" 2>/dev/null | bun -e '
+  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
     const raw = await Bun.stdin.text();
     let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
     if (!Array.isArray(recs)) process.exit(0);
@@ -985,7 +985,7 @@ All commits in. Next: /review (code-review this implementation).
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log <slug> '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"implement","files":["path/to/file"]}'
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"implement","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.

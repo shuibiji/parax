@@ -28,7 +28,7 @@ unchanged code repeatedly is noise.
 
 1. Read the machine ledger (not the human-readable report):
    \`\`\`bash
-   bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+   bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
    \`\`\`
    Parse the JSON array output (the records before \`---HEAD---\`).
 

@@ -209,7 +209,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search <slug> --type pitfall --query "<checklist-name>" --limit 5`
+	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
@@ -356,7 +356,7 @@ unchanged code repeatedly is noise.
 
 1. Read the machine ledger (not the human-readable report):
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read <slug>
+   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
    ```
    Parse the JSON array output (the records before `---HEAD---`).
 
@@ -462,7 +462,7 @@ are the same, raise rather than suppress.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write <slug>
+echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).
