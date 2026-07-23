@@ -20,6 +20,7 @@ import {spawnSync} from "node:child_process";
 import type {HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
 import {validateAllConfigs} from "./scripts/host-config.ts";
+import {externalSkillName} from "./scripts/host-docs.ts";
 
 const REPO_ROOT = import.meta.dirname!;
 const SKILLS_DIR = join(REPO_ROOT, "skills");
@@ -142,16 +143,34 @@ function installCodex(host: HostConfig): void {
         }
     }
 
+    // 装法镜像 build-skills.ts 的技能选择:有 SKILL.md.tmpl、不在 skipSkills、
+    // (includeSkills 为空或被 include)——只装本次该生成的技能。旧技能被删(源目录没了)
+    // 或被移进 skipSkills 后,其残留产物(尸体)不在这份清单里、不会被装;所以构建期
+    // 不必 rm -rf 生成目录、也就没有破坏性删除。末尾 existsSync 是防御:该生成却缺
+    // 产物(构建部分失败)就跳过,不建悬空链接。
+    const SKIP_DIRS = new Set(["node_modules", ".git", "dist"]);
+    const gen = host.generation;
     let linked = 0;
-    for (const entry of readdirSync(generatedDir)) {
-        if (!entry.startsWith("parax-")) {
+    for (const dirent of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
+        const name = dirent.name;
+        if (!dirent.isDirectory() || name.startsWith(".") || SKIP_DIRS.has(name)) {
             continue;
         }
-        const src = join(generatedDir, entry);
+        if (!existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"))) {
+            continue;
+        }
+        if (gen.includeSkills?.length && !gen.includeSkills.includes(name)) {
+            continue;
+        }
+        if (gen.skipSkills?.includes(name)) {
+            continue;
+        }
+        const extName = externalSkillName(name);
+        const src = join(generatedDir, extName);
         if (!existsSync(join(src, "SKILL.md"))) {
             continue;
         }
-        linkForce(src, join(hostSkills, entry));
+        linkForce(src, join(hostSkills, extName));
         linked++;
     }
 
