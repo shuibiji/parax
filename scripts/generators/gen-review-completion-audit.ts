@@ -351,7 +351,14 @@ Evaluate in priority order:
 
 4. **All DONE or CHANGED:** pass. "Plan completion: PASS — all items addressed."
 
-### Step 8.1: Plan Verification Execution
+`;
+
+/** Step 8.1:计划自带验证的实跑。**主代理步骤,不进子代理提示词**——它要跑命令、
+ *  要在 FAIL 时回到闸 1 改判、结果要进账和 PR 正文,这三件子代理都做不到
+ *  (子代理被告知 report only)。所以单独出一个 token,由 plan-completion 分段
+ *  放在子代理提示词的引用块之外。 */
+export function genShipPlanVerification(): string {
+    return `### Step 8.1: Plan Verification Execution
 
 Each \`## Implementation Tasks\` entry carries a **Verify** field. For every item
 classified DONE or CHANGED whose Verify field is an executable check (a command, a
@@ -361,7 +368,12 @@ evidence, distinct from the test suite.
 
 - Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
   claim was false. Return to gate 1 with that item as NOT DONE.
-- Summarize for the PR body: \`Verification: N PASS, M FAIL, K SKIPPED\`.`;
+- Summarize for the PR body's \`## Verification Results\` section:
+  \`Verification: N PASS, M FAIL, K SKIPPED\`.
+- Record the outcome as \`verification_result\` for the Step 20 ledger record:
+  \`"pass"\` (no FAIL), \`"fail"\` (any FAIL), or \`"skipped"\` (no plan, or no item
+  carried an executable Verify field).`;
+}
 
 /* ─────────────── 组装 ─────────────── */
 

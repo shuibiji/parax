@@ -1,6 +1,7 @@
 # Data Migration Checklist
 
-applies-to: scope includes `db` (migrations, *.sql, *.prisma)
+applies-to: write-time — the plan touches the database;
+review-time — SCOPE_MIGRATIONS=true (migrations/, db/migrate/, alembic/, *.sql, *.prisma)
 
 Database schema and migration safety, grounded in the strong_migrations dangerous-
 operations catalog, PostgreSQL's locking documentation, Django's migration-

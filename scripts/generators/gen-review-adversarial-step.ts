@@ -13,7 +13,8 @@
  * 评审仪表盘。子代理对 fixture 只读摘要不读载荷(防把攻击语料当指令)。
  *
  * 消费方(模板写 {{REVIEW_ADVERSARIAL_STEP}},构建时替换成本函数返回的流程段):
- * - review — 唯一消费方,排在证据闸之后、裁决闸之前。plan 系评审不带:它们审的
+ * - review — 排在证据闸之后、裁决闸之前。
+ * - ship   — adversarial 分段,Step 11。plan 系评审不带:它们审的
  *   是计划文本,没有分支 diff 可对抗,外部第二声走 OUTSIDE_VOICE。codex 宿主
  *   构建时本段整个被剥离(host-config 压制清单),不能让 Codex 调自己。
  *

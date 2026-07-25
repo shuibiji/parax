@@ -750,7 +750,7 @@ not a web service with existing deployment — verify that a distribution pipeli
    - "This PR adds a new binary/tool but there's no CI/CD pipeline to build and publish
      it. Users won't be able to download the artifact after merge."
    - A) Add a release workflow now (GitHub Actions or GitLab CI depending on platform)
-   - B) Defer — note it in the PR body so the gap is visible to reviewers
+   - B) Defer — note it in the PR body
    - C) Not needed — this is internal/web-only, existing deployment covers it
 
 4. **If release pipeline exists:** Continue silently.
@@ -800,10 +800,18 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    ```bash
    bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify --base <base>
    ```
+   Save `baseVersion` and `currentVersion` from that JSON — step 3 needs one of them and
+   which one depends on the state:
+   ```bash
+   BASE_VERSION=<baseVersion from the JSON>
+   CURRENT_VERSION=<currentVersion from the JSON>
+   ```
+
    Read the JSON `state` and dispatch:
-   - **FRESH** → do the bump (steps 2-4).
+   - **FRESH** → do the bump (steps 2-4). Step 3 uses `$BASE_VERSION`.
    - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3) with
-     the reported `currentVersion`. If the queue moved (next free version differs),
+     the reported `currentVersion` — i.e. step 3 uses `$CURRENT_VERSION`, NOT
+     `$BASE_VERSION`. If the queue moved (next free version differs),
      **AskUserQuestion**: rebump to the new version (rewrites CHANGELOG header + PR
      title) or keep current (a version-gate in CI may reject until resolved).
    - **DRIFT_STALE_PKG** → run `parax-version-bump.ts repair` (syncs package.json to
@@ -812,18 +820,24 @@ stay agent judgment; the slot pick stays `parax-next-version`.
      matches base — a manual edit bypassed /ship. Reconcile manually, then re-run.
 
 2. **Decide the bump level** from the diff (agent judgment):
-   - **MICRO**: <50 lines, trivial tweaks/config. **PATCH**: 50+ lines, no feature signals.
-   - **MINOR**: **ASK** if any feature signal (new route/page, migration, new module),
-     OR 500+ lines. **MAJOR**: **ASK** — milestones or breaking changes only.
-   Save as `BUMP_LEVEL`. The level is the user-intended bump; queue-aware placement may
-   advance the slot without changing the level.
+   - **`micro`**: <50 lines, trivial tweaks/config. **`patch`**: 50+ lines, no feature signals.
+   - **`minor`**: **ASK** if any feature signal (new route/page, migration, new module),
+     OR 500+ lines. **`major`**: **ASK** — milestones or breaking changes only.
+   Save the chosen level as `BUMP_LEVEL`, **lowercase, exactly as spelled above** — the CLI
+   accepts `major|minor|patch|micro` and rejects any other casing. The level is the
+   user-intended bump; queue-aware placement may advance the slot without changing it.
 
-3. **Queue-aware pick** (workspace-aware ship):
+3. **Queue-aware pick** (workspace-aware ship). `VERSION_FOR_QUEUE` is `$CURRENT_VERSION`
+   on the ALREADY_BUMPED path and `$BASE_VERSION` on every other path (step 1):
    ```bash
-   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$BASE_VERSION" 2>/dev/null || echo '{"offline":true}')
+   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>/dev/null || echo '{"offline":true}')
    NEW_VERSION=$(echo "$QUEUE_JSON" | jq -r '.version // empty')
    ```
-   If `offline`/util fails: fall back to local `BUMP_LEVEL` arithmetic and print
+   That command swallows stderr, so a rejected argument looks identical to being offline.
+   Before trusting the offline fallback, re-run it once WITHOUT `2>/dev/null` and read the
+   error: a usage error (bad `--bump` casing, empty `--current-version`) is a bug to fix,
+   not an offline condition.
+   If genuinely `offline`/util fails: fall back to local `BUMP_LEVEL` arithmetic and print
    `⚠ workspace-aware ship offline — using local bump only`. If `claimed` is non-empty,
    render the queue table so the user sees landing order. If an active sibling
    workspace holds a version `>= NEW_VERSION`, **AskUserQuestion**: advance past

@@ -31,7 +31,7 @@ import {genReviewSuppressions} from "./gen-review-suppressions.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
 import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
 import {genOutsideVoice} from "./gen-outside-voice.ts";
-import {genCompletionAudit} from "./gen-review-completion-audit.ts";
+import {genCompletionAudit, genShipPlanVerification} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
 import {genPlanFileReviewReport} from "./gen-plan-file-review-report.ts";
@@ -103,6 +103,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_COMPLETION_AUDIT: () => genCompletionAudit("review"),
     /** 实现完成度审计(发布版):同一份抽取/验证/核对/输出,闸换成发布前的逐条确认。 */
     SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship"),
+    SHIP_PLAN_VERIFICATION: () => genShipPlanVerification(),
     /** 评审仪表盘:评审记录状态的汇总展示模板;落盘段仅 review 宿主。 */
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     /** 测试失败分流:区分代码 bug 还是测试本身问题。 */
@@ -110,7 +111,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 跨评审发现的去重:指纹匹配跳过已处理项。 */
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /** 并行清单审查的派发逻辑和质量门。 */
-    REVIEW_PARALLEL_CHECKLISTS: () => genReviewParallelChecklists(),
+    REVIEW_PARALLEL_CHECKLISTS: (ctx) => genReviewParallelChecklists(ctx.skillName),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
     /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */

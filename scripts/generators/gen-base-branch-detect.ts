@@ -8,8 +8,8 @@
  * 并立下代入规则:后文写 <base> 的地方,一律换成探测结果。
  *
  * 消费方(模板写 {{BASE_BRANCH_DETECT}},构建时替换成对应的探测段):
- * - plan / implement / review — GENERIC_SECTION
- * - codex                     — CODEX_SECTION
+ * - plan / implement / review / ship — GENERIC_SECTION
+ * - codex                            — CODEX_SECTION
  * - 只审文档、不比分支差异的 skill 不带这段(探测了也没人消费)
  */
 

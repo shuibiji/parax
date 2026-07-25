@@ -162,10 +162,10 @@ reviews — no subagents dispatch against an empty branch diff.
 
 **Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main critical
-pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
+pass (Step 9 item 3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely
-  (Step 4 "omit if none ran"): no per-checklist round happened.
+  (Step 9 item 9 "omit if none ran"): no per-checklist round happened.
 - **A checklist is force-flagged on and DOES run** → the object is present, so record the forced
   one normally (`dispatched:true`) and record each checklist skipped for the small diff as
   `{dispatched:false, reason:"small-diff"}`.
@@ -230,7 +230,7 @@ determines how to run the same LOAD set:
   - Use `subagent_type: "general-purpose"`
   - Do NOT use `run_in_background` — all checklists must complete before merge
   - Each subagent has fresh context — no prior review bias. Do NOT include the
-    Step 2.3 critical-pass findings or any other prior conclusions in the prompt;
+    Step 9 item 3 inline-pass findings or any other prior conclusions in the prompt;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch

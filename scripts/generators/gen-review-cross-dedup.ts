@@ -15,7 +15,8 @@
  * 独立评审(plan:"none")和计划内评审互不压制。
  *
  * 消费方(模板写 {{REVIEW_CROSS_DEDUP}},构建时替换成本函数返回的流程段):
- * - review — 唯一消费方,排在并行清单审查之后、发现分类(Fix-First)之前。
+ * - review — 排在并行清单审查之后、发现分类(Fix-First)之前。
+ * - ship   — pre-merge-review 分段,同样排在并行清单之后、分类之前。
  *
  * token 名 REVIEW_CROSS_DEDUP 读作"跨轮评审去重"。
  */

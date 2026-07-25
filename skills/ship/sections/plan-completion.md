@@ -153,17 +153,7 @@ Evaluate in priority order:
 
 4. **All DONE or CHANGED:** pass. "Plan completion: PASS — all items addressed."
 
-### Step 8.1: Plan Verification Execution
 
-Each `## Implementation Tasks` entry carries a **Verify** field. For every item
-classified DONE or CHANGED whose Verify field is an executable check (a command, a
-test name, a curl probe): run it now, one at a time, and record PASS / FAIL /
-SKIPPED (not executable — prose criteria). This is the plan's own acceptance
-evidence, distinct from the test suite.
-
-- Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
-  claim was false. Return to gate 1 with that item as NOT DONE.
-- Summarize for the PR body: `Verification: N PASS, M FAIL, K SKIPPED`.
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response (no other
 > text after it):
@@ -193,6 +183,24 @@ fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
 
 Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
 record that both read as if delivery was verified when nothing checked it.
+
+---
+
+### Step 8.1: Plan Verification Execution
+
+Each `## Implementation Tasks` entry carries a **Verify** field. For every item
+classified DONE or CHANGED whose Verify field is an executable check (a command, a
+test name, a curl probe): run it now, one at a time, and record PASS / FAIL /
+SKIPPED (not executable — prose criteria). This is the plan's own acceptance
+evidence, distinct from the test suite.
+
+- Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
+  claim was false. Return to gate 1 with that item as NOT DONE.
+- Summarize for the PR body's `## Verification Results` section:
+  `Verification: N PASS, M FAIL, K SKIPPED`.
+- Record the outcome as `verification_result` for the Step 20 ledger record:
+  `"pass"` (no FAIL), `"fail"` (any FAIL), or `"skipped"` (no plan, or no item
+  carried an executable Verify field).
 
 ---
 

@@ -20,7 +20,7 @@
  * 模板里写 {{PREAMBLE}},构建时换成这个函数的返回值。tier 的合法性由注册表那边
  * 的 PREAMBLE 解析函数把关,这里只负责按档选段。
  *
- * 消费方(12 个,其余 6 个 skill 不带开场白):
+ * 消费方(13 个,其余 5 个 skill 不带开场白):
  * - plan
  * - plan-review
  * - plan-eng-review
@@ -28,6 +28,7 @@
  * - autoplan
  * - implement
  * - review
+ * - ship
  * - codex
  * - codegraph
  * - plan-tune

@@ -1,6 +1,8 @@
 # API Contract Checklist
 
-applies-to: scope includes `api` (routes, endpoints, exported functions/classes and their signatures, serialized payloads)
+applies-to: write-time — the plan touches an API / public interface (routes, endpoints,
+exported functions/classes and their signatures, serialized payloads);
+review-time — SCOPE_API=true
 
 Does this change break an existing consumer — an API caller, an older client that
 cannot force-update, a webhook subscriber, or code importing a public interface?

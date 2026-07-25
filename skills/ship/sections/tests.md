@@ -257,4 +257,10 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
+**After triage:** If any in-branch failures remain unfixed, **STOP**. Do not proceed. If all
+failures were pre-existing and handled (fixed, deferred, or explicitly skipped), continue to
+Step 7.
+
+**If all pass:** Continue silently — just note the counts briefly.
+
 ---

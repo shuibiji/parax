@@ -15,6 +15,7 @@
  * 消费方(模板写 {{REVIEW_DASHBOARD}},构建时替换成本函数返回的展示段):
  * - plan-review / plan-eng-review — 各自写完台账后读回来展示。计划文件报告段
  *   (PLAN_FILE_REVIEW_REPORT)紧跟其后,复用本段已经读出来的台账数据,不再读第二次。
+ * - ship — Step 1 预检读回来看这个分支有没有清白的评审记录。
  *
  * token 名 REVIEW_DASHBOARD 读作"评审状态速览"。
  */

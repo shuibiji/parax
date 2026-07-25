@@ -13,6 +13,9 @@
  *
  * 消费方(构建时把占位符替换成对应函数的返回文本):
  * - review     — {{REVIEW_PARALLEL_CHECKLISTS}},上述整个评审步
+ * - ship       — {{REVIEW_PARALLEL_CHECKLISTS}},同一段,落在 pre-merge-review
+ *   分段里。两个消费方的步骤编号不同,所以段内凡是提到步骤号的地方都按消费方
+ *   渲染(见 genReviewParallelChecklists 的 consumer 参数),不能写死。
  * - checklists — {{CHECKLIST_SELECTION}},只要选择规则表本身:写码前查
  *   "我这次改动该读哪几份清单",评审侧派发用的也是同一张表
  *
@@ -67,7 +70,13 @@ list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).`;
 }
 
-export function genReviewParallelChecklists(): string {
+/** 两个消费方的步骤编号不同,段内凡引用步骤号的地方按这张表取值。 */
+type StepRefs = {inlinePass: string; ledger: string};
+const REVIEW_STEPS: StepRefs = {inlinePass: "Step 2.3", ledger: "Step 4"};
+const SHIP_STEPS: StepRefs = {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"};
+
+export function genReviewParallelChecklists(consumer: string): string {
+  const steps: StepRefs = consumer === "ship" ? SHIP_STEPS : REVIEW_STEPS;
   const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
   const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
   const alwaysList = alwaysRules
@@ -139,10 +148,10 @@ reviews — no subagents dispatch against an empty branch diff.
 
 **Else if \`diffLines < 50\`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main critical
-pass (Step 2.3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
+pass (${steps.inlinePass}) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the \`checklists\` object entirely
-  (Step 4 "omit if none ran"): no per-checklist round happened.
+  (${steps.ledger} "omit if none ran"): no per-checklist round happened.
 - **A checklist is force-flagged on and DOES run** → the object is present, so record the forced
   one normally (\`dispatched:true\`) and record each checklist skipped for the small diff as
   \`{dispatched:false, reason:"small-diff"}\`.
@@ -203,7 +212,7 @@ determines how to run the same LOAD set:
   - Use \`subagent_type: "general-purpose"\`
   - Do NOT use \`run_in_background\` — all checklists must complete before merge
   - Each subagent has fresh context — no prior review bias. Do NOT include the
-    Step 2.3 critical-pass findings or any other prior conclusions in the prompt;
+    ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch

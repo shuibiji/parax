@@ -12,7 +12,7 @@
  *
  * 模板里写 {{CAPTURE_LEARNINGS}},构建时换成这个函数的返回值。
  *
- * 消费方(8 个,只有 skill 名一处各填各的):
+ * 消费方(9 个,只有 skill 名一处各填各的):
  * - plan
  * - plan-review
  * - plan-eng-review
@@ -20,6 +20,7 @@
  * - autoplan
  * - implement
  * - review
+ * - ship
  * - codegraph
  * 和搜索段(PRIOR_LEARNINGS)的名单只差一处:codegraph 只记不搜,learn 只搜不记。
  */

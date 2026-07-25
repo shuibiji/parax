@@ -23,9 +23,10 @@
  *
  * 模板里写 {{TEST_FAILURE_TRIAGE}},构建时换成这个函数的返回值。
  *
- * 消费方(2 个):
+ * 消费方(3 个):
  * - implement
  * - review
+ * - ship
  */
 export function genTestFailureTriage(): string {
     return `## Test Failure Ownership Triage

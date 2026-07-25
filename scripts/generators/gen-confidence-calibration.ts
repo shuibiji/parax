@@ -11,8 +11,9 @@
  * 再下结论。
  *
  * 消费方(模板写 {{CONFIDENCE_CALIBRATION}},构建时替换成本函数返回的规矩段):
- * - review / plan-review / plan-eng-review — 三个都会产出带信心分的发现;写用例
- *   的 plan-case、只做编排的 autoplan 这类不产出打分发现的不带。
+ * - review / plan-review / plan-eng-review / ship — 四个都会产出带信心分的发现
+ *   (ship 在 pre-merge-review 分段);写用例的 plan-case、只做编排的 autoplan
+ *   这类不产出打分发现的不带。
  *
  * token 名 CONFIDENCE_CALIBRATION 读作"给发现的信心打分,并按分数校准它怎么报"。
  */

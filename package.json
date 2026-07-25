@@ -1,6 +1,6 @@
 {
   "name": "parax",
-  "version": "0.1.0",
+  "version": "0.1.0.0",
   "type": "module",
   "description": "PRD-driven, gated, traceable Claude Code skills plugin.",
   "files": [
