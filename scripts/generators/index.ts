@@ -30,7 +30,7 @@ import {genReviewScopeDrift} from "./gen-review-scope-drift.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
 import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
 import {genOutsideVoice} from "./gen-outside-voice.ts";
-import {genReviewCompletionAudit} from "./gen-review-completion-audit.ts";
+import {genCompletionAudit} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
 import {genPlanFileReviewReport} from "./gen-plan-file-review-report.ts";
@@ -96,8 +96,10 @@ export const RESOLVERS: Record<string, Resolver> = {
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
     /** 代码评审的对抗性步骤:独立 agent 审视 diff。 */
     REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
-    /** 实现完成度审计:计划条目 vs 实际交付。 */
-    REVIEW_COMPLETION_AUDIT: () => genReviewCompletionAudit(),
+    /** 实现完成度审计(评审版):计划条目 vs 实际交付,缺口进裁决闸。 */
+    REVIEW_COMPLETION_AUDIT: () => genCompletionAudit("review"),
+    /** 实现完成度审计(发布版):同一份抽取/验证/核对/输出,闸换成发布前的逐条确认。 */
+    SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship"),
     /** 评审仪表盘:评审记录状态的汇总展示模板;落盘段仅 review 宿主。 */
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     /** 测试失败分流:区分代码 bug 还是测试本身问题。 */

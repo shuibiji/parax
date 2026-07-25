@@ -41,8 +41,8 @@ DO IT. Run straight through and output the PR URL at the end.
 
 **Two modes, keyed by the branch's plan (same rule as implement/review):**
 - **Pipeline** (a plan exists for this branch): the plan-completion audit runs against
-  plan.md + the case file, and Step 20 records the ship in the ledger scoped to that
-  plan's basename.
+  plan.md (the case file is the review phase's acceptance bar, not a ship completion
+  input), and Step 20 records the ship in the ledger scoped to that plan's basename.
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
   nothing blocks a plain "merge, test, push, PR" ship.
 
