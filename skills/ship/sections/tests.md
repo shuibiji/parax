@@ -258,8 +258,8 @@ If **"Skip"**:
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
 **After triage:** If any in-branch failures remain unfixed, **STOP**. Do not proceed. If all
-failures were pre-existing and handled (fixed, deferred, or explicitly skipped), continue to
-Step 7.
+failures were pre-existing and each one got one of T3's three dispositions (fixed now, added
+as a P0 TODO, or explicitly skipped), continue to Step 7.
 
 **If all pass:** Continue silently — just note the counts briefly.
 

@@ -653,12 +653,15 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
-- **On the base branch** (`$branch` equals the base detected above, or the repo's default
-  branch) → STOP: "Nothing to review — you're on the base branch." Review audits a feature
-  branch against its base; on the base itself there is no such comparison, and /ship refuses
-  the same situation, so an APPROVE here would clear work ship will not take. Note this is a
-  separate check from the diff gate below: local commits on the base branch DO produce a
-  diff against `origin/<base>`, so that gate does not catch this case.
+- **On the base branch** (`$branch` equals `<base>` as detected at the top of this skill)
+  → STOP: "Nothing to review — you're on the base branch." Review audits a feature branch
+  against its base; on the base itself there is no such comparison, and /ship refuses the
+  same situation (its Step 1 aborts), so an APPROVE here would clear work ship will not take.
+  This is a separate check from the diff gate below, which **can fail to catch** this case:
+  if `origin/<base>` resolves, local commits on the base branch make the merge-base differ
+  from HEAD and the gate lets you through. (Only when the remote lookup fails and the local
+  `<base>` fallback is used — while standing on `<base>` — does the merge-base equal HEAD and
+  the gate stop you. Do not rely on that path.)
 - No plan found → **standalone review mode**: "No plan on branch <branch> —
   standalone review: diff-first; no acceptance bar, audit only."
   Proceed.
@@ -1056,7 +1059,7 @@ incomplete, and an incomplete audit may not APPROVE.
 ```
 Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview)
-- [ ] Completion audit ran (Step 1's audit block, before this checklist) — or skipped, and you named why (standalone with no intent source at all)
+- [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none; standalone → skip (no plan/case)
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
@@ -1064,7 +1067,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.4b Counter-evidence: the fixes you are about to recommend were falsified against current practice — or skipped, and you NAMED which of the two routes applied: (i) **triviality** — the only skip that is yours to judge, allowed ONLY when BOTH hold: (a) every finding is a typo / dead import / formatting / obvious rename / missing null check, AND (b) not one proposed fix touches concurrency, caching, auth, or a framework API; or (ii) **the mechanism ruled itself out** — one of the numbered degrade paths written into the 2.4b block itself; each ends in its own 🟡 mark, and that mark IS the evidence, so cite it. "Nothing worth searching" is not a route. If neither applies, run the step.
 - [ ] 2.5 Fix-First Review: every finding classified AUTO-FIX or ASK per the shared heuristic, and actioned; a design-level ASK in standalone → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
-- [ ] Gap sweep ran (dispatched inside 2.4 when its activation condition held) — or did not activate, and you named which condition failed
+- [ ] Gap sweep ran (dispatched inside 2.4 when any activation condition held) — or did not activate, and you stated the value of ALL THREE conditions (diffLines, whether any checklist reported CRITICAL, baseState): the sweep is skipped only when every one of them is false, so naming a single one proves nothing
 - [ ] Adversarial review ran (between 2.6 and 2.7) — or skipped, and you named why (no branch diff to attack, or the host cannot dispatch)
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
 - [ ] 2.8 Documentation staleness check (or skipped — no root docs)
