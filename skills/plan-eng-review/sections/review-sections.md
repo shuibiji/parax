@@ -22,14 +22,12 @@ recognize it. The same rule forbids the other shortcuts: deleting or weakening a
 the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
 doing the work behind it.
 
-### ① Implementation contract
-- [ ] Make the plan executable for a developer: name the inputs and outputs, the state it
-  reads/changes, what each error path returns, the data shape it produces/consumes, and any
-  API/interface contract it must honour. Where the plan leaves these as prose, pin them down.
-- Record the contract as a `## Implementation Contract` body section in plan.md (Step 5.2 writes it,
-  before `## Failure Modes`). It is reviewed substance — plan-case writes Gherkin against it, implement
-  codes the error returns from it — so it lives in the plan body, NOT in the thin
-  `## PARAX REVIEW REPORT`.
+### ① Executable for a developer
+- [ ] The plan says enough for someone else to build it: which behaviour changes, which
+  existing code it touches, and what "done" looks like. Prose is fine — do NOT pin down
+  interface shapes, return values or data formats here. Those are implementation decisions
+  the code and its tests make; pinning them at plan time decides them for the implementer
+  on the strength of a guess, and they differ per project.
 
 ### ② How to build it + reuse
 - [ ] Which modules/layers the change lives in, and the implementation path through them.
@@ -416,12 +414,14 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ### 5.1 Clean up prior plan-eng-review sections
 
 **Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.
-Delete these THREE sections if they exist before writing new ones (match each
+Delete these sections if they exist before writing new ones (match each
 heading through to the next `## ` or end of file). If an Edit fails (e.g. a
 concurrent edit changed the content), re-read plan.md and retry once:
-- `## Implementation Contract`
 - `## Failure Modes`
 - `## Implementation Tasks`
+- `## Implementation Contract` — delete only. This section is no longer written; a plan
+  that still carries one predates the change, and leaving it would let a stale interface
+  spec outlive the decision to stop pinning interfaces at plan time.
 Do NOT delete `## PARAX REVIEW REPORT` here. The report's own write step
 (Plan File Review Report) uses a delete-then-append flow that removes any prior
 copy — mid-file included — before re-emitting it at the end, so it never
@@ -432,26 +432,9 @@ A re-run overwrites in place; this must never leave a second copy behind.
 	(Task JSONL files from prior runs are NOT deleted — the aggregator scopes to this
 	branch and keeps only the latest run per phase, so stale files are inert.)
 
-### 5.2 Write `## Implementation Contract` + `## Failure Modes` into plan body
+### 5.2 Write `## Failure Modes` into plan body
 
-First write (or update) a `## Implementation Contract` body section from dimension ① —
-the executable contract plan-case writes Gherkin against and implement codes error returns
-from. Place it before `## Failure Modes` when that section exists; otherwise above the
-plan's tail block — before the FIRST existing of `## Implementation Tasks` /
-`## Decision Audit Trail` / `## PARAX REVIEW REPORT` (none present → append at end):
-
-```markdown
-## Implementation Contract
-- Inputs / outputs:
-- State read / changed:
-- Error returns (per error path):
-- Data shape produced / consumed:
-- API / interface contract honoured:
-```
-
-It is reviewed substance, so it lives in the plan body, not in the thin report.
-
-Then write (or update) a `## Failure Modes` section in the plan body — this is engineering
+Write (or update) a `## Failure Modes` section in the plan body — this is engineering
 substance that downstream (plan-case, implement) reads directly:
 
 ```markdown

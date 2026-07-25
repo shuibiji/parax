@@ -4,7 +4,7 @@ description: |
   Implementation phase, two modes keyed by the branch's plan. Pipeline mode
   (plan.md exists): build one reviewed requirement against its plan.md (and
   its case file when present), using TDD — consumes the upstream review
-  substance (\`## Implementation Contract\`, \`## Failure Modes\`,
+  substance (\`## Failure Modes\`,
   \`## Implementation Tasks\`) plus the ledger gate. Standalone mode (no plan
   on this branch): build directly from the user's request with the same TDD +
   checklists discipline — review clearance and delivery stay with the
@@ -134,7 +134,6 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      - No `commit` field (legacy record) → warn "plan-eng-review predates commit
        tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
    - **Read substance from plan body**, not from the thin REPORT table:
-     - `## Implementation Contract` → inputs/outputs, error returns, data shape to code against
      - `## Failure Modes` → each failing path's rescue action + test coverage
      - `## Implementation Tasks` → what to build, in priority order
      - `## Narrowest Wedge` + `## Constraints` → build boundary

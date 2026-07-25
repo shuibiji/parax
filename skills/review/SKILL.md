@@ -745,7 +745,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
     plan-eng-review record exists whose `plan` field matches this plan's basename
     (legacy records without `plan`: match only when this branch has exactly one plan,
     warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
-    `## Implementation Contract` (the contract the code must honour), `## Failure Modes`
+    `## Failure Modes`
     (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
     The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no
     plan-eng-review record matches this plan — none at all, or only other plans' records —

@@ -705,8 +705,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
    - plan-eng-review's Step 5 is PARTIALLY followed, not skipped wholesale:
-     - RUN 5.1 (clean prior plan-eng-review sections), 5.2 (write `## Implementation Contract`
-       + `## Failure Modes` body sections), 5.3 (write `## Implementation Tasks` body +
+     - RUN 5.1 (clean prior plan-eng-review sections), 5.2 (write the `## Failure Modes`
+       body section), 5.3 (write `## Implementation Tasks` body +
        the per-task JSONL emit step) — these are plan-body substance the downstream
        plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 5.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
@@ -913,7 +913,7 @@ Max 2 attempts, then proceed noting what's incomplete.
 - [ ] plan-review: consensus table produced (or "single voice — codex unavailable")
 - [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written
-- [ ] plan-eng-review: `## Implementation Contract` + `## Failure Modes` body sections written
+- [ ] plan-eng-review: `## Failure Modes` body section written
   + task JSONL emitted (`tasks-plan-eng-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
 - [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
@@ -1110,7 +1110,7 @@ counts from the consensus tables.
   than 3 sentences for a review section usually means you compressed.
 - **Sequential order.** Intake → Codex preflight → plan-review → plan-eng-review → Final Gate. Each phase builds on the last.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
-  (`## Implementation Contract`, `## Failure Modes`, `## Implementation Tasks`, premise/
+  (`## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. The thin `## PARAX REVIEW REPORT`
   is not autoplan's to write — the next standalone review rebuilds it from the ledger.
 

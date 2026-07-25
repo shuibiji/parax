@@ -314,11 +314,6 @@ here would read as "nothing was planned", which is the silent pass this rule exi
 
 ${EXTRACTION_MATCHERS}
 
-**Also extract, in addition to the matchers above:**
-- **Contract obligations:** each \`## Implementation Contract\` error return. These are
-  declarative ("on X return Y"), so the imperative-statement matcher does not reliably
-  catch them — they are still code that has to be written, so count them.
-
 Acceptance standards are NOT work items: case-file \`### S<n>\` scenarios are the review
 phase's acceptance bar, checked scenario-by-scenario there. Do not count them here.
 

@@ -620,8 +620,6 @@ first."
    - `## Constraints` → red lines that must hold (denial / boundary case)
    - `## Narrowest Wedge` → scope boundary (what's in-scope for this round)
    - `## Risks & Drawbacks` → failure and edge-case material
-   - `## Implementation Contract` (written by plan-eng-review) → inputs/outputs + each error
-     return → one acceptance scenario per error return (the Gherkin is written against it)
    - `## Failure Modes` (written by plan-eng-review) → systematic failure and boundary case
    - `## Implementation Tasks` (written by plan-eng-review, aggregated by autoplan) →
      each task's Verify field maps to an acceptance scenario
@@ -725,16 +723,14 @@ Then <verifiable outcome>
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise → at least one scenario exercises it
    - Every constraint (red line) → at least one scenario asserts it holds
-   - Every `## Implementation Contract` error return → at least one scenario asserts that
-     error path (the Gherkin Then is written against the contract's return)
    - Every `## Failure Modes` row → at least one scenario exercises that failure and asserts
      its rescue action / user-visible outcome
    - Every `## Implementation Tasks` Verify field → maps to at least one scenario (unless it
      is a pure build command already covered by another scenario)
-   - A scenario that maps to NO premise, constraint, contract error return, failure-mode row,
+   - A scenario that maps to NO premise, constraint, failure-mode row,
      OR task Verify field → only THEN is it unmapped; flag it, ask the user via AskUserQuestion
-     before removing (don't auto-delete). A scenario covering a contract error return or a
-     failure-mode row IS mapped — never a removal candidate.
+     before removing (don't auto-delete). A scenario covering a failure-mode row IS
+     mapped — never a removal candidate.
    - Any required source item with NO scenario → gap, add one
    Gap noted at end of file (no `> Traces:` header).
 
@@ -834,10 +830,10 @@ Case completion — <plan-file>
   per-Then verifiability judgment; a clean scan is the floor, not that judgment.
 - [ ] Structure valid: every scenario block has Given + When + Then
 - [ ] Coverage walk-through done: the plan's goal, every confirmed premise
-  + constraint, every Implementation Contract error return, every Failure Modes
-  row, and every Implementation Tasks Verify field trace to at least one scenario
-  (LLM judge — count premises/constraints/scenarios as baseline; the contract
-  error returns, failure-mode rows, and task Verify fields are LLM-read from
+  + constraint, every Failure Modes row, and every Implementation Tasks Verify
+  field trace to at least one scenario
+  (LLM judge — count premises/constraints/scenarios as baseline; the
+  failure-mode rows and task Verify fields are LLM-read from
   the plan body, not script-counted)
 - [ ] Adversarial review done; problems (if any) recorded in `## Cross-Model Perspective`
   (clean review → no section, and that is a pass, not a gap)

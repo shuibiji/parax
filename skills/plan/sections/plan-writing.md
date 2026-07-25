@@ -61,7 +61,6 @@ sections it consumes; plan-eng-review walks `## Dependencies` and
 
 | # | Section | When |
 |---|---------|------|
-| — | Implementation Contract | plan-eng-review Step 5.2 |
 | — | Failure Modes | plan-eng-review Step 5.2 |
 | — | Implementation Tasks | plan-eng-review Step 5.3 |
 

@@ -49,11 +49,6 @@ Read plan.md. Extract every item that describes work to be done. Look for:
 
 **Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."
 
-**Also extract, in addition to the matchers above:**
-- **Contract obligations:** each `## Implementation Contract` error return. These are
-  declarative ("on X return Y"), so the imperative-statement matcher does not reliably
-  catch them — they are still code that has to be written, so count them.
-
 Acceptance standards are NOT work items: case-file `### S<n>` scenarios are the review
 phase's acceptance bar, checked scenario-by-scenario there. Do not count them here.
 
