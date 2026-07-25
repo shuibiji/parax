@@ -9,7 +9,7 @@
  *
  * 模板里写 {{PRIOR_LEARNINGS}},构建时换成这个函数的返回值。
  *
- * 消费方(8 个):
+ * 消费方(9 个):
  * - plan
  * - plan-review
  * - plan-eng-review
@@ -17,8 +17,9 @@
  * - autoplan
  * - implement
  * - review
+ * - ship(在 plan-completion 分段里,带发版关键词收窄)
  * - learn
- * 和记录段(CAPTURE_LEARNINGS)的名单只差一处:learn 只搜不记,codegraph 只记不搜。
+ * 和记录段(CAPTURE_LEARNINGS)的名单差两处:learn 只搜不记,codegraph 只记不搜。
  */
 export function genPriorLearnings(): string {
     return `_Prior learnings_: load prior entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10\` (top entries by effective confidence). To narrow, add \`--query "content keywords"\` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".`;

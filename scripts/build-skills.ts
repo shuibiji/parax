@@ -20,7 +20,7 @@
  *
  * 跑法:bun run build,或者 bun run test 那条链会带着跑。开发工具,不进产物。
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
 import {getHostConfig} from "../hosts/index.ts";
@@ -181,8 +181,8 @@ function main(): void {
     // 覆盖 skills/ 下的正式产物——那是 claude 宿主的、进 git 的镜像。
     if (host.name !== "claude") {
         const repoRoot = join(import.meta.dir, "..");
-        // rmSync 会删 <hostSubdir>/skills——先过配置校验,挡住 hostSubdir 里的 ./../
-        // 遍历(否则 PARAX_HOST=x bun build 能绕过 setup 的校验直接删到仓库外或删源)。
+        // 校验配置:buildExternalSkill 会把产物写进 <hostSubdir>/skills/——先挡住
+        // hostSubdir 里的 ./../ 遍历(否则 PARAX_HOST=x bun build 能写到仓库外)。
         const cfgErrors = validateHostConfig(host);
         if (cfgErrors.length > 0) {
             for (const e of cfgErrors) {
@@ -190,9 +190,9 @@ function main(): void {
             }
             process.exit(1);
         }
-        // 先清空上次的生成目录:技能目录后来进了 skipSkills(或不复存在)时,
-        // 它的旧产物会留在这里变尸体,安装器按目录扫描会把尸体照装不误。
-        rmSync(join(repoRoot, host.hostSubdir, "skills"), {recursive: true, force: true});
+        // 不清空生成目录:构建期不做破坏性删除(rm -rf 顺着符号链接可能删到仓库外)。
+        // 旧技能进 skipSkills 或被删后,其残留产物会成尸体,但安装器按"当前源技能清单"
+        // 枚举(见 setup.ts installCodex),尸体不在清单里、不会被装;最多留在生成目录、无害。
         let built = 0;
         for (const d of dirs) {
             const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");

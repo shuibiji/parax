@@ -1,144 +1,52 @@
 ## Step 8: Plan Completion Audit
 
-**Locate the plan** the standard way — plans are flat files keyed by the git branch:
+**Dispatch this step as a subagent** using the Agent tool with `subagent_type: "general-purpose"`.
+The subagent reads the plan file and every referenced code file in its own fresh context; the
+parent gets only the conclusion. Do NOT run it inline — the plan plus the files it names would
+crowd the parent context for the ten steps that follow.
 
-```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-branch=$(git branch --show-current)
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)
-CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
-[ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
-[ -f "$CASE" ] && echo "CASE: $CASE"
-```
+**Subagent prompt:** pass these instructions to the subagent:
 
-**No plan file found → standalone mode:** skip this whole step with one line:
-"No plan file detected — skipping plan completion audit." Continue to Step 9.
+> You are running a ship-workflow plan completion audit. The base branch is `<base>`.
+> Do not commit, push, or edit anything — report only.
+>
+> {{SHIP_COMPLETION_AUDIT}}
+>
+> After your analysis, output a single JSON object on the LAST LINE of your response (no other
+> text after it):
+> `{"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"<markdown checklist for the PR body>"}`
+>
+> If you could not run the audit (plan unreadable, parse failure), output this instead — never
+> a count object: `{"audit_failed":true,"reason":"<one line>"}`
 
-**Plan found but unreadable** (permissions, encoding) → skip with "Plan file found
-but unreadable — skipping."
+**Parent processing:**
 
-### Actionable Item Extraction
+1. Parse the LAST line of the subagent's output as JSON.
+2. `total_items` → `PLAN_TOTAL` and `done` → `PLAN_DONE` for the Step 20 ledger record. Use
+   `summary` for the PR body. These come from the JSON, not from re-reading prose.
+3. If `not_done > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
+   out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
+4. Embed `summary` in the PR body's `## Plan Completion` section (Step 19). If UNVERIFIABLE
+   items were confirmed individually, also embed `## Plan Completion — Manual Verifications`
+   listing each confirmed item with the evidence the user cited.
 
-Read the plan file. Extract every actionable item — anything that describes work to
-be done:
+**If the subagent fails, returns invalid JSON, or returns `audit_failed`:** fall back to running
+the audit inline (the parent applies the same extraction and classification logic). If the inline
+fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
+"Plan completion audit could not run ({reason})."
+- **A)** Skip the audit and ship anyway — record `verification_result:"skipped"` in the Step 20
+  ledger record AND state in the PR body that the completion audit was skipped and why.
+- **B)** Stop and fix the audit.
 
-- **`## Implementation Tasks` entries** (the `T1 (P1)` task grammar — each carries
-  Files and a Verify field; these are the primary items)
-- **Checkbox items:** `- [ ] ...` or `- [x] ...` anywhere in the body
-- **Contract obligations:** each `## Implementation Contract` error return
-- **Case scenarios:** if the case file exists, each `### S<n>` block is an
-  acceptance item (the case file IS the acceptance standard)
+Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
+record that both read as if delivery was verified when nothing checked it.
 
-**Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N
-plan items — full list in plan file." For each item, note the item text (verbatim or
-concise summary) and its category: CODE | TEST | MIGRATION | CONFIG | DOCS | CASE.
+---
 
-### Verification Mode
+{{PRIOR_LEARNINGS}}
 
-Before judging completion, classify HOW each item can be verified. The diff alone
-cannot prove every kind of work:
-
-- **DIFF-VERIFIABLE** — a code change in this repo would manifest in
-  `git diff <base>...HEAD`.
-- **CROSS-REPO** — the item names a file in a sibling repo. The current diff CANNOT
-  prove this: if the sibling is reachable on disk, `[ -f <path> ]` decides DONE /
-  NOT DONE; unreachable → UNVERIFIABLE (cite the manual check).
-- **EXTERNAL-STATE** — the item names state in an external system (DNS, SaaS config,
-  env vars, OAuth allowlists). Always UNVERIFIABLE — cite the system and the
-  specific check the user must perform.
-
-**Path concreteness rule.** If a plan item names a concrete filesystem path, it MUST
-be classified DONE or NOT DONE from `[ -f <path> ]`. UNVERIFIABLE is only valid when
-the path is genuinely abstract or the sibling root is unreachable. "I don't want to
-check" is not unreachable.
-
-**Honesty rule.** Do NOT classify an item as DONE just because related code shipped.
-Code that *handles* a deliverable is not the deliverable. When in doubt between DONE
-and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than
-silently miss a deliverable.
-
-### Cross-Reference Against Diff
-
-Run `git diff origin/<base>...HEAD` and `git log origin/<base>..HEAD --oneline`.
-For each extracted item, run the verification dispatch, then classify:
-
-- **DONE** — clear evidence the item shipped; cite the specific file(s) in the diff.
-- **PARTIAL** — some work exists but incomplete.
-- **NOT DONE** — verification produced negative evidence.
-- **CHANGED** — implemented via a different approach, same goal achieved; note the
-  difference.
-- **UNVERIFIABLE** — the diff and reachable checks cannot prove it either way; cite
-  the specific manual verification the user must perform.
-
-**Be conservative with DONE** — a file being touched is not enough. **Be generous
-with CHANGED** — goal met by different means counts. **Be honest with
-UNVERIFIABLE.**
-
-### Output Format
-
-```
-PLAN COMPLETION AUDIT
-═══════════════════════════════
-Plan: {plan file path}
-
-## Implementation Items
-  [DONE]         <item> — <evidence file(s)>
-  [PARTIAL]      <item> — <what exists, what's missing>
-  [NOT DONE]     <item> — <negative evidence>
-  [CHANGED]      <planned approach> → <actual approach>
-
-## Test / Case Items
-  [DONE]         <case S<n> or test item> — <covering test / passing behaviour>
-
-## Cross-Repo / External Items
-  [UNVERIFIABLE] <item> — <the manual check required>
-
-─────────────────────────────────
-COMPLETION: X/Y DONE, a PARTIAL, b NOT DONE, c CHANGED, d UNVERIFIABLE
-─────────────────────────────────
-```
-
-### Gate Logic
-
-Evaluate in priority order:
-
-1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
-   A) Stop — implement the missing items before shipping.
-   B) Ship anyway — defer; list each deferred item in the PR body under
-      `## Plan Completion` with "Deferred from plan: {plan file}".
-   C) Intentionally dropped — note in PR body: "Plan items intentionally dropped:
-      {list}."
-   RECOMMENDATION: 1-2 minor items (docs/config) → B; core functionality missing → A.
-
-2. **Any UNVERIFIABLE items** (silent gaps; fires after NOT DONE resolves).
-   **Per-item confirmation is mandatory** — never blanket-confirm. Loop one at a
-   time; each AskUserQuestion names the item's SPECIFIC manual check:
-   Y) Confirmed done — cite what you verified (free text, embedded in PR body)
-   N) Not done — treat as NOT DONE and re-enter gate 1
-   D) Intentionally dropped — note in PR body
-   Any N → STOP. All Y/D → continue; embed `## Plan Completion — Manual
-   Verifications` in the PR body with each Y's evidence.
-   **Cap:** more than 5 UNVERIFIABLE items → offer (1) confirm each individually
-   [default], (2) stop and reduce scope, (3) explicit blanket-accept with a warning
-   that blanket confirmation is the known failure shape.
-
-3. **Only PARTIAL items:** continue with a note in the PR body. Not blocking.
-
-4. **All DONE or CHANGED:** pass. "Plan completion: PASS — all items addressed."
-
-### Step 8.1: Plan Verification Execution
-
-Each `## Implementation Tasks` entry carries a **Verify** field. For every item
-classified DONE or CHANGED whose Verify field is an executable check (a command, a
-test name, a curl probe): run it now, one at a time, and record PASS / FAIL /
-SKIPPED (not executable — prose criteria). This is the plan's own acceptance
-evidence, distinct from the test suite.
-
-- Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
-  claim was false. Return to gate 1 with that item as NOT DONE.
-- Summarize for the PR body: `Verification: N PASS, M FAIL, K SKIPPED`.
+For this step, narrow the search to release history:
+`--query "release ship version changelog merge pr"`.
 
 ### Scope Drift
 

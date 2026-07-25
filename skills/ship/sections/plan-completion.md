@@ -1,6 +1,16 @@
 ## Step 8: Plan Completion Audit
 
-**Locate the plan** the standard way — plans are flat files keyed by the git branch:
+**Dispatch this step as a subagent** using the Agent tool with `subagent_type: "general-purpose"`.
+The subagent reads the plan file and every referenced code file in its own fresh context; the
+parent gets only the conclusion. Do NOT run it inline — the plan plus the files it names would
+crowd the parent context for the ten steps that follow.
+
+**Subagent prompt:** pass these instructions to the subagent:
+
+> You are running a ship-workflow plan completion audit. The base branch is `<base>`.
+> Do not commit, push, or edit anything — report only.
+>
+> **Locate the plan** the standard way — plans are flat files keyed by the git branch:
 
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
@@ -8,96 +18,116 @@ branch=$(git branch --show-current)
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
 PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)
-CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
 [ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
-[ -f "$CASE" ] && echo "CASE: $CASE"
 ```
 
 **No plan file found → standalone mode:** skip this whole step with one line:
 "No plan file detected — skipping plan completion audit." Continue to Step 9.
 
-**Plan found but unreadable** (permissions, encoding) → skip with "Plan file found
-but unreadable — skipping."
+**Plan found but UNREADABLE** (permissions, encoding, parse failure) → do NOT skip and do
+NOT emit a completion result. The plan exists, so intent exists — an audit that cannot read
+it has not passed, it has failed to run. Report the failure and its reason instead of any
+counts or summary; the caller's failure path decides what happens next. Emitting zero items
+here would read as "nothing was planned", which is the silent pass this rule exists to stop.
 
-### Actionable Item Extraction
+### Extract from the plan
 
-Read the plan file. Extract every actionable item — anything that describes work to
-be done:
+Read plan.md. Extract every item that describes work to be done. Look for:
 
-- **`## Implementation Tasks` entries** (the `T1 (P1)` task grammar — each carries
-  Files and a Verify field; these are the primary items)
-- **Checkbox items:** `- [ ] ...` or `- [x] ...` anywhere in the body
-- **Contract obligations:** each `## Implementation Contract` error return
-- **Case scenarios:** if the case file exists, each `### S<n>` block is an
-  acceptance item (the case file IS the acceptance standard)
+- **Checkbox items:** `- [ ] ...` or `- [x] ...`
+- **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."
+- **Imperative statements:** "Add X to Y", "Create a Z service", "Modify the W controller"
+- **File-level specifications:** "New file: path/to/file.ts", "Modify path/to/existing.rb"
+- **Test requirements:** "Test that X", "Add test for Y", "Verify Z"
+- **Data model changes:** "Add column X to table Y", "Create migration for Z"
 
-**Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N
-plan items — full list in plan file." For each item, note the item text (verbatim or
-concise summary) and its category: CODE | TEST | MIGRATION | CONFIG | DOCS | CASE.
+**Ignore:**
+- Context/Background sections
+- Questions and open items (marked with ?, "TBD", "TODO: decide")
+- Review report sections
+- Explicitly deferred items ("Future:", "Out of scope:", "NOT in scope:", "P2:", "P3:", "P4:")
+
+**Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."
+
+**Also extract, in addition to the matchers above:**
+- **Contract obligations:** each `## Implementation Contract` error return. These are
+  declarative ("on X return Y"), so the imperative-statement matcher does not reliably
+  catch them — they are still code that has to be written, so count them.
+
+Acceptance standards are NOT work items: case-file `### S<n>` scenarios are the review
+phase's acceptance bar, checked scenario-by-scenario there. Do not count them here.
+
+**Plan has no extractable items** → skip with "Plan file contains no actionable items —
+skipping completion audit."
+
+For each item, note the item text (verbatim or concise summary) and its category:
+CODE | TEST | MIGRATION | CONFIG | DOCS.
 
 ### Verification Mode
 
-Before judging completion, classify HOW each item can be verified. The diff alone
-cannot prove every kind of work:
+Before judging completion, classify HOW each item can be verified. The diff alone cannot prove every kind of work. Items outside the current repo or system are structurally invisible to `git diff`.
 
-- **DIFF-VERIFIABLE** — a code change in this repo would manifest in
-  `git diff <base>...HEAD`.
-- **CROSS-REPO** — the item names a file in a sibling repo. The current diff CANNOT
-  prove this: if the sibling is reachable on disk, `[ -f <path> ]` decides DONE /
-  NOT DONE; unreachable → UNVERIFIABLE (cite the manual check).
-- **EXTERNAL-STATE** — the item names state in an external system (DNS, SaaS config,
-  env vars, OAuth allowlists). Always UNVERIFIABLE — cite the system and the
-  specific check the user must perform.
+- **DIFF-VERIFIABLE** — A code change in this repo would show in the branch diff. Examples: "add UserService" (file appears), "validate input X" (validation logic appears).
+- **CROSS-REPO** — Item names a file or change in a sibling repo (e.g., `other-repo/docs/file.md`). The current diff CANNOT prove this.
+- **EXTERNAL-STATE** — Item names state in an external system: DNS, env vars, a SaaS allowlist, third-party config. The current diff CANNOT prove this.
+- **CONTENT-SHAPE** — Item requires a file to follow a specific convention or format. If the file is in this repo: diff-verifiable. If in another repo or system: see CROSS-REPO / EXTERNAL-STATE.
 
-**Path concreteness rule.** If a plan item names a concrete filesystem path, it MUST
-be classified DONE or NOT DONE from `[ -f <path> ]`. UNVERIFIABLE is only valid when
-the path is genuinely abstract or the sibling root is unreachable. "I don't want to
-check" is not unreachable.
+**Verification dispatch:**
 
-**Honesty rule.** Do NOT classify an item as DONE just because related code shipped.
-Code that *handles* a deliverable is not the deliverable. When in doubt between DONE
-and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than
-silently miss a deliverable.
+- **DIFF-VERIFIABLE** → cross-reference against diff (next section).
+- **CROSS-REPO** → if the sibling repo is reachable on disk (try `~/Development/<repo>/`, `~/code/<repo>/`, the parent of the current repo), run `[ -f <path> ]` to check file existence. File exists → DONE (cite path). File missing → NOT DONE (cite path). Path unreachable → UNVERIFIABLE (cite what needs manual check).
+- **EXTERNAL-STATE** → UNVERIFIABLE. Cite the system and the specific check the user must perform.
+- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's `package.json` for any script matching `validate-*`, `lint-*`, `check-*`, or similar. If found, invoke it with the relevant path argument; for a multi-target validator (one run covers all targets, e.g. `--all`), run it once and reconcile per-item from the output. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
+
+**Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, `~/...`, or `<sibling-repo>/<file>`), it MUST be classified DONE or NOT DONE based on `[ -f <path> ]`. UNVERIFIABLE is only valid when the path is genuinely abstract ("Cloudflare DNS", "Supabase allowlist") or the sibling root is unreachable on this machine. "I don't want to check" is not unreachable.
+
+**Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than silently miss a deliverable.
 
 ### Cross-Reference Against Diff
 
-Run `git diff origin/<base>...HEAD` and `git log origin/<base>..HEAD --oneline`.
-For each extracted item, run the verification dispatch, then classify:
+Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`.
 
-- **DONE** — clear evidence the item shipped; cite the specific file(s) in the diff.
-- **PARTIAL** — some work exists but incomplete.
-- **NOT DONE** — verification produced negative evidence.
-- **CHANGED** — implemented via a different approach, same goal achieved; note the
-  difference.
-- **UNVERIFIABLE** — the diff and reachable checks cannot prove it either way; cite
-  the specific manual verification the user must perform.
+- `DIFF_BASE` non-empty → `git diff "$DIFF_BASE" -p` and `git log "$DIFF_BASE"..HEAD --oneline`
+  (this branch's commits since diverging from base).
+- `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do NOT fall
+  back to `git diff HEAD` and treat the result as the branch: an empty diff there would mark
+  every DIFF-VERIFIABLE plan item NOT DONE and report a delivery gap that does not exist. Scope
+  this ONLY to DIFF-VERIFIABLE items — their verification depended on the branch diff, which is
+  now unavailable: say "diff base unresolvable — cannot verify these against the branch diff",
+  classify each UNVERIFIABLE (not NOT DONE), and let the UNVERIFIABLE path below ask the user.
+  CROSS-REPO and EXTERNAL-STATE items do NOT depend on the diff — keep verifying them by their
+  own dispatch (the Path concreteness rule still applies: a reachable concrete path is checked
+  with `[ -f <path> ]` and classified DONE/NOT DONE, not swept into UNVERIFIABLE).
 
-**Be conservative with DONE** — a file being touched is not enough. **Be generous
-with CHANGED** — goal met by different means counts. **Be honest with
-UNVERIFIABLE.**
+For each extracted plan item, run the verification dispatch, then classify:
 
-### Output Format
+- **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the diff, or the verified path that exists for CROSS-REPO items.
+- **PARTIAL** — Some work exists but is incomplete (e.g., model created but controller missing).
+- **NOT DONE** — Verification produced negative evidence (file absent, code absent in diff, sibling-repo file confirmed absent).
+- **CHANGED** — The item was implemented using a different approach than the plan described, but the same goal is achieved. Note the difference.
+- **UNVERIFIABLE** — The diff and any reachable sibling check cannot prove or disprove this. Always applies to EXTERNAL-STATE items and CROSS-REPO items where the sibling repo isn't reachable.
+
+**Be conservative with DONE** — require clear evidence. A file being touched is not enough; the specific functionality described must be present.
+**Be generous with CHANGED** — if the goal is met by different means, that counts as addressed.
+**Be honest with UNVERIFIABLE** — better to surface 5 items the user must manually confirm than silently classify them DONE.
+
+### Output
 
 ```
-PLAN COMPLETION AUDIT
+COMPLETION AUDIT — plan: <path>
 ═══════════════════════════════
-Plan: {plan file path}
 
 ## Implementation Items
-  [DONE]         <item> — <evidence file(s)>
-  [PARTIAL]      <item> — <what exists, what's missing>
-  [NOT DONE]     <item> — <negative evidence>
-  [CHANGED]      <planned approach> → <actual approach>
-
-## Test / Case Items
-  [DONE]         <case S<n> or test item> — <covering test / passing behaviour>
+  [DONE]         Create UserService — src/services/user.ts (+142)
+  [PARTIAL]      Add validation — model validates, controller checks missing
+  [NOT DONE]     Add caching layer — no cache changes in diff
+  [CHANGED]      "Redis queue" → implemented with the existing job runner
 
 ## Cross-Repo / External Items
-  [UNVERIFIABLE] <item> — <the manual check required>
-
-─────────────────────────────────
-COMPLETION: X/Y DONE, a PARTIAL, b NOT DONE, c CHANGED, d UNVERIFIABLE
-─────────────────────────────────
+  [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
+  [UNVERIFIABLE] DNS-only on api.example.com — external system, manual check required
+  ─────────────────────────────────
+  COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
 ```
 
 ### Gate Logic
@@ -139,6 +169,42 @@ evidence, distinct from the test suite.
 - Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
   claim was false. Return to gate 1 with that item as NOT DONE.
 - Summarize for the PR body: `Verification: N PASS, M FAIL, K SKIPPED`.
+>
+> After your analysis, output a single JSON object on the LAST LINE of your response (no other
+> text after it):
+> `{"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"<markdown checklist for the PR body>"}`
+>
+> If you could not run the audit (plan unreadable, parse failure), output this instead — never
+> a count object: `{"audit_failed":true,"reason":"<one line>"}`
+
+**Parent processing:**
+
+1. Parse the LAST line of the subagent's output as JSON.
+2. `total_items` → `PLAN_TOTAL` and `done` → `PLAN_DONE` for the Step 20 ledger record. Use
+   `summary` for the PR body. These come from the JSON, not from re-reading prose.
+3. If `not_done > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
+   out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
+4. Embed `summary` in the PR body's `## Plan Completion` section (Step 19). If UNVERIFIABLE
+   items were confirmed individually, also embed `## Plan Completion — Manual Verifications`
+   listing each confirmed item with the evidence the user cited.
+
+**If the subagent fails, returns invalid JSON, or returns `audit_failed`:** fall back to running
+the audit inline (the parent applies the same extraction and classification logic). If the inline
+fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
+"Plan completion audit could not run ({reason})."
+- **A)** Skip the audit and ship anyway — record `verification_result:"skipped"` in the Step 20
+  ledger record AND state in the PR body that the completion audit was skipped and why.
+- **B)** Stop and fix the audit.
+
+Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
+record that both read as if delivery was verified when nothing checked it.
+
+---
+
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+
+For this step, narrow the search to release history:
+`--query "release ship version changelog merge pr"`.
 
 ### Scope Drift
 

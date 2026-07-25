@@ -909,12 +909,15 @@ Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base
 
 - `DIFF_BASE` non-empty → `git diff "$DIFF_BASE" -p` and `git log "$DIFF_BASE"..HEAD --oneline`
   (this branch's commits since diverging from base).
-- `DIFF_BASE` EMPTY (base unresolvable — the same state the intent step above already handles)
-  → the branch diff is UNKNOWN, not empty. Do NOT fall back to `git diff HEAD` and treat the
-  result as the branch: an empty diff there would mark every plan item NOT DONE and the audit
-  would report a delivery gap that does not exist. Instead say "diff base unresolvable — cannot
-  verify plan items against the branch diff", classify every item UNVERIFIABLE (not NOT DONE),
-  and let the UNVERIFIABLE path below ask the user.
+- `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do NOT fall
+  back to `git diff HEAD` and treat the result as the branch: an empty diff there would mark
+  every DIFF-VERIFIABLE plan item NOT DONE and report a delivery gap that does not exist. Scope
+  this ONLY to DIFF-VERIFIABLE items — their verification depended on the branch diff, which is
+  now unavailable: say "diff base unresolvable — cannot verify these against the branch diff",
+  classify each UNVERIFIABLE (not NOT DONE), and let the UNVERIFIABLE path below ask the user.
+  CROSS-REPO and EXTERNAL-STATE items do NOT depend on the diff — keep verifying them by their
+  own dispatch (the Path concreteness rule still applies: a reachable concrete path is checked
+  with `[ -f <path> ]` and classified DONE/NOT DONE, not swept into UNVERIFIABLE).
 
 For each extracted plan item, run the verification dispatch, then classify:
 
