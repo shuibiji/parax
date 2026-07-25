@@ -1061,6 +1061,33 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.8 Documentation staleness check (or skipped — no root docs)
 ```
 
+**Suppressions — these are NOT findings. Do not report them.**
+
+Every finding spends the user's attention, and findings drive the verdict — reporting a
+harmless pattern can turn a clean diff into a blocked one. Do not raise:
+
+- **Redundancy that is harmless and aids readability** — a check technically implied by
+  another one, kept because it makes the intent obvious at the call site.
+- **"Add a comment explaining why this threshold/constant was chosen."** Thresholds move
+  during tuning and the comment rots behind them.
+- **"This assertion could be tighter"** when the assertion already covers the behaviour
+  under test.
+- **Consistency-only changes** — rewriting something purely to match how a neighbouring
+  construct is written, with no behavioural difference.
+- **"Doesn't handle edge case X"** when the input is constrained such that X cannot occur
+  on any reachable path.
+- **"This test exercises several guards at once."** A test does not have to isolate every
+  guard to be a good test.
+- **Harmless no-ops** — a filter over a value that can never be present, a guard that can
+  never fire, where removing it changes nothing observable.
+- **Anything the diff already addresses.** Read the FULL diff before writing a finding: a
+  fix later in the same diff means there was never a finding.
+
+Each item above carries its own condition ("harmless", "already covers", "cannot occur").
+When an instance fails that condition — the redundancy hides a real bug, the edge case IS
+reachable on some path — it is not a suppression: report it, and say what makes this
+instance different.
+
 ### 2.1 Acceptance (the hardest standard — do this first)
 
 **Standalone mode:** No plan, no case → skip. Note: "No plan/case — acceptance deferred."

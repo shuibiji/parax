@@ -27,6 +27,7 @@ import {genCounterEvidence} from "./gen-counter-evidence.ts";
 import {genConfidenceCalibration} from "./gen-confidence-calibration.ts";
 import {genParaxReviewLog} from "./gen-parax-review-log.ts";
 import {genReviewScopeDrift} from "./gen-review-scope-drift.ts";
+import {genReviewSuppressions} from "./gen-review-suppressions.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
 import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
 import {genOutsideVoice} from "./gen-outside-voice.ts";
@@ -92,6 +93,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     PARAX_REVIEW_LOG: (ctx) => genParaxReviewLog(ctx.skillName),
     /** 评审时检查 diff 是否超出计划范围的漂移检测。 */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
+    /** 噪音抑制条:哪些不算发现;排在任何一遍审查之前,晚于发现产出就等于没有。 */
+    REVIEW_SUPPRESSIONS: () => genReviewSuppressions(),
     /** 反走捷径提醒:列出常见偷懒模式及其后果。 */
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
     /** 代码评审的对抗性步骤:独立 agent 审视 diff。 */
