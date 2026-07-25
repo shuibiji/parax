@@ -51,6 +51,12 @@ adversarial pass — /review dispatches it after the domain checklists have run,
 it their findings so it can hunt for what they missed. It has no write-time role: there is
 nothing to "build to" in it, and /implement never reads it.
 
+`skills/review/checklist.md` is also NOT one of them. /review (Step 2.3) and /ship (Step 9)
+read it directly and apply it themselves against the diff before any domain checklist is
+dispatched. It is not in the table above, is never dispatched, and is not part of the
+standalone selection below. /implement does not read it: it is a review-time pass, not a
+write-time standard.
+
 ## Standalone use
 
 Asked to "apply the coding standards" outside the pipeline → read the domain

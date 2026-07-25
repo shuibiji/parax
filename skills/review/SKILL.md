@@ -1052,10 +1052,10 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none; standalone → skip (no plan/case)
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
-- [ ] 2.3 Critical pass: critical + informational categories applied against diff BEFORE dispatching the checklist subagents
+- [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
 - [ ] 2.4b Counter-evidence: the fixes you are about to recommend were falsified against current practice — or skipped, and you NAMED which of the two routes applied: (i) **triviality** — the only skip that is yours to judge, allowed ONLY when BOTH hold: (a) every finding is a typo / dead import / formatting / obvious rename / missing null check, AND (b) not one proposed fix touches concurrency, caching, auth, or a framework API; or (ii) **the mechanism ruled itself out** — one of the numbered degrade paths written into the 2.4b block itself; each ends in its own 🟡 mark, and that mark IS the evidence, so cite it. "Nothing worth searching" is not a route. If neither applies, run the step.
-- [ ] 2.5 Fix-First Review: every finding classified (AUTO-FIX / ASK-code / ASK-design / SKIP) and actioned; standalone ASK-design → surface with "no plan exists — consider /plan", do NOT edit plan.md
+- [ ] 2.5 Fix-First Review: every finding classified AUTO-FIX or ASK per the shared heuristic, and actioned; a design-level ASK in standalone → surface with "no plan exists — consider /plan", do NOT edit plan.md
 - [ ] 2.6 Evidence gate: every finding cites file:line and the offending code
 - [ ] 2.7 TODOs cross-reference (or skipped — no TODOS.md)
 - [ ] 2.8 Documentation staleness check (or skipped — no root docs)
@@ -1113,28 +1113,18 @@ the user. (A boundary the plan never stated is not a violation to flag.)
 
 ### 2.3 Critical pass (inline)
 
-Before dispatching the checklist subagents, apply the categories against the diff yourself first.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md`. **If the file cannot be read,
+STOP and report the error.** Do not proceed without it — on a host that cannot dispatch
+subagents this pass is the only checklist coverage there is, so an unread checklist means
+no coverage at all. Inability to dispatch (Step 2.4) never licenses skipping this read.
+
+Then, before dispatching the checklist subagents, apply that file's categories against the
+diff directly — everything under `### Pass 1 — CRITICAL` first, then everything under
+`### Pass 2 — INFORMATIONAL`.
 This gives you diff orientation; on a small diff this pass IS the checklist coverage.
 Your findings feed Fix-First and the verdict gate — do NOT pass them to the checklist
 subagents: each subagent runs with fresh context, no prior review bias.
 Record findings the same way Step 2.5 will — every finding cites file:line.
-
-**Critical categories:**
-
-- **SQL safety**: any query changes? ORM escaping? raw queries?
-- **Race conditions**: shared state? concurrent access? locking?
-- **LLM trust boundary**: user input reaching prompts? output parsed as code?
-- **Shell injection**: dynamic commands? user input in bash?
-- **Enum completeness**: new enum values handled in all switch/case branches?
-  This category requires reading code OUTSIDE the diff. When the diff introduces a new
-  enum value, status, tier, or type constant, use Grep to find all files that reference
-  sibling values, then Read those files to check if the new value is handled. This is the
-  one category where within-diff review is insufficient.
-
-**Also apply the remaining informational categories** below (they belong to this
-critical pass — parax has no separate review checklist file to read them from):
-Async/Sync Mixing, Column/Field Name Safety, LLM Prompt Issues, Type Coercion,
-View/Frontend, Time Window Safety, Completeness Gaps.
 
 ### 2.4 Quality checklists
 
@@ -1569,12 +1559,17 @@ verdict. Review is not a read-only phase: simple fixes are repaired here; code-l
 that change behaviour use /tdd discipline; pipeline design holes fix the problem in plan.md
 directly; standalone design holes surface as findings (no plan.md exists to edit — route to /plan).
 
-| Classification | Criteria | Action |
-|---------------|----------|--------|
-| **AUTO-FIX** | Typo, dead import, formatting, obvious rename, missing null check | Fix in place immediately. Note the fix. |
-| **ASK — code fix** | Behavioral bug, missing edge case, failing acceptance, test gap with a clear code-level fix | AskUserQuestion. If the user approves fixing now, run the /tdd methodology here: RED test, verify RED, GREEN implementation, verify GREEN, REFACTOR if needed. |
-| **ASK — design hole** | Architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | **Pipeline:** AskUserQuestion. If confirmed, fix the problem in plan.md directly. Do not patch around the plan. **Standalone:** surface with "no plan exists — consider /plan"; record as an unresolved finding (no plan.md to edit). |
-| **SKIP** | User explicitly accepts the risk and chooses not to fix this finding in this review | Treat it as resolved by user risk acceptance; record it as `action:"skipped"` in the APPROVE log. |
+**AUTO-FIX or ASK** is decided by the Fix-First Heuristic in
+`${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
+is the single source for the criteria and for the critical-leans-ASK / informational-leans-
+AUTO-FIX defaults. This table says what review DOES with each:
+
+| Classification | What review does |
+|---------------|------------------|
+| **AUTO-FIX** | Fix in place immediately. Note the fix. |
+| **ASK**, and the fix lands in code — behavioural bug, missing edge case, failing acceptance, test gap with a clear code-level fix | AskUserQuestion. If the user approves fixing now, run the /tdd methodology here: RED test, verify RED, GREEN implementation, verify GREEN, REFACTOR if needed. |
+| **ASK**, and the fix lands in the design — architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | **Pipeline:** AskUserQuestion. If confirmed, fix the problem in plan.md directly. Do not patch around the plan. **Standalone:** surface with "no plan exists — consider /plan"; record as an unresolved finding (no plan.md to edit). |
+| The user chooses not to fix it | Not a classification — an outcome. Treat it as resolved by user risk acceptance; record it as `action:"skipped"` in the APPROVE log. |
 
 AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
 ASK findings block APPROVE until the user either approves a fix and it is verified, routes the
