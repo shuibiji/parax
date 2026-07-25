@@ -1,6 +1,7 @@
 # Performance Checklist
 
-applies-to: always
+applies-to: write-time — the plan touches backend or frontend;
+review-time — SCOPE_BACKEND=true OR SCOPE_FRONTEND=true
 
 Efficiency defects, language-agnostic. For each item that applies to the diff,
 cite `file:line`. Skip items the diff does not touch.

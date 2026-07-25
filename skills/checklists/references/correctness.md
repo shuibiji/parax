@@ -1,6 +1,7 @@
 # Correctness Checklist
 
-applies-to: always
+applies-to: write-time — the plan touches backend code or an API;
+review-time — SCOPE_BACKEND=true OR SCOPE_API=true
 
 Logic, concurrency, and failure-handling defects that make code behave wrong or
 fail unsafely. For each item that applies to the diff, cite `file:line` and the
