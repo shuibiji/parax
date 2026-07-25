@@ -60,7 +60,7 @@ export function readRepo(root: string): RepoFacts {
         } catch { /* 无模板的目录不收 */
         }
     }
-    // scripts/ 带子目录(generators/preamble),必须递归;bin/lib 平铺,递归对其无副作用。
+    // scripts/ 带子目录(resolvers/preamble),必须递归;bin/lib 平铺,递归对其无副作用。
     const tsFiles: {path: string; content: string}[] = [];
     for (const dir of ["bin", "lib", "scripts"]) {
         for (const f of readdirSync(join(root, dir), {recursive: true}) as string[]) {
@@ -125,7 +125,7 @@ export function commentBanHits(text: string): string[] {
 // 注释/字符串会骗 grep,通用可达性工具看不见"塞进数组登记"的调用,故只查这两个确定接线文件的
 // import 文本——窄而准。preamble/ 子目录的生成器接进 gen-preamble.ts,顶层的接进 index.ts。
 export function danglingGenerators(root: string): string[] {
-    const genDir = join(root, "scripts", "generators");
+    const genDir = join(root, "scripts", "resolvers");
     const wiringFiles = ["index.ts", "gen-preamble.ts"].map((f) =>
         readFileSync(join(genDir, f), "utf8"),
     );

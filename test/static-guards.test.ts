@@ -42,9 +42,9 @@ function collectSlugScanFiles(): {path: string; content: string}[] {
             out.push({path: `skills/${f}`, content: readFileSync(join(ROOT, "skills", f), "utf8")});
         }
     }
-    for (const f of readdirSync(join(ROOT, "scripts", "generators"), {recursive: true}) as string[]) {
+    for (const f of readdirSync(join(ROOT, "scripts", "resolvers"), {recursive: true}) as string[]) {
         if (f.endsWith(".ts")) {
-            out.push({path: `scripts/generators/${f}`, content: readFileSync(join(ROOT, "scripts", "generators", f), "utf8")});
+            out.push({path: `scripts/resolvers/${f}`, content: readFileSync(join(ROOT, "scripts", "resolvers", f), "utf8")});
         }
     }
     return out;

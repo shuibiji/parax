@@ -48,7 +48,7 @@ beforeAll(() => {
         {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", ts: daysAgo(60)},
         // inferred 同样衰减;cross-model 不衰减;files 路径参与匹配
         {type: "architecture", key: "old-guess", insight: "maybe queue backs up", confidence: 7, source: "inferred", ts: daysAgo(90)},
-        {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", ts: daysAgo(90), files: ["scripts/generators/gen-outside-voice.ts"]},
+        {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", ts: daysAgo(90), files: ["scripts/resolvers/gen-outside-voice.ts"]},
         // source 缺失且 90 天前:不衰减 —— 无从判断它是观察来的还是用户明说的,不臆断(对齐参照实现)
         {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, ts: daysAgo(90)},
     ];

@@ -4,7 +4,7 @@
  *
  * 每个 skill 有两个文件:人写的模板 SKILL.md.tmpl(里面留着 {{PREAMBLE}} 这类
  * 占位符),和构建出来、真正被 Claude Code 读的 SKILL.md。这个脚本负责从前者
- * 生成后者:正则扫出模板里所有占位符,拿 generators/index.ts 那张表查出对应的
+ * 生成后者:正则扫出模板里所有占位符,拿 resolvers/index.ts 那张表查出对应的
  * 生成函数,把返回的文本换上去。
  *
  * 换出来的文本里可能又带占位符,所以要反复扫几遍直到没有为止(有次数上限,
@@ -34,7 +34,7 @@ import {
     generateOpenAIYaml,
     transformFrontmatter,
 } from "./host-docs.ts";
-import {RESOLVERS, type BuildContext} from "./generators/index.ts";
+import {RESOLVERS, type BuildContext} from "./resolvers/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 
 /** --model CLI 参数:指定模型 family,选择对应的 model-overlays/{model}.md。未传 → 默认 'claude'(宿主默认跑 Claude 模型,发行产物恒带补丁段)。 */

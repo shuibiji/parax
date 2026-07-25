@@ -1,7 +1,7 @@
 # AskUserQuestion split rule — full reference
 
 Inline summary lives in the preamble generator
-(`scripts/generators/preamble/gen-ask-user-format.ts`).
+(`scripts/resolvers/preamble/gen-ask-user-format.ts`).
 That subsection is intentionally compressed because it injects into every
 tier-2+ skill's `SKILL.md`. This file is the deep reference the inline
 guidance points to — load it when N>4 options come up and you need

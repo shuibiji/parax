@@ -7,7 +7,7 @@
 import { describe, test, expect } from "bun:test";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { genTasksSectionEmit, genTasksSectionAggregate } from "../scripts/generators/gen-tasks-section.ts";
+import { genTasksSectionEmit, genTasksSectionAggregate } from "../scripts/resolvers/gen-tasks-section.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 

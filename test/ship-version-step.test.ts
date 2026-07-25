@@ -15,7 +15,7 @@
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genReviewParallelChecklists} from "../scripts/generators/gen-review-parallel-checklists";
+import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists";
 
 const ROOT = join(import.meta.dir, "..");
 const ship = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");

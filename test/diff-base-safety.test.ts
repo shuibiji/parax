@@ -15,7 +15,7 @@ import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const GEN_DIR = join(ROOT, "scripts/generators");
+const GEN_DIR = join(ROOT, "scripts/resolvers");
 const SKILLS_DIR = join(ROOT, "skills");
 
 /** 收集一个目录下所有文件的内容(按后缀过滤)。 */
