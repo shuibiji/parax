@@ -796,26 +796,26 @@ The deterministic version-state logic is the tested **`parax-version-bump`** CLI
 (classify / write / repair). The bump-LEVEL decision and queue-collision handling
 stay agent judgment; the slot pick stays `parax-next-version`.
 
-1. **Classify state** — pure reader, never writes:
+1. **Classify state** — pure reader, never writes. Keep the JSON: step 3 needs three values
+   out of it, and the queue basis differs per state.
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify --base <base>
-   ```
-   Save `baseVersion` and `currentVersion` from that JSON — step 3 needs one of them and
-   which one depends on the state:
-   ```bash
-   BASE_VERSION=<baseVersion from the JSON>
-   CURRENT_VERSION=<currentVersion from the JSON>
+   CLASSIFY_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify --base <base>)
+   echo "$CLASSIFY_JSON"
+   STATE=$(echo "$CLASSIFY_JSON" | jq -r .state)
+   BASE_VERSION=$(echo "$CLASSIFY_JSON" | jq -r .baseVersion)
+   CURRENT_VERSION=$(echo "$CLASSIFY_JSON" | jq -r .currentVersion)
    ```
 
-   Read the JSON `state` and dispatch:
-   - **FRESH** → do the bump (steps 2-4). Step 3 uses `$BASE_VERSION`.
+   Dispatch on `$STATE`:
+   - **FRESH** → do the bump (steps 2-4).
    - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3) with
-     the reported `currentVersion` — i.e. step 3 uses `$CURRENT_VERSION`, NOT
-     `$BASE_VERSION`. If the queue moved (next free version differs),
+     the reported `currentVersion`. If the queue moved (next free version differs),
      **AskUserQuestion**: rebump to the new version (rewrites CHANGELOG header + PR
      title) or keep current (a version-gate in CI may reject until resolved).
    - **DRIFT_STALE_PKG** → run `parax-version-bump.ts repair` (syncs package.json to
-     VERSION). No re-bump; reuse `currentVersion` for CHANGELOG + PR.
+     VERSION). Then **skip steps 2-4 entirely** — no bump, and no queue check either:
+     the version on disk is already claimed and repair did not change it. Reuse
+     `$CURRENT_VERSION` for CHANGELOG + PR.
    - **DRIFT_UNEXPECTED** → **STOP**. package.json disagrees with VERSION while VERSION
      matches base — a manual edit bypassed /ship. Reconcile manually, then re-run.
 
@@ -827,16 +827,28 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    accepts `major|minor|patch|micro` and rejects any other casing. The level is the
    user-intended bump; queue-aware placement may advance the slot without changing it.
 
-3. **Queue-aware pick** (workspace-aware ship). `VERSION_FOR_QUEUE` is `$CURRENT_VERSION`
-   on the ALREADY_BUMPED path and `$BASE_VERSION` on every other path (step 1):
+3. **Queue-aware pick** (workspace-aware ship). Only FRESH and ALREADY_BUMPED reach this
+   step, and they queue from different versions — derive the basis from `$STATE`, never by
+   hand:
    ```bash
-   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>/dev/null || echo '{"offline":true}')
+   case "$STATE" in
+     ALREADY_BUMPED) VERSION_FOR_QUEUE="$CURRENT_VERSION" ;;
+     *)              VERSION_FOR_QUEUE="$BASE_VERSION" ;;
+   esac
+   QUEUE_ERR=$(mktemp)
+   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>"$QUEUE_ERR")
+   QUEUE_RC=$?
+   [ "$QUEUE_RC" -eq 2 ] && { echo "BUG — next-version rejected its arguments:"; cat "$QUEUE_ERR"; }
+   [ "$QUEUE_RC" -ne 0 ] && [ "$QUEUE_RC" -ne 2 ] && QUEUE_JSON='{"offline":true}'
+   rm -f "$QUEUE_ERR"
    NEW_VERSION=$(echo "$QUEUE_JSON" | jq -r '.version // empty')
    ```
-   That command swallows stderr, so a rejected argument looks identical to being offline.
-   Before trusting the offline fallback, re-run it once WITHOUT `2>/dev/null` and read the
-   error: a usage error (bad `--bump` casing, empty `--current-version`) is a bug to fix,
-   not an offline condition.
+   **Exit 2 is a usage error, not an offline condition** — a mis-cased `--bump`, a malformed
+   version. Fix the caller and re-run this step; do NOT fall through to the local-arithmetic
+   path, which would hide the bug behind a plausible version number. (An EMPTY
+   `--current-version` does not error at all — the util silently falls back to reading
+   VERSION at `origin/<base>` and exits 0 — which is exactly why `$VERSION_FOR_QUEUE` is
+   assigned from `$STATE` above instead of being left to prose.)
    If genuinely `offline`/util fails: fall back to local `BUMP_LEVEL` arithmetic and print
    `⚠ workspace-aware ship offline — using local bump only`. If `claimed` is non-empty,
    render the queue table so the user sees landing order. If an active sibling

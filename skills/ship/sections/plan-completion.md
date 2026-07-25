@@ -198,9 +198,14 @@ evidence, distinct from the test suite.
   claim was false. Return to gate 1 with that item as NOT DONE.
 - Summarize for the PR body's `## Verification Results` section:
   `Verification: N PASS, M FAIL, K SKIPPED`.
-- Record the outcome as `verification_result` for the Step 20 ledger record:
-  `"pass"` (no FAIL), `"fail"` (any FAIL), or `"skipped"` (no plan, or no item
-  carried an executable Verify field).
+- Record the outcome as `verification_result` for the Step 20 ledger record. The three are
+  mutually exclusive — test them in this order:
+  1. Nothing executable ran (no plan, or not one DONE/CHANGED item carried an executable
+     Verify field) → `"skipped"`.
+  2. Something ran and any of it FAILED → `"fail"`. Record this even though the FAIL
+     already sent you back to gate 1: the ledger records what this run's verification
+     found, not the state after the items were re-judged.
+  3. Something ran and all of it passed → `"pass"`.
 
 ---
 

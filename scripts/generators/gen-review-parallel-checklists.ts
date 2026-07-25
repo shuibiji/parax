@@ -70,13 +70,24 @@ list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).`;
 }
 
-/** 两个消费方的步骤编号不同,段内凡引用步骤号的地方按这张表取值。 */
+/** 两个消费方的步骤编号不同,段内凡引用步骤号的地方按这张表取值。
+ *  新增消费方必须在这里登记——不登记就构建期抛错,而不是静默拿到 review 的号。 */
 type StepRefs = {inlinePass: string; ledger: string};
-const REVIEW_STEPS: StepRefs = {inlinePass: "Step 2.3", ledger: "Step 4"};
-const SHIP_STEPS: StepRefs = {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"};
+const STEP_REFS = new Map<string, StepRefs>([
+  ["review", {inlinePass: "Step 2.3", ledger: "Step 4"}],
+  ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
+]);
 
 export function genReviewParallelChecklists(consumer: string): string {
-  const steps: StepRefs = consumer === "ship" ? SHIP_STEPS : REVIEW_STEPS;
+  const steps = STEP_REFS.get(consumer);
+  if (!steps) {
+    throw new Error(
+      `REVIEW_PARALLEL_CHECKLISTS rendered into unregistered skill "${consumer}" — ` +
+      `add its step numbers to STEP_REFS in gen-review-parallel-checklists.ts. ` +
+      `The block cites step numbers, so an unregistered consumer would silently ship ` +
+      `another skill's.`,
+    );
+  }
   const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
   const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
   const alwaysList = alwaysRules
