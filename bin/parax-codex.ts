@@ -33,7 +33,9 @@ const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
  * codex 认识的"思考深度"档位,从浅到深六档。这份名单是 codex 服务端定死的,传名单外的值会被直接拒绝。
  * 默认用 medium(中等),够用又省钱;需要它想得更深时,由调用处明确指定 xhigh。
  */
-const REASONING_EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh"];
+/** 接受的推理档位。run 用它校验传入值,所以它就是运行时契约;
+ *  校验 skill 散文写的档位时直接 import 它,不另抄一份。 */
+export const REASONING_EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh"];
 const DEFAULT_REASONING_EFFORT = "medium";
 
 /** codex 跑一轮花掉的 token 数(用来算钱)。codex 结束时会单独发一条"用量"消息,数据从那里取;
@@ -546,7 +548,18 @@ function codexReviewsBlocked(): boolean {
     return getConfigValue("codex_reviews") === "disabled" && process.env["PARAX_CODEX_EXPLICIT"] !== "1";
 }
 
-function dispatch(cmd: string): number {
+/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
+ *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
+ *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
+export const CODEX_SUBCOMMANDS = ["probe", "detect", "parse", "run", "resume"] as const;
+type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
+
+function dispatch(rawCmd: string): number {
+    if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
+        process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
+        return 1;
+    }
+    const cmd = rawCmd as CodexSubcommand;
     switch (cmd) {
         case "probe": {
             try {
@@ -689,10 +702,6 @@ function dispatch(cmd: string): number {
                 repoRoot,
                 repoRoot,
             );
-        }
-        default: {
-            process.stderr.write("codex: unknown subcommand (probe | detect | parse | run | resume)\n");
-            return 1;
         }
     }
 }

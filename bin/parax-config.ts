@@ -45,7 +45,9 @@ function expand(p: string): string {
   return p;
 }
 
-function isKnownKey(key: string): boolean {
+/** key 是否已知。is-set 与 resolveGet 共用此谓词;导出供检查 skill 散文里写的 key 用,
+ *  免得校验端另抄一份 key 清单。 */
+export function isKnownKey(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
@@ -150,7 +152,22 @@ function saveStored(stored: Record<string, string>): void {
 
 /* ---- dispatch ---- */
 
-function dispatch(cmd: string): number {
+/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
+ *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
+ *  校验 skill 散文写的调用时直接 import 它,不另抄清单——抄一份就有两个事实源。 */
+export const CONFIG_SUBCOMMANDS = ["get", "set", "list", "is-set"] as const;
+type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
+
+function isSubcommand(cmd: string): cmd is ConfigSubcommand {
+  return (CONFIG_SUBCOMMANDS as readonly string[]).includes(cmd);
+}
+
+function dispatch(rawCmd: string): number {
+  if (!isSubcommand(rawCmd)) {
+    process.stderr.write(`config: unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})\n`);
+    return 1;
+  }
+  const cmd: ConfigSubcommand = rawCmd;
   switch (cmd) {
     case "get": {
       const key = process.argv[3] ?? "";
@@ -189,10 +206,6 @@ function dispatch(cmd: string): number {
         Object.prototype.hasOwnProperty.call(loadStored(), key) ? "true" : "false",
       );
       return 0;
-    }
-    default: {
-      process.stderr.write("config: unknown subcommand (get | set | list | is-set)\n");
-      return 1;
     }
   }
 }

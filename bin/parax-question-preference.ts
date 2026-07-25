@@ -230,7 +230,20 @@ function doStats(): void {
   }
 }
 
-function dispatch(cmd: string): void {
+/** CLI 接受的子命令。空串在列且是刻意的——不带参数调用等同 --read(见下方 case)。
+ *  进门先按它挡一道,所以这张表就是运行时契约本身;校验 skill 散文写的调用时直接
+ *  import 它,不另抄清单。 */
+export const QUESTION_PREFERENCE_SUBCOMMANDS = [
+  "--check", "--write", "--read", "--clear", "--stats", "--help", "-h", "",
+] as const;
+type QuestionPreferenceSubcommand = (typeof QUESTION_PREFERENCE_SUBCOMMANDS)[number];
+
+function dispatch(rawCmd: string): void {
+  if (!(QUESTION_PREFERENCE_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
+    process.stderr.write(`parax-question-preference: unknown subcommand '${rawCmd}'\n`);
+    process.exit(1);
+  }
+  const cmd = rawCmd as QuestionPreferenceSubcommand;
   switch (cmd) {
     case "--check":
       doCheck(process.argv[3] ?? "", process.argv[4] ?? "");
@@ -252,9 +265,6 @@ function dispatch(cmd: string): void {
     case "-h":
       process.stdout.write(HELP);
       break;
-    default:
-      process.stderr.write(`parax-question-preference: unknown subcommand '${cmd}'\n`);
-      process.exit(1);
   }
 }
 

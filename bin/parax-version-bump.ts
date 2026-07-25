@@ -202,11 +202,21 @@ function cmdRepair(args: string[], cwd: string): void {
 }
 
 // 纯逻辑导出给单元测试(无 I/O)。
+/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
+ *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
+ *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
+export const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
+type VersionBumpSubcommand = (typeof VERSION_BUMP_SUBCOMMANDS)[number];
+
 export {classifyState, VERSION_RE, type State};
 
 if (import.meta.main) {
-    const [sub, ...rest] = process.argv.slice(2);
+    const [rawSub, ...rest] = process.argv.slice(2);
     const cwd = process.cwd();
+    if (!(VERSION_BUMP_SUBCOMMANDS as readonly string[]).includes(rawSub ?? "")) {
+        fail(`usage: parax-version-bump <${VERSION_BUMP_SUBCOMMANDS.join("|")}> [flags]`, 2);
+    }
+    const sub = rawSub as VersionBumpSubcommand;
     switch (sub) {
         case "classify":
             cmdClassify(rest, cwd);
@@ -217,7 +227,5 @@ if (import.meta.main) {
         case "repair":
             cmdRepair(rest, cwd);
             break;
-        default:
-            fail("usage: parax-version-bump <classify|write|repair> [flags]", 2);
     }
 }

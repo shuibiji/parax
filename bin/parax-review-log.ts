@@ -25,7 +25,15 @@ function reviewLogPath(slug: string): string {
     return `${dir}/${branch}-reviews.jsonl`;
 }
 
+/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里没有的
+ *  一律进不来,谁再往下加一个分支也到不了。校验 skill 散文写的调用时直接 import 它。 */
+export const REVIEW_LOG_SUBCOMMANDS = ["write", "read"] as const;
+
 function dispatch(cmd: string): number {
+    if (!(REVIEW_LOG_SUBCOMMANDS as readonly string[]).includes(cmd)) {
+        process.stderr.write(`review-log: unknown subcommand (${REVIEW_LOG_SUBCOMMANDS.join(" | ")})\n`);
+        return 1;
+    }
     // slug 内部自算:工具自己算、调用方不传。projectDir 内部再 slugify,
     // 幂等且防目录穿越。argv[3] 起不再接受任何位置参数——残留 slug/JSON 一律报错,
     // 不静默忽略(否则漏改的调用会静默写错桶,守卫又难抓)。
@@ -84,7 +92,6 @@ function dispatch(cmd: string): number {
         return 0;
     }
 
-    process.stderr.write("review-log: unknown subcommand (write | read)\n");
     return 1;
 }
 

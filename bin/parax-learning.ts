@@ -211,7 +211,18 @@ function searchLearnings(
 
 /* ---- dispatch ---- */
 
-function dispatch(cmd: string): number {
+/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
+ *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
+ *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
+export const LEARNING_SUBCOMMANDS = ["log", "search"] as const;
+type LearningSubcommand = (typeof LEARNING_SUBCOMMANDS)[number];
+
+function dispatch(rawCmd: string): number {
+    if (!(LEARNING_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
+        process.stderr.write(`learning: unknown subcommand (${LEARNING_SUBCOMMANDS.join(" | ")})\n`);
+        return 1;
+    }
+    const cmd = rawCmd as LearningSubcommand;
     // slug 内部自算:工具自己算、调用方不传。projectDir 内部再 slugify,
     // 幂等且防目录穿越。子命令后的参数各自校验——不再有 slug 位置参数。
     const slug = deriveSlug();
@@ -309,10 +320,6 @@ function dispatch(cmd: string): number {
             }
             process.stdout.write(JSON.stringify(searchLearnings(file, {query, limit, type})));
             return 0;
-        }
-        default: {
-            process.stderr.write("learning: unknown subcommand (log | search)\n");
-            return 1;
         }
     }
 }
