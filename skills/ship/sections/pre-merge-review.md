@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/pre-merge-review.md.tmpl — do not edit directly -->
 ## Step 9: Pre-Landing Review
 
 Review the diff for structural issues that tests don't catch.

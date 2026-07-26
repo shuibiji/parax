@@ -7,7 +7,7 @@
  * 提问算"进入计划模式"而不是违规、遇到 STOP 就地停住别顺手退出。排在开场白
  * 最前面,后面的段落都默认这条已经立好。
  *
- * 消费方(带开场白的 12 个 skill,全都有):
+ * 消费方(带开场白的 13 个 skill,全都有；测试从模板自动对账):
  * - plan
  * - plan-review
  * - plan-eng-review
@@ -20,6 +20,7 @@
  * - learn
  * - plan-tune
  * - parax-upgrade
+ * - ship
  * 不带开场白、因而没有这段的:bdd、tdd、checklists、careful、freeze、unfreeze。
  */
 export function genPlanMode(): string {

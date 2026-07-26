@@ -14,6 +14,8 @@ allowed-tools:
   - AskUserQuestion
 preamble-tier: 1
 ---
+<!-- AUTO-GENERATED from parax-upgrade/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 1) -->
 ## Preamble (run first)

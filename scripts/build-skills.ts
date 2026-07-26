@@ -71,11 +71,15 @@ export function renderTemplate(
     skillName: string,
     host: HostConfig = getHostConfig("claude"),
 ): string {
+    // 构建产物必须可搬迁。这里若读取当前进程的 CLAUDE_PLUGIN_ROOT，在另一个
+    // Claude 插件会话里构建 parax，就会把那个插件的绝对路径烤进所有 SKILL.md。
+    // 外宿主需要不同路径时，由 host.pathRewrites 在渲染后统一改写。
+    const pluginRootVar = "${CLAUDE_PLUGIN_ROOT}";
     const ctx: BuildContext = {
         skillName,
         tier: readTier(tmpl),
-        pluginRootVar: process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}",
-        binDir: `${process.env["CLAUDE_PLUGIN_ROOT"] ?? "${CLAUDE_PLUGIN_ROOT}"}/bin/`,
+        pluginRootVar,
+        binDir: `${pluginRootVar}/bin/`,
         model: MODEL_VALUE,
         hostName: host.name,
     };
@@ -86,7 +90,9 @@ export function renderTemplate(
             if (suppressed.has(name)) {
                 return "";
             }
-            const resolve = RESOLVERS[name];
+            // 必须查自有属性:RESOLVERS 是普通对象,`RESOLVERS["toString"]` 会命中原型链,
+            // 于是 {{toString}} 这种名字既不报错、又被替换成 "[object Undefined]" 静默进产物。
+            const resolve = Object.prototype.hasOwnProperty.call(RESOLVERS, name) ? RESOLVERS[name] : undefined;
             if (!resolve) {
                 throw new Error(`unknown placeholder {{${name}${arg ? `:${arg}` : ""}}} in skill "${skillName}"`);
             }
@@ -123,8 +129,24 @@ function applyToolRewrites(text: string, host: HostConfig): string {
     return out;
 }
 
-/** 外宿主产物头:提醒别手改(源是 .tmpl,重新生成会覆盖)。 */
+/** 生成产物头:提醒别手改(源是 .tmpl,重新生成会覆盖)。 */
 const GENERATED_HEADER = "<!-- AUTO-GENERATED from {{SOURCE}} — do not edit directly -->\n<!-- Regenerate: PARAX_HOST=<host> bun run build -->\n";
+
+/**
+ * 生成头插在 frontmatter 之后。闭合线必须整行匹配 `---`:用 indexOf("---") 找的是
+ * 任意三个连字符,description 里合法出现一次 `---` 就会把头插进 YAML 中间、把
+ * frontmatter 劈成两半。没有 frontmatter 或没有闭合线时,头放最前面。
+ */
+function addGeneratedHeader(content: string, source: string, host: string): string {
+    const header = GENERATED_HEADER.replace("{{SOURCE}}", source).replace("<host>", host);
+    if (!content.startsWith("---\n")) { return header + content; }
+    const close = content.slice(4).match(/^---[ \t]*(?:\r?\n|$)/m);
+    if (!close || close.index === undefined) { return header + content; }
+    const closeStart = 4 + close.index;
+    const lineEnd = content.indexOf("\n", closeStart);
+    const insertAt = lineEnd === -1 ? content.length : lineEnd + 1;
+    return content.slice(0, insertAt) + header + content.slice(insertAt);
+}
 
 /**
  * 给一个外宿主构建一份技能:渲染(含抹段/工具名)→ 路径改写 → 钩子安全提示 →
@@ -144,15 +166,7 @@ function buildExternalSkill(host: HostConfig, dirName: string, tmplPath: string,
         content = content.slice(0, bodyStart) + "\n" + safetyProse + "\n" + content.slice(bodyStart);
     }
 
-    // 生成头插在 frontmatter 闭合线之后
-    const header = GENERATED_HEADER.replace("{{SOURCE}}", `${dirName}/SKILL.md.tmpl`).replace("<host>", host.name);
-    const fmEnd = content.indexOf("---", content.indexOf("---") + 3);
-    if (fmEnd !== -1) {
-        const insertAt = content.indexOf("\n", fmEnd) + 1;
-        content = content.slice(0, insertAt) + header + content.slice(insertAt);
-    } else {
-        content = header + content;
-    }
+    content = addGeneratedHeader(content, `${dirName}/SKILL.md.tmpl`, host.name);
 
     const extName = externalSkillName(dirName);
     const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
@@ -219,7 +233,8 @@ function main(): void {
         if (!existsSync(tmplPath)) {
             continue;
         }
-        const out = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
+        const rendered = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
+        const out = addGeneratedHeader(rendered, `${d.name}/SKILL.md.tmpl`, host.name);
         writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
         built++;
         // 分段技能:sections/ 下每个 <id>.md.tmpl 单独渲染成 <id>.md(claude 运行时按
@@ -231,7 +246,8 @@ function main(): void {
                     continue;
                 }
                 const rendered = renderTemplate(readFileSync(join(sectionsDir, f), "utf8"), d.name, host);
-                writeFileSync(join(sectionsDir, f.slice(0, -".tmpl".length)), rendered, "utf8");
+                const header = `<!-- AUTO-GENERATED from ${d.name}/sections/${f} — do not edit directly -->\n`;
+                writeFileSync(join(sectionsDir, f.slice(0, -".tmpl".length)), header + rendered, "utf8");
                 sections++;
             }
         }

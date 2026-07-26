@@ -16,6 +16,8 @@ triggers:
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from tdd/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 # Test-Driven Development (TDD)
 

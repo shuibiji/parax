@@ -14,6 +14,8 @@ triggers:
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from bdd/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 A reference rule-set, not a flow. Read by plan-case during Step 2 (write the case file),
 and consultable directly. Case are concrete examples of behavior —

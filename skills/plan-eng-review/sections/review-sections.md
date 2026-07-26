@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from plan-eng-review/sections/review-sections.md.tmpl — do not edit directly -->
 ## Step 1 — Technical Review of the Plan
 
 These six dimensions clarify HOW to build the plan, so a developer can start coding without

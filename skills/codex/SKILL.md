@@ -22,6 +22,8 @@ triggers:
 metadata:
   version: "1.1.0"
 ---
+<!-- AUTO-GENERATED from codex/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)

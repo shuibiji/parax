@@ -58,6 +58,8 @@ interface SkillOpts {
     thinBody?: boolean;
     /** 正文里留一个没被替换的占位符 */
     leakPlaceholder?: boolean;
+    /** 模拟直接手改产物,缺自动生成标记 */
+    noGeneratedHeader?: boolean;
 }
 
 /** 在 root 下面造一个 skill。默认造好的,opts 里挑一样弄坏。 */
@@ -65,7 +67,8 @@ function writeSkill(name: string, opts: SkillOpts = {}): void {
     const dir = join(root, "skills", name);
     mkdirSync(dir, {recursive: true});
 
-    const body = (opts.thinBody ? "太短。" : FAT_BODY) +
+    const body = (opts.noGeneratedHeader ? "" : "<!-- AUTO-GENERATED -->\n") +
+        (opts.thinBody ? "太短。" : FAT_BODY) +
         (opts.leakPlaceholder ? "\n\n还剩一个 {{SOME_PLACEHOLDER}} 没被替换。" : "");
 
     if (opts.noFrontmatter) {
@@ -171,6 +174,12 @@ describe("结构地板会咬人", () => {
         writeSkill("thinskill", {thinBody: true});
         expect(checkSkillFloor(root, "thinskill").some((f) => f.includes("太薄了"))).toBe(true);
         drop("thinskill");
+    });
+
+    test("缺 AUTO-GENERATED 标记时报错", () => {
+        writeSkill("handeditedskill", {noGeneratedHeader: true});
+        expect(checkSkillFloor(root, "handeditedskill").some((f) => f.includes("AUTO-GENERATED"))).toBe(true);
+        drop("handeditedskill");
     });
 
     test("占位符没被替换时报错", () => {

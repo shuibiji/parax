@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/pr-body.md.tmpl — do not edit directly -->
 ## Step 19: Create PR/MR
 
 **Idempotency check:** Check if a PR/MR already exists for this branch.

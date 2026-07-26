@@ -1,0 +1,112 @@
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+
+const ROOT = join(import.meta.dir, "..");
+const HOOK = join(ROOT, "hosts", "claude", "hooks", "freeze-hook");
+const STATE = join(tmpdir(), "parax-freeze-home-");
+
+let home = "";
+let boundary = "";
+
+function runHook(input: unknown): {status: number | null; stdout: string; stderr: string} {
+    const result = spawnSync(HOOK, [], {
+        input: typeof input === "string" ? input : JSON.stringify(input),
+        encoding: "utf8",
+        timeout: 5000,
+        env: {...process.env, HOME: home},
+    });
+    return {
+        status: result.status,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr ?? "",
+    };
+}
+
+function output(input: unknown): Record<string, unknown> {
+    return JSON.parse(runHook(input).stdout) as Record<string, unknown>;
+}
+
+function denyReason(input: unknown): string {
+    const result = output(input) as {
+        hookSpecificOutput?: {permissionDecisionReason?: string};
+    };
+    return result.hookSpecificOutput?.permissionDecisionReason ?? "";
+}
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "parax-freeze-home-"));
+    boundary = join(home, "project");
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+});
+
+describe("Claude freeze hook wrapper", () => {
+    test("skill frontmatter wires Write and Edit to the real wrapper", () => {
+        const skill = readFileSync(join(ROOT, "skills", "freeze", "SKILL.md.tmpl"), "utf8");
+        expect(skill).toContain('matcher: "Write|Edit"');
+        expect(skill).toContain('command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook"');
+    });
+
+    test("fails open when no freeze state exists", () => {
+        const result = runHook({tool_input: {file_path: join(boundary, "src", "app.ts")}});
+        expect(result.status).toBe(0);
+        expect(result.stdout).toBe("{}");
+    });
+
+    test("passes paths inside the frozen boundary and its root", () => {
+        const stateDir = join(home, ".parax");
+        mkdirSync(stateDir, {recursive: true});
+        const project = join(stateDir, "..", "project");
+        writeFileSync(join(stateDir, "freeze-dir.txt"), project);
+        expect(output({tool_input: {file_path: join(boundary, "src", "app.ts")}})).toEqual({});
+        expect(output({tool_input: {file_path: boundary}})).toEqual({});
+    });
+
+    test("denies sibling and outside paths", () => {
+        const stateDir = join(home, ".parax");
+        mkdirSync(stateDir, {recursive: true});
+        writeFileSync(join(stateDir, "freeze-dir.txt"), boundary);
+        for (const filePath of [
+            join(home, "project-sibling", "app.ts"),
+            join(home, "outside.ts"),
+        ]) {
+            const hook = output({tool_input: {file_path: filePath}}) as {
+                hookSpecificOutput?: {hookEventName?: string; permissionDecision?: string};
+            };
+            expect(hook.hookSpecificOutput?.hookEventName).toBe("PreToolUse");
+            expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
+            expect(denyReason({tool_input: {file_path: filePath}})).toContain("outside the frozen boundary");
+        }
+    });
+
+    test("denies malformed JSON, empty state, relative root, and filesystem root", () => {
+        const stateDir = join(home, ".parax");
+        mkdirSync(stateDir, {recursive: true});
+        const stateFile = join(stateDir, "freeze-dir.txt");
+        const malformed = runHook("not-json");
+        expect(malformed.status).toBe(0);
+        expect(denyReason("not-json")).toContain("malformed");
+
+        writeFileSync(stateFile, "");
+        expect(denyReason({tool_input: {file_path: join(boundary, "file")}})).toContain("corrupted");
+
+        writeFileSync(stateFile, "relative-boundary");
+        expect(denyReason({tool_input: {file_path: join(boundary, "file")}})).toContain("boundary \"relative-boundary\" is invalid");
+
+        writeFileSync(stateFile, "/");
+        expect(denyReason({tool_input: {file_path: join(boundary, "file")}})).toContain("boundary \"/\" is invalid");
+    });
+
+    test("frozen state plus missing file_path fails closed", () => {
+        mkdirSync(join(home, ".parax"), {recursive: true});
+        writeFileSync(join(home, ".parax", "freeze-dir.txt"), boundary);
+        const hook = output({}) as {hookSpecificOutput?: {permissionDecision?: string}};
+        expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
+        expect(denyReason({})).toContain("no file_path");
+    });
+});

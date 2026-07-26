@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from plan/sections/plan-writing.md.tmpl — do not edit directly -->
 ## Step 5 — Draft Plan
 
 The requirement survived (or was reframed). Now design the approach and write the plan.

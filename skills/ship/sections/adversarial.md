@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/adversarial.md.tmpl — do not edit directly -->
 ## Step 11: Adversarial review (always-on)
 
 ## Adversarial Review (every branch diff)

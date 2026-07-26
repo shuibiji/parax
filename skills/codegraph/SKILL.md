@@ -21,6 +21,8 @@ metadata:
 compatibility:
   requires: codegraph MCP (npx @colbymchenry/codegraph), .codegraph/ index
 ---
+<!-- AUTO-GENERATED from codegraph/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)

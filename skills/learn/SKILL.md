@@ -20,6 +20,8 @@ preamble-tier: 1
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from learn/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 1) -->
 ## Preamble (run first)

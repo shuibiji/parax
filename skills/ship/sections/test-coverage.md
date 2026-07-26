@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/test-coverage.md.tmpl — do not edit directly -->
 ## Step 7: Test Coverage Audit
 
 **Dispatch this step as a subagent** using the Agent tool with

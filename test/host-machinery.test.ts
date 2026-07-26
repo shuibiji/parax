@@ -9,6 +9,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "../hosts/index.ts";
 import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts";
+import {renderTemplate} from "../scripts/build-skills.ts";
 import {
     externalSkillName,
     extractNameAndDescription,
@@ -103,6 +104,29 @@ Body text here.
         const {name, description} = extractNameAndDescription(FM);
         expect(name).toBe("demo");
         expect(description).toContain("Line two with detail.");
+    });
+
+    test("原型链上的名字不是已注册占位符,构建期报错而不是静默替换", () => {
+        for (const name of ["toString", "constructor", "hasOwnProperty"]) {
+            expect(() => renderTemplate(`---\npreamble-tier: 1\n---\n{{${name}}}`, "demo", getHostConfig("claude")))
+                .toThrow(new RegExp(`unknown placeholder \\{\\{${name}\\}\\}`));
+        }
+    });
+
+    test("Claude 构建不受当前会话 CLAUDE_PLUGIN_ROOT 污染", () => {
+        const previous = process.env["CLAUDE_PLUGIN_ROOT"];
+        process.env["CLAUDE_PLUGIN_ROOT"] = "/tmp/unrelated-plugin";
+        try {
+            const out = renderTemplate("---\npreamble-tier: 1\n---\n{{PREAMBLE}}", "demo", getHostConfig("claude"));
+            expect(out).toContain("${CLAUDE_PLUGIN_ROOT}/bin/");
+            expect(out).not.toContain("/tmp/unrelated-plugin");
+        } finally {
+            if (previous === undefined) {
+                delete process.env["CLAUDE_PLUGIN_ROOT"];
+            } else {
+                process.env["CLAUDE_PLUGIN_ROOT"] = previous;
+            }
+        }
     });
 });
 

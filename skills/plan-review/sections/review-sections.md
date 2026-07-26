@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from plan-review/sections/review-sections.md.tmpl — do not edit directly -->
 ## Step 2 — Seven-dimension Audit
 
 **Copy this checklist into your response. Tick each box as you finish.**

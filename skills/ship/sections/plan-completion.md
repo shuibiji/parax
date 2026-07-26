@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/plan-completion.md.tmpl — do not edit directly -->
 ## Step 8: Plan Completion Audit
 
 **Dispatch this step as a subagent** using the Agent tool with `subagent_type: "general-purpose"`.

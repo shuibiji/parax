@@ -21,6 +21,8 @@ hooks:
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from freeze/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 Lock file edits to a specific directory. Any Write or Edit operation targeting a
 file outside the allowed path will be **blocked** (hard denial — user cannot override,

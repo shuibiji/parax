@@ -122,10 +122,9 @@ export function checkSkillFloor(root: string, skill: string): string[] {
     if (!/^description:\s*(\S|\|)/m.test(fm)) {
         failures.push(`${skill}: frontmatter 缺 description`);
     }
-    // 注:gstack 在产物头部写 AUTO-GENERATED 标记,靠它挡住"改了产物、下次构建被覆盖"。
-    // parax 的产物没有这个标记(实测:skills/*/SKILL.md 与 sections/*.md 全无)。这里因此
-    // 不查标记——查一个不存在的约定只会让守卫恒红。缺这道防护本身是个真缺口,已记为
-    // 后续:要么给构建加标记,要么靠 skill:check 的"构建后工作树必须干净"兜住。
+    if (!body.slice(0, 240).includes("AUTO-GENERATED")) {
+        failures.push(`${skill}: SKILL.md 没有 AUTO-GENERATED 标记,可能是手改产物`);
+    }
     if (body.length < 200) {
         // 注:数的是字符(UTF-16 码元)不是字节。中文一个字算一个,按字节算下限会松三倍。
         failures.push(`${skill}: 正文只有 ${body.length} 字符,太薄了(下限 200)`);

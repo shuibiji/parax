@@ -21,6 +21,8 @@ hooks:
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from careful/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 Warns before destructive bash commands. User can override each warning — this is a
 soft guard (unlike /freeze which hard-denies). Always active once installed.

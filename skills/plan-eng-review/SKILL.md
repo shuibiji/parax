@@ -22,6 +22,8 @@ preamble-tier: 2
 metadata:
   version: "4.0.0"
 ---
+<!-- AUTO-GENERATED from plan-eng-review/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)

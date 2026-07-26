@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/changelog.md.tmpl — do not edit directly -->
 ## Step 13: CHANGELOG (auto-generate)
 
 1. Read `CHANGELOG.md` header to know the format. If the repo has no CHANGELOG.md,

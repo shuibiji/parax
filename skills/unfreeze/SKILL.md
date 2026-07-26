@@ -13,6 +13,8 @@ triggers:
 metadata:
   version: "1.0.0"
 ---
+<!-- AUTO-GENERATED from unfreeze/SKILL.md.tmpl — do not edit directly -->
+<!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 Remove the edit restriction set by `/freeze`, allowing Write/Edit to all directories
 again. Idempotent — no active freeze = no-op.

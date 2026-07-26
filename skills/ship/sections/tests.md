@@ -1,3 +1,4 @@
+<!-- AUTO-GENERATED from ship/sections/tests.md.tmpl — do not edit directly -->
 ## Step 4: Test Framework Bootstrap
 
 **Detect existing test framework and project runtime:**

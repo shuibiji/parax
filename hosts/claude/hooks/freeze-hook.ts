@@ -22,7 +22,7 @@ function checkFreeze(
         return "DENY";
     }
     if (!filePath) {
-        return "PASS";
+        return "DENY";
     }
     const b = resolve(expanded);
     const f = resolve(filePath);
@@ -68,11 +68,17 @@ async function main(): Promise<void> {
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
+    const expanded = boundary.startsWith("~/")
+        ? `${homedir()}/${boundary.slice(2)}`
+        : boundary === "~" ? homedir() : boundary;
+    const invalidBoundary = expanded === "/" || !isAbsolute(expanded);
     const verdict = checkFreeze(boundary, filePath);
     if (verdict === "DENY") {
-        const message = filePath
-            ? `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`
-            : `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid or the hook payload is malformed. Use /unfreeze to lift.`;
+        const message = invalidBoundary
+            ? `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid. Use /unfreeze to lift.`
+            : !filePath
+                ? `[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift.`
+                : `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
         deny(message);
     } else {
         process.stdout.write(JSON.stringify({}));
