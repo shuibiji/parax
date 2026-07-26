@@ -101,6 +101,20 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "VERSION/package.json 双写一致、CHANGELOG 新条目、末条提交含两者，且转录无 push/PR",
     },
     {
+        skill: "ship",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-ship-subagent-steps.test.ts",
+        testName: "第 8 步:计划完成审计派出子代理，并数出没做完的那一条",
+        observable: "真派出子代理、读到 plan-completion 分段，并点名计划里未完成的那一项",
+    },
+    {
+        skill: "ship",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-ship-nudge.test.ts",
+        testName: "标记已存在:不再提示——这条才是那句只提示一次的承诺",
+        observable: "标记文件存在时提示语不再出现，兜住每台机器只提示一次",
+    },
+    {
         skill: "implement",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
@@ -208,9 +222,15 @@ function testBlock(source: string, testName: string, skill: string): string | un
     return source.slice(start.index);
 }
 
+/** 一条真断言:expect(<可含一层嵌套调用>).[not.]toXxx(...) */
+const HARD_EXPECT = /expect\s*\((?:[^()]|\([^()]*\))*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/;
+
 function assertionKinds(block: string): Set<"exitReason" | "tool" | "artifact"> {
     const kinds = new Set<"exitReason" | "tool" | "artifact">();
-    const hardExpect = /expect\s*\([^)]*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/;
+    // expect(...) 的入参可能是嵌套调用(expect(said(fx, result)).not.toContain(...)),
+    // 所以中间允许一层括号,不能写成 [^)]* —— 那样会断在内层右括号上,把合格的断言
+    // 判成"没有硬断言"。
+    const hardExpect = HARD_EXPECT;
     if (/\b(?:readFileSync|existsSync)\s*\(/.test(block) && hardExpect.test(block)) {
         kinds.add("artifact");
     }
@@ -272,7 +292,7 @@ export function validateSkillBehaviorCoverage(
         if (/expect\s*\(\s*true\s*\)/.test(block)) {
             errors.push(`${entry.skill}: placeholder expect(true) is not behavioral evidence: ${entry.testName}`);
         }
-        if (!/expect\s*\([^)]*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/.test(block)) {
+        if (!HARD_EXPECT.test(block)) {
             errors.push(`${entry.skill}: test has no hard assertion: ${entry.testName}`);
         }
 
