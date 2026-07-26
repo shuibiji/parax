@@ -24,11 +24,25 @@
  *
  * @param binDir bin/ 目录的路径前缀,用来拼写配置的命令
  */
-const ROUTING_PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship", "learn"] as const;
+/**
+ * 每行左边是**用户会说的话**,右边才是 skill。左边写 skill 名等于要求用户先知道
+ * 名字,而路由的意义正是不必知道;更糟的是名字本身可能被宿主的同名能力截走——
+ * 实测 `learn → invoke /parax:learn` 时,"查一下我们学到了什么"六次里只命中一次,
+ * 其余都被宿主自带的记忆功能接走了。
+ */
+const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
+    ["New requirement / break down a feature", "plan"],
+    ["Review a plan / full plan-review pipeline", "autoplan"],
+    ["Acceptance cases / BDD scenarios for a plan", "plan-case"],
+    ["Write the code / build it", "implement"],
+    ["Code review / check my diff", "review"],
+    ["Ship / deploy / open a PR", "ship"],
+    ["Search or prune what past sessions recorded", "learn"],
+];
 
 export function genRoutingInjection(_tier: number, binDir: string): string {
-    const routingRules = ROUTING_PHASES.map(
-        (skill) => `- ${skill} → invoke /parax:${skill}`,
+    const routingRules = ROUTING_RULES.map(
+        ([intent, skill]) => `- ${intent} → invoke /parax:${skill}`,
     ).join("\n");
     return `## Routing Setup
 
@@ -50,9 +64,9 @@ If A: Append this section to the end of CLAUDE.md:
 \`\`\`markdown
 ## Skill routing
 
-When the user's intent matches a phase below, invoke the matching parax skill.
+When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
 
-Routing rules:
+Key routing rules:
 ${routingRules}
 \`\`\`
 

@@ -428,16 +428,16 @@ If A: Append this section to the end of CLAUDE.md:
 ```markdown
 ## Skill routing
 
-When the user's intent matches a phase below, invoke the matching parax skill.
+When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
 
-Routing rules:
-- plan → invoke /parax:plan
-- autoplan → invoke /parax:autoplan
-- plan-case → invoke /parax:plan-case
-- implement → invoke /parax:implement
-- review → invoke /parax:review
-- ship → invoke /parax:ship
-- learn → invoke /parax:learn
+Key routing rules:
+- New requirement / break down a feature → invoke /parax:plan
+- Review a plan / full plan-review pipeline → invoke /parax:autoplan
+- Acceptance cases / BDD scenarios for a plan → invoke /parax:plan-case
+- Write the code / build it → invoke /parax:implement
+- Code review / check my diff → invoke /parax:review
+- Ship / deploy / open a PR → invoke /parax:ship
+- Search or prune what past sessions recorded → invoke /parax:learn
 ```
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
