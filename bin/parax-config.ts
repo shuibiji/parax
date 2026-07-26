@@ -158,37 +158,65 @@ function saveStored(stored: Record<string, string>): void {
 export const CONFIG_SUBCOMMANDS = ["get", "set", "list", "is-set"] as const;
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
+type ConfigArgs =
+  | { cmd: "get" | "is-set"; key: string; ignoredArgs: string[] }
+  | { cmd: "set"; key: string; value: string; ignoredArgs: string[] }
+  | { cmd: "list"; ignoredArgs: string[] };
+
+export type ArgvParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
 function isSubcommand(cmd: string): cmd is ConfigSubcommand {
   return (CONFIG_SUBCOMMANDS as readonly string[]).includes(cmd);
 }
 
-function dispatch(rawCmd: string): number {
+function isPlaceholder(value: string): boolean {
+  return /^[<{$]/.test(value) || value.includes("{{");
+}
+
+/** 解析 CLI 完整 argv。尾随参数历史上会被忽略,故作为兼容契约显式保留。 */
+export function parseConfigArgv(
+  argv: readonly string[],
+  options: { allowPlaceholders?: boolean } = {},
+): ArgvParseResult<ConfigArgs> {
+  const [rawCmd = "", ...args] = argv;
   if (!isSubcommand(rawCmd)) {
-    process.stderr.write(`config: unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})\n`);
+    return { ok: false, error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})` };
+  }
+  if (rawCmd === "list") {
+    return { ok: true, value: { cmd: rawCmd, ignoredArgs: args } };
+  }
+  const key = args[0] ?? "";
+  if (!(options.allowPlaceholders && isPlaceholder(key)) && !isKnownKey(key)) {
+    return { ok: false, error: `unknown key "${key}"` };
+  }
+  if (rawCmd === "get" || rawCmd === "is-set") {
+    return { ok: true, value: { cmd: rawCmd, key, ignoredArgs: args.slice(1) } };
+  }
+  const value = args[1] ?? "";
+  if (!(options.allowPlaceholders && (isPlaceholder(key) || isPlaceholder(value)))) {
+    const err = validateSet(key, value);
+    if (err) {
+      return { ok: false, error: err };
+    }
+  }
+  return { ok: true, value: { cmd: rawCmd, key, value, ignoredArgs: args.slice(2) } };
+}
+
+function dispatch(argv: readonly string[]): number {
+  const parsed = parseConfigArgv(argv);
+  if (!parsed.ok) {
+    process.stderr.write(`config: ${parsed.error}\n`);
     return 1;
   }
-  const cmd: ConfigSubcommand = rawCmd;
-  switch (cmd) {
+  const args = parsed.value;
+  switch (args.cmd) {
     case "get": {
-      const key = process.argv[3] ?? "";
-      const value = resolveGet(loadStored(), key);
-      if (value === null) {
-        process.stderr.write(`config: unknown key "${key}"\n`);
-        return 1;
-      }
-      process.stdout.write(value);
+      process.stdout.write(resolveGet(loadStored(), args.key)!);
       return 0;
     }
     case "set": {
-      const key = process.argv[3] ?? "";
-      const value = process.argv[4] ?? "";
-      const err = validateSet(key, value);
-      if (err) {
-        process.stderr.write(`config: ${err}\n`);
-        return 1;
-      }
       const stored = loadStored();
-      stored[key] = value;
+      stored[args.key] = args.value;
       saveStored(stored);
       return 0;
     }
@@ -197,13 +225,8 @@ function dispatch(rawCmd: string): number {
       return 0;
     }
     case "is-set": {
-      const key = process.argv[3] ?? "";
-      if (!isKnownKey(key)) {
-        process.stderr.write(`config: unknown key "${key}"\n`);
-        return 1;
-      }
       process.stdout.write(
-        Object.prototype.hasOwnProperty.call(loadStored(), key) ? "true" : "false",
+        Object.prototype.hasOwnProperty.call(loadStored(), args.key) ? "true" : "false",
       );
       return 0;
     }
@@ -211,7 +234,7 @@ function dispatch(rawCmd: string): number {
 }
 
 function main(): void {
-  process.exit(dispatch(process.argv[2] ?? ""));
+  process.exit(dispatch(process.argv.slice(2)));
 }
 
 if (import.meta.main) {

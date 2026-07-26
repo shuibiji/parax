@@ -554,13 +554,85 @@ function codexReviewsBlocked(): boolean {
 export const CODEX_SUBCOMMANDS = ["probe", "detect", "parse", "run", "resume"] as const;
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
-function dispatch(rawCmd: string): number {
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type CodexArgs =
+    | {cmd: "probe" | "detect"; ignoredArgs: string[]}
+    | {cmd: "parse"; stderrPath: string; ignoredArgs: string[]}
+    | {cmd: "run"; mode: string; effort: string; ignoredArgs: string[]}
+    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]};
+
+export type CodexArgvParseResult = {ok: true; value: CodexArgs} | {ok: false; error: string};
+
+function isPlaceholder(value: string): boolean {
+    return /^[<{$]/.test(value) || value.includes("{{");
+}
+
+/** 解析完整 argv。mode 与尾随参数历史上不校验,这里显式保留这项兼容行为。 */
+export function parseCodexArgv(
+    argv: readonly string[],
+    options: {allowPlaceholders?: boolean} = {},
+): CodexArgvParseResult {
+    const [rawCmd = "", ...args] = argv;
+    if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
+        return {ok: false, error: `unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})`};
+    }
+    const cmd = rawCmd as CodexSubcommand;
+    if (cmd === "probe" || cmd === "detect") {
+        return {ok: true, value: {cmd, ignoredArgs: args}};
+    }
+    if (cmd === "parse") {
+        return {ok: true, value: {cmd, stderrPath: args[0] ?? "/dev/null", ignoredArgs: args.slice(1)}};
+    }
+    if (cmd === "run") {
+        const mode = args[0] ?? "consult";
+        const effort = args[1] ?? DEFAULT_REASONING_EFFORT;
+        if (!(options.allowPlaceholders && isPlaceholder(effort)) && !REASONING_EFFORTS.includes(effort)) {
+            return {
+                ok: false,
+                error: `invalid reasoning effort "${effort}"; valid: ${REASONING_EFFORTS.join(" / ")}`,
+            };
+        }
+        return {ok: true, value: {cmd, mode, effort, ignoredArgs: args.slice(2)}};
+    }
+    const sessionId = args[0] ?? "";
+    if (!(options.allowPlaceholders && isPlaceholder(sessionId)) && !SESSION_ID_RE.test(sessionId)) {
+        return {
+            ok: false,
+            error: sessionId
+                ? `invalid session id "${sessionId}" (expect a UUID from the session file)`
+                : "resume requires a session id: bun parax-codex.ts resume <session-id> (prompt on stdin)",
+        };
+    }
+    return {ok: true, value: {cmd, sessionId, ignoredArgs: args.slice(1)}};
+}
+
+function dispatch(argv: readonly string[]): number {
+    const rawCmd = argv[0] ?? "";
     if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
         process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
         return 1;
     }
-    const cmd = rawCmd as CodexSubcommand;
-    switch (cmd) {
+    // 保留原顺序:总开关先于付费子命令的其余 argv 校验。
+    if ((rawCmd === "run" || rawCmd === "resume") && codexReviewsBlocked()) {
+        const mode = rawCmd === "run" ? argv[1] ?? "consult" : "consult";
+        process.stdout.write(
+            JSON.stringify({
+                status: "unavailable",
+                mode,
+                reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)",
+            }),
+        );
+        return 1;
+    }
+    const parsed = parseCodexArgv(argv);
+    if (!parsed.ok) {
+        const mode = rawCmd === "run" ? argv[1] ?? "consult" : "consult";
+        process.stdout.write(JSON.stringify({status: "unavailable", mode, reason: parsed.error}));
+        return 1;
+    }
+    const args = parsed.value;
+    switch (args.cmd) {
         case "probe": {
             try {
                 const binary = probeCodexBinary();
@@ -615,9 +687,8 @@ function dispatch(rawCmd: string): number {
         case "parse": {
             const stdin = readFileSync("/dev/stdin", "utf8");
             let stderr = "";
-            const stderrPath = process.argv[3] ?? "/dev/null";
             try {
-                stderr = readFileSync(stderrPath, "utf8");
+                stderr = readFileSync(args.stderrPath, "utf8");
             } catch {
                 // 文件不存在或读不了 → 当作没有报错信息
             }
@@ -626,67 +697,19 @@ function dispatch(rawCmd: string): number {
             return r.exitCode;
         }
         case "run": {
-            const mode = process.argv[3] ?? "consult";
-            if (codexReviewsBlocked()) {
-                process.stdout.write(
-                    JSON.stringify({
-                        status: "unavailable",
-                        mode,
-                        reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)"
-                    }),
-                );
-                return 1;
-            }
-            const effort = process.argv[4] ?? DEFAULT_REASONING_EFFORT;
-            if (!REASONING_EFFORTS.includes(effort)) {
-                // 档位不对就当场挡下,不用白让 codex 跑一趟再被服务端拒。顺便把合法的档位名列出来。
-                process.stdout.write(
-                    JSON.stringify({
-                        status: "unavailable",
-                        mode,
-                        reason: `invalid reasoning effort "${effort}"; valid: ${REASONING_EFFORTS.join(" / ")}`
-                    }),
-                );
-                return 1;
-            }
             const prompt = readFileSync("/dev/stdin", "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
             // 联网检索显式钉死为开(tools.web_search=true):评审时可现查外部事实
             // (库维护状态/已知漏洞),不依赖本机 config.toml 或 CLI 版本默认值。
             // --json 供调用方结构化解析。
             return execCodexToStdout(
-                ["codex", "exec", "-", "-C", repoRoot, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "-c", "tools.web_search=true", "--json"],
-                mode,
+                ["codex", "exec", "-", "-C", repoRoot, "-s", "read-only", "-c", `model_reasoning_effort="${args.effort}"`, "-c", "tools.web_search=true", "--json"],
+                args.mode,
                 prompt,
                 repoRoot,
             );
         }
         case "resume": {
-            if (codexReviewsBlocked()) {
-                process.stdout.write(
-                    JSON.stringify({
-                        status: "unavailable",
-                        mode: "consult",
-                        reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)"
-                    }),
-                );
-                return 1;
-            }
-            const sessionId = process.argv[3] ?? "";
-            // 只接受标准的对话编号格式(UUID,形如 8-4-4-4-12 段十六进制)。编号来自存档,正常一定长这样;
-            // 乱七八糟的值(尤其以 - 开头、可能被误当成命令选项的)在这里挡掉,绝不原样丢给 codex。
-            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
-                process.stdout.write(
-                    JSON.stringify({
-                        status: "unavailable",
-                        mode: "consult",
-                        reason: sessionId
-                            ? `invalid session id "${sessionId}" (expect a UUID from the session file)`
-                            : "resume requires a session id: bun parax-codex.ts resume <session-id> (prompt on stdin)"
-                    }),
-                );
-                return 1;
-            }
             const prompt = readFileSync("/dev/stdin", "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
             // 恢复旧对话时,codex 的命令写法和开新对话不一样,有三处区别:
@@ -696,7 +719,7 @@ function dispatch(rawCmd: string): number {
             // ③ 不带思考深度档位——恢复的是原来那次对话,沿用它自己的设置。
             //    例外是行为攸关的配置(沙箱、联网):与开新对话一样逐次重申,不赌继承。
             return execCodexToStdout(
-                ["codex", "exec", "resume", sessionId, "-", "-c", 'sandbox_mode="read-only"', "-c", "tools.web_search=true", "--json"],
+                ["codex", "exec", "resume", args.sessionId, "-", "-c", 'sandbox_mode="read-only"', "-c", "tools.web_search=true", "--json"],
                 "consult",
                 prompt,
                 repoRoot,
@@ -707,7 +730,7 @@ function dispatch(rawCmd: string): number {
 }
 
 function main(): void {
-    process.exit(dispatch(process.argv[2] ?? ""));
+    process.exit(dispatch(process.argv.slice(2)));
 }
 
 if (import.meta.main) {

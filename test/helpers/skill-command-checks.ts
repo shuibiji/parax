@@ -6,27 +6,24 @@
  * 常量在生产侧都是入口闸(dispatch 进门先按它挡),所以它就是运行时契约本身——
  * 不是描述契约的文档。
  *
- * 同理,config 的 key 与 value 不自己判,直接调生产导出的 isKnownKey / validateSet;
- * codex 的推理档位直接比生产的 REASONING_EFFORTS。
+ * 同理,每个完整 argv 都直接交给生产 dispatch 使用的同一个纯 parser,测试侧不手抄 flag、
+ * 参数数量或值域。
  *
  * 已知边界(是取舍,不是遗漏):
- *  - 不做 shell 续行拼接。实测本仓库 skills/ 下 `bun ...parax-*.ts` 结尾带反斜杠的
- *    续行为 0 处。将来真出现,这里会报一次假红——假红是响的、会被立刻修,不是静默漏过。
- *  - 不验各命令的完整 argv 语义(learning search 的 --limit/--type、codex resume 的
- *    会话 id、version-bump 的 flags 等)。那些校验逻辑内联在 dispatch 里、与 I/O 混着,
- *    抽成纯函数是一次独立的生产重构,不该混进这批测试提交。本批只覆盖:子命令闭集、
- *    config 键值、codex 推理档位——这三样生产侧已经有可直接 import 的判据。
+ *  - 这是行级轻量分词器,不是 shell parser:不做续行拼接、变量/命令替换、glob、heredoc
+ *    或 shell 的完整反斜杠语义。成对单/双引号会保留为一个 token,操作符只在引号外截断。
  *  - 只扫构建产物 SKILL.md 与 sections/*.md,不扫 .tmpl。产物才是代理真正读到的东西;
  *    "产物与 tmpl 同步"由 skill:check 那道断言担着。
  */
 import {readdirSync, readFileSync, existsSync} from "node:fs";
 import {join} from "node:path";
-import {CONFIG_SUBCOMMANDS, isKnownKey, validateSet} from "../../bin/parax-config.ts";
-import {CODEX_SUBCOMMANDS, REASONING_EFFORTS} from "../../bin/parax-codex.ts";
-import {LEARNING_SUBCOMMANDS} from "../../bin/parax-learning.ts";
-import {VERSION_BUMP_SUBCOMMANDS} from "../../bin/parax-version-bump.ts";
-import {REVIEW_LOG_SUBCOMMANDS} from "../../bin/parax-review-log.ts";
-import {QUESTION_PREFERENCE_SUBCOMMANDS} from "../../bin/parax-question-preference.ts";
+import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
+import {CODEX_SUBCOMMANDS, parseCodexArgv} from "../../bin/parax-codex.ts";
+import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
+import {VERSION_BUMP_SUBCOMMANDS, parseVersionBumpArgv} from "../../bin/parax-version-bump.ts";
+import {REVIEW_LOG_SUBCOMMANDS, parseReviewLogArgv} from "../../bin/parax-review-log.ts";
+import {QUESTION_PREFERENCE_SUBCOMMANDS, parseQuestionPreferenceArgv} from "../../bin/parax-question-preference.ts";
+import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
 
 /**
  * 命令名 → 它接受的子命令闭集。**值全部是生产代码里的那个常量本身**,不是副本。
@@ -39,6 +36,16 @@ export const CLOSED_SETS: Record<string, readonly string[]> = {
     "parax-version-bump": VERSION_BUMP_SUBCOMMANDS,
     "parax-review-log": REVIEW_LOG_SUBCOMMANDS,
     "parax-question-preference": QUESTION_PREFERENCE_SUBCOMMANDS,
+};
+
+const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; error?: string}> = {
+    "parax-config": (args) => parseConfigArgv(args, {allowPlaceholders: true}),
+    "parax-codex": (args) => parseCodexArgv(args, {allowPlaceholders: true}),
+    "parax-learning": (args) => parseLearningArgv(args, {allowPlaceholders: true}),
+    "parax-review-log": parseReviewLogArgv,
+    "parax-question-preference": parseQuestionPreferenceArgv,
+    "parax-version-bump": (args) => parseVersionBumpArgv(args, {allowPlaceholders: true}),
+    "parax-next-version": (args) => parseNextVersionArgv(args, {allowPlaceholders: true}),
 };
 
 /** 一处命令调用。 */
@@ -57,21 +64,50 @@ export interface Invocation {
     raw: string;
 }
 
-/** 在此处及其之后的都不是命令参数,而是重定向/管道/注释。 */
-function isShellOperator(tok: string): boolean {
-    return /^(\||;|&|#|<|>|\d?>|\d?>>|&&|\|\|)/.test(tok);
-}
-
-/** 运行时才代入的占位符,静态验不了(`<session_id>` / `${VAR}` / `$VAR` / `{{X}}`)。 */
+/** 运行时才代入的占位符(`<session_id>` / `${VAR}` / `$VAR` / `{{X}}`)。 */
 export function isPlaceholder(tok: string): boolean {
     return /^[<{$]/.test(tok) || tok.includes("{{");
 }
 
-/** 剥掉行首装饰与转义反斜杠、成对引号。闭合反引号的截断在调用处做,不在这里。 */
-function clean(tok: string): string {
-    return tok
-        .replace(/\\+$/, "")
-        .replace(/^[`'"]+|['"\\]+$/g, "");
+/**
+ * 一行 shell 样文本的轻量分词:只处理空白、成对引号和引号外操作符。
+ * 不做变量/命令替换、glob、heredoc、续行或完整 shell 转义。
+ */
+function tokenizeLine(line: string): string[] {
+    const tokens: string[] = [];
+    let token = "";
+    let quote = "";
+    const push = (): void => {
+        if (token) tokens.push(token);
+        token = "";
+    };
+    for (let i = 0; i < line.length; i++) {
+        const char = line[i]!;
+        if (quote) {
+            if (char === quote) quote = "";
+            else token += char;
+            continue;
+        }
+        const placeholder = line.slice(i).match(/^<[a-zA-Z0-9_-]+>/)?.[0];
+        if (placeholder) {
+            token += placeholder;
+            i += placeholder.length - 1;
+        } else if (char === "'" || char === '"') {
+            quote = char;
+        } else if (/\s/.test(char)) {
+            push();
+        } else if ("|;&<>#)".includes(char)) {
+            push();
+            tokens.push(char);
+        } else if (char === "`") {
+            push();
+            tokens.push("`");
+        } else {
+            token += char;
+        }
+    }
+    push();
+    return tokens;
 }
 
 /** 要扫的文件:每个 skill 的产物 SKILL.md,加上分段产物 sections/*.md。 */
@@ -109,9 +145,7 @@ export function discoverSkillDocs(root: string): string[] {
  * 不是调用,不收。
  */
 export function extractInvocations(root: string, files: string[]): Invocation[] {
-    // 参数组在 shell 操作符处截住,不能贪婪吃到行尾:同一行写两条命令时(`a; b`),
-    // 贪婪会把第二条整个吞成第一条的参数,第二条就再也抽不到了。
-    const re = /\bbun\s+\S*bin\/(parax-[a-z-]+)\.ts((?:[ \t]+[^\s|;&<>]+)*)/g;
+    const commandRe = /bin\/(parax-[a-z-]+)\.ts$/;
     const out: Invocation[] = [];
     for (const p of files) {
         let inBash = false;
@@ -121,32 +155,24 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
                 inBash = inBash ? false : /^```(bash|sh|shell)/.test(t);
                 return;
             }
-            re.lastIndex = 0;
-            let m: RegExpExecArray | null;
-            while ((m = re.exec(line)) !== null) {
+            const tokens = tokenizeLine(line);
+            for (let j = 0; j < tokens.length; j++) {
+                if (tokens[j] !== "bun" && !tokens[j]!.endsWith("$(bun")) continue;
+                const match = tokens[j + 1]?.match(commandRe);
+                if (!match) continue;
                 const args: string[] = [];
-                for (const rawTok of (m[2] ?? "").trim().split(/\s+/).filter(Boolean)) {
-                    if (isShellOperator(rawTok)) {
-                        break;
-                    }
-                    // 行内代码 `bun … get codex_reviews`. —— 命令在闭合反引号处就结束了,
-                    // 后面是散文。不在这里截断,句号和后半句会被当成参数。
-                    const closeAt = rawTok.indexOf("`", rawTok.startsWith("`") ? 1 : 0);
-                    const tok = clean(closeAt >= 0 ? rawTok.slice(0, closeAt) : rawTok);
-                    // 上面的字符类在 `>` 处断开,`2>/dev/null` 会只剩下 fd 号 "2"。
-                    // 它不是参数,丢掉——否则 `codex run review 2>/dev/null` 会把 "2"
-                    // 当成推理档位报假红。裸数字本身也从来不是这些命令的合法参数。
-                    if (tok && !/^\d+$/.test(tok)) {
-                        args.push(tok);
-                    }
-                    if (closeAt >= 0) {
-                        break;
-                    }
+                for (let k = j + 2; k < tokens.length; k++) {
+                    const tok = tokens[k]!;
+                    if ("|;&<>#`)".includes(tok)) break;
+                    // `2>/dev/null`:分词后先见到 fd 号,它不是 argv。
+                    if (/^\d+$/.test(tok) && tokens[k + 1] === ">") break;
+                    const cleaned = tok.replace(/\\+$/, "");
+                    if (cleaned) args.push(cleaned);
                 }
                 out.push({
                     file: p.replace(`${root}/`, ""),
                     line: i + 1,
-                    cmd: m[1]!,
+                    cmd: match[1]!,
                     args,
                     inBash,
                     raw: line.trim(),
@@ -161,70 +187,23 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
 export interface ContractCoverage {
     invocations: number;
     subcommandsChecked: number;
-    configArgsChecked: number;
-    effortsChecked: number;
+    argvChecked: number;
 }
 
 /** 数一遍实际进入判定的调用数。与 checkCommandContracts 走同一套跳过规则。 */
 export function summarizeCoverage(root: string, files: string[]): ContractCoverage {
-    const cov: ContractCoverage = {
-        invocations: 0, subcommandsChecked: 0, configArgsChecked: 0, effortsChecked: 0,
-    };
+    const cov: ContractCoverage = {invocations: 0, subcommandsChecked: 0, argvChecked: 0};
     for (const inv of extractInvocations(root, files)) {
         cov.invocations++;
-        const closed = CLOSED_SETS[inv.cmd];
         const sub = inv.args[0];
-        if (!closed || sub === undefined || isPlaceholder(sub)) {
-            continue;
+        if (CLOSED_SETS[inv.cmd] && sub !== undefined && !isPlaceholder(sub)) {
+            cov.subcommandsChecked++;
         }
-        cov.subcommandsChecked++;
-        const key = inv.args[1];
-        if (inv.cmd === "parax-config" && key !== undefined && !isPlaceholder(key)) {
-            cov.configArgsChecked++;
-        }
-        const effort = inv.args[2];
-        if (inv.cmd === "parax-codex" && sub === "run" && effort !== undefined && !isPlaceholder(effort)) {
-            cov.effortsChecked++;
+        if (ARGV_PARSERS[inv.cmd] && (inv.inBash || inv.args.length > 0)) {
+            cov.argvChecked++;
         }
     }
     return cov;
-}
-
-/** config 调用的键值校验,判据全部来自生产导出。 */
-function checkConfigArgs(inv: Invocation): string[] {
-    const [sub, key, value] = inv.args;
-    if (key === undefined || isPlaceholder(key)) {
-        return []; // 占位符运行时才代入,静态无从判
-    }
-    if (sub === "get" || sub === "is-set") {
-        return isKnownKey(key)
-            ? []
-            : [`${inv.file}:${inv.line} config ${sub}:未知 key "${key}" —— ${inv.raw}`];
-    }
-    if (sub === "set") {
-        if (value === undefined || isPlaceholder(value)) {
-            return [];
-        }
-        const err = validateSet(key, value);
-        return err ? [`${inv.file}:${inv.line} config set:${err} —— ${inv.raw}`] : [];
-    }
-    return [];
-}
-
-/** codex run 的推理档位校验(第三个位置参数),判据来自生产的 REASONING_EFFORTS。 */
-function checkCodexArgs(inv: Invocation): string[] {
-    // 形态是 run <mode> <effort>。mode 生产侧不校验(原样接收),这里也不发明契约。
-    if (inv.args[0] !== "run") {
-        return [];
-    }
-    const effort = inv.args[2];
-    if (effort === undefined || isPlaceholder(effort)) {
-        return [];
-    }
-    return REASONING_EFFORTS.includes(effort)
-        ? []
-        : [`${inv.file}:${inv.line} codex run:推理档位 "${effort}" 不在生产闭集内` +
-           `(${REASONING_EFFORTS.join(" | ")}) —— ${inv.raw}`];
 }
 
 /**
@@ -240,34 +219,17 @@ export function checkCommandContracts(root: string, files: string[]): string[] {
             failures.push(`${inv.file}:${inv.line} 调了不存在的命令 bin/${inv.cmd}.ts —— ${inv.raw}`);
             continue;
         }
-        const closed = CLOSED_SETS[inv.cmd];
-        if (!closed) {
-            continue; // 只吃位置参数或无参的命令,本批不验其语义
-        }
-        const sub = inv.args[0];
-        if (sub === undefined) {
-            if (inv.inBash && !closed.includes("")) {
-                failures.push(
-                    `${inv.file}:${inv.line} bash 块里裸调用 ${inv.cmd},但它必须带子命令` +
-                    `(${closed.join(" | ")}) —— ${inv.raw}`,
-                );
-            }
-            continue; // 散文里的裸提及:无参数可验
-        }
-        if (isPlaceholder(sub)) {
+        const parser = ARGV_PARSERS[inv.cmd];
+        if (!parser) {
             continue;
         }
-        if (!closed.includes(sub)) {
-            failures.push(
-                `${inv.file}:${inv.line} ${inv.cmd}:子命令 "${sub}" CLI 不收` +
-                `(只收 ${closed.join(" | ")}) —— ${inv.raw}`,
-            );
+        // 散文里只有命令名本身是提及,不是可执行调用;带 argv 的散文示例仍验完整形状。
+        if (!inv.inBash && inv.args.length === 0) {
             continue;
         }
-        if (inv.cmd === "parax-config") {
-            failures.push(...checkConfigArgs(inv));
-        } else if (inv.cmd === "parax-codex") {
-            failures.push(...checkCodexArgs(inv));
+        const parsed = parser(inv.args);
+        if (!parsed.ok) {
+            failures.push(`${inv.file}:${inv.line} ${inv.cmd}: ${parsed.error ?? "argv 不合法"} —— ${inv.raw}`);
         }
     }
     return failures;

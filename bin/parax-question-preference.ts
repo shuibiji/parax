@@ -238,25 +238,58 @@ export const QUESTION_PREFERENCE_SUBCOMMANDS = [
 ] as const;
 type QuestionPreferenceSubcommand = (typeof QUESTION_PREFERENCE_SUBCOMMANDS)[number];
 
-function dispatch(rawCmd: string): void {
+type QuestionPreferenceArgs =
+  | {cmd: "--check"; questionId: string; summary: string; ignoredArgs: string[]}
+  | {cmd: "--write"; payload: string; ignoredArgs: string[]}
+  | {cmd: "--clear"; questionId: string; ignoredArgs: string[]}
+  | {cmd: "--read" | "--stats" | "--help" | "-h" | ""; ignoredArgs: string[]};
+
+export type QuestionPreferenceArgvParseResult =
+  | {ok: true; value: QuestionPreferenceArgs}
+  | {ok: false; error: string};
+
+/** 完整 argv 契约。尾随参数过去会被忽略,这里显式建模而不擅自收紧。 */
+export function parseQuestionPreferenceArgv(argv: readonly string[]): QuestionPreferenceArgvParseResult {
+  const [rawCmd = "", ...args] = argv;
   if (!(QUESTION_PREFERENCE_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
-    process.stderr.write(`parax-question-preference: unknown subcommand '${rawCmd}'\n`);
-    process.exit(1);
+    return {ok: false, error: `unknown subcommand '${rawCmd}'`};
   }
   const cmd = rawCmd as QuestionPreferenceSubcommand;
-  switch (cmd) {
+  if (cmd === "--check") {
+    return {ok: true, value: {cmd, questionId: args[0] ?? "", summary: args[1] ?? "", ignoredArgs: args.slice(2)}};
+  }
+  if (cmd === "--write") {
+    if (args[0] === undefined) {
+      return {ok: false, error: "--write requires a JSON payload"};
+    }
+    return {ok: true, value: {cmd, payload: args[0], ignoredArgs: args.slice(1)}};
+  }
+  if (cmd === "--clear") {
+    return {ok: true, value: {cmd, questionId: args[0] ?? "", ignoredArgs: args.slice(1)}};
+  }
+  return {ok: true, value: {cmd, ignoredArgs: args}};
+}
+
+function dispatch(argv: readonly string[]): void {
+  const parsed = parseQuestionPreferenceArgv(argv);
+  if (!parsed.ok) {
+    process.stderr.write(`parax-question-preference: ${parsed.error}\n`);
+    process.exit(1);
+  }
+  const args = parsed.value;
+  switch (args.cmd) {
     case "--check":
-      doCheck(process.argv[3] ?? "", process.argv[4] ?? "");
+      doCheck(args.questionId, args.summary);
       break;
     case "--write":
-      doWrite(process.argv[3] ?? "");
+      doWrite(args.payload);
       break;
     case "--read":
     case "":
       doRead();
       break;
     case "--clear":
-      doClear(process.argv[3] ?? "");
+      doClear(args.questionId);
       break;
     case "--stats":
       doStats();
@@ -269,7 +302,7 @@ function dispatch(rawCmd: string): void {
 }
 
 function main(): void {
-  dispatch(process.argv[2] ?? "");
+  dispatch(process.argv.slice(2));
 }
 
 if (import.meta.main) {

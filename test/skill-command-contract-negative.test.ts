@@ -60,28 +60,28 @@ describe("契约检查会咬人", () => {
         const files = doc("badsub.md",
             "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts reset explain_level\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes('子命令 "reset" CLI 不收'))).toBe(true);
+        expect(f.some((x) => x.includes("unknown subcommand") && x.includes("reset"))).toBe(true);
     });
 
     test("config 未知 key → 报出来(判据来自生产的 isKnownKey)", () => {
         const files = doc("badkey.md",
             "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get nonexistent_key\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes('未知 key "nonexistent_key"'))).toBe(true);
+        expect(f.some((x) => x.includes('unknown key "nonexistent_key"'))).toBe(true);
     });
 
     test("config 非法 value → 报出来(判据来自生产的 validateSet)", () => {
         const files = doc("badval.md",
             "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level verbose\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes("config set") && x.includes("verbose"))).toBe(true);
+        expect(f.some((x) => x.includes("illegal value") && x.includes("verbose"))).toBe(true);
     });
 
     test("codex 推理档位不在生产闭集 → 报出来", () => {
         const files = doc("badeffort.md",
             "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review turbo\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes("推理档位") && x.includes("turbo"))).toBe(true);
+        expect(f.some((x) => x.includes("invalid reasoning effort") && x.includes("turbo"))).toBe(true);
     });
 
     test("调了不存在的命令 → 报出来", () => {
@@ -95,7 +95,7 @@ describe("契约检查会咬人", () => {
         const files = doc("bare.md",
             "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes("bash 块里裸调用"))).toBe(true);
+        expect(f.some((x) => x.includes("unknown subcommand"))).toBe(true);
     });
 });
 
@@ -142,6 +142,26 @@ describe("抽取本身", () => {
         const files = doc("two.md",
             "```bash\nbun bin/parax-config.ts get explain_level; bun bin/parax-config.ts list\n```");
         expect(extractInvocations(root, files).length).toBe(2);
+    });
+
+    test("赋值里的命令替换也抽得到", () => {
+        const files = doc("substitution.md",
+            "```bash\nVALUE=$(bun bin/parax-config.ts get explain_level)\n```");
+        expect(extractInvocations(root, files).map((i) => i.args)).toEqual([["get", "explain_level"]]);
+    });
+
+    test("成对引号保留单个参数;续行明确不拼接", () => {
+        const files = doc("quotes.md", [
+            "```bash",
+            "bun bin/parax-learning.ts search --query 'two words'",
+            "bun bin/parax-learning.ts search --query \\",
+            "  'next line'",
+            "```",
+        ].join("\n"));
+        expect(extractInvocations(root, files).map((i) => i.args)).toEqual([
+            ["search", "--query", "two words"],
+            ["search", "--query"],
+        ]);
     });
 
     test("bash 块内外都抽,但块内标记为 inBash", () => {

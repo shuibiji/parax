@@ -408,7 +408,30 @@ function markActiveSiblings(siblings: Sibling[], baseVersion: Version): Sibling[
     });
 }
 
-function parseArgs(argv: string[]): { base: string; bump: Bump; current: string; workspaceRoot?: string; excludePR: number | null; versionPath?: string; help: boolean } {
+export type NextVersionArgs = {
+    base: string;
+    bump: Bump;
+    current: string;
+    workspaceRoot?: string;
+    excludePR: number | null;
+    versionPath?: string;
+    help: boolean;
+    ignoredArgs: string[];
+};
+
+export type NextVersionArgvParseResult =
+    | {ok: true; value: NextVersionArgs}
+    | {ok: false; error: string};
+
+function isPlaceholder(value: string): boolean {
+    return /^[<{$]/.test(value) || value.includes("{{");
+}
+
+/** 解析排号器完整 argv。recognized flags 缺值拒绝;未知 token 继续按旧 CLI 忽略。 */
+export function parseNextVersionArgv(
+    argv: readonly string[],
+    options: {allowPlaceholders?: boolean} = {},
+): NextVersionArgvParseResult {
     let base = "";
     let bump: Bump | "" = "";
     let current = "";
@@ -416,40 +439,49 @@ function parseArgs(argv: string[]): { base: string; bump: Bump; current: string;
     let excludePR: number | null = null;
     let versionPath: string | undefined;
     let help = false;
+    const ignoredArgs: string[] = [];
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
-        if (a === "--base") {
-            base = argv[++i] ?? "";
-        } else if (a === "--bump") {
-            bump = (argv[++i] ?? "") as Bump;
-        } else if (a === "--current-version") {
-            current = argv[++i] ?? "";
-        } else if (a === "--workspace-root") {
-            workspaceRoot = argv[++i];
-        } else if (a === "--version-path") {
-            versionPath = argv[++i];
-        } else if (a === "--exclude-pr") {
-            const n = Number(argv[++i]);
-            excludePR = Number.isFinite(n) && n > 0 ? n : null;
+        const a = argv[i]!;
+        if (a === "--base" || a === "--bump" || a === "--current-version" || a === "--workspace-root" || a === "--version-path" || a === "--exclude-pr") {
+            const value = argv[i + 1];
+            if (value === undefined || value.startsWith("--")) {
+                return {ok: false, error: `${a} requires a value`};
+            }
+            i++;
+            if (a === "--base") {
+                base = value;
+            } else if (a === "--bump") {
+                bump = value as Bump;
+            } else if (a === "--current-version") {
+                current = value;
+            } else if (a === "--workspace-root") {
+                workspaceRoot = value;
+            } else if (a === "--version-path") {
+                versionPath = value;
+            } else {
+                const n = Number(value);
+                // 兼容旧行为:非法值按未指定处理,后续走自动探测。
+                excludePR = Number.isFinite(n) && n > 0 ? n : null;
+            }
         } else if (a === "-h" || a === "--help") {
             help = true;
+        } else {
+            ignoredArgs.push(a);
         }
     }
     if (help) {
-        return {base: "", bump: "micro", current: "", excludePR: null, help: true};
+        return {ok: true, value: {base: "", bump: "micro", current: "", excludePR: null, help: true, ignoredArgs}};
     }
     if (!base) {
         base = "main";
     }
     if (!bump) {
-        console.error("Error: --bump is required (major|minor|patch|micro)");
-        process.exit(2);
+        return {ok: false, error: "--bump is required (major|minor|patch|micro)"};
     }
-    if (!["major", "minor", "patch", "micro"].includes(bump)) {
-        console.error(`Error: --bump must be major|minor|patch|micro (got ${bump})`);
-        process.exit(2);
+    if (!(options.allowPlaceholders && isPlaceholder(bump)) && !["major", "minor", "patch", "micro"].includes(bump)) {
+        return {ok: false, error: `--bump must be major|minor|patch|micro (got ${bump})`};
     }
-    return {base, bump: bump as Bump, current, workspaceRoot, excludePR, versionPath, help: false};
+    return {ok: true, value: {base, bump, current, workspaceRoot, excludePR, versionPath, help: false, ignoredArgs}};
 }
 
 // 没传 --exclude-pr 时自动探测:当前分支已有开放 PR 就默认排除它,防止 /ship
@@ -464,7 +496,12 @@ function autoDetectExcludePR(): number | null {
 }
 
 async function main(): Promise<void> {
-    const args = parseArgs(process.argv.slice(2));
+    const parsed = parseNextVersionArgv(process.argv.slice(2));
+    if (!parsed.ok) {
+        console.error(`Error: ${parsed.error}`);
+        process.exit(2);
+    }
+    const args = parsed.value;
     if (args.help) {
         console.log(
             "Usage: parax-next-version --base <branch> --bump <level> --current-version <X.Y.Z.W> [--workspace-root <path|null>] [--version-path <path>]",

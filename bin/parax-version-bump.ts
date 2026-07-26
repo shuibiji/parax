@@ -41,11 +41,6 @@ function fail(msg: string, code = 2): never {
     process.exit(code);
 }
 
-function argVal(args: string[], flag: string): string | undefined {
-    const i = args.indexOf(flag);
-    return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
-}
-
 /** VERSION 文件路径解析:--version-path 旗标 > 仓库根 .parax/version-path 钉子文件 > "VERSION"。 */
 function resolveVersionPath(cwd: string, explicit?: string): string {
     if (explicit) {
@@ -133,15 +128,76 @@ function classifyState(current: string, base: string, pkgExists: boolean, pkgVer
     return "ALREADY_BUMPED";
 }
 
-function cmdClassify(args: string[], cwd: string): void {
-    const base = argVal(args, "--base");
-    if (!base) {
-        fail("classify requires --base <branch>", 2);
+type VersionBumpArgs =
+    | {subcommand: "classify"; base: string; versionPath?: string; ignoredArgs: string[]}
+    | {subcommand: "write"; version: string; versionPath?: string; ignoredArgs: string[]}
+    | {subcommand: "repair"; versionPath?: string; ignoredArgs: string[]};
+
+export type VersionBumpArgvParseResult =
+    | {ok: true; value: VersionBumpArgs}
+    | {ok: false; error: string};
+
+function isPlaceholder(value: string): boolean {
+    return /^[<{$]/.test(value) || value.includes("{{");
+}
+
+/** 解析版本 CLI 的完整 argv。未知旗标和尾随位置参数历史上被忽略,显式保留。 */
+export function parseVersionBumpArgv(
+    argv: readonly string[],
+    options: {allowPlaceholders?: boolean} = {},
+): VersionBumpArgvParseResult {
+    const [subcommand = "", ...args] = argv;
+    if (!(VERSION_BUMP_SUBCOMMANDS as readonly string[]).includes(subcommand)) {
+        return {ok: false, error: `usage: parax-version-bump <${VERSION_BUMP_SUBCOMMANDS.join("|")}> [flags]`};
     }
-    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
-    const versionRel = argVal(args, "--version-path") ?? "VERSION";
+    let base: string | undefined;
+    let version: string | undefined;
+    let versionPath: string | undefined;
+    const ignoredArgs: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+        const token = args[i]!;
+        if (token === "--base" || token === "--version" || token === "--version-path") {
+            const value = args[i + 1];
+            if (value === undefined || value.startsWith("--")) {
+                return {ok: false, error: `${subcommand} requires a value after ${token}`};
+            }
+            i++;
+            if (token === "--base" && base === undefined) {
+                base = value;
+            } else if (token === "--version" && version === undefined) {
+                version = value;
+            } else if (token === "--version-path" && versionPath === undefined) {
+                versionPath = value;
+            }
+            continue;
+        }
+        ignoredArgs.push(token);
+    }
+    if (subcommand === "classify" && (base === undefined || (!(options.allowPlaceholders && isPlaceholder(base)) && !base))) {
+        return {ok: false, error: "classify requires --base <branch>"};
+    }
+    if (subcommand === "write") {
+        if (version === undefined) {
+            return {ok: false, error: "write requires --version <X.Y.Z.W>"};
+        }
+        if (!(options.allowPlaceholders && isPlaceholder(version)) && !VERSION_RE.test(version)) {
+            return {ok: false, error: `NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH.MICRO. Aborting.`};
+        }
+    }
+    if (subcommand === "classify") {
+        return {ok: true, value: {subcommand, base: base!, versionPath, ignoredArgs}};
+    }
+    if (subcommand === "write") {
+        return {ok: true, value: {subcommand, version: version!, versionPath, ignoredArgs}};
+    }
+    return {ok: true, value: {subcommand: "repair", versionPath, ignoredArgs}};
+}
+
+function cmdClassify(args: Extract<VersionBumpArgs, {subcommand: "classify"}>, cwd: string): void {
+    const versionPath = resolveVersionPath(cwd, args.versionPath);
+    const versionRel = args.versionPath ?? "VERSION";
     const current = readVersionFile(versionPath);
-    const baseV = baseVersion(cwd, base!, versionRel);
+    const baseV = baseVersion(cwd, args.base, versionRel);
     const pkg = readPkgVersion(cwd);
     const state = classifyState(current, baseV, pkg.exists, pkg.version);
     process.stdout.write(
@@ -156,15 +212,9 @@ function cmdClassify(args: string[], cwd: string): void {
     // DRIFT_UNEXPECTED 也是判定成功:调用方要在它上面停,但分类本身没失败,exit 0。
 }
 
-function cmdWrite(args: string[], cwd: string): void {
-    const version = argVal(args, "--version");
-    if (!version) {
-        fail("write requires --version <X.Y.Z.W>", 2);
-    }
-    if (!VERSION_RE.test(version!)) {
-        fail(`NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH.MICRO. Aborting.`, 2);
-    }
-    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
+function cmdWrite(args: Extract<VersionBumpArgs, {subcommand: "write"}>, cwd: string): void {
+    const version = args.version;
+    const versionPath = resolveVersionPath(cwd, args.versionPath);
     writeFileSync(versionPath, version + "\n");
     if (existsSync(join(cwd, "package.json"))) {
         try {
@@ -180,8 +230,8 @@ function cmdWrite(args: string[], cwd: string): void {
     process.stdout.write(JSON.stringify({wrote: version, packageJson: existsSync(join(cwd, "package.json"))}) + "\n");
 }
 
-function cmdRepair(args: string[], cwd: string): void {
-    const versionPath = resolveVersionPath(cwd, argVal(args, "--version-path"));
+function cmdRepair(args: Extract<VersionBumpArgs, {subcommand: "repair"}>, cwd: string): void {
+    const versionPath = resolveVersionPath(cwd, args.versionPath);
     const current = readVersionFile(versionPath);
     if (!VERSION_RE.test(current)) {
         fail(
@@ -211,21 +261,20 @@ type VersionBumpSubcommand = (typeof VERSION_BUMP_SUBCOMMANDS)[number];
 export {classifyState, VERSION_RE, type State};
 
 if (import.meta.main) {
-    const [rawSub, ...rest] = process.argv.slice(2);
     const cwd = process.cwd();
-    if (!(VERSION_BUMP_SUBCOMMANDS as readonly string[]).includes(rawSub ?? "")) {
-        fail(`usage: parax-version-bump <${VERSION_BUMP_SUBCOMMANDS.join("|")}> [flags]`, 2);
+    const parsed = parseVersionBumpArgv(process.argv.slice(2));
+    if (!parsed.ok) {
+        fail(parsed.error, 2);
     }
-    const sub = rawSub as VersionBumpSubcommand;
-    switch (sub) {
+    switch (parsed.value.subcommand) {
         case "classify":
-            cmdClassify(rest, cwd);
+            cmdClassify(parsed.value, cwd);
             break;
         case "write":
-            cmdWrite(rest, cwd);
+            cmdWrite(parsed.value, cwd);
             break;
         case "repair":
-            cmdRepair(rest, cwd);
+            cmdRepair(parsed.value, cwd);
             break;
     }
 }

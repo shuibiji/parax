@@ -28,17 +28,16 @@ describe("命令调用契约", () => {
         expect(extractInvocations(ROOT, DOCS).length).toBeGreaterThan(0);
     });
 
-    // 下限取的是当前实测值(332 调用 / 222 子命令 / 117 config 键值)的一半上下:
+    // 下限取当前实测值(328 调用 / 219 子命令 / 220 完整 argv)的一半上下:
     // 正常增删 skill 不会跌破,而分词器坏掉导致"全部跳过"会一路跌到 0,当场红。
     test("实际进入判定的量没有塌陷(防分词器坏掉后的假绿)", () => {
         const cov = summarizeCoverage(ROOT, DOCS);
         expect(cov.invocations).toBeGreaterThanOrEqual(200);
         expect(cov.subcommandsChecked).toBeGreaterThanOrEqual(120);
-        expect(cov.configArgsChecked).toBeGreaterThanOrEqual(60);
-        expect(cov.effortsChecked).toBeGreaterThanOrEqual(1);
+        expect(cov.argvChecked).toBeGreaterThanOrEqual(120);
     });
 
-    test("每处调用的命令、子命令、config 键值、codex 档位都对得上生产契约", () => {
+    test("每处调用的完整 argv 都对得上生产 parser", () => {
         expect(checkCommandContracts(ROOT, DOCS)).toEqual([]);
     });
 });
