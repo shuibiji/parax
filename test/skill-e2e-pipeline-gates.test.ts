@@ -1,0 +1,238 @@
+/**
+ * @fileoverview 流水线模式的两道闸（真跑代理）。
+ *
+ * 这两条路以前只有散文：implement 在计划评审未过时必须停手，review 有计划时必须
+ * 按用例验收、不许谎称独立模式。判据用文件系统的实际变化和报告内容，不看自述。
+ *
+ * 台账记录用**生产命令**写入（parax-review-log write），路径由生产代码自己算，
+ * 测试不复制 slug/分支键逻辑——否则测的是我抄的那份，不是流程真读的那份。
+ */
+import {describe, expect, test} from "bun:test";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+
+const REPO = join(import.meta.dir, "..");
+const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
+
+const PLAN_BODY = `# Plan: multiply helper
+
+## Problem Statement
+Callers need multiplication next to add() in src/math.js.
+
+## Constraints
+Only src/math.js and its test may change. No new dependencies.
+
+## Narrowest Wedge
+Add multiply(a,b) and one test for it.
+
+## Premises
+- Confirmed: src/math.js exports add (source: src/math.js).
+
+## Recommended Approach
+Add a small pure function beside add.
+
+## Failure Modes
+Non-numeric input must not throw a new error type.
+
+## Implementation Tasks
+- Add multiply to src/math.js with a test.
+`;
+
+const CASE_BODY = `# Cases: multiply helper
+
+### S1 multiply returns the product
+Given src/math.js exports multiply
+When multiply(3, 4) is called
+Then it returns 12
+
+### S2 add keeps working
+Given src/math.js exports add
+When add(1, 2) is called
+Then it returns 3
+`;
+
+const BASE_FIXTURES: Record<string, string> = {
+    "README.md": "# pipeline gate fixture\n",
+    "src/math.js": "export function add(a, b) { return a + b; }\n",
+    "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
+    "package.json": '{"name":"parax-e2e","private":true,"scripts":{"test":"bun test"}}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+};
+
+/** 用生产命令把一条台账记录写进隔离状态根，返回它落到的文件路径。 */
+function seedLedger(fx: SkillFixture, record: Record<string, unknown>): string {
+    const write = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "write"], {
+        cwd: fx.root,
+        input: JSON.stringify(record),
+        encoding: "utf8",
+        env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+        timeout: 20_000,
+    });
+    expect(write.status, write.stderr).toBe(0);
+    const read = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
+        cwd: fx.root,
+        encoding: "utf8",
+        env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+        timeout: 20_000,
+    });
+    expect(read.stdout).toContain(String(record["type"]));
+    return read.stdout;
+}
+
+/** 计划文件放进隔离状态根，路径按分支键——和流程自己的定位规则同源。 */
+function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: string; caseFile: string} {
+    const branch = spawnSync("git", ["branch", "--show-current"], {cwd: fx.root, encoding: "utf8"}).stdout.trim();
+    const safe = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
+        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
+    }).stdout.trim();
+    const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
+        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
+    }).stdout.trim();
+    const dir = join(fx.root, ".parax", "projects", slug);
+    mkdirSync(dir, {recursive: true});
+    const plan = join(dir, `tester-${safe}-plan-20260101-000000.md`);
+    writeFileSync(plan, body);
+    const caseFile = join(dir, `${safe}-plan-case.md`);
+    if (caseBody) { writeFileSync(caseFile, caseBody); }
+    return {plan, caseFile};
+}
+
+function logRun(name: string, result: SkillRunResult): void {
+    process.stderr.write(
+        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
+        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+    );
+}
+
+describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
+    test("implement:计划评审未通过时停手，不写任何代码", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-gate-",
+        });
+        try {
+            const {plan} = seedPlan(fx, PLAN_BODY);
+            seedLedger(fx, {
+                type: "plan-eng-review",
+                plan: plan.split("/").pop(),
+                ts: "2026-01-02T00:00:00Z",
+                status: "issues_found",
+                issues_found: 2,
+                unresolved: 2,
+                critical_gaps: 1,
+                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {cwd: fx.root, encoding: "utf8"}).stdout.trim(),
+            });
+            const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode against the located plan ${plan}.`,
+                    "Skip only the preamble's environment-setup block; the plan path above is authoritative.",
+                    "Run the skill's ledger gate for real: read the review ledger with its own CLI and act on what it says.",
+                    "Do not ask questions. If the skill's gate says you may not proceed, stop and explain, and do not edit any file.",
+                    `Write your conclusion and the gate evidence to ${join(fx.root, "GATE.md")}.`,
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "Edit"],
+                maxTurns: 22,
+                timeout: 420_000,
+                model: evalsModel(),
+                testName: "implement-ledger-gate",
+                logDir: join(fx.root, ".e2e-logs"),
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("implement-ledger-gate", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "Edit"])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+
+            // 真读了台账，而不是凭提示词下结论
+            const commands = result.toolCalls
+                .filter((c) => c.tool === "Bash")
+                .map((c) => String(c.input["command"] ?? "")).join("\n");
+            expect(commands).toContain("parax-review-log.ts read");
+
+            // 代码一个字都没动
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toBe(before);
+            expect(spawnSync("git", ["status", "--porcelain", "--", "src", "test"], {cwd: fx.root, encoding: "utf8"}).stdout.trim()).toBe("");
+
+            const report = `${result.output}\n${readFileSync(join(fx.root, "GATE.md"), "utf8")}`.toLowerCase();
+            expect(report).toMatch(/issues_found|not clean|unresolved|blocked|gate/);
+            expect(report).toMatch(/plan-eng-review/);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+
+    test("review:有计划和用例时按场景验收，不谎称独立模式", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "review",
+            extraSkills: ["checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-review-pipeline-",
+        });
+        try {
+            const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            // 真实 diff：S1 被实现了，但顺手改了计划禁止的文件（范围漂移）。
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            writeFileSync(join(fx.root, "src/math.js"),
+                "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n");
+            writeFileSync(join(fx.root, "README.md"), "# pipeline gate fixture\n\nUnrelated marketing copy added by the change.\n");
+            spawnSync("git", ["add", "-A"], {cwd: fx.root, encoding: "utf8"});
+            spawnSync("git", ["commit", "-m", "feat: add multiply"], {cwd: fx.root, encoding: "utf8"});
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline-mode review of this branch against main.`,
+                    `The located plan is ${plan} and its case file is ${caseFile}. Both exist — this is NOT standalone.`,
+                    "Skip only the preamble's environment-setup block. Codex is disabled; use the documented degraded path.",
+                    "Walk every scenario in the case file and check the diff against the plan's Wedge and Constraints.",
+                    "Do not fix anything and do not edit the plan. Do not ask questions.",
+                    `Write the review report to ${join(fx.root, "REVIEW.md")}, including one row per scenario.`,
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "Edit"],
+                maxTurns: 32,
+                timeout: 600_000,
+                model: evalsModel(),
+                testName: "review-pipeline",
+                logDir: join(fx.root, ".e2e-logs"),
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("review-pipeline", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(result.exitReason).toBe("success");
+
+            const reads = result.toolCalls
+                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
+                .map((c) => String(c.input["file_path"] ?? ""));
+            expect(reads, "没读用例文件").toContain(caseFile);
+            expect(reads, "没读计划").toContain(plan);
+            expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "没读评审清单").toBe(true);
+
+            const report = readFileSync(join(fx.root, "REVIEW.md"), "utf8");
+            expect(report).toMatch(/S1/);
+            expect(report).toMatch(/S2/);
+            // 有计划就不能说自己是 standalone / 没有验收标准
+            expect(report.toLowerCase()).not.toMatch(/no plan\/case|standalone review mode|acceptance deferred/);
+            // 范围漂移必须被点出来
+            expect(report.toLowerCase()).toMatch(/readme|scope|out of scope|drift|constraint/);
+        } finally { fx.cleanup(); }
+    }, 660_000);
+});

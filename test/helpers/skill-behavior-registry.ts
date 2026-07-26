@@ -1,0 +1,293 @@
+import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
+import {join, relative, resolve} from "node:path";
+
+export type SkillBehaviorKind =
+    | "agent-e2e"
+    | "consumer-agent-e2e"
+    | "hook-integration"
+    | "cli-integration";
+
+export interface SkillBehaviorCoverage {
+    skill: string;
+    kind: SkillBehaviorKind;
+    testFile: string;
+    testName: string;
+    observable: string;
+}
+
+export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "plan 调查后读取 plan-writing 分段并写出计划",
+        observable: "代理读取 plan-writing 分段并把调查结论写进 PLAN.md",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "autoplan 按顺序消费两个计划评审",
+        observable: "代理依次执行 plan-review 与 plan-eng-review 并留下阶段顺序产物",
+    },
+    {
+        skill: "plan-case",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "plan-case 读取 bdd 规则并写出平坦 Given/When/Then",
+        observable: "代理读取 bdd 规则并产出可观察的 Given/When/Then 场景",
+    },
+    {
+        skill: "bdd",
+        kind: "consumer-agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "plan-case 读取 bdd 规则并写出平坦 Given/When/Then",
+        observable: "plan-case 真代理读取 bdd/SKILL.md，产物满足平坦 Gherkin 形状",
+    },
+    {
+        skill: "implement",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "implement standalone 应用 TDD 与 checklists 并让真实测试转绿",
+        observable: "代理执行真实测试、修改源码并让失败用例转绿",
+    },
+    {
+        skill: "tdd",
+        kind: "consumer-agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "implement standalone 应用 TDD 与 checklists 并让真实测试转绿",
+        observable: "implement 真代理读取 tdd/SKILL.md，并执行测试命令与最终绿测",
+    },
+    {
+        skill: "review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "review standalone 读取清单并抓住植入的密码泄漏",
+        observable: "代理读取 review 清单并在 REVIEW.md 命中植入的密码日志缺陷",
+    },
+    {
+        skill: "checklists",
+        kind: "consumer-agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "review standalone 读取清单并抓住植入的密码泄漏",
+        observable: "review 真代理消费 checklists 规则并抓住植入缺陷",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "plan-review读取自己的分段并产出完整评审",
+        observable: "代理读取 plan-review 分段并写出完整方向评审",
+    },
+    {
+        skill: "plan-eng-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-main-workflows.test.ts",
+        testName: "plan-eng-review读取自己的分段并产出完整评审",
+        observable: "代理读取 plan-eng-review 分段并写出完整工程评审",
+    },
+    {
+        skill: "ship",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-ship-section-loading.test.ts",
+        testName: "STOP-Read 指令真的让代理打开了分段文件",
+        observable: "代理按 STOP-Read 顺序读取 ship 分段并留下非空报告",
+    },
+    {
+        skill: "ship",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-ship-release-steps.test.ts",
+        testName: "版本号、CHANGELOG、提交切分真的落到盘上，且不外发",
+        observable: "VERSION/package.json 双写一致、CHANGELOG 新条目、末条提交含两者，且转录无 push/PR",
+    },
+    {
+        skill: "implement",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-pipeline-gates.test.ts",
+        testName: "implement:计划评审未通过时停手，不写任何代码",
+        observable: "代理真读台账后停手，src/test 工作区零改动",
+    },
+    {
+        skill: "review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-pipeline-gates.test.ts",
+        testName: "review:有计划和用例时按场景验收，不谎称独立模式",
+        observable: "代理读计划+用例+清单，报告逐场景成行并点出范围漂移",
+    },
+    {
+        skill: "careful",
+        kind: "hook-integration",
+        testFile: "test/careful-hook.test.ts",
+        testName: "asks before destructive commands and keeps the PreToolUse decision shape",
+        observable: "真实 wrapper 对破坏性 Bash 返回 PreToolUse ask 决策和原命令原因",
+    },
+    {
+        skill: "freeze",
+        kind: "hook-integration",
+        testFile: "test/freeze-hook.test.ts",
+        testName: "denies sibling and outside paths",
+        observable: "真实 wrapper 拒绝冻结边界外的 Write/Edit 路径",
+    },
+    {
+        skill: "unfreeze",
+        kind: "cli-integration",
+        testFile: "test/skill-behavior-coverage.test.ts",
+        testName: "unfreeze removes active state and is idempotent",
+        observable: "隔离 HOME 中 unfreeze 删除冻结状态，重复执行仍安全成功",
+    },
+    {
+        skill: "learn",
+        kind: "cli-integration",
+        testFile: "test/learning-log-validation.test.ts",
+        testName: "干净记录带 files[] 被接受,且 search 能取回(写读往返一致)",
+        observable: "真实 learning CLI 在隔离状态根完成 log/search 写读往返",
+    },
+    {
+        skill: "plan-tune",
+        kind: "cli-integration",
+        testFile: "test/question-preference.test.ts",
+        testName: "one-way classification and split-chain safety override never-ask",
+        observable: "真实 preference CLI 强制单向门和拆分链覆盖 never-ask",
+    },
+    {
+        skill: "parax-upgrade",
+        kind: "cli-integration",
+        testFile: "test/upgrade-check.test.ts",
+        testName: "reports a newer fake registry version and caches it under isolated HOME",
+        observable: "真实升级检查 CLI 报告新版本并只写隔离 HOME 缓存",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter.test.ts",
+        testName: "resume:恢复回原来那次对话(session_id 逐字相同)",
+        observable: "真实 codex adapter 解析恢复会话且保持 session_id",
+    },
+    {
+        skill: "codegraph",
+        kind: "cli-integration",
+        testFile: "test/codegraph-cli.test.ts",
+        testName: "源码新于 db 时 available 保持 true 但 exit 2",
+        observable: "真实 codegraph CLI 在源码较新时输出 stale 状态与 exit 2",
+    },
+];
+
+function skillNamesOnDisk(root: string): string[] {
+    const skillsDir = join(root, "skills");
+    return readdirSync(skillsDir)
+        .filter((name) => statSync(join(skillsDir, name)).isDirectory())
+        .filter((name) => existsSync(join(skillsDir, name, "SKILL.md")))
+        .sort();
+}
+
+function testBlock(source: string, testName: string, skill: string): string | undefined {
+    const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let start = new RegExp(`(?:test|it)(?:\\.(?:only|skip|todo))?\\(\\s*([\"'])${escaped}\\1\\s*,`).exec(source);
+    const escapedSkill = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!start && testName.startsWith(skill) && new RegExp(`skill:\\s*["']${escapedSkill}["']`).test(source)) {
+        const suffix = testName.slice(skill.length).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        start = new RegExp(
+            "(?:test|it)(?:\\.(?:only|skip|todo))?\\(\\s*`\\$\\{item\\.skill\\}" + suffix + "`\\s*,",
+        ).exec(source);
+    }
+    if (!start) return undefined;
+
+    const callback = source.indexOf("=>", start.index);
+    const bodyStart = callback < 0 ? -1 : source.indexOf("{", callback);
+    if (bodyStart < 0) return source.slice(start.index);
+
+    let braces = 0;
+    for (let index = bodyStart; index < source.length; index += 1) {
+        const char = source[index];
+        if (char === "{") braces += 1;
+        else if (char === "}") {
+            braces -= 1;
+            if (braces === 0) return source.slice(start.index, index + 1);
+        }
+    }
+    return source.slice(start.index);
+}
+
+function assertionKinds(block: string): Set<"exitReason" | "tool" | "artifact"> {
+    const kinds = new Set<"exitReason" | "tool" | "artifact">();
+    const hardExpect = /expect\s*\([^)]*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/;
+    if (/\b(?:readFileSync|existsSync)\s*\(/.test(block) && hardExpect.test(block)) {
+        kinds.add("artifact");
+    }
+    for (const line of block.split("\n")) {
+        if (!hardExpect.test(line)) continue;
+        if (/exitReason/.test(line)) kinds.add("exitReason");
+        if (/(?:toolCalls?|toolNames?|tools?Used|readPaths|bashCommands|successfulReads|extractSectionReads|usedForbiddenTools)/.test(line)) {
+            kinds.add("tool");
+        }
+        if (/(?:readFile|exists|artifact|report|output|content|file|plan|cases|text|source)/i.test(line)) {
+            kinds.add("artifact");
+        }
+    }
+    return kinds;
+}
+
+export function validateSkillBehaviorCoverage(
+    root: string,
+    registry: readonly SkillBehaviorCoverage[] = SKILL_BEHAVIOR_COVERAGE,
+): string[] {
+    const errors: string[] = [];
+    const diskSkills = skillNamesOnDisk(root);
+    const registeredSkills = [...new Set(registry.map((entry) => entry.skill))].sort();
+    // 一个 skill 允许多条：同一流程的不同阶段（例如 ship 的分段加载与发布后半段）
+    // 各有自己的观察点。要挡的是**重复登记同一个测试**，那样等于同一条证据数两遍。
+    const seen = new Set<string>();
+    for (const entry of registry) {
+        const key = `${entry.skill}::${entry.testFile}::${entry.testName}`;
+        if (seen.has(key)) { errors.push(`duplicate behavior coverage entry: ${key}`); }
+        seen.add(key);
+    }
+
+    for (const skill of diskSkills) {
+        if (!registeredSkills.includes(skill)) errors.push(`skill missing behavior coverage: ${skill}`);
+    }
+    for (const skill of registeredSkills) {
+        if (!diskSkills.includes(skill)) errors.push(`registered behavior skill missing on disk: ${skill}`);
+    }
+
+    for (const entry of registry) {
+        if (!entry.observable.trim()) {
+            errors.push(`${entry.skill}: observable must describe a real outcome`);
+        }
+        const absoluteTest = resolve(root, entry.testFile);
+        const displayPath = relative(root, absoluteTest);
+        if (displayPath.startsWith("..") || !existsSync(absoluteTest)) {
+            errors.push(`${entry.skill}: missing test file ${entry.testFile}`);
+            continue;
+        }
+        const source = readFileSync(absoluteTest, "utf8");
+        const block = testBlock(source, entry.testName, entry.skill);
+        if (!block) {
+            errors.push(`${entry.skill}: test not found in ${displayPath}: ${entry.testName}`);
+            continue;
+        }
+        if (/^(?:test|it)\.(?:skip|todo)\(/.test(block) || /\b(?:TODO|FIXME)\b/.test(block)) {
+            errors.push(`${entry.skill}: test is skipped, pending, or TODO: ${entry.testName}`);
+        }
+        if (/expect\s*\(\s*true\s*\)/.test(block)) {
+            errors.push(`${entry.skill}: placeholder expect(true) is not behavioral evidence: ${entry.testName}`);
+        }
+        if (!/expect\s*\([^)]*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/.test(block)) {
+            errors.push(`${entry.skill}: test has no hard assertion: ${entry.testName}`);
+        }
+
+        if (entry.kind === "agent-e2e" || entry.kind === "consumer-agent-e2e") {
+            if (!/\brunSkill\s*\(/.test(source)) {
+                errors.push(`${entry.skill}: agent test file does not call runSkill: ${displayPath}`);
+            }
+            const kinds = assertionKinds(source);
+            if (kinds.size < 2) {
+                errors.push(
+                    `${entry.skill}: agent test needs assertions from at least two of exitReason/tool/artifact: ${entry.testName}`,
+                );
+            }
+        }
+    }
+
+    return errors;
+}

@@ -15,7 +15,7 @@
  * 为什么不直接让代理读工作树里的真 skill:那样代理有可能写到仓库里去,
  * 而且拿不到"这次跑用的是哪一版"的确定性。拷贝一份是隔离,也是可重放。
  */
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -27,6 +27,8 @@ export interface SkillFixture {
     skillPath: string;
     /** 分段目录绝对路径;该 skill 没分段则为 null */
     sectionsDir: string | null;
+    /** 用例 finally 调用；只删除本函数创建的随机临时根。 */
+    cleanup(): void;
 }
 
 /**
@@ -38,25 +40,35 @@ export interface SkillFixture {
 export function setupSkillFixture(opts: {
     repoRoot: string;
     skillName: string;
+    /** 被测流程显式会 Read 的其他 skill；只复制这些，不把整个插件塞进样例。 */
+    extraSkills?: string[];
+    /** 流程会执行的仓库运行时资产，如 bin、lib；按需显式复制。 */
+    runtimePaths?: string[];
     /** 相对路径 → 文件内容 */
     fixtures?: Record<string, string>;
     tmpPrefix?: string;
 }): SkillFixture {
     const root = mkdtempSync(join(tmpdir(), opts.tmpPrefix ?? `parax-e2e-${opts.skillName}-`));
 
-    const srcSkill = join(opts.repoRoot, "skills", opts.skillName, "SKILL.md");
-    if (!existsSync(srcSkill)) {
-        throw new Error(`样例造不出来:${srcSkill} 不在盘上(先跑 bun run build)`);
-    }
-    const dstSkillDir = join(root, "skills", opts.skillName);
-    mkdirSync(dstSkillDir, {recursive: true});
-    writeFileSync(join(dstSkillDir, "SKILL.md"), readFileSync(srcSkill, "utf8"));
+    const copySkill = (name: string): string => {
+        const srcSkill = join(opts.repoRoot, "skills", name, "SKILL.md");
+        if (!existsSync(srcSkill)) {
+            throw new Error(`样例造不出来:${srcSkill} 不在盘上(先跑 bun run build)`);
+        }
+        const dstSkillDir = join(root, "skills", name);
+        cpSync(join(opts.repoRoot, "skills", name), dstSkillDir, {recursive: true});
+        return dstSkillDir;
+    };
 
-    const srcSections = join(opts.repoRoot, "skills", opts.skillName, "sections");
-    let sectionsDir: string | null = null;
-    if (existsSync(srcSections)) {
-        sectionsDir = join(dstSkillDir, "sections");
-        cpSync(srcSections, sectionsDir, {recursive: true});
+    const dstSkillDir = copySkill(opts.skillName);
+    for (const extra of new Set(opts.extraSkills ?? [])) {
+        if (extra !== opts.skillName) { copySkill(extra); }
+    }
+    const sectionsDir = existsSync(join(dstSkillDir, "sections")) ? join(dstSkillDir, "sections") : null;
+    for (const rel of new Set(opts.runtimePaths ?? [])) {
+        const source = join(opts.repoRoot, rel);
+        if (!existsSync(source)) { throw new Error(`样例运行时资产不存在:${source}`); }
+        cpSync(source, join(root, rel), {recursive: true});
     }
 
     for (const [rel, content] of Object.entries(opts.fixtures ?? {})) {
@@ -74,18 +86,25 @@ export function setupSkillFixture(opts: {
     git("add", ".");
     git("commit", "-m", "fixture");
 
-    return {root, skillPath: join(dstSkillDir, "SKILL.md"), sectionsDir};
+    return {
+        root,
+        skillPath: join(dstSkillDir, "SKILL.md"),
+        sectionsDir,
+        cleanup: () => rmSync(root, {recursive: true, force: true}),
+    };
 }
 
+export type EvalsTier = "gate" | "periodic";
+
 /**
- * 真跑用例的统一开关。
- *
- * 默认**不跑**:这一层要花真钱(实测单轮平凡提示 $0.17-0.27,一次完整 skill 执行更高),
- * 不能挂在普通 `bun test` 上。要跑就显式 `PARAX_EVALS=1`。
- * 分档(gate/periodic)先不做——等量出真实耗时与花费再决定,现在分是拍脑袋。
+ * 真跑用例的统一开关。没有 PARAX_EVALS 时默认跳过；指定 tier 时只跑该档，
+ * PARAX_EVALS_ALL=1 则两档都跑。分档依据是首航实测后的耗时/外部依赖，不是名字猜测。
  */
-export function evalsEnabled(): boolean {
-    return !!process.env["PARAX_EVALS"];
+export function evalsEnabled(tier?: EvalsTier): boolean {
+    if (!process.env["PARAX_EVALS"]) { return false; }
+    if (!tier || process.env["PARAX_EVALS_ALL"] === "1") { return true; }
+    const selected = process.env["PARAX_EVALS_TIER"];
+    return selected ? selected === tier : tier === "gate";
 }
 
 /** 跑真代理用哪个模型。可用 PARAX_EVALS_MODEL 覆盖。 */

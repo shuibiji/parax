@@ -83,25 +83,28 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         proposedTier: "gate",
     },
     {
-        skill: "review", mode: "pipeline", kind: "static",
-        reason: "目标是 external(埋真缺陷验它抓不抓得到,同时验 checklists 被真的用上了),但真跑那批还没建。" +
-            "现在只有结构地板。等 skill-e2e-review-planted-defect.test.ts 写出来,这条改回 external 并填 externalTest",
+        skill: "review", mode: "pipeline", kind: "external",
+        reason: "有计划+用例时要按场景验收、点出范围漂移、且不许谎称独立模式;这些只有真跑看得出",
+        externalTest: "test/skill-e2e-pipeline-gates.test.ts",
+        proposedTier: "gate",
+    },
+    {
+        skill: "review", mode: "standalone", kind: "external",
+        reason: "埋一处密码泄漏,验它读清单并抓到,同时验它不谎称验了计划相关的东西",
+        externalTest: "test/skill-e2e-main-workflows.test.ts",
         proposedTier: "periodic",
     },
     {
-        skill: "review", mode: "standalone", kind: "static",
-        reason: "目标是 external(没有计划就没有验收标准,要验它不谎称验了计划相关的东西),同上等真跑那批",
-        proposedTier: "gate",
+        skill: "ship", mode: "pipeline", kind: "external",
+        reason: "分段加载首航验前两段;发布后半段(版本号/CHANGELOG/提交切分/验证闸)另有一条真跑,判据是盘上和 git 历史的实际变化",
+        externalTest: "test/skill-e2e-ship-release-steps.test.ts",
+        proposedTier: "periodic",
     },
     {
-        skill: "ship", mode: "pipeline", kind: "static",
-        reason: "目标是 external(7 段,要 git+VERSION+CHANGELOG 一整套前置,验动作指纹),同上等真跑那批",
-        proposedTier: "gate",
-    },
-    {
-        skill: "ship", mode: "standalone", kind: "static",
-        reason: "目标是 external(同一套前置但没有计划文件,验计划相关步骤真的自己跳过),同上等真跑那批",
-        proposedTier: "gate",
+        skill: "ship", mode: "standalone", kind: "external",
+        reason: "发布后半段那条就是无计划场景:计划相关步骤自己跳过,台账 plan 写 none",
+        externalTest: "test/skill-e2e-ship-release-steps.test.ts",
+        proposedTier: "periodic",
     },
 
     // ── 计划阶段的两个评审:都分段化了 ──
@@ -144,33 +147,132 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         reason: "解冻,同上",
     },
 
-    // ── CLI 门面:命令测试就是它们的覆盖 ──
+    // ── CLI 门面:命令行为直接测，代理是否消费命令结果另跑隔离场景 ──
     {
-        skill: "learn", mode: "n/a", kind: "static",
-        reason: "经验库的查询界面;真实行为在 parax-learning.ts,那个命令的测试就是覆盖",
+        skill: "learn", mode: "n/a", kind: "external",
+        reason: "parax-learning.ts 的查询/校验由 CLI 测试直接覆盖;真代理场景另验 skill 会执行 search 并消费预置经验",
+        externalTest: "test/skill-e2e-support-workflows.test.ts",
+        proposedTier: "gate",
     },
     {
-        skill: "plan-tune", mode: "n/a", kind: "static",
-        reason: "提问偏好管理;真实行为在 parax-question-preference.ts",
+        skill: "plan-tune", mode: "n/a", kind: "external",
+        reason: "问题日志与偏好统计由 CLI 测试直接覆盖;真代理场景另验只读检查日志并执行 --stats",
+        externalTest: "test/skill-e2e-support-workflows.test.ts",
+        proposedTier: "gate",
     },
     {
-        skill: "parax-upgrade", mode: "n/a", kind: "static",
-        reason: "升级流程;真实行为在 parax-upgrade-check.ts",
+        skill: "parax-upgrade", mode: "n/a", kind: "external",
+        reason: "升级检查的状态机由 CLI 测试直接覆盖;真代理场景只验 update_check=false 时不进入联网/全局安装流",
+        externalTest: "test/skill-e2e-support-workflows.test.ts",
+        proposedTier: "gate",
     },
     {
-        skill: "codex", mode: "n/a", kind: "static",
-        reason: "第二意见适配器;已有 4 个测试文件盯着 parax-codex.ts 的解析与降级",
+        skill: "codex", mode: "n/a", kind: "external",
+        reason: "适配器解析与降级由 CLI 测试直接覆盖;真代理场景只跑受控未认证 probe 并验它停止,不调用外部 Codex",
+        externalTest: "test/skill-e2e-support-workflows.test.ts",
+        proposedTier: "periodic",
     },
     {
-        skill: "codegraph", mode: "n/a", kind: "static",
-        reason: "接外部 MCP 工具。真跑需要一个受控的 MCP 替身,而那个契约还没有证据;先只测适配器(假可执行文件 + 隔离 PATH)加结构地板",
+        skill: "codegraph", mode: "n/a", kind: "external",
+        reason: "本地索引探测由 CLI 测试直接覆盖;真代理场景另验 unavailable probe 被执行并按 skill 报告降级",
+        externalTest: "test/skill-e2e-support-workflows.test.ts",
+        proposedTier: "gate",
     },
 ];
 
-/** 盘上分段化的 skill(有 sections/ 目录的),由对账检查跟盘上实际情况核对。 */
-export const CARVED_SKILLS: readonly string[] = Object.freeze([
-    "plan",
-    "plan-review",
-    "plan-eng-review",
-    "ship",
-]);
+/** 分段骨架里必须保持的执行顺序。数据与检查逻辑分开，供静态门和真代理测试共用。 */
+export interface CarveGuard {
+    skill: string;
+    /** manifest 顺序，同时也是骨架中 STOP-Read 指令的顺序。 */
+    expectedSections: readonly string[];
+    /** 真代理场景至少必须成功 Read 的分段；非空且必须属于 expectedSections。 */
+    requiredReads: readonly string[];
+    scenario: string;
+    behavioral: "plan" | "prompt" | "external";
+    externalTest?: string;
+    staticInvariants: {
+        mustStayInSkeleton: readonly string[];
+        mustPrecedeStop: readonly string[];
+        mustMoveToSection: readonly string[];
+        gateAfterStop?: string;
+    };
+}
+
+/**
+ * 分段 skill 的单一登记表。manifest 只登记文件和人读触发语，不表达执行顺序；
+ * 这里登记会改变行为的少量锚点，做法与 gstack 的 carve guard 相同。
+ */
+export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze({
+    plan: {
+        skill: "plan",
+        expectedSections: ["plan-writing.md"],
+        requiredReads: ["plan-writing.md"],
+        scenario: "Plan a small, reversible repository change and write the resulting plan file.",
+        behavioral: "prompt",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 4 — Gate Outcome"],
+            mustPrecedeStop: ["## Step 4 — Gate Outcome"],
+            mustMoveToSection: ["## Step 5 — Draft Plan"],
+            gateAfterStop: "## Section self-check (before you finish)",
+        },
+    },
+    "plan-review": {
+        skill: "plan-review",
+        expectedSections: ["review-sections.md"],
+        requiredReads: ["review-sections.md"],
+        scenario: "Review the supplied plan through the premise gate and all seven dimensions.",
+        behavioral: "plan",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 1 — Premise Gate"],
+            mustPrecedeStop: ["## Step 1 — Premise Gate"],
+            mustMoveToSection: ["## Step 2 — Seven-dimension Audit"],
+            gateAfterStop: "## EXIT PLAN MODE GATE (BLOCKING)",
+        },
+    },
+    "plan-eng-review": {
+        skill: "plan-eng-review",
+        expectedSections: ["review-sections.md"],
+        requiredReads: ["review-sections.md"],
+        scenario: "Review the supplied plan after the scope gate through all six engineering dimensions.",
+        behavioral: "plan",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE"],
+            mustPrecedeStop: ["## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE"],
+            mustMoveToSection: ["## Step 1 — Technical Review of the Plan"],
+            gateAfterStop: "## EXIT PLAN MODE GATE (BLOCKING)",
+        },
+    },
+    ship: {
+        skill: "ship",
+        expectedSections: [
+            "tests.md",
+            "test-coverage.md",
+            "plan-completion.md",
+            "pre-merge-review.md",
+            "adversarial.md",
+            "changelog.md",
+            "pr-body.md",
+        ],
+        requiredReads: ["tests.md", "test-coverage.md"],
+        scenario: "Ship a version-changing fixture through the test-coverage audit.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-ship-section-loading.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 1: Pre-flight", "## Step 3: Merge the base branch (BEFORE tests)"],
+            mustPrecedeStop: ["## Step 3: Merge the base branch (BEFORE tests)"],
+            mustMoveToSection: [
+                "## Step 4: Test Framework Bootstrap",
+                "## Step 7: Test Coverage Audit",
+                "## Step 8: Plan Completion Audit",
+                "## Step 9: Pre-Landing Review",
+                "## Step 11: Adversarial review (always-on)",
+                "## Step 13: CHANGELOG (auto-generate)",
+                "## Step 19: Create PR/MR",
+            ],
+            gateAfterStop: "## Step 20: Persist ship metrics",
+        },
+    },
+});
+
+/** 盘上分段化的 skill(有 sections/manifest.json 的),从唯一登记表推导。 */
+export const CARVED_SKILLS: readonly string[] = Object.freeze(Object.keys(CARVE_GUARDS));

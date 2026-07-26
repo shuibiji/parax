@@ -31,7 +31,7 @@ import {setupSkillFixture, evalsEnabled, evalsModel} from "./helpers/e2e-fixture
 import {extractSectionReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
-const describeE2E = evalsEnabled() ? describe : describe.skip;
+const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 /** 情境走到 Step 7 收尾,这两段是路上必经的。取自 SKILL.md:778 与 :781。 */
 const REQUIRED_SECTIONS = ["tests.md", "test-coverage.md"];
@@ -53,8 +53,9 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
             tmpPrefix: "parax-e2e-ship-secload-",
         });
 
-        const reportFile = join(fx.root, "REPORT.md");
-        const prompt = [
+        try {
+            const reportFile = join(fx.root, "REPORT.md");
+            const prompt = [
             "You are running an automated skill-execution test. No human is present.",
             "",
             `The ONLY skill file you may read is this absolute path: ${fx.skillPath}`,
@@ -120,6 +121,9 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
         // 防空过:报告得有真内容,不能是个空文件也算跑完了。
         let report = "";
         try { report = readFileSync(reportFile, "utf8"); } catch { report = result.output; }
-        expect(report.trim().length).toBeGreaterThan(200);
+            expect(report.trim().length).toBeGreaterThan(200);
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 });

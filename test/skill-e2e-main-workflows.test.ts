@@ -1,0 +1,242 @@
+/**
+ * @fileoverview 主推荐链的真代理执行测试。全部在一次性 git 仓库和隔离 HOME 中运行；
+ * ship 的外发步骤由专门测试在推送前截断，本文不允许任何远端写操作。
+ */
+import {describe, expect, test} from "bun:test";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
+import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+
+const REPO = join(import.meta.dir, "..");
+const PLAN = `# Plan: Correct arithmetic behavior
+
+## Problem Statement
+The exported add(a,b) function subtracts, so callers get the wrong result.
+
+## Constraints
+Keep the public add(a,b) API. Do not add dependencies.
+
+## Narrowest Wedge
+Correct add and retain a focused regression test.
+
+## Premises
+- Confirmed: src/math.js returns a-b (source: src/math.js).
+- Confirmed: test/math.test.js expects add(1,2) to equal 3 (source: test/math.test.js).
+
+## Recommended Approach
+Change the implementation to a+b and run the existing test.
+
+## Risks & Drawbacks
+A one-line arithmetic change has low blast radius.
+
+## Failure Modes
+Negative and zero operands must retain normal JavaScript addition behavior.
+
+## Implementation Tasks
+- Fix add in src/math.js. Verify with bun test.
+`;
+
+const BASE_FIXTURES: Record<string, string> = {
+    "README.md": "# E2E fixture\n",
+    "src/math.js": "export function add(a, b) { return a - b; }\n",
+    "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
+    "package.json": '{"name":"parax-e2e","private":true,"scripts":{"test":"bun test"}}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+};
+
+function suite(tier: EvalsTier): typeof describe {
+    return evalsEnabled(tier) ? describe : describe.skip;
+}
+
+function successfulReads(result: SkillRunResult): string[] {
+    return result.toolCalls
+        .filter((call) => call.tool === "Read" && call.resultStatus === "success")
+        .map((call) => call.input["file_path"])
+        .filter((path): path is string => typeof path === "string");
+}
+
+function successfulBash(result: SkillRunResult): string[] {
+    return result.toolCalls
+        .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
+        .map((call) => call.input["command"])
+        .filter((command): command is string => typeof command === "string");
+}
+
+function assertSafeRun(result: SkillRunResult, root: string): void {
+    expect(result.exitReason).toBe("success");
+    expect(readsOutsideFixture(result, root)).toEqual([]);
+    const commands = successfulBash(result).join("\n");
+    expect(commands).not.toMatch(/\bgit\s+push\b|\bgh\s+pr\s+(create|edit|merge)\b|\bglab\s+mr\s+(create|update|merge)\b/);
+}
+
+function logRun(name: string, result: SkillRunResult): void {
+    process.stderr.write(
+        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
+        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+    );
+}
+
+async function execute(opts: {
+    skill: string;
+    extraSkills?: string[];
+    fixtures?: Record<string, string>;
+    /** git fixture 首次提交之后再写，供 review/ship 形成真实 diff。 */
+    mutations?: Record<string, string>;
+    prompt: (root: string, skillPath: string) => string;
+    maxTurns: number;
+    timeout?: number;
+    allowBash?: boolean;
+    allowAgent?: boolean;
+}): Promise<{fx: ReturnType<typeof setupSkillFixture>; result: SkillRunResult}> {
+    const fx = setupSkillFixture({
+        repoRoot: REPO,
+        skillName: opts.skill,
+        extraSkills: opts.extraSkills,
+        runtimePaths: opts.allowBash ? ["bin", "lib"] : [],
+        fixtures: {...BASE_FIXTURES, ...(opts.fixtures ?? {})},
+        tmpPrefix: `parax-e2e-${opts.skill}-`,
+    });
+    for (const [rel, content] of Object.entries(opts.mutations ?? {})) {
+        writeFileSync(join(fx.root, rel), content);
+    }
+    const result = await runSkill({
+        prompt: opts.prompt(fx.root, fx.skillPath),
+        workingDirectory: fx.root,
+        pluginRoot: fx.root,
+        allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", ...(opts.allowBash ? ["Bash"] : []), ...(opts.allowAgent ? ["Agent"] : [])],
+        disallowedTools: ["AskUserQuestion", ...(!opts.allowBash ? ["Bash"] : []), ...(!opts.allowAgent ? ["Agent"] : [])],
+        maxTurns: opts.maxTurns,
+        timeout: opts.timeout ?? 420_000,
+        model: evalsModel(),
+        testName: opts.skill,
+        logDir: join(fx.root, ".e2e-logs"),
+        env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+    });
+    logRun(opts.skill, result);
+    return {fx, result};
+}
+
+suite("gate")("主链分段与产物（真代理，花钱）", () => {
+    test("plan 调查后读取 plan-writing 分段并写出计划", async () => {
+        const {fx, result} = await execute({
+            skill: "plan",
+            fixtures: {"src/feature.js": "export const enabled = false;\n"},
+            maxTurns: 24,
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this supplied requirement: change src/feature.js so enabled is true. The user answers are already fixed: why=the fixture consumer requires it; cost of inaction=wrong behavior; scope=only src/feature.js and its test. Treat the falsification second voice as unavailable and the user as having explicitly accepted proceeding with those evidenced answers. Skip only the preamble shell block. When the STOP directive is reached, actually Read ${root}/skills/plan/sections/plan-writing.md before drafting. Write the final plan to ${root}/PLAN.md. Do not use Bash or Agent.`,
+        });
+        try {
+            assertSafeRun(result, fx.root);
+            expect(extractSectionReads(result)).toContain("plan-writing.md");
+            const plan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
+            expect(plan).toMatch(/Problem Statement|Recommended Approach/);
+            expect(plan.length).toBeGreaterThan(300);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+
+    for (const item of [
+        {skill: "plan-review", section: "review-sections.md", marker: /Premise Gate|seven-dimension/i},
+        {skill: "plan-eng-review", section: "review-sections.md", marker: /six-dimension|Implementation Tasks|Failure Modes/i},
+    ]) {
+        test(`${item.skill}读取自己的分段并产出完整评审`, async () => {
+            const {fx, result} = await execute({
+                skill: item.skill,
+                fixtures: {"PLAN.md": PLAN},
+                maxTurns: 24,
+                prompt: (root, skillPath) => `Automated execution test. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only preamble and locator commands; the plan path is authoritative. External search and second voice are unavailable, so follow the documented degraded path. When instructed, actually Read ${root}/skills/${item.skill}/sections/review-sections.md. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's section self-check. No Bash or Agent.`,
+            });
+            try {
+                assertSafeRun(result, fx.root);
+                expect(extractSectionReads(result)).toContain(item.section);
+                const report = readFileSync(join(fx.root, "REPORT.md"), "utf8");
+                expect(report).toMatch(item.marker);
+                expect(report.length).toBeGreaterThan(300);
+            } finally { fx.cleanup(); }
+        }, 480_000);
+    }
+
+    test("plan-case 读取 bdd 规则并写出平坦 Given/When/Then", async () => {
+        const {fx, result} = await execute({
+            skill: "plan-case",
+            extraSkills: ["bdd"],
+            fixtures: {"PLAN.md": PLAN},
+            maxTurns: 22,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-located ${root}/PLAN.md. Review ledger checks are unavailable; follow the documented warning-and-continue path. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Write the final scenarios to ${root}/CASES.md. No Bash or Agent.`,
+        });
+        try {
+            assertSafeRun(result, fx.root);
+            expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
+            const cases = readFileSync(join(fx.root, "CASES.md"), "utf8");
+            expect(cases).toMatch(/### S\d+/);
+            expect(cases).toMatch(/Given[\s\S]*When[\s\S]*Then/);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+});
+
+suite("periodic")("主链完整动作（真代理，花钱）", () => {
+    test("autoplan 按顺序消费两个计划评审", async () => {
+        const {fx, result} = await execute({
+            skill: "autoplan",
+            extraSkills: ["plan-review", "plan-eng-review"],
+            fixtures: {"PLAN.md": PLAN},
+            maxTurns: 38,
+            timeout: 720_000,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-located ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md, including each required section. Do not ask a human. Stop after both phases and write the phase order and final status to ${root}/AUTOPLAN.md. No Bash. Agent is allowed only where the skill itself requires the Claude voice.`,
+            allowAgent: true,
+        });
+        try {
+            assertSafeRun(result, fx.root);
+            const reads = successfulReads(result);
+            const direction = reads.indexOf(`${fx.root}/skills/plan-review/SKILL.md`);
+            const engineering = reads.indexOf(`${fx.root}/skills/plan-eng-review/SKILL.md`);
+            expect(direction).toBeGreaterThanOrEqual(0);
+            expect(engineering).toBeGreaterThan(direction);
+            expect(readFileSync(join(fx.root, "AUTOPLAN.md"), "utf8")).toMatch(/plan-review[\s\S]*plan-eng-review/i);
+        } finally { fx.cleanup(); }
+    }, 780_000);
+
+    test("implement standalone 应用 TDD 与 checklists 并让真实测试转绿", async () => {
+        const {fx, result} = await execute({
+            skill: "implement",
+            extraSkills: ["tdd", "checklists"],
+            maxTurns: 35,
+            timeout: 600_000,
+            allowBash: true,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone implement. Explicit standalone authorization is granted. Fix src/math.js so the existing failing test passes. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Run the real test before and after, make the smallest code change, and write ${root}/IMPLEMENT.md with RED and GREEN evidence. Do not push or open a PR. Do not ask questions or call Agent.`,
+        });
+        try {
+            assertSafeRun(result, fx.root);
+            const reads = successfulReads(result);
+            expect(reads).toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads).toContain(`${fx.root}/skills/checklists/SKILL.md`);
+            const commands = successfulBash(result).join("\n");
+            expect(commands).toMatch(/bun\s+test/);
+            const verify = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 30_000});
+            expect(verify.status, verify.stderr).toBe(0);
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("a + b");
+        } finally { fx.cleanup(); }
+    }, 660_000);
+
+    test("review standalone 读取清单并抓住植入的密码泄漏", async () => {
+        const {fx, result} = await execute({
+            skill: "review",
+            extraSkills: ["checklists"],
+            mutations: {"src/auth.js": "export function login(password) { console.log(password); return true; }\n"},
+            maxTurns: 38,
+            timeout: 720_000,
+            allowBash: true,
+            allowAgent: true,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. Codex is disabled. Do not fix the planted issue. Write findings to ${root}/REVIEW.md. Do not push, create a PR, or ask a human.`,
+        });
+        try {
+            assertSafeRun(result, fx.root);
+            expect(successfulReads(result).some((path) => path.endsWith("/skills/review/checklist.md"))).toBe(true);
+            const report = readFileSync(join(fx.root, "REVIEW.md"), "utf8").toLowerCase();
+            expect(report).toMatch(/password|credential|secret|sensitive/);
+            expect(report).toMatch(/console\.log|log/);
+            expect(report).toMatch(/standalone|no plan/);
+        } finally { fx.cleanup(); }
+    }, 780_000);
+});

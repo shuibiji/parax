@@ -17,12 +17,26 @@ import {
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
+import {evalsEnabled} from "./helpers/e2e-fixture.ts";
 
 /** 造一行 assistant 事件,内含若干工具调用。 */
-function assistantLine(calls: {name: string; input: Record<string, unknown>}[]): string {
+function assistantLine(calls: {id?: string; name: string; input: Record<string, unknown>}[]): string {
     return JSON.stringify({
         type: "assistant",
-        message: {content: calls.map((c) => ({type: "tool_use", name: c.name, input: c.input}))},
+        message: {content: calls.map((c) => ({type: "tool_use", ...c}))},
+    });
+}
+
+/** 造一行 user 事件,内含若干工具结果。 */
+function toolResultLine(results: {toolUseId: string; content: unknown; isError?: boolean}[]): string {
+    return JSON.stringify({
+        type: "user",
+        message: {content: results.map((r) => ({
+            type: "tool_result",
+            tool_use_id: r.toolUseId,
+            content: r.content,
+            ...(r.isError === undefined ? {} : {is_error: r.isError}),
+        }))},
     });
 }
 
@@ -46,12 +60,48 @@ describe("NDJSON 解析", () => {
         expect(p.transcript.length).toBe(1);
     });
 
-    test("一行里多个工具调用都收得到", () => {
-        const p = parseNDJSON([assistantLine([
-            {name: "Read", input: {file_path: "/a.md"}},
-            {name: "Read", input: {file_path: "/b.md"}},
-        ])]);
-        expect(p.toolCalls.length).toBe(2);
+    test("按 tool_use_id 把后到的成功结果关联回多个调用", () => {
+        const p = parseNDJSON([
+            assistantLine([
+                {id: "read-1", name: "Read", input: {file_path: "/a.md"}},
+                {id: "bash-1", name: "Bash", input: {command: "pwd"}},
+            ]),
+            toolResultLine([
+                {toolUseId: "bash-1", content: [{type: "text", text: "/tmp/project\n"}], isError: false},
+                {toolUseId: "read-1", content: "file contents"},
+            ]),
+        ]);
+        expect(p.toolCalls).toEqual([
+            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "success", output: "file contents"},
+            {tool: "Bash", input: {command: "pwd"}, resultStatus: "success", output: "/tmp/project\n"},
+        ]);
+    });
+
+    test("拒绝或执行错误标成 error,并保留文本", () => {
+        const p = parseNDJSON([
+            assistantLine([
+                {id: "write-1", name: "Write", input: {file_path: "/x"}},
+                {id: "read-1", name: "Read", input: {file_path: "/secret"}},
+            ]),
+            toolResultLine([
+                {toolUseId: "write-1", content: "Permission denied", isError: true},
+                {toolUseId: "read-1", content: [{type: "text", text: "User declined this action"}], isError: true},
+            ]),
+        ]);
+        expect(p.toolCalls).toEqual([
+            {tool: "Write", input: {file_path: "/x"}, resultStatus: "error", output: "Permission denied"},
+            {tool: "Read", input: {file_path: "/secret"}, resultStatus: "error", output: "User declined this action"},
+        ]);
+    });
+
+    test("孤儿结果忽略,没有结果的调用明确标 missing", () => {
+        const p = parseNDJSON([
+            toolResultLine([{toolUseId: "orphan", content: "no matching call"}]),
+            assistantLine([{id: "read-1", name: "Read", input: {file_path: "/a.md"}}]),
+        ]);
+        expect(p.toolCalls).toEqual([
+            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "missing", output: ""},
+        ]);
     });
 
     test("没有 result 行时 resultLine 为 null(不假装成功)", () => {
@@ -60,8 +110,8 @@ describe("NDJSON 解析", () => {
 });
 
 describe("分段读取提取", () => {
-    const call = (fp: string): {tool: string; input: Record<string, unknown>} =>
-        ({tool: "Read", input: {file_path: fp}});
+    const call = (fp: string): {tool: string; input: Record<string, unknown>; resultStatus: "success"} =>
+        ({tool: "Read", input: {file_path: fp}, resultStatus: "success"});
 
     test("按首次读取顺序去重", () => {
         const r = extractSectionReads({toolCalls: [
@@ -81,6 +131,14 @@ describe("分段读取提取", () => {
         expect(extractSectionReads({toolCalls: [
             {tool: "Grep", input: {file_path: "/t/skills/ship/sections/tests.md"}},
         ]})).toEqual([]);
+    });
+
+    test("失败或缺结果的 Read 不算读过", () => {
+        expect(extractSectionReads({toolCalls: [
+            {...call("/t/skills/ship/sections/denied.md"), resultStatus: "error"},
+            {...call("/t/skills/ship/sections/missing.md"), resultStatus: "missing"},
+            {...call("/t/skills/ship/sections/read.md"), resultStatus: "success"},
+        ]})).toEqual(["read.md"]);
     });
 
     test("不在 sections/ 下的 .md 不算", () => {
@@ -113,21 +171,28 @@ describe("parax 命令提取", () => {
 describe("效度守卫:有没有读到样例目录之外", () => {
     test("读了全局安装的 skill → 报出来", () => {
         const stray = readsOutsideFixture({toolCalls: [
-            {tool: "Read", input: {file_path: "/home/someone/.claude/skills/ship/SKILL.md"}},
+            {tool: "Read", input: {file_path: "/home/someone/.claude/skills/ship/SKILL.md"}, resultStatus: "success"},
         ]}, "/tmp/fx");
         expect(stray.length).toBe(1);
     });
 
     test("只读样例内的 → 干净", () => {
         expect(readsOutsideFixture({toolCalls: [
-            {tool: "Read", input: {file_path: "/tmp/fx/skills/ship/SKILL.md"}},
-            {tool: "Read", input: {file_path: "/tmp/fx/skills/ship/sections/tests.md"}},
+            {tool: "Read", input: {file_path: "/tmp/fx/skills/ship/SKILL.md"}, resultStatus: "success"},
+            {tool: "Read", input: {file_path: "/tmp/fx/skills/ship/sections/tests.md"}, resultStatus: "success"},
         ]}, "/tmp/fx")).toEqual([]);
     });
 
     test("样例外的普通文件不算(只管 skill 与分段)", () => {
         expect(readsOutsideFixture({toolCalls: [
-            {tool: "Read", input: {file_path: "/etc/hosts"}},
+            {tool: "Read", input: {file_path: "/etc/hosts"}, resultStatus: "success"},
+        ]}, "/tmp/fx")).toEqual([]);
+    });
+
+    test("样例外 Read 被拒绝或没结果 → 不算实际读过", () => {
+        expect(readsOutsideFixture({toolCalls: [
+            {tool: "Read", input: {file_path: "/global/skills/ship/SKILL.md"}, resultStatus: "error"},
+            {tool: "Read", input: {file_path: "/global/skills/ship/sections/tests.md"}, resultStatus: "missing"},
         ]}, "/tmp/fx")).toEqual([]);
     });
 });
@@ -139,10 +204,49 @@ describe("效度守卫:代理有没有用到本轮禁掉的工具", () => {
         ]}, ["Bash", "Agent"])).toEqual([]);
     });
 
-    test("用了禁用工具 → 报出来(去重)", () => {
+    test("尝试禁用工具即报告,即使执行失败或没有结果", () => {
         expect(usedForbiddenTools({toolCalls: [
-            {tool: "Bash", input: {}}, {tool: "Bash", input: {}}, {tool: "Agent", input: {}},
+            {tool: "Bash", input: {}, resultStatus: "error"},
+            {tool: "Bash", input: {}, resultStatus: "missing"},
+            {tool: "Agent", input: {}, resultStatus: "error"},
         ]}, ["Bash", "Agent"])).toEqual(["Agent", "Bash"]);
+    });
+});
+
+describe("付费评测分档", () => {
+    const saved = {...process.env};
+    const withEnv = (values: Record<string, string | undefined>, run: () => void): void => {
+        for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL"]) {
+            delete process.env[key];
+        }
+        for (const [key, value] of Object.entries(values)) {
+            if (value !== undefined) { process.env[key] = value; }
+        }
+        try { run(); } finally {
+            for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL"]) {
+                const value = saved[key];
+                if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; }
+            }
+        }
+    };
+
+    test("默认关闭；只开 PARAX_EVALS 时跑 gate", () => {
+        withEnv({}, () => expect(evalsEnabled("gate")).toBe(false));
+        withEnv({PARAX_EVALS: "1"}, () => {
+            expect(evalsEnabled("gate")).toBe(true);
+            expect(evalsEnabled("periodic")).toBe(false);
+        });
+    });
+
+    test("指定 periodic 只跑 periodic；ALL 两档都跑", () => {
+        withEnv({PARAX_EVALS: "1", PARAX_EVALS_TIER: "periodic"}, () => {
+            expect(evalsEnabled("gate")).toBe(false);
+            expect(evalsEnabled("periodic")).toBe(true);
+        });
+        withEnv({PARAX_EVALS: "1", PARAX_EVALS_TIER: "periodic", PARAX_EVALS_ALL: "1"}, () => {
+            expect(evalsEnabled("gate")).toBe(true);
+            expect(evalsEnabled("periodic")).toBe(true);
+        });
     });
 });
 

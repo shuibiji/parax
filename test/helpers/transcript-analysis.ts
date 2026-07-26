@@ -9,6 +9,7 @@
 export interface ToolCallLike {
     tool: string;
     input: Record<string, unknown>;
+    resultStatus?: "success" | "error" | "missing";
     output?: string;
 }
 export interface TranscriptLike {
@@ -39,7 +40,7 @@ export function extractSectionReads(result: TranscriptLike): string[] {
     const seen = new Set<string>();
     const ordered: string[] = [];
     for (const call of result.toolCalls) {
-        if (call.tool !== "Read") { continue; }
+        if (call.tool !== "Read" || call.resultStatus !== "success") { continue; }
         const fp = filePath(call.input);
         if (!fp) { continue; }
         const m = fp.match(/(?:^|\/)sections\/([A-Za-z0-9._-]+\.md)$/);
@@ -80,7 +81,7 @@ export function extractParaxCommands(result: TranscriptLike): string[] {
 export function readsOutsideFixture(result: TranscriptLike, fixtureRoot: string): string[] {
     const out: string[] = [];
     for (const call of result.toolCalls) {
-        if (call.tool !== "Read") { continue; }
+        if (call.tool !== "Read" || call.resultStatus !== "success") { continue; }
         const fp = filePath(call.input);
         if (!fp) { continue; }
         if (!/SKILL\.md$|\/sections\/[A-Za-z0-9._-]+\.md$/.test(fp)) { continue; }

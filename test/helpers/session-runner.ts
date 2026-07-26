@@ -16,6 +16,9 @@ import {hermeticChildEnv} from "./hermetic-env.ts";
 export interface ToolCall {
     tool: string;
     input: Record<string, unknown>;
+    /** tool_result 的执行状态;没收到匹配结果就保持 missing。 */
+    resultStatus: "success" | "error" | "missing";
+    /** tool_result 的文本内容;没结果或没有文本块时为空。 */
     output: string;
 }
 
@@ -43,6 +46,16 @@ export interface ParsedNDJSON {
     toolCalls: ToolCall[];
 }
 
+function toolResultText(content: unknown): string {
+    if (typeof content === "string") { return content; }
+    if (!Array.isArray(content)) { return ""; }
+    return content.flatMap((block) => {
+        if (!block || typeof block !== "object") { return []; }
+        const text = (block as Record<string, unknown>)["text"];
+        return typeof text === "string" ? [text] : [];
+    }).join("");
+}
+
 /**
  * 把 NDJSON 行解析成结构化转录。纯函数,无 I/O、无副作用——
  * 流式读取器和单元测试共用它。坏行跳过,不抛:一行坏掉不该让整次跑作废。
@@ -51,6 +64,7 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
     const transcript: Record<string, unknown>[] = [];
     let resultLine: Record<string, unknown> | null = null;
     const toolCalls: ToolCall[] = [];
+    const callsById = new Map<string, ToolCall>();
 
     for (const line of lines) {
         if (!line.trim()) { continue; }
@@ -65,14 +79,38 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
         if (event["type"] === "assistant") {
             const msg = event["message"] as {content?: unknown[]} | undefined;
             for (const item of msg?.content ?? []) {
-                const it = item as {type?: string; name?: string; input?: Record<string, unknown>};
+                const it = item as {
+                    type?: string;
+                    id?: string;
+                    name?: string;
+                    input?: Record<string, unknown>;
+                };
                 if (it.type === "tool_use") {
-                    toolCalls.push({
+                    const call: ToolCall = {
                         tool: it.name ?? "unknown",
                         input: it.input ?? {},
+                        resultStatus: "missing",
                         output: "",
-                    });
+                    };
+                    toolCalls.push(call);
+                    if (it.id) { callsById.set(it.id, call); }
                 }
+            }
+        }
+        if (event["type"] === "user") {
+            const msg = event["message"] as {content?: unknown[]} | undefined;
+            for (const item of msg?.content ?? []) {
+                const it = item as {
+                    type?: string;
+                    tool_use_id?: string;
+                    content?: unknown;
+                    is_error?: boolean;
+                };
+                if (it.type !== "tool_result" || !it.tool_use_id) { continue; }
+                const call = callsById.get(it.tool_use_id);
+                if (!call) { continue; }
+                call.resultStatus = it.is_error === true ? "error" : "success";
+                call.output = toolResultText(it.content);
             }
         }
         if (event["type"] === "result") {
