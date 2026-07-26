@@ -168,6 +168,11 @@ function main(): void {
   } catch {
     fail("invalid JSON");
   }
+  // JSON.parse 对 null / 数组 / 字符串 / 数字都成功,类型断言挡不住:直接进 validate
+  // 会在读第一个字段时抛未捕获异常,而不是走这里统一的报错格式。
+  if (typeof j !== "object" || j === null || Array.isArray(j)) {
+    fail("record must be a JSON object");
+  }
 
   const validated = validate(j);
 

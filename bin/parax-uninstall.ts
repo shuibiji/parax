@@ -21,8 +21,28 @@ import {homedir} from "node:os";
 import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
-const FORCE = process.argv.includes("--force");
-const KEEP_STATE = process.argv.includes("--keep-state");
+/** 接受的参数闭集。这条命令会删东西,未知参数必须挡下,不能默默当没看见。 */
+const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
+
+const ARGS = process.argv.slice(2);
+const UNKNOWN = ARGS.filter((a) => !(UNINSTALL_FLAGS as readonly string[]).includes(a));
+if (UNKNOWN.length > 0) {
+    process.stderr.write(
+        `parax-uninstall: unknown argument "${UNKNOWN[0]}" (accepts ${UNINSTALL_FLAGS.join(" | ")})\n`,
+    );
+    process.exit(2);
+}
+if (ARGS.includes("--help") || ARGS.includes("-h")) {
+    process.stdout.write(
+        "Usage: parax-uninstall [--force] [--keep-state]\n\n" +
+        "  --force       delete without the confirmation preview\n" +
+        "  --keep-state  leave the parax state directory in place\n",
+    );
+    process.exit(0);
+}
+
+const FORCE = ARGS.includes("--force");
+const KEEP_STATE = ARGS.includes("--keep-state");
 const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
 
 /** 收集将要删除的路径(宿主技能目录里 parax- 前缀的条目 + 运行时根)。 */

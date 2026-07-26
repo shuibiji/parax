@@ -117,11 +117,22 @@ describe("parax-uninstall", () => {
     expect(existsSync(join(realByHome, "sentinel"))).toBe(true);
   });
 
-  test("an unknown argument never bypasses confirmation", () => {
+  test("an unknown argument is rejected before anything is touched", () => {
     const paths = createLayout();
     const r = run(["--bogus"], "n\n");
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain('unknown argument "--bogus"');
+    for (const p of Object.values(paths)) {
+      expect(existsSync(p)).toBe(true);
+    }
+  });
+
+  test("--help prints usage and deletes nothing", () => {
+    const paths = createLayout();
+    const r = run(["--help"], "");
     expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("Aborted.");
+    expect(r.stdout).toContain("Usage: parax-uninstall");
+    expect(r.stdout).toContain("--keep-state");
     for (const p of Object.values(paths)) {
       expect(existsSync(p)).toBe(true);
     }

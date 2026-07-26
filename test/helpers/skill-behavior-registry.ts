@@ -153,7 +153,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "parax-upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",
-        testName: "reports a newer fake registry version and caches it under isolated HOME",
+        testName: "reports a newer fake registry version and caches it under the state root",
         observable: "真实升级检查 CLI 报告新版本并只写隔离 HOME 缓存",
     },
     {

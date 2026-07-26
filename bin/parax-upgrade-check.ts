@@ -16,7 +16,9 @@ import {fileURLToPath} from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
-const STATE_DIR = join(homedir(), ".parax");
+// 与 question-log / question-preference / uninstall 同一条约定:PARAX_STATE_ROOT
+// 覆盖状态根。这里以前写死 homedir(),于是隔离环境里的缓存/标记仍写进操作者真实 ~/.parax。
+const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
 const CACHE_FILE = join(STATE_DIR, "last-update-check");
 const MARKER_FILE = join(STATE_DIR, "just-upgraded-from");
 const SNOOZE_FILE = join(STATE_DIR, "update-snoozed");
@@ -147,8 +149,24 @@ function updateCheckEnabled(): boolean {
 
 // ─── 主流程 ───
 
+/** 接受的参数闭集。进门先挡一道:未知参数默默放行会让调用方以为自己传对了。 */
+const UPGRADE_CHECK_FLAGS = ["--force", "--help", "-h"] as const;
+
 function main(): void {
-    const force = process.argv[2] === "--force";
+    const args = process.argv.slice(2);
+    const unknown = args.filter((a) => !(UPGRADE_CHECK_FLAGS as readonly string[]).includes(a));
+    if (unknown.length > 0) {
+        process.stderr.write(
+            `parax-upgrade-check: unknown argument "${unknown[0]}" (accepts ${UPGRADE_CHECK_FLAGS.join(" | ")})\n`,
+        );
+        process.exit(2);
+    }
+    if (args.includes("--help") || args.includes("-h")) {
+        process.stdout.write("Usage: parax-upgrade-check [--force]\n");
+        process.exit(0);
+    }
+
+    const force = args.includes("--force");
     if (force) {
         try {
             unlinkSync(CACHE_FILE);

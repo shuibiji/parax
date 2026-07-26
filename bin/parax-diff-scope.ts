@@ -38,6 +38,8 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     /\.(json|yaml|yml|toml|ini|cfg)$/,
     /(^|\/)(config|\.github|\.vscode)\//,
     /\.env\.|\.eslintrc|\.prettierrc/,
+    // 锁文件:依赖版本变了就是配置面的变更,而它们多半没有上面那些后缀
+    /(^|\/)(bun\.lock|bun\.lockb|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Gemfile\.lock|poetry\.lock|Cargo\.lock|go\.sum|composer\.lock)$/,
   ]],
   ["MIGRATIONS", [
     /(^|\/)migrations\//,

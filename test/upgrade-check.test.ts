@@ -69,12 +69,13 @@ function run(
   };
 }
 
+/** 状态文件的真实落点:PARAX_STATE_ROOT 覆盖 HOME/.parax(与其余三个命令同约定)。 */
 function homeState(file: string): string {
-  return join(home, ".parax", file);
+  return join(stateRoot, file);
 }
 
 function writeHomeState(file: string, content: string): void {
-  mkdirSync(join(home, ".parax"), {recursive: true});
+  mkdirSync(stateRoot, {recursive: true});
   writeFileSync(homeState(file), content);
 }
 
@@ -92,7 +93,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
-  test("reports a newer fake registry version and caches it under isolated HOME", () => {
+  test("reports a newer fake registry version and caches it under the state root", () => {
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
@@ -102,7 +103,8 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
       local: "1.2.3",
       remote: "1.3.0",
     });
-    expect(existsSync(join(stateRoot, "last-update-check"))).toBe(false);
+    // 缓存落在状态根,不落进 HOME/.parax——后者是这条命令以前写死的位置
+    expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
   test("fresh cache takes precedence over the registry and malformed cache falls back to it", () => {
@@ -152,17 +154,32 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(homeState("update-snoozed"))).toBe(false);
   });
 
-  test("an unknown argument never acquires --force cleanup behavior", () => {
+  test("an unknown argument is rejected instead of silently accepted", () => {
     const cache = JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()});
     writeHomeState("last-update-check", cache);
     writeHomeState("update-snoozed", "sentinel\n");
 
     const r = run(["--bogus"], {FAKE_NPM_VERSION: "9.9.9"});
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toBe("");
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain('unknown argument "--bogus"');
+    // 拒绝之后什么都不该动:既没清缓存/snooze,也没去问远端
     expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(cache);
     expect(readFileSync(homeState("update-snoozed"), "utf8")).toBe("sentinel\n");
     expect(invocations(npmLog)).toEqual([]);
+  });
+
+  test("--help prints usage and touches nothing", () => {
+    const r = run(["--help"]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("Usage: parax-upgrade-check");
+    expect(invocations(npmLog)).toEqual([]);
+  });
+
+  test("state honours PARAX_STATE_ROOT and stays out of HOME/.parax", () => {
+    const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
+    expect(r.exitCode).toBe(0);
+    expect(existsSync(join(stateRoot, "last-update-check"))).toBe(true);
+    expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
   test("registry failures and malformed versions remain silent and cache up-to-date", () => {

@@ -120,6 +120,12 @@ describe("parax-diff-scope", () => {
         expect(scope.SCOPE_AUTH).toBe("false");
     });
 
+    test("锁文件算配置变更——依赖版本动了就是配置面动了", () => {
+        for (const lock of ["bun.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum"]) {
+            expect(run(createRepo([lock])).scope.SCOPE_CONFIG, `${lock} 没被判为配置`).toBe("true");
+        }
+    });
+
     test("空 diff 输出全 false 并正常退出", () => {
         const dir = createRepo([]);
         const result = run(dir);

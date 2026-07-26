@@ -134,10 +134,13 @@ describe("parax-question-log", () => {
   });
 
   test("rejects missing, malformed, and non-object JSON without creating a project bucket", () => {
-    for (const payload of [undefined, "{not-json", "null", "[]"]) {
+    for (const payload of [undefined, "{not-json", "null", "[]", '"text"', "42"]) {
       const r = run(payload);
       expect(r.exitCode).not.toBe(0);
       expect(r.stderr.length).toBeGreaterThan(0);
+      // 必须走统一的报错格式,不能是未捕获异常:后者同样非零退出,只看退出码分不出来
+      expect(r.stderr, `payload ${String(payload)} 抛了未捕获异常`).toStartWith("parax-question-log:");
+      expect(r.stderr).not.toContain("TypeError");
     }
     expect(existsSync(join(stateRoot, "projects"))).toBe(false);
   });
