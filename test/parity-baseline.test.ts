@@ -32,6 +32,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {join} from "node:path";
 import {
     captureBaseline, checkSkillParity, discoverSkills, readSkillForParity,
@@ -106,6 +107,28 @@ describe("散文黄金基线（免费，静态）", () => {
     });
 
     const baseline: ParityBaseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+
+    test("基线内容没被改过（SHA256 钉死）", () => {
+        // 移植自参考实现 test/parity-baseline-integrity.test.ts 的最后一条。
+        // 基线是所有对比的**基准**:它被人手改一个数字,下游每一条"体积没超"的结论
+        // 都建立在假基准上,而且看不出来 —— 自洽检查也查不出(改得自洽就行)。
+        // 钉内容哈希是最强的那道:改一个字节就红。
+        //
+        // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
+        // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
+        // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
+        const EXPECTED_HASH = "877b0e7859ba16ace5ecdea28b1a89e6632180d0d0d2ee1ed65345c1a0f2bb9e";
+        const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
+        expect(actual,
+            `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +
+            `确是有意重新捕获 → 更新 EXPECTED_HASH，并在提交信息里说明散文为什么涨；\n` +
+            `不是有意的 → 从 git 历史恢复这个文件。`,
+        ).toBe(EXPECTED_HASH);
+    });
+
+    test("基线的 tag 与文件名一致（防改名式篡改）", () => {
+        expect(baseline.tag, `基线 tag 与文件名对不上 —— 文件是 ${BASELINE_TAG} 的`).toBe(BASELINE_TAG);
+    });
 
     test("基线本身自洽:技能数、字节数与逐条记录对得上", () => {
         // 基线是手工可编辑的 JSON。数字被人改过而记录没改,后面所有比对都建立在
