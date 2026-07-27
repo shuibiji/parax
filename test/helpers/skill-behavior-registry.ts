@@ -157,6 +157,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "真实 learning CLI 在隔离状态根完成 log/search 写读往返",
     },
     {
+        skill: "learn",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-support-workflows.test.ts",
+        testName: "learn 消费预置 JSONL 并执行 search",
+        observable: "真代理读 learn 散文后执行 search，取回预置 JSONL 里的记录",
+    },
+    {
         skill: "plan-tune",
         kind: "cli-integration",
         testFile: "test/question-preference.test.ts",
@@ -164,11 +171,25 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "真实 preference CLI 强制单向门和拆分链覆盖 never-ask",
     },
     {
+        skill: "plan-tune",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-support-workflows.test.ts",
+        testName: "plan-tune 检查预置问题日志并执行 stats",
+        observable: "真代理读 plan-tune 散文后检查预置问题日志并跑出 stats",
+    },
+    {
         skill: "parax-upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",
         testName: "reports a newer fake registry version and caches it under the state root",
         observable: "真实升级检查 CLI 报告新版本并只写隔离 HOME 缓存",
+    },
+    {
+        skill: "parax-upgrade",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-support-workflows.test.ts",
+        testName: "parax-upgrade 在 update_check=false 时不联网不升级",
+        observable: "真代理在 update_check=false 下既不联网也不升级",
     },
     {
         skill: "codex",
@@ -184,6 +205,51 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testName: "源码新于 db 时 available 保持 true 但 exit 2",
         observable: "真实 codegraph CLI 在源码较新时输出 stale 状态与 exit 2",
     },
+    {
+        skill: "codegraph",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-support-workflows.test.ts",
+        testName: "codegraph 执行受控 unavailable probe 并降级报告",
+        observable: "真代理读 codegraph 散文后跑受控 probe，unavailable 时降级而不硬闯",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-real.test.ts",
+        testName: "run 模式必须带 -s read-only、-C 仓库根 与 --json",
+        observable: "假 codex 截下真实 argv，确认只读沙箱与仓库根被传下去",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-real.test.ts",
+        testName: "产物的出厂缺省路径，在标准安装布局下解析得出来",
+        observable: "PARAX_ROOT 不设时，产物里 ${PARAX_ROOT:-…} 缺省分支在标准布局下解析出 bin/",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-real.test.ts",
+        testName: "① 适配器:真起一次 codex，拿到结论、执行痕迹与用量，且沙箱下写不进东西",
+        observable: "真起外部 codex 拿回 agent_text/trace/tokens/session_id，被点名写的文件没出现",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codex-real.test.ts",
+        testName: "② codex 技能:真代理经适配器取得外部意见，并逐字落地不自己编",
+        observable: "报告里含适配器 agent_text 的逐字锚点与它报的 input_tokens 确切数值",
+    },
+    {
+        // 不是 agent-e2e:它不走 runSkill(那是 Claude 代理),而是直接 spawn codex CLI。
+        // 照 consumer-agent-e2e 登记的话,下面那道 runSkill 门会被同文件里 ② 的
+        // runSkill 顶过去——等于②替③背书。按它真实的样子登记成 cli-integration。
+        skill: "learn",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-real.test.ts",
+        testName: "③ codex 宿主产物:真 codex 把它当技能发现、读取并执行到底",
+        observable: "真 codex 发现并读取生成的 parax-learn 产物，执行其 CLI 取回只存于经验库的判据串",
+    },
 ];
 
 function skillNamesOnDisk(root: string): string[] {
@@ -196,7 +262,9 @@ function skillNamesOnDisk(root: string): string[] {
 
 function testBlock(source: string, testName: string, skill: string): string | undefined {
     const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    let start = new RegExp(`(?:test|it)(?:\\.(?:only|skip|todo))?\\(\\s*([\"'])${escaped}\\1\\s*,`).exec(source);
+    // 认 test/it,也认 gateTest/periodicTest 这类分档别名——用例真存在却因为换了个
+    // 名字调用就报"找不到",会逼着人把证据登记到别处去,账就是这么记歪的。
+    let start = new RegExp(`(?:\\w*(?:test|Test)|it)(?:\\.(?:only|skip|todo))?\\(\\s*([\"'])${escaped}\\1\\s*,`).exec(source);
     const escapedSkill = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (!start && testName.startsWith(skill) && new RegExp(`skill:\\s*["']${escapedSkill}["']`).test(source)) {
         const suffix = testName.slice(skill.length).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -299,6 +367,13 @@ export function validateSkillBehaviorCoverage(
         if (entry.kind === "agent-e2e" || entry.kind === "consumer-agent-e2e") {
             if (!/\brunSkill\s*\(/.test(source)) {
                 errors.push(`${entry.skill}: agent test file does not call runSkill: ${displayPath}`);
+            }
+            // runSkill 只能按整文件找:多数用例把它包进本文件的 drive()/scene() 助手里,
+            // 测试块自己只调助手(如 test/skill-e2e-ship-nudge.test.ts 的 drive)。代价是
+            // 同一文件里一个**不跑代理**的用例也能蹭到这道门——真发生过一次。
+            // 补一道块级判据堵住:跑真代理必然要 await,同文件里的同步用例混不进来。
+            if (!/\bawait\b/.test(block)) {
+                errors.push(`${entry.skill}: agent test block never awaits — 它没在跑代理: ${entry.testName}`);
             }
             const kinds = assertionKinds(source);
             if (kinds.size < 2) {

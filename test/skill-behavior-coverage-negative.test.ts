@@ -89,4 +89,22 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
             "alpha: agent test file does not call runSkill: test/alpha.test.ts",
         );
     });
+
+    test("同文件里另一个用例跑了代理，不能替这个不跑代理的用例背书", () => {
+        // runSkill 只能按整文件找(多数用例把它包进本文件的 drive()/scene() 助手里),
+        // 于是同文件里一个同步用例能蹭到那道门——真发生过一次。块级 await 判据补的就是这个。
+        const root = fixture(`test("real agent one", async () => {
+    const result = await runSkill({});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});
+test("observes alpha", () => {
+    const result = {exitReason: "success"};
+    expect(result.exitReason).toBe("success");
+    expect("artifact").toContain("artifact");
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
+            "alpha: agent test block never awaits — 它没在跑代理: observes alpha",
+        );
+    });
 });
