@@ -293,6 +293,28 @@ describe("隔离环境过滤", () => {
         expect(out["PARAX_SESSION_KIND"]).toBe("interactive");
     });
 
+    test("extraAllow 按需把凭据放回来:精确名与前缀两种都认", () => {
+        // 移植自参考实现的 extraAllow。默认剥掉是对的,但驱动外部服务的运行器
+        // 必须能把自己那几个放回,否则那次调用必然认证失败——而"认证失败"和
+        // "功能坏了"在结果里长得一样,测试就白跑了。
+        const withCodex = {...base, CODEX_HOME: "/home/op/.codex", CODEX_TIMEOUT_MS: "9"};
+        const out = buildHermeticEnv(withCodex, {}, undefined,
+            {extraAllow: ["OPENAI_API_KEY", "CODEX_*"]});
+        expect(out["OPENAI_API_KEY"], "精确名没被放回").toBe("secret");
+        expect(out["CODEX_HOME"], "前缀规则没生效").toBe("/home/op/.codex");
+        expect(out["CODEX_TIMEOUT_MS"]).toBe("9");
+        // 放行是**按名字**的,没点名的凭据仍旧被剥掉
+        expect(out["GH_TOKEN"], "extraAllow 把没点名的凭据也放行了").toBeUndefined();
+        expect(out["SSH_AUTH_SOCK"]).toBeUndefined();
+    });
+
+    test("不传 extraAllow 时行为一字不变(默认仍然剥凭据)", () => {
+        const withCodex = {...base, CODEX_HOME: "/home/op/.codex"};
+        const out = buildHermeticEnv(withCodex, {});
+        expect(out["OPENAI_API_KEY"]).toBeUndefined();
+        expect(out["CODEX_HOME"]).toBeUndefined();
+    });
+
     test("逃生口 PARAX_EVALS_HERMETIC=0 原样还原操作者环境,且不套用隔离变量", () => {
         const contaminated = {...base, PARAX_EVALS_HERMETIC: "0"};
         const out = buildHermeticEnv(contaminated, {HOME: "/tmp/run"});

@@ -372,6 +372,11 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
                     PARAX_SESSION_KIND: "headless",
                     REPO_ROOT: root,
                 },
+                // 隔离默认剥掉凭据类变量。这条真要调外部 codex,得把它认的那几个放回,
+                // 否则必然认证失败——而"认证失败"和"适配器坏了"在结果里长得一样。
+                // CODEX_HOME 由上面的 env 钉成一次性目录,这里放行的是 API key 那条路
+                // (设了 key 的机器走它,本机走 auth.json 软链)。
+                extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"],
             });
             process.stderr.write(
                 `\n  [实测:codex-skill] 轮次=${result.turnsUsed} ` +
@@ -497,7 +502,9 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
                     stdio: ["ignore", "pipe", "pipe"],
                     encoding: "utf8",
                     timeout: 420_000,
-                    env: buildHermeticEnv(process.env, {}, {HOME: auth.home, CODEX_HOME: auth.codexHome}),
+                    env: buildHermeticEnv(process.env, {},
+                        {HOME: auth.home, CODEX_HOME: auth.codexHome},
+                        {extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"]}),
                 },
             );
             // 原始 NDJSON 落到固定位置(临时仓库会被删,它不会)——挂了直接看这份,

@@ -155,6 +155,12 @@ export interface RunSkillOptions {
     testName?: string;
     /** 额外环境变量,最后展开,压得过隔离默认值 */
     env?: Record<string, string>;
+    /**
+     * 隔离默认剥掉凭据类变量。驱动外部服务的用例用这个把自己那几个放回去
+     * (如 codex 传 ["OPENAI_API_KEY", "CODEX_*"])——否则那次调用必然认证失败,
+     * 而"认证失败"和"功能坏了"在结果里长得一样,测试就白跑了。
+     */
+    extraAllow?: readonly string[];
 }
 
 /**
@@ -174,6 +180,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         logDir,
         testName,
         env: extraEnv,
+        extraAllow,
     } = opts;
 
     const startTime = Date.now();
@@ -211,7 +218,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         ["sh", "-c", `cat "${promptFile}" | claude ${args.map((a) => `"${a}"`).join(" ")}`],
         {
             cwd: workingDirectory,
-            env: hermeticChildEnv(pluginRoot, extraEnv),
+            env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow}),
             stdout: "pipe",
             stderr: "pipe",
         },

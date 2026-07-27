@@ -59,6 +59,20 @@ const ALLOW_EXACT: ReadonlySet<string> = new Set([
 /** 前缀规则:评测开关与 CI 元数据。 */
 const ALLOW_PREFIXES: readonly string[] = ["PARAX_EVALS_", "GITHUB_"];
 
+/**
+ * 按运行器额外放行的变量名。移植自参考实现的 extraAllow。
+ *
+ * 为什么需要:隔离默认把凭据类变量全剥掉(理由见 ALLOW_EXACT 上方注释),这对
+ * Claude 子进程是对的。但**驱动外部服务的运行器**得把自己那几个放回去,否则那次
+ * 调用必然认证失败——而"认证失败"和"功能坏了"在结果里长得一样,测试就白跑了。
+ *
+ * 名字以 `*` 结尾按前缀匹配,否则精确匹配。例:codex 传
+ * `["OPENAI_API_KEY", "CODEX_*"]`。
+ */
+export interface HermeticEnvOpts {
+    extraAllow?: readonly string[];
+}
+
 /** 逃生口。调用时读,理由见文件头。 */
 export function isHermeticEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
     return env["PARAX_EVALS_HERMETIC"] !== "0";
@@ -72,6 +86,7 @@ export function buildHermeticEnv(
     base: NodeJS.ProcessEnv,
     hermeticVars: Record<string, string>,
     overrides?: Record<string, string | undefined>,
+    opts?: HermeticEnvOpts,
 ): Record<string, string> {
     if (!isHermeticEnabled(base)) {
         const legacy: Record<string, string> = {};
@@ -84,10 +99,18 @@ export function buildHermeticEnv(
         return legacy;
     }
 
+    const extraExact = new Set<string>();
+    const extraPrefixes: string[] = [];
+    for (const entry of opts?.extraAllow ?? []) {
+        if (entry.endsWith("*")) { extraPrefixes.push(entry.slice(0, -1)); }
+        else { extraExact.add(entry); }
+    }
+
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(base)) {
         if (v === undefined) { continue; }
-        if (ALLOW_EXACT.has(k) || ALLOW_PREFIXES.some((p) => k.startsWith(p))) {
+        if (ALLOW_EXACT.has(k) || ALLOW_PREFIXES.some((p) => k.startsWith(p))
+            || extraExact.has(k) || extraPrefixes.some((p) => k.startsWith(p))) {
             out[k] = v;
         }
     }
@@ -199,12 +222,13 @@ export function gcStaleHermeticDirs(dir: string = tmpdir()): void {
 export function hermeticChildEnv(
     pluginRoot: string,
     overrides?: Record<string, string | undefined>,
+    opts?: HermeticEnvOpts,
 ): Record<string, string> {
     if (!isHermeticEnabled()) {
         // 逃生口只还原**隔离**,不还原功能:CLAUDE_PLUGIN_ROOT 是路径解析的必需值,
         // 不是隔离旋钮,丢了它分段指针就解析不出来。所以走 overrides 通道
         // (逃生分支认 overrides,不认 hermeticVars),单个用例的覆盖仍然压得过它。
-        return buildHermeticEnv(process.env, {}, {CLAUDE_PLUGIN_ROOT: pluginRoot, ...overrides});
+        return buildHermeticEnv(process.env, {}, {CLAUDE_PLUGIN_ROOT: pluginRoot, ...overrides}, opts);
     }
     const dirs = getHermeticDirs();
     return buildHermeticEnv(
@@ -219,5 +243,6 @@ export function hermeticChildEnv(
             PARAX_SESSION_KIND: "headless",
         },
         overrides,
+        opts,
     );
 }

@@ -80,11 +80,25 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "代理读取 plan-review 分段并写出完整方向评审",
     },
     {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-review-finding-floor.test.ts",
+        testName: "plan-review:种下的硬伤至少被提出一个发现",
+        observable: "对埋了无依据前提的计划，报告一节里至少落下一条发现",
+    },
+    {
         skill: "plan-eng-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan-eng-review读取自己的分段并产出完整评审",
         observable: "代理读取 plan-eng-review 分段并写出完整工程评审",
+    },
+    {
+        skill: "plan-eng-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-review-finding-floor.test.ts",
+        testName: "plan-eng-review:种下的硬伤至少被提出一个发现",
+        observable: "对埋了手搓 UUID 取代标准库的计划，报告一节里至少落下一条发现",
     },
     {
         skill: "ship",

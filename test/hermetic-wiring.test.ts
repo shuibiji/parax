@@ -27,8 +27,14 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-/** parax 现有的运行器。只有这一个;别的宿主没移植,不列。 */
-const RUNNERS = ["test/helpers/session-runner.ts"] as const;
+/**
+ * parax 现有的运行器。两个:`claude -p` 子进程路径,与 Agent SDK 路径。
+ * 参考实现列了 5 个(还有 pty/codex/gemini),那三个 parax 没移植,不凭空列。
+ */
+const RUNNERS = [
+    "test/helpers/session-runner.ts",
+    "test/helpers/agent-sdk-runner.ts",
+] as const;
 
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 

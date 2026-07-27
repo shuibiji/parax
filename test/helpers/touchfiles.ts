@@ -56,6 +56,12 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
     ],
 
+    // 评审底线:埋了硬伤必须提出发现
+    "test/skill-e2e-review-finding-floor.test.ts": [
+        "skills/plan-review/**", "skills/plan-eng-review/**",
+        "test/fixtures/forcing-finding-seeds.ts",
+    ],
+
     // codex:适配器、宿主配置、宿主产物的生成链
     "test/skill-e2e-codex-real.test.ts": [
         "skills/codex/**", "skills/learn/**",
