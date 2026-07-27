@@ -32,10 +32,20 @@ export interface SkillCoverage {
     /** kind === "external" 时必填:那个专门测试文件的仓库相对路径。对账检查会确认它在盘上。 */
     externalTest?: string;
     /**
-     * 分层意向,**当前不生效**。真跑那批用例建好、量过实际耗时之前,不分层——
-     * 全部挂在一个 EVALS 开关后面。这一列是给那次测量之后做决定用的输入。
+     * 跑在哪一档。**已生效**——`bun run test:gate` / `test:periodic` 就按它分流
+     * (闸门实现见 test/helpers/e2e-fixture.ts 的 evalsEnabled)。
+     *
+     * 约束(由 test/skill-coverage.test.ts 强制,移植自参考实现
+     * test/skill-coverage-matrix.test.ts:31-42 的形状检查):
+     *   - `kind: "static"` 的条目**不填**——它不真跑代理,没有档可分
+     *   - 其余(plan / prompt / external)**必填**——不填就会从两个分档入口里
+     *     同时漏掉,等于永远不跑,而表面上"已登记"
+     *
+     * 立项时这一列叫 proposedTier 且注明"当前不生效",因为那时还没量过真实耗时。
+     * 现在量过了(各 e2e 用例的实测耗时/花费记在各自 process.stderr 输出里),
+     * 分档已按实测落地,故转正。
      */
-    proposedTier?: "gate" | "periodic";
+    tier?: "gate" | "periodic";
 }
 
 /**
@@ -47,7 +57,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     {
         skill: "plan", mode: "pipeline", kind: "prompt",
         reason: "分段化(1 段);一句需求就能驱动;要验它读了自己的分段",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "plan", mode: "standalone", kind: "static",
@@ -56,17 +66,17 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     {
         skill: "autoplan", mode: "pipeline", kind: "plan",
         reason: "编排两个计划评审;要验阶段顺序,而顺序只有真跑才看得出",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "autoplan", mode: "standalone", kind: "plan",
         reason: "standalone 分支在这里是实的(全文 10 处);要验它真的走了那条分支",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "plan-case", mode: "pipeline", kind: "plan",
         reason: "吃 plan.md 产出用例文件;要验产出的东西是 Gherkin 形状——这同时是 bdd 规则集的消费方验证",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "plan-case", mode: "standalone", kind: "static",
@@ -75,48 +85,48 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     {
         skill: "implement", mode: "pipeline", kind: "plan",
         reason: "要验它读了计划点名的东西,并且动作顺序是先测后码——这同时是 tdd 规则集的消费方验证",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "implement", mode: "standalone", kind: "plan",
         reason: "standalone 分支是实的(13 处);要验它说明了没有计划,并且照样上清单",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "review", mode: "pipeline", kind: "external",
         reason: "有计划+用例时要按场景验收、点出范围漂移、且不许谎称独立模式;这些只有真跑看得出",
         externalTest: "test/skill-e2e-pipeline-gates.test.ts",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "review", mode: "standalone", kind: "external",
         reason: "埋一处密码泄漏,验它读清单并抓到,同时验它不谎称验了计划相关的东西",
         externalTest: "test/skill-e2e-main-workflows.test.ts",
-        proposedTier: "periodic",
+        tier: "periodic",
     },
     {
         skill: "ship", mode: "pipeline", kind: "external",
         reason: "分段加载首航验前两段;发布后半段(版本号/CHANGELOG/提交切分/验证闸)另有一条真跑,判据是盘上和 git 历史的实际变化",
         externalTest: "test/skill-e2e-ship-release-steps.test.ts",
-        proposedTier: "periodic",
+        tier: "periodic",
     },
     {
         skill: "ship", mode: "standalone", kind: "external",
         reason: "发布后半段那条就是无计划场景:计划相关步骤自己跳过,台账 plan 写 none",
         externalTest: "test/skill-e2e-ship-release-steps.test.ts",
-        proposedTier: "periodic",
+        tier: "periodic",
     },
 
     // ── 计划阶段的两个评审:都分段化了 ──
     {
         skill: "plan-review", mode: "pipeline", kind: "plan",
         reason: "分段化(1 段);要摆 plan.md 样例,验它读了自己的分段",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "plan-eng-review", mode: "pipeline", kind: "plan",
         reason: "分段化(1 段);同上",
-        proposedTier: "gate",
+        tier: "gate",
     },
 
     // ── 规则集:自己没有执行流,由消费方那边验它被真的用上了 ──
@@ -152,31 +162,31 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         skill: "learn", mode: "n/a", kind: "external",
         reason: "parax-learning.ts 的查询/校验由 CLI 测试直接覆盖;真代理场景另验 skill 会执行 search 并消费预置经验",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "plan-tune", mode: "n/a", kind: "external",
         reason: "问题日志与偏好统计由 CLI 测试直接覆盖;真代理场景另验只读检查日志并执行 --stats",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "parax-upgrade", mode: "n/a", kind: "external",
         reason: "升级检查的状态机由 CLI 测试直接覆盖;真代理场景只验 update_check=false 时不进入联网/全局安装流",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
-        proposedTier: "gate",
+        tier: "gate",
     },
     {
         skill: "codex", mode: "n/a", kind: "external",
         reason: "适配器解析与降级由 CLI 测试直接覆盖;真代理场景只跑受控未认证 probe 并验它停止,不调用外部 Codex",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
-        proposedTier: "periodic",
+        tier: "periodic",
     },
     {
         skill: "codegraph", mode: "n/a", kind: "external",
         reason: "本地索引探测由 CLI 测试直接覆盖;真代理场景另验 unavailable probe 被执行并按 skill 报告降级",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
-        proposedTier: "gate",
+        tier: "gate",
     },
 ];
 

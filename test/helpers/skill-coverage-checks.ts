@@ -69,6 +69,27 @@ export function checkRegistryCompleteness(root: string): string[] {
                 failures.push(`${c.skill}/${c.mode}: externalTest 指向的文件不在盘上: ${c.externalTest}`);
             }
         }
+        // 分档与 kind 必须对应。移植自参考实现 test/skill-coverage-matrix.test.ts:31-42
+        // 的形状检查(那边要求 gate/periodic 两个数组且 gate 非空;parax 是一条一档,
+        // 所以判"该填的填了、不该填的没填")。
+        //
+        // 为什么要硬:真跑那批用例挂在 test:gate / test:periodic 两个入口后面
+        // (闸门见 e2e-fixture.ts evalsEnabled)。非 static 的条目漏填 tier,
+        // 就会从两个入口里**同时**漏掉 —— 等于永远不跑,而登记表上看着"已覆盖"。
+        // 这正是登记表最该防的那种假绿。
+        const needsTier = c.kind !== "static";
+        if (needsTier && !c.tier) {
+            failures.push(
+                `${c.skill}/${c.mode}: kind 是 ${c.kind}(要真跑代理)却没填 tier —— ` +
+                `test:gate 与 test:periodic 都不会挑到它,等于登记了却永远不跑`,
+            );
+        }
+        if (!needsTier && c.tier) {
+            failures.push(
+                `${c.skill}/${c.mode}: kind 是 static(不真跑代理)却填了 tier=${c.tier} —— ` +
+                `静态断言不分档,填了会让人以为有一条真跑用例`,
+            );
+        }
     }
 
     // 分段化名单也双向对账——它决定谁需要验"读了自己的分段"。

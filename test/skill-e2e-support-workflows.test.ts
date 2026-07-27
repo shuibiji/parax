@@ -125,7 +125,7 @@ describe("支撑 skill 真代理场景登记(免费)", () => {
             const coverage = SKILL_COVERAGE.find((row) => row.skill === entry.skill);
             expect(coverage?.kind).toBe("external");
             expect(coverage?.externalTest).toBe(SUPPORT_E2E_FILE);
-            expect(coverage?.proposedTier).toBe(entry.tier);
+            expect(coverage?.tier).toBe(entry.tier);
         }
     });
 });
