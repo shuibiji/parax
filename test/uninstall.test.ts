@@ -39,7 +39,9 @@ function run(
   };
 }
 
-function createLayout(): Record<string, string> {
+// 不标 Record<string, string>:noUncheckedIndexedAccess 下那样取出来全是
+// string | undefined,每个 paths.xxx 都要断言。让 TS 推出精确形状,键名也能查错。
+function createLayout() {
   const paths = {
     claudeParax: join(home, ".claude", "skills", "parax-review"),
     claudeRuntime: join(home, ".claude", "skills", "parax"),

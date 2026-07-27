@@ -42,7 +42,7 @@ describe("内联清单接线", () => {
             const hits = [...body.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/(skills\/review\/checklist\.md)/g)];
             expect(hits.length, `${name} 未指向共用清单`).toBeGreaterThan(0);
             for (const h of hits) {
-                expect(existsSync(join(ROOT, h[1])), `${name} 的指针指向不存在的文件: ${h[1]}`).toBe(true);
+                expect(existsSync(join(ROOT, h[1]!)), `${name} 的指针指向不存在的文件: ${h[1]}`).toBe(true);
             }
         }
     });

@@ -134,7 +134,7 @@ function loadRegistry(): Record<string, RegistryEntry> {
     const blockRe = /'([a-z0-9-]+)':\s*\{[^}]*?door_type:\s*'(one-way|two-way)'[^}]*?\}/g;
     let m: RegExpExecArray | null;
     while ((m = blockRe.exec(src))) {
-      registryCache[m[1]] = { id: m[1], door_type: m[2] as 'one-way' | 'two-way' };
+      registryCache[m[1]!] = { id: m[1]!, door_type: m[2] as 'one-way' | 'two-way' };
     }
   } catch (e) { logHookError(`registry load failed: ${(e as Error).message}`); }
   return registryCache;
@@ -146,13 +146,13 @@ function optionLabels(opts: Array<string | { label?: string; description?: strin
 
 function extractRecommended(questionText: string, opts: string[]): { recommended: string | undefined; ambiguous: boolean } {
   const labelMatches = opts.filter((o) => RECOMMENDED_LABEL_RE.test(o));
-  if (labelMatches.length === 1) return { recommended: labelMatches[0].replace(RECOMMENDED_LABEL_RE, '').trim(), ambiguous: false };
+  if (labelMatches.length === 1) return { recommended: labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, '').trim(), ambiguous: false };
   if (labelMatches.length > 1) return { recommended: undefined, ambiguous: true };
   const m = questionText.match(/Recommendation:\s*([^\n]+)/i);
   if (!m) return { recommended: undefined, ambiguous: false };
-  const recPhrase = m[1].trim();
+  const recPhrase = m[1]!.trim();
   const prefixMatches = opts.filter((o) => o.toLowerCase().startsWith(recPhrase.toLowerCase().slice(0, 12)));
-  if (prefixMatches.length === 1) return { recommended: prefixMatches[0], ambiguous: false };
+  if (prefixMatches.length === 1) return { recommended: prefixMatches[0]!, ambiguous: false };
   if (prefixMatches.length > 1) return { recommended: undefined, ambiguous: true };
   return { recommended: undefined, ambiguous: false };
 }
@@ -223,7 +223,7 @@ async function main(): Promise<void> {
     const qText = q.question || '';
     const marker = qText.match(MARKER_RE);
     if (!marker) { fullyAutoDecidable = false; break; }
-    const questionId = marker[1];
+    const questionId = marker[1]!;
 
     const pref = lookupPreference(slug, questionId);
     if (!pref.preference || pref.preference === 'always-ask') { fullyAutoDecidable = false; break; }
@@ -246,8 +246,8 @@ async function main(): Promise<void> {
   if (!fullyAutoDecidable || autoDecisions.length === 0) { defer(); return; }
 
   for (let i = 0; i < autoDecisions.length; i++) {
-    const d = autoDecisions[i];
-    const q = questions[i];
+    const d = autoDecisions[i]!;
+    const q = questions[i]!;
     const summary = (q.question || '').replace(MARKER_RE, '').trim();
     const opts = optionLabels(q.options || []);
     // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,

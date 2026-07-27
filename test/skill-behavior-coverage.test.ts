@@ -43,11 +43,11 @@ describe("skill behavior coverage", () => {
 
         const cleared = runUnfreeze(home);
         expect(cleared.exitCode).toBe(0);
-        expect(cleared.stdout.toString()).toContain("Freeze boundary cleared (was: /tmp/project)");
+        expect(cleared.stdout!.toString()).toContain("Freeze boundary cleared (was: /tmp/project)");
         expect(existsSync(state)).toBe(false);
 
         const repeated = runUnfreeze(home);
         expect(repeated.exitCode).toBe(0);
-        expect(repeated.stdout.toString()).toContain("No freeze boundary was set.");
+        expect(repeated.stdout!.toString()).toContain("No freeze boundary was set.");
     });
 });

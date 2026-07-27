@@ -56,7 +56,7 @@ function extractQuestionId(
   const match = questionText.match(MARKER_RE);
   if (match) {
     return {
-      id: match[1],
+      id: match[1]!,
       marker_present: true,
       stripped_question: questionText.replace(MARKER_RE, '').trim(),
     };
@@ -74,11 +74,11 @@ function optionLabels(opts: Array<string | { label?: string; description?: strin
 
 function extractRecommended(questionText: string, opts: string[]): string | undefined {
   const labelMatches = opts.filter((o) => RECOMMENDED_LABEL_RE.test(o));
-  if (labelMatches.length === 1) return labelMatches[0].replace(RECOMMENDED_LABEL_RE, '').trim();
+  if (labelMatches.length === 1) return labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, '').trim();
   if (labelMatches.length > 1) return undefined;
   const m = questionText.match(/Recommendation:\s*([^\n]+)/i);
   if (!m) return undefined;
-  const recPhrase = m[1].trim();
+  const recPhrase = m[1]!.trim();
   const matchByPrefix = opts.find((o) => o.toLowerCase().startsWith(recPhrase.toLowerCase().slice(0, 12)));
   return matchByPrefix;
 }
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   const choices = extractUserChoices(stdin.tool_response, questions.length);
 
   for (let i = 0; i < questions.length; i++) {
-    const q = questions[i];
+    const q = questions[i]!;
     const qText = q.question || '';
     if (!qText) continue;
     const opts = optionLabels(q.options || []);
