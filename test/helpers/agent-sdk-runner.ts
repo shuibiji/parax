@@ -20,8 +20,14 @@
  * 1. **permissionMode 必须翻转**(参考实现 :344)。给了 canUseTool 却留在
  *    `bypassPermissions`,SDK 会短路回调 —— 想断言 AskUserQuestion 内容的测试
  *    会悄悄全过。所以有 canUseTool 时缺省翻成 `default`。
- * 2. **AskUserQuestion 必须在 allowedTools 里**(参考实现 :348-355)。不在的话
- *    模型压根没法调它,回调永远不触发,测试同样悄悄全过。
+ * 2. **AskUserQuestion 必须在 `tools` 里,且不能在 `allowedTools` 里**。
+ *    参考实现(:348-355)把它塞进 allowedTools —— 在本机 SDK 0.3.220 上这是**反的**:
+ *    实测跑探针,SDK 当场警告 `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`,原文
+ *    "Bare allowedTools entries auto-approve the whole tool before the callback
+ *    is consulted"。官方文档同样写明(sdk.d.ts:1372-1375):allowedTools 是
+ *    "自动批准、不弹权限",限制可用工具要用 `tools`。照抄那一版会让回调**永不触发**,
+ *    正是它本想防的那个假绿。所以这里分开:`tools` 声明可用,`allowedTools` 只放
+ *    确定免批准的;有 canUseTool 时免批准清单为空。
  * 3. **env 必须是完整的隔离环境**(参考实现 :304-310)。SDK 的 `Options.env`
  *    是**替换**子进程整个环境,不是合并 —— 传个只有两三项的对象会直接杀掉认证。
  *    那边记了实测日期:传完整的 hermetic env 能跑通、有真实计费、Bash 工具正常。
@@ -230,17 +236,31 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             const permissionMode: PermissionMode =
                 opts.permissionMode ?? (hasCanUseTool ? "default" : "bypassPermissions");
 
-            // 陷阱 2:AskUserQuestion 不在白名单里,模型根本没法调它,回调永远不触发
+            // 陷阱 2:AskUserQuestion 必须在**可用工具**清单里,否则模型压根没法调它。
+            //
+            // 但**不能**把它放进 allowedTools —— 参考实现(:348-355)是放那儿的,
+            // 在本机 SDK 0.3.220 上这么做是反效果:实测跑一次探针,SDK 直接警告
+            //   CLAUDE_SDK_CAN_USE_TOOL_SHADOWED
+            //   "Bare allowedTools entries auto-approve the whole tool before the
+            //    callback is consulted."
+            // 官方文档也写明(sdk.d.ts:1372-1375):allowedTools 是"自动批准、不弹权限",
+            // 要限制有哪些工具可用得用 `tools`。两者混用会让 canUseTool 永不触发 ——
+            // 正是它本想防的那个假绿。所以这里分开:tools 声明可用,allowedTools 只放
+            // 确定免批准的那些。有 canUseTool 时,免批准清单必须**不含**它要拦的工具。
             const baseTools = opts.allowedTools ?? ["Read", "Glob", "Grep", "Bash"];
             const tools = hasCanUseTool && !baseTools.includes("AskUserQuestion")
                 ? [...baseTools, "AskUserQuestion"]
                 : baseTools;
+            // 有回调时不预批任何工具,全部落到回调手里(回调可以用
+            // passThroughNonAskUserQuestion 放行不关心的那些)。
+            const autoApproved = hasCanUseTool ? [] : tools;
 
             const sdkOpts: Options = {
                 model,
                 cwd: opts.workingDirectory,
                 maxTurns: opts.maxTurns ?? 5,
-                allowedTools: tools,
+                tools,
+                allowedTools: autoApproved,
                 disallowedTools: opts.disallowedTools,
                 permissionMode,
                 // 不继承操作者的 settings、项目 .claude/、本地 hooks —— 否则两次跑不可比

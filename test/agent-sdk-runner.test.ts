@@ -123,6 +123,8 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         expect(o.model).toBe("claude-haiku-4-5-20251001");
         expect(o.cwd).toBe("/tmp");
         expect(o.maxTurns).toBe(9);
+        // 没有 canUseTool 时:可用即免批准,两个清单一致
+        expect(o.tools).toEqual(["Read"]);
         expect(o.allowedTools).toEqual(["Read"]);
         expect(o.disallowedTools).toEqual(["Bash"]);
         expect(o.pathToClaudeCodeExecutable).toBe("/opt/claude");
@@ -199,8 +201,10 @@ describe("SDK 运行器：canUseTool 的两个假绿陷阱", () => {
         expect(stub.calls[0]!.options.permissionMode).toBe("plan");
     });
 
-    test("陷阱 2：给了 canUseTool，AskUserQuestion 自动进白名单", async () => {
-        // 不在白名单里模型根本没法调它,回调永远不触发,测试同样悄悄全过。
+    test("陷阱 2：AskUserQuestion 进 tools（可用），但不进 allowedTools（免批准）", async () => {
+        // 实测 SDK 0.3.220:名字进了 allowedTools 就自动批准,回调**永不触发** ——
+        // SDK 自己会警告 CLAUDE_SDK_CAN_USE_TOOL_SHADOWED。参考实现塞的是
+        // allowedTools,照抄会制造它本想防的那个假绿。
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[resultOk()]]};
         await runAgentSdkTest({
@@ -209,14 +213,18 @@ describe("SDK 运行器：canUseTool 的两个假绿陷阱", () => {
             canUseTool: async (t, i) => passThroughNonAskUserQuestion(t, i),
             queryProvider: makeStub(stub),
         });
-        expect(stub.calls[0]!.options.allowedTools).toContain("AskUserQuestion");
+        const o = stub.calls[0]!.options;
+        expect(o.tools, "AskUserQuestion 不可用，模型根本没法调它").toContain("AskUserQuestion");
+        expect(o.allowedTools, "有回调时不该预批任何工具，否则回调被架空").toEqual([]);
     });
 
     test("不给 canUseTool 时不会平白多出 AskUserQuestion", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[resultOk()]]};
         await runAgentSdkTest({...baseOpts, allowedTools: ["Read"], queryProvider: makeStub(stub)});
-        expect(stub.calls[0]!.options.allowedTools).toEqual(["Read"]);
+        const o = stub.calls[0]!.options;
+        expect(o.tools).toEqual(["Read"]);
+        expect(o.allowedTools).toEqual(["Read"]);
     });
 
     test("canUseTool 回调本身真的传给了 SDK", async () => {
