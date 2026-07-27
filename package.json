@@ -22,7 +22,12 @@
     "lint": "eslint .",
     "build": "bun scripts/build-skills.ts",
     "skill:check": "bun scripts/skill-check.ts",
-    "test": "bun run skill:check && bun test test/",
+    "test": "bun run skill:check && bun test test/ --path-ignore-patterns '**/skill-e2e-*'",
+    "test:e2e": "PARAX_EVALS=1 PARAX_EVALS_ALL=1 bun test --retry 2 test/skill-e2e-*.test.ts",
+    "test:gate": "PARAX_EVALS=1 PARAX_EVALS_TIER=gate bun test --retry 2 test/skill-e2e-*.test.ts",
+    "test:periodic": "PARAX_EVALS=1 PARAX_EVALS_TIER=periodic bun test --retry 2 test/skill-e2e-*.test.ts",
+    "test:codex": "PARAX_EVALS=1 PARAX_EVALS_TIER=periodic PARAX_EVALS_CODEX=1 bun test --retry 2 test/skill-e2e-codex-real.test.ts",
+    "test:select": "bun scripts/test-select.ts",
     "check": "bun run typecheck && bun run lint && bun run test"
   },
   "devDependencies": {

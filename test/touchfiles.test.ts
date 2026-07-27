@@ -1,0 +1,108 @@
+/**
+ * @fileoverview 按 diff 挑付费用例这套机制本身对不对。
+ *
+ * 两类断言:选择算法的行为(glob、全局依赖优先、逐个匹配),以及一道完整性门——
+ * 盘上每个付费用例文件都必须在表里。漏登记的后果是**静默永不被挑中**,
+ * 那比多跑几次糟得多,所以这条要硬。
+ */
+import {describe, expect, test} from "bun:test";
+import {readdirSync} from "node:fs";
+import {join} from "node:path";
+import {
+    E2E_TOUCHFILES, GLOBAL_TOUCHFILES, detectBaseBranch, getChangedFiles,
+    matchGlob, selectTests,
+} from "./helpers/touchfiles.ts";
+
+const ROOT = join(import.meta.dir, "..");
+
+describe("glob 匹配", () => {
+    test("* 不跨目录分隔符，** 跨", () => {
+        expect(matchGlob("skills/plan/SKILL.md", "skills/*/SKILL.md")).toBe(true);
+        expect(matchGlob("skills/plan/sections/a.md", "skills/*/SKILL.md")).toBe(false);
+        expect(matchGlob("skills/plan/sections/a.md", "skills/plan/**")).toBe(true);
+        expect(matchGlob("skills/plan/SKILL.md", "skills/**/SKILL.md")).toBe(true);
+    });
+
+    test("点号是字面量，不是任意字符", () => {
+        expect(matchGlob("bin/parax-codex.ts", "bin/parax-codex.ts")).toBe(true);
+        // 判据必须**只在点号那一位**不同。早先写的是 "binXparax-codexYts",
+        // 它在 bin 后面就断了,根本轮不到点号 —— 变异测试证明那条是假绿:
+        // 把转义拿掉,它照样通过。
+        expect(matchGlob("bin/parax-codexXts", "bin/parax-codex.ts"),
+            "点号没被转义,当成了任意字符").toBe(false);
+    });
+
+    test("整串锚定，不是子串命中", () => {
+        expect(matchGlob("other/skills/plan/SKILL.md", "skills/**")).toBe(false);
+        expect(matchGlob("skills/plan/SKILL.md.tmpl", "skills/*/SKILL.md")).toBe(false);
+    });
+});
+
+describe("按改动挑用例", () => {
+    test("命中全局依赖就全跑，并说明是哪个文件触发的", () => {
+        const r = selectTests(["test/helpers/session-runner.ts"]);
+        expect(r.selected.length).toBe(Object.keys(E2E_TOUCHFILES).length);
+        expect(r.skipped).toEqual([]);
+        expect(r.reason).toContain("session-runner");
+    });
+
+    test("只改某个技能的散文，只挑真驱动它的那些", () => {
+        const r = selectTests(["skills/ship/SKILL.md"]);
+        expect(r.selected).toContain("test/skill-e2e-ship-nudge.test.ts");
+        expect(r.selected).toContain("test/skill-e2e-ship-outward.test.ts");
+        // 跟 ship 无关的不该被拖下水
+        expect(r.selected).not.toContain("test/skill-e2e-auq-format.test.ts");
+        expect(r.skipped).toContain("test/skill-e2e-auq-format.test.ts");
+        expect(r.reason).toBe("diff");
+    });
+
+    test("改了谁都不依赖的文件，一个都不挑", () => {
+        const r = selectTests(["README.md"]);
+        expect(r.selected).toEqual([]);
+        expect(r.skipped.length).toBe(Object.keys(E2E_TOUCHFILES).length);
+    });
+
+    test("改动为空时不挑任何用例（而不是悄悄全跑）", () => {
+        expect(selectTests([]).selected).toEqual([]);
+    });
+
+    test("适配器一改，codex 那批必被挑中", () => {
+        expect(selectTests(["bin/parax-codex.ts"]).selected)
+            .toContain("test/skill-e2e-codex-real.test.ts");
+    });
+});
+
+describe("登记完整性", () => {
+    test("盘上每个付费用例文件都在表里", () => {
+        const onDisk = readdirSync(join(ROOT, "test"))
+            .filter((f) => f.startsWith("skill-e2e-") && f.endsWith(".test.ts"))
+            .map((f) => `test/${f}`)
+            .sort();
+        const registered = Object.keys(E2E_TOUCHFILES).sort();
+        const missing = onDisk.filter((f) => !registered.includes(f));
+        const stale = registered.filter((f) => !onDisk.includes(f));
+        expect(missing, "新增付费用例没登记 touchfiles，它将永远不被挑中").toEqual([]);
+        expect(stale, "表里登记了盘上不存在的用例文件").toEqual([]);
+    });
+
+    test("每条登记至少一个模式，且全局依赖真实存在", () => {
+        for (const [name, patterns] of Object.entries(E2E_TOUCHFILES)) {
+            expect(patterns.length, `${name} 没声明任何依赖`).toBeGreaterThan(0);
+        }
+        // 全局依赖里不含 glob 的那些，必须是盘上真文件——写错路径这条就永远不生效
+        for (const g of GLOBAL_TOUCHFILES) {
+            if (g.includes("*")) { continue; }
+            expect(Bun.file(join(ROOT, g)).size, `全局依赖指向不存在的文件: ${g}`).toBeGreaterThan(0);
+        }
+    });
+});
+
+describe("基线与改动清单（真跑 git）", () => {
+    test("在本仓库能定出基线 ref", () => {
+        expect(detectBaseBranch(ROOT)).toBeTruthy();
+    });
+
+    test("不存在的 ref 拿到空清单，而不是抛异常", () => {
+        expect(getChangedFiles("definitely-not-a-ref-xyz", ROOT)).toEqual([]);
+    });
+});

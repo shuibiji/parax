@@ -1,0 +1,169 @@
+/**
+ * @fileoverview 按 diff 挑付费用例:只跑依赖被改动的那些。
+ *
+ * 机制移植自参考实现(gstack test/helpers/touchfiles.ts):每个用例声明自己依赖
+ * 哪些源文件,跑之前对一遍 `git diff`,没被碰过的跳过;命中"全局依赖"则全跑。
+ * `matchGlob` / `detectBaseBranch` / `getChangedFiles` / `selectTests` 四个函数
+ * 与那边逐行同构。
+ *
+ * ## 一处有意的偏离:按**文件**为键,不按用例名
+ *
+ * 参考实现按 testName 建表(它的运行器按名字过滤)。parax 这边不这么做,原因是
+ * 实测过的教训:本会话里用例名漂移已经咬过两次(改个名字,登记表当场找不到)。
+ * parax 有 45+ 条用例名、其中若干是模板字面量拼出来的,按名字建表就是给漂移
+ * 留门。付费文件本身只有 1-3 个用例,按文件挑的成本差很小。
+ *
+ * 代价说明白:同一文件里的用例共享一份依赖,任一依赖被改就整个文件都跑。
+ *
+ * ## 防漏登记
+ *
+ * 新增付费文件却忘了登记,会静默地永远不被挑中——比多跑几次糟得多。
+ * test/touchfiles.test.ts 有一道完整性门:盘上每个 skill-e2e-*.test.ts
+ * 都必须在表里,漏一个就红。
+ */
+import {spawnSync} from "node:child_process";
+
+/**
+ * 路径对 glob。`**` 跨任意层级,`*` 只在单层内匹配。
+ * 与参考实现同一份实现。
+ */
+export function matchGlob(file: string, pattern: string): boolean {
+    const regexStr = pattern
+        .replace(/\./g, "\\.")
+        .replace(/\*\*/g, "{{GLOBSTAR}}")
+        .replace(/\*/g, "[^/]*")
+        .replace(/\{\{GLOBSTAR\}\}/g, ".*");
+    return new RegExp(`^${regexStr}$`).test(file);
+}
+
+/**
+ * 付费用例文件 → 它依赖的源文件模式。
+ *
+ * 依赖是从每个文件真实的 `skillName` / `extraSkills` / `runtimePaths` 取出来的,
+ * 不是按文件名猜的。改了哪个技能的散文,只有真驱动它的那些用例会被挑中。
+ */
+export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
+    // AUQ:提问格式契约由 preamble 的子生成器产出,所以契约文件是它的直接依赖
+    "test/skill-e2e-auq-format.test.ts": [
+        "skills/plan/**", "skills/plan-review/**", "skills/review/**",
+        "scripts/resolvers/preamble/gen-ask-user-format.ts",
+        "test/helpers/auq-capture.ts",
+    ],
+    "test/skill-e2e-auq-fallback.test.ts": [
+        "skills/implement/**", "skills/plan-case/**", "skills/plan/**",
+        "skills/tdd/**", "skills/checklists/**",
+        "hosts/claude/hooks/auq-fallback-hook.ts",
+        "scripts/resolvers/preamble/gen-ask-user-format.ts",
+    ],
+
+    // codex:适配器、宿主配置、宿主产物的生成链
+    "test/skill-e2e-codex-real.test.ts": [
+        "skills/codex/**", "skills/learn/**",
+        "bin/parax-codex.ts", "bin/parax-learning.ts",
+        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/build-skills.ts",
+    ],
+
+    // 流水线主干
+    "test/skill-e2e-main-workflows.test.ts": [
+        "skills/plan/**", "skills/autoplan/**", "skills/plan-case/**",
+        "skills/plan-eng-review/**", "skills/plan-review/**",
+        "skills/implement/**", "skills/review/**", "skills/bdd/**",
+        "skills/tdd/**", "skills/checklists/**",
+    ],
+    "test/skill-e2e-pipeline-gates.test.ts": [
+        "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
+        "bin/parax-review-log.ts",
+    ],
+    "test/skill-e2e-no-plan-branches.test.ts": ["skills/implement/**", "skills/plan/**"],
+    "test/skill-e2e-exception-branches.test.ts": [
+        "skills/implement/**", "skills/plan/**", "skills/plan-case/**", "skills/plan-review/**",
+        "skills/tdd/**", "skills/checklists/**", "bin/parax-slug.ts", "bin/parax-base-branch.ts",
+    ],
+
+    // 路由:注入的路由表来自这个 resolver
+    "test/skill-e2e-routing.test.ts": [
+        "scripts/resolvers/preamble/gen-routing-injection.ts",
+        "skills/**/SKILL.md",
+    ],
+
+    // ship 的各步
+    "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
+    "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
+    "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
+    "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
+    "test/skill-e2e-ship-subagent-steps.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**",
+        "bin/parax-diff-scope.ts", "bin/parax-review-log.ts", "bin/parax-learning.ts",
+    ],
+
+    // 支撑技能
+    "test/skill-e2e-support-workflows.test.ts": [
+        "skills/learn/**", "skills/plan-tune/**", "skills/codegraph/**",
+        "skills/parax-upgrade/**", "skills/codex/**",
+        "bin/parax-learning.ts", "bin/parax-question-preference.ts",
+        "bin/parax-codegraph.ts", "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
+        "test/helpers/support-e2e-cases.ts",
+    ],
+};
+
+/**
+ * 碰了这些就全跑。它们要么是每个付费用例都经手的地基,要么改错了会让"挑用例"
+ * 这件事本身失灵——自指的那条尤其不能少:把 touchfiles 自己漏掉,分类错了没人知道。
+ */
+export const GLOBAL_TOUCHFILES: readonly string[] = [
+    "test/helpers/session-runner.ts",   // 每个付费用例都用这个跑
+    "test/helpers/hermetic-env.ts",     // 改的是每个子进程的环境
+    "test/helpers/e2e-fixture.ts",      // 样例与档位闸门都在这
+    "test/helpers/touchfiles.ts",       // 自指:分类错了很危险
+    "scripts/resolvers/gen-preamble.ts", // 前言进每一个技能
+    "scripts/build-skills.ts",          // 产物怎么生成
+];
+
+/** 依次尝试,返回第一个存在的基线 ref;都没有返回 null。 */
+export function detectBaseBranch(cwd: string): string | null {
+    for (const ref of ["origin/main", "origin/master", "main", "master"]) {
+        const r = spawnSync("git", ["rev-parse", "--verify", ref], {cwd, stdio: "pipe", timeout: 3000});
+        if (r.status === 0) { return ref; }
+    }
+    return null;
+}
+
+/** 基线到 HEAD 之间改了哪些文件。 */
+export function getChangedFiles(baseBranch: string, cwd: string): string[] {
+    const r = spawnSync("git", ["diff", "--name-only", `${baseBranch}...HEAD`], {
+        cwd, stdio: "pipe", timeout: 5000, encoding: "utf8",
+    });
+    if (r.status !== 0) { return []; }
+    return (r.stdout ?? "").trim().split("\n").filter(Boolean);
+}
+
+export interface Selection {
+    selected: string[];
+    skipped: string[];
+    reason: string;
+}
+
+/**
+ * 按改动挑用例:
+ * 1. 改动里命中任一全局依赖 → 全跑
+ * 2. 否则逐个用例对它自己的依赖模式
+ */
+export function selectTests(
+    changedFiles: readonly string[],
+    touchfiles: Readonly<Record<string, readonly string[]>> = E2E_TOUCHFILES,
+    globalTouchfiles: readonly string[] = GLOBAL_TOUCHFILES,
+): Selection {
+    const all = Object.keys(touchfiles);
+    for (const file of changedFiles) {
+        if (globalTouchfiles.some((g) => matchGlob(file, g))) {
+            return {selected: all, skipped: [], reason: `global: ${file}`};
+        }
+    }
+    const selected: string[] = [];
+    const skipped: string[] = [];
+    for (const [name, patterns] of Object.entries(touchfiles)) {
+        const hit = changedFiles.some((f) => patterns.some((p) => matchGlob(f, p)));
+        (hit ? selected : skipped).push(name);
+    }
+    return {selected, skipped, reason: "diff"};
+}
