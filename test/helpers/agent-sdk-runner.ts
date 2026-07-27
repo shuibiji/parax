@@ -162,9 +162,21 @@ export function isRateLimitResult(msg: SDKMessage): boolean {
     return errors.some((e) => /\b429\b/.test(String(e)) || /rate.?limit/i.test(String(e)));
 }
 
-/** ③ 流中途冒出来的事件。 */
+/**
+ * ③ 流中途冒出来的事件。**只有 status 是 `rejected` 才算真被限流。**
+ *
+ * SDK 的 SDKRateLimitInfo.status 取值是 `'allowed' | 'allowed_warning' | 'rejected'`
+ * (sdk.d.ts)。`allowed_warning` 是"放行,顺带提醒你用了多少额度" —— 每次跑到一定
+ * 用量就会发,是常态。
+ *
+ * 参考实现只判"这个字段在不在"。照抄那一版在本机当场炸:首航 codegraph 用例收到
+ * `{"status":"allowed_warning","utilization":0.55,…}`,被判成限流 → 重试三次全废 →
+ * 最后抛 RateLimitExhaustedError,而实际上那次请求**是被放行的**。
+ * 结果是"额度用过半之后所有付费用例必然失败",且失败原因看着像限流、其实是误判。
+ */
 export function isRateLimitEvent(msg: SDKMessage): boolean {
-    return (msg as {rate_limit_info?: unknown}).rate_limit_info !== undefined;
+    const info = (msg as {rate_limit_info?: {status?: string}}).rate_limit_info;
+    return info?.status === "rejected";
 }
 
 /** 轮次用尽是 SDK 抛出来的,不是发一条 result。当"跑完但被截断"处理,不算失败。 */

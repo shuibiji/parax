@@ -269,7 +269,7 @@ describe("SDK 运行器：限流的三种形态与重试", () => {
 
     test("流中途的限流事件 → 重试后成功", async () => {
         resetSemaphoreForTests(3);
-        const midStream = {type: "stream_event", rate_limit_info: {retry_after: 1}} as unknown as SDKMessage;
+        const midStream = {type: "stream_event", rate_limit_info: {status: "rejected"}} as unknown as SDKMessage;
         const stub: Stub = {calls: [], streams: [[midStream, resultOk()], [resultOk()]]};
         const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
         expect(r.exitReason).toBe("success");
@@ -336,7 +336,16 @@ describe("限流判定与二进制解析", () => {
         expect(isRateLimitResult(resultOk({errors: ["429 slow down"]}))).toBe(true);
         expect(isRateLimitResult(resultOk())).toBe(false);
         expect(isRateLimitResult(assistantText("x"))).toBe(false);
-        expect(isRateLimitEvent({type: "x", rate_limit_info: {}} as unknown as SDKMessage)).toBe(true);
+        // 只有 rejected 算真限流。SDK 的 status 取值是
+        // 'allowed' | 'allowed_warning' | 'rejected'(sdk.d.ts) —— allowed_warning 是
+        // "放行,顺带提醒用量",跑到一定额度就会发。首航实测把它当限流,导致额度过半后
+        // 所有付费用例必然失败,且失败原因看着像限流其实是误判。
+        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "rejected"}} as unknown as SDKMessage)).toBe(true);
+        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "allowed_warning", utilization: 0.55}} as unknown as SDKMessage),
+            "allowed_warning 是放行提醒，不是限流").toBe(false);
+        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "allowed"}} as unknown as SDKMessage)).toBe(false);
+        expect(isRateLimitEvent({type: "x", rate_limit_info: {}} as unknown as SDKMessage),
+            "没有 status 字段不该当成限流").toBe(false);
         expect(isRateLimitEvent(assistantText("x"))).toBe(false);
     });
 
