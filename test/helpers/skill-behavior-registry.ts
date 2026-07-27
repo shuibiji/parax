@@ -24,6 +24,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "代理读取 plan-writing 分段并把调查结论写进 PLAN.md",
     },
     {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-auq-invocation.test.ts",
+        testName: "plan:有真实决策要做时，AskUserQuestion 真的被调用，且题目带选项",
+        observable: "canUseTool 拦下真实的 AskUserQuestion 调用，题目非空、选项≥2、带 (recommended)",
+    },
+    {
         skill: "autoplan",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
@@ -319,7 +326,9 @@ function assertionKinds(block: string): Set<"exitReason" | "tool" | "artifact"> 
     for (const line of block.split("\n")) {
         if (!hardExpect.test(line)) continue;
         if (/exitReason/.test(line)) kinds.add("exitReason");
-        if (/(?:toolCalls?|toolNames?|tools?Used|readPaths|bashCommands|successfulReads|extractSectionReads|usedForbiddenTools)/.test(line)) {
+        // 前一组是 `claude -p` 转录里的观察点;asks/canUseTool 是 Agent SDK 那条路的 ——
+        // 它不产转录,工具证据来自 canUseTool 回调拦下的记录。
+        if (/(?:toolCalls?|toolNames?|tools?Used|readPaths|bashCommands|successfulReads|extractSectionReads|usedForbiddenTools|\basks\b|canUseTool)/.test(line)) {
             kinds.add("tool");
         }
         if (/(?:readFile|exists|artifact|report|output|content|file|plan|cases|text|source)/i.test(line)) {
@@ -379,8 +388,11 @@ export function validateSkillBehaviorCoverage(
         }
 
         if (entry.kind === "agent-e2e" || entry.kind === "consumer-agent-e2e") {
-            if (!/\brunSkill\s*\(/.test(source)) {
-                errors.push(`${entry.skill}: agent test file does not call runSkill: ${displayPath}`);
+            // 两条真代理路径都算:runSkill 走 `claude -p` 子进程,runAgentSdkTest 走
+            // Agent SDK。后者是验"该问时真调了 AskUserQuestion"的唯一路(-p 的工具
+            // 清单里没有那个工具),只认 runSkill 会把这类用例判成"没跑代理"。
+            if (!/\b(?:runSkill|runAgentSdkTest)\s*\(/.test(source)) {
+                errors.push(`${entry.skill}: agent test file drives no real agent runner: ${displayPath}`);
             }
             // runSkill 只能按整文件找:多数用例把它包进本文件的 drive()/scene() 助手里,
             // 测试块自己只调助手(如 test/skill-e2e-ship-nudge.test.ts 的 drive)。代价是

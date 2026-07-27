@@ -1085,6 +1085,24 @@ echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"
 remain, else `issues_found`. autoplan writes NO record under its own name — these
 sub-review entries are what downstream reads. On **C / D / E**, log nothing.
 
+**Accepted risk — required on option B when the user waived a blocking finding.**
+Same field the standalone reviews document (they get it from the shared ledger-write
+instruction; this hand-written block must match it): `risk_accepted` is
+`{by, reason, mitigations}`, written only when the user knowingly accepts a risk
+without fixing. `status` stays `issues_found` — the finding is real; this block
+records a *gated* acceptance so downstream sees controlled risk.
+
+```
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+```
+
+Load-bearing, not bookkeeping: `/implement` reads the most recent plan-eng-review
+record and BLOCKS on `issues_found` **unless** it carries `risk_accepted` — that is
+the one sanctioned path past a non-clean eng review. Omit it after a B-with-waiver
+and the user's own approval reads downstream as an unhandled finding, so implement
+refuses to start. Never write it when nothing was actually waived, and never use it
+to make a red review look green.
+
 ### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
 
 One audit entry per phase that ran dual voices. Forensic only — no consumer gates on it.

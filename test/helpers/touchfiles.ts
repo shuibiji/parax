@@ -56,6 +56,16 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
     ],
 
+    // AUQ 工具调用:验"散文说要问时，工具真的被调用了"。走 Agent SDK 的 canUseTool，
+    // 所以运行器与 SDK 依赖本身也是它的依赖。
+    "test/skill-e2e-auq-invocation.test.ts": [
+        "skills/plan/**",
+        "scripts/resolvers/preamble/gen-ask-user-format.ts",
+        "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/claude-bin.ts",
+        "test/helpers/auq-capture.ts",
+    ],
+
     // 评审底线:埋了硬伤必须提出发现
     "test/skill-e2e-review-finding-floor.test.ts": [
         "skills/plan-review/**", "skills/plan-eng-review/**",

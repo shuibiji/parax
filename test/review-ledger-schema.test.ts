@@ -115,6 +115,43 @@ describe("台账写入点", () => {
         ]);
     });
 
+    test("接受风险这条闸门：写方两处都要给，读方要认，且不许拿它把红写成绿", () => {
+        // 这是**闸门**不是记账。implement 读最近一条 plan-eng-review：
+        // clean 放行；issues_found 只有带 risk_accepted 才放行，否则 BLOCK
+        // （skills/implement/SKILL.md:705-713 原话 "the one sanctioned path
+        // past a non-clean eng-review"）。
+        //
+        // 写方有两个，机制不同，所以要分别盯：
+        //   - plan-eng-review/sections/… 由 {{PARAX_REVIEW_LOG}} 注入，自动带上
+        //   - autoplan/SKILL.md 是手写 echo，绕开 resolver —— 它曾经就漏了这一段，
+        //     后果是走 /autoplan 批准（选项 B 弃权）后 /implement 直接拒绝开工，
+        //     而走 /plan-eng-review 单独跑则一切正常：同一业务两条路两种结果。
+        const writers = forType("plan-eng-review").map((s) => s.file);
+        expect(writers.length, "没有任何地方写 plan-eng-review 记录，闸门无源").toBeGreaterThanOrEqual(2);
+        for (const rel of new Set(writers)) {
+            const text = readFileSync(join(ROOT, rel), "utf8");
+            expect(text, `${rel} 写 plan-eng-review 记录却没说明 risk_accepted 怎么写`)
+                .toContain("risk_accepted");
+            // implement 那边点名要读的三个子字段
+            for (const sub of ["by", "reason", "mitigations"]) {
+                expect(text, `${rel} 的 risk_accepted 没说明 ${sub}`).toContain(sub);
+            }
+            // 接受风险时 status 必须仍是 issues_found —— 拿它把红写成绿正是要禁的
+            expect(text, `${rel} 没写明接受风险时 status 仍为 issues_found`)
+                .toMatch(/status\D{0,80}issues_found|issues_found\D{0,80}status/);
+        }
+
+        // 读方：唯一消费者必须真的认这个块，否则写方那半就成了死代码
+        expect(readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8"),
+            "implement 不再读 risk_accepted，两个写入点就白写了")
+            .toContain("risk_accepted");
+
+        // 契约的权威定义在 resolver 里；手写块与它必须同源，否则改一处漏一处
+        expect(readFileSync(join(ROOT, "scripts/resolvers/gen-parax-review-log.ts"), "utf8"),
+            "resolver 契约里没有 risk_accepted，注入那半失效")
+            .toContain("risk_accepted");
+    });
+
     test("写 findings 的技能同时给出去重要用的四个条目字段", () => {
         // 去重靠 action / fingerprint / file / confidence；写 findings 的产物里必须讲清楚怎么写，
         // 否则下一轮抑制拿不到判据。

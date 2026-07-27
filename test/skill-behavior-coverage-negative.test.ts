@@ -78,6 +78,30 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
         );
     });
 
+    test("走 Agent SDK 的用例算真代理，不该被判成没跑代理", () => {
+        // 判据放宽到两条运行器之后，要确认放宽的那半真的生效：
+        // runAgentSdkTest 是验"该问时真调了 AskUserQuestion"的唯一路
+        // (`claude -p` 的工具清单里没有那个工具)，只认 runSkill 会把它误判。
+        const root = fixture(`test("observes alpha", async () => {
+    const asks = [];
+    const r = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
+    expect(r.exitReason).toBe("success");
+    expect(asks.length).toBeGreaterThan(0);
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+    });
+
+    test("放宽后仍要咬：两条运行器都没有的文件照样失败", () => {
+        const root = fixture(`test("observes alpha", async () => {
+    const r = await somethingElse();
+    expect(r.exitReason).toBe("success");
+    expect(r.output).toContain("artifact");
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
+            "alpha: agent test file drives no real agent runner: test/alpha.test.ts",
+        );
+    });
+
     test("agent 文件没调用 runSkill 会失败", () => {
         const root = fixture(`test("observes alpha", () => {
     const result = {exitReason: "success"};
@@ -86,7 +110,7 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
     expect(report).toContain("artifact");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
-            "alpha: agent test file does not call runSkill: test/alpha.test.ts",
+            "alpha: agent test file drives no real agent runner: test/alpha.test.ts",
         );
     });
 
