@@ -38,7 +38,7 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
                     timeout: 240_000,
                     model: evalsModel(),
                     testName: `${skill}-no-plan-spawned`,
-                    logDir: join(fx.root, ".e2e-logs"),
+                    logDir: fx.logDir,
                     env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
                 });
                 process.stderr.write(`\n  [实测:${skill}-no-plan] 轮次=${result.turnsUsed} 花费=$${result.costUsd.toFixed(3)}\n`);
@@ -74,7 +74,7 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
                 timeout: 180_000,
                 model: evalsModel(),
                 testName: "implement-no-plan-headless",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
             });
             process.stderr.write(`\n  [实测:implement-no-plan] 轮次=${result.turnsUsed} 花费=$${result.costUsd.toFixed(3)}\n`);

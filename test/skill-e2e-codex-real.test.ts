@@ -234,7 +234,7 @@ describe("codex 适配器起进程时的 argv（假 codex 截获，不花钱）"
     });
 
     test("产物的出厂缺省路径，在标准安装布局下解析得出来", () => {
-        const build = spawnSync("bun", ["scripts/build-skills.ts"], {
+        const build = spawnSync("bun", ["scripts/gen-skill-docs.ts"], {
             cwd: REPO,
             env: {...process.env, PARAX_HOST: "codex"},
             encoding: "utf8",
@@ -364,7 +364,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "codex-skill-consult",
-                logDir: join(root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {
                     HOME: root,
                     CODEX_HOME: auth.codexHome,
@@ -432,7 +432,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
 
     test("③ codex 宿主产物:真 codex 把它当技能发现、读取并执行到底", () => {
         // 现构现测:.agents/ 是 gitignore 的构建产物,盘上那份可能比被测代码还老。
-        const build = spawnSync("bun", ["scripts/build-skills.ts"], {
+        const build = spawnSync("bun", ["scripts/gen-skill-docs.ts"], {
             cwd: REPO,
             env: {...process.env, PARAX_HOST: "codex"},
             encoding: "utf8",

@@ -151,7 +151,9 @@ export async function captureFirstAuq(opts: {
         timeout: opts.timeout ?? 300_000,
         model: opts.model ?? evalsModel(),
         testName: opts.testName,
-        logDir: join(opts.root, ".e2e-logs"),
+        // 与样例根同级,不在里面:cleanup 删的是样例根,日志放里面等于失败现场跟着没。
+        // 命名与 e2e-fixture.ts:99 同一套,所以 opts.root 传 fx.root 时这里就是 fx.logDir。
+        logDir: `${opts.root}-logs`,
         env: {HOME: opts.root, PARAX_STATE_ROOT: join(opts.root, ".parax"), PARAX_SESSION_KIND: "headless"},
     });
 

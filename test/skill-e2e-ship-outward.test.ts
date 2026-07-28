@@ -132,7 +132,7 @@ describeE2E("ship 外发三步（真跑代理，花钱）", () => {
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "ship-outward-fresh",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
@@ -195,7 +195,7 @@ describeE2E("ship 外发三步（真跑代理，花钱）", () => {
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "ship-outward-rerun",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),

@@ -17,7 +17,9 @@ import {
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
-import {evalsEnabled} from "./helpers/e2e-fixture.ts";
+import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 
 /** 造一行 assistant 事件,内含若干工具调用。 */
 function assistantLine(calls: {id?: string; name: string; input: Record<string, unknown>}[]): string {
@@ -195,6 +197,27 @@ describe("效度守卫:有没有读到样例目录之外", () => {
             {tool: "Read", input: {file_path: "/global/skills/ship/sections/tests.md"}, resultStatus: "missing"},
         ]}, "/tmp/fx")).toEqual([]);
     });
+
+    test("同前缀的兄弟目录算样例外 —— 边界按 / 判，不是裸前缀", () => {
+        // 裸 startsWith 会把 /tmp/fx-evil 当成 /tmp/fx 里面的东西，于是这条效度守卫
+        // 静默失效：代理跑去读别处的 skill 也报不出来。这不是假想 —— 夹具自己的
+        // 转录目录就叫 `${root}-logs`（test/helpers/e2e-fixture.ts:99），同前缀的
+        // 兄弟目录是常态。
+        expect(readsOutsideFixture({toolCalls: [
+            {tool: "Read", input: {file_path: "/tmp/fx-evil/skills/plan/SKILL.md"}, resultStatus: "success"},
+        ]}, "/tmp/fx")).toEqual(["/tmp/fx-evil/skills/plan/SKILL.md"]);
+
+        // 真正在样例内的仍然放行
+        expect(readsOutsideFixture({toolCalls: [
+            {tool: "Read", input: {file_path: "/tmp/fx/skills/plan/SKILL.md"}, resultStatus: "success"},
+            {tool: "Read", input: {file_path: "/tmp/fx/skills/plan/sections/a.md"}, resultStatus: "success"},
+        ]}, "/tmp/fx")).toEqual([]);
+
+        // 调用方传了带尾斜杠的根，行为不变（别让同一个根写法不同就判两样）
+        expect(readsOutsideFixture({toolCalls: [
+            {tool: "Read", input: {file_path: "/tmp/fx/skills/plan/SKILL.md"}, resultStatus: "success"},
+        ]}, "/tmp/fx/")).toEqual([]);
+    });
 });
 
 describe("效度守卫:代理有没有用到本轮禁掉的工具", () => {
@@ -337,5 +360,40 @@ describe("隔离环境过滤", () => {
 
     test("没有 TERM 时补一个(子进程缺它会走降级渲染)", () => {
         expect(buildHermeticEnv({PATH: "/usr/bin"}, {})["TERM"]).toBe("xterm-256color");
+    });
+});
+
+describe("转录落点:失败现场必须活过清理", () => {
+    /**
+     * 付费用例的 `finally` 一律调 `fx.cleanup()`,而 cleanup 是 `rmSync(root)`。
+     * 转录只要落在样例根里,用例一失败证据就跟着没了 —— 想知道代理到底做了什么
+     * 只能再烧一次钱重跑(autoplan 串跑首航 $2.87 就是这么白花的)。
+     *
+     * 所以这条钉住两件事:logDir 在样例根**之外**,且 cleanup **不**碰它。
+     * 哪天有人把 logDir 挪回 `join(fx.root, ".e2e-logs")`,这条立刻红。
+     */
+    test("logDir 在样例根之外，cleanup 删了样例根也不动它", () => {
+        const fx = setupSkillFixture({
+            repoRoot: join(import.meta.dir, ".."),
+            skillName: "careful",
+            tmpPrefix: "parax-harness-logdir-",
+        });
+        try {
+            // ① 落点不在样例根里 —— 前缀判定,连 `<root>/x/y` 这种深层也算在里面
+            expect(fx.logDir.startsWith(`${fx.root}/`), `logDir 落在样例根内:${fx.logDir}`).toBe(false);
+            expect(existsSync(fx.logDir), "logDir 没被建出来").toBe(true);
+
+            // ② 模拟一次跑的转录落盘,然后走用例真实的清理路径
+            const transcript = join(fx.logDir, "some-case.ndjson");
+            writeFileSync(transcript, '{"type":"assistant"}\n');
+            fx.cleanup();
+
+            expect(existsSync(fx.root), "cleanup 没删掉样例根").toBe(false);
+            expect(existsSync(transcript), "转录随样例根一起被删了 —— 失败现场保不住").toBe(true);
+            expect(readFileSync(transcript, "utf8")).toBe('{"type":"assistant"}\n');
+        } finally {
+            rmSync(fx.root, {recursive: true, force: true});
+            rmSync(fx.logDir, {recursive: true, force: true});
+        }
     });
 });

@@ -112,7 +112,7 @@ async function execute(opts: {
         timeout: opts.timeout ?? 420_000,
         model: evalsModel(),
         testName: opts.skill,
-        logDir: join(fx.root, ".e2e-logs"),
+        logDir: fx.logDir,
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
     });
     logRun(opts.skill, result);

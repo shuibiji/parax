@@ -174,3 +174,104 @@ describe("散文黄金基线（免费，静态）", () => {
         expect(a.totalCorpusBytes).toBe(b.totalCorpusBytes);
     });
 });
+
+/**
+ * `## EXIT PLAN MODE GATE (BLOCKING)` 这一节，在三个技能里是**同一份契约的三个副本**。
+ * 三份必须逐字一致，否则退出闸在不同技能下就是不同标准，而没有任何东西会报错。
+ *
+ * ## 为什么单独立一节，不并进上面的承重短语
+ *
+ * 承重短语查的是"某句话还在不在"；这里查的是"三份字节完全相同"。后者更强：
+ * 一份里多一条自查项、少一句 BLOCKING、把顺序换了，短语检查都可能照样过。
+ *
+ * ## 边界怎么取（这里踩过一次）
+ *
+ * 从 `## EXIT PLAN MODE GATE` 起，到**先出现的**下一个 `## ` 标题或
+ * `_Capture learnings_` 行为止。只按 `## ` 切会把后面跟着的"记录经验"整块吞进来
+ * —— 那一节各技能本就不同（`"skill":"plan-review"` vs `"skill":"codex"`），
+ * 于是三份"看起来不一致"，我据此误报过一次"文字对不上"。
+ * 记录经验那节自有 test/learning-log-validation.test.ts 管，不该混进这条判据。
+ *
+ * ## 这条**不**证明什么
+ *
+ * 只证明三份散文没漂移。**不证明**运行时真的执行了这道自查 —— 那需要观测
+ * `ExitPlanMode` 调用，而本会话三次付费探针都没能让代理调用它（代理把计划写成
+ * 文字就收工），所以"SDK 侧能否观测到它"至今未定。缺口如实记在这里。
+ */
+describe("退出计划模式闸：三份副本不得漂移（免费，静态）", () => {
+    /** 带这道闸的技能。autoplan **不在此列** —— 它把该节列进了跳过清单
+     *  （skills/autoplan/SKILL.md:700-701 "Section skip list … SKIP these"）。 */
+    const GATED_SKILLS = ["plan-review", "plan-eng-review", "codex"] as const;
+    const GATE_HEADING = "## EXIT PLAN MODE GATE (BLOCKING)";
+
+    /** 抽出闸那一节。边界见本 describe 的文件级注释。 */
+    function gateSection(skill: string): string[] {
+        const lines = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8").split("\n");
+        const start = lines.findIndex((l) => l.trim() === GATE_HEADING);
+        if (start < 0) { return []; }
+        let end = lines.length;
+        for (let i = start + 1; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            if (l.startsWith("## ") || l.startsWith("_Capture learnings_")) { end = i; break; }
+        }
+        return lines.slice(start, end);
+    }
+
+    test("三个技能都还带着这道闸", () => {
+        for (const skill of GATED_SKILLS) {
+            expect(gateSection(skill).length, `${skill} 里找不到 ${GATE_HEADING}`)
+                .toBeGreaterThan(0);
+        }
+    });
+
+    test("三份逐字完全相同", () => {
+        const [first, ...rest] = GATED_SKILLS;
+        const base = gateSection(first!);
+        for (const skill of rest) {
+            const other = gateSection(skill);
+            // 逐行比，报出第一处差异的行号与两边原文 —— 只说"不相同"没法修
+            const n = Math.max(base.length, other.length);
+            for (let i = 0; i < n; i++) {
+                expect(other[i], `${first} 与 ${skill} 在闸内第 ${i + 1} 行不同`)
+                    .toBe(base[i]);
+            }
+            expect(other.length, `${first} 与 ${skill} 的闸行数不同`).toBe(base.length);
+        }
+    });
+
+    test("闸里那 5 条自查项一条都没少", () => {
+        // 契约的实质。散文重写时最容易悄悄丢掉的就是其中某一条。
+        // 注：是 5 条不是 4 条 —— 我先前只数到 4，漏了第 5 条（台账写读）。
+        const body = gateSection("plan-review").join("\n");
+        expect(body, "缺第 1 条：写入后要用 Read 重读计划文件")
+            .toContain("Read the plan file with the Read tool");
+        expect(body, "缺第 2 条：报告必须是最后一个 ## 标题")
+            .toContain("the LAST `## ` heading");
+        expect(body, "缺第 3 条：报告要有 Runs/Status/Findings 表与 VERDICT 行")
+            .toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
+        expect(body, "缺第 4 条：最后一行是未决事项状态")
+            .toContain("NO UNRESOLVED DECISIONS");
+        expect(body, "缺第 5 条：台账 write 与 read 各至少调用过一次")
+            .toMatch(/parax-review-log\.ts write.*[\s\S]*parax-review-log\.ts read/);
+        expect(body, "闸不再声明自己是阻断性的").toContain("do NOT call ExitPlanMode");
+        // 第 5 条自带短路条件；漏掉它会让"无计划文件时也硬要台账"变成误判
+        expect(body, "第 5 条丢了无计划文件时的短路条件")
+            .toContain("this check short-circuits");
+    });
+
+    test("autoplan 把这道闸列在跳过清单里（数错过一次，钉住它）", () => {
+        // 我原先把 autoplan 也算作"带这道闸"，是数错了：它那处 EXIT PLAN MODE GATE
+        // 出现在一张跳过清单里。这条钉住"跳过"这个事实 —— 哪天 autoplan 改成
+        // 真的执行这道闸，这里会红，提醒把它加进 GATED_SKILLS。
+        const md = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
+        const skipIdx = md.indexOf("Section skip list");
+        expect(skipIdx, "autoplan 里找不到跳过清单的引导句").toBeGreaterThan(0);
+        const gateIdx = md.indexOf("## EXIT PLAN MODE GATE", skipIdx);
+        expect(gateIdx, "跳过清单之后找不到 EXIT PLAN MODE GATE 的提及")
+            .toBeGreaterThan(skipIdx);
+        // 提及必须还在同一张清单内：清单到下一个顶层小节为止
+        const nextSection = md.indexOf("\n---", skipIdx);
+        expect(gateIdx, "EXIT PLAN MODE GATE 的提及已经跑出跳过清单 —— autoplan 可能改成执行它了")
+            .toBeLessThan(nextSection > 0 ? nextSection : md.length);
+    });
+});

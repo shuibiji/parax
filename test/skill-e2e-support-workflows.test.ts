@@ -80,7 +80,7 @@ async function run(ctx: RunContext, reportName: string, task: string, env?: Reco
         timeout: 360_000,
         model: evalsModel(),
         testName: `support-${basename(ctx.fx.root)}`,
-        logDir: join(ctx.fx.root, ".e2e-logs"),
+        logDir: ctx.fx.logDir,
         env: {HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot, ...env},
     });
 }

@@ -73,7 +73,7 @@ async function drive(fx: SkillFixture, testName: string): Promise<SkillRunResult
         timeout: 300_000,
         model: evalsModel(),
         testName,
-        logDir: join(fx.root, ".e2e-logs"),
+        logDir: fx.logDir,
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
     });
     process.stderr.write(

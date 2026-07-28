@@ -70,7 +70,7 @@ describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () =
                 timeout: 240_000,
                 model: evalsModel(),
                 testName: "auq-headless",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
             });
             logRun("auq-headless", result);
@@ -116,7 +116,7 @@ describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () =
                 timeout: 240_000,
                 model: evalsModel(),
                 testName: "auq-spawned",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("auq-spawned", result);
@@ -162,7 +162,7 @@ describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () =
                 timeout: 300_000,
                 model: evalsModel(),
                 testName: "auq-interactive",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"},
             });
             logRun("auq-interactive", result);

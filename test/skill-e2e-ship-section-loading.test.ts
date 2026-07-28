@@ -95,7 +95,7 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
             timeout: 420_000,
             model: evalsModel(),
             testName: "ship-section-loading",
-            logDir: join(fx.root, ".e2e-logs"),
+            logDir: fx.logDir,
         });
 
         const read = extractSectionReads(result);

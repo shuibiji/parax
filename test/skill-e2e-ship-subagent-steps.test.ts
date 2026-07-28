@@ -166,7 +166,7 @@ async function drive(fx: SkillFixture, opts: {
         timeout: 900_000,
         model: evalsModel(),
         testName: opts.testName,
-        logDir: join(fx.root, ".e2e-logs"),
+        logDir: fx.logDir,
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
     });
     logRun(opts.testName, result);

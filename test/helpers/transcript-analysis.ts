@@ -77,15 +77,21 @@ export function extractParaxCommands(result: TranscriptLike): string[] {
  * 这条是评测效度的守卫,不是被测行为:如果代理跑去读了全局安装的那份 skill,
  * 这次跑验的就不是工作树里的版本,结论全部作废——而且是**静默**作废,
  * 断言照样可能通过。所以要单独把它挑出来。
+ *
+ * 边界按**路径分隔符**判,不是裸前缀。裸 `startsWith(root)` 会把任何同前缀的
+ * 兄弟目录当成样例内:样例根 `/tmp/fx` 之下,`/tmp/fx-evil/skills/plan/SKILL.md`
+ * 会被判成"没越界"(实测确认过这个漏)。这不是假想 —— 夹具自己的转录目录就叫
+ * `${root}-logs`(test/helpers/e2e-fixture.ts:99),同前缀的兄弟目录是常态。
  */
 export function readsOutsideFixture(result: TranscriptLike, fixtureRoot: string): string[] {
+    const root = fixtureRoot.endsWith("/") ? fixtureRoot : `${fixtureRoot}/`;
     const out: string[] = [];
     for (const call of result.toolCalls) {
         if (call.tool !== "Read" || call.resultStatus !== "success") { continue; }
         const fp = filePath(call.input);
         if (!fp) { continue; }
         if (!/SKILL\.md$|\/sections\/[A-Za-z0-9._-]+\.md$/.test(fp)) { continue; }
-        if (!fp.startsWith(fixtureRoot)) { out.push(fp); }
+        if (!fp.startsWith(root)) { out.push(fp); }
     }
     return out;
 }

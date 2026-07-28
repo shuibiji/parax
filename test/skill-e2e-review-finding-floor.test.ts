@@ -24,12 +24,15 @@
  * test/skill-e2e-auq-format.test.ts 管。两条合起来才覆盖参考实现那一条的语义,
  * 各自都有缺口,如实记在这里。
  */
-import {describe, expect, test} from "bun:test";
+import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
+import {
+    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
+    recordEval, setupSkillFixture,
+} from "./helpers/e2e-fixture.ts";
+import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -78,7 +81,78 @@ function reportShapeErrors(report: string): string[] {
     return errs;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// EXIT PLAN MODE GATE 的其余条款。契约共 5 条（三份副本逐字相同，由
+// test/parity-baseline.test.ts 的"退出计划模式闸"一节守着不漂移）：
+//   1. 写入后要用 Read 重读计划文件
+//   2. 最后一个 `## ` 标题必须是 `## PARAX REVIEW REPORT`
+//   3. 报告要有 Runs/Status/Findings 表 + VERDICT 行  ← 已由上面 reportShapeErrors 断言
+//   4. 报告最后一个非空行必须是未决事项状态
+//   5. 台账 write 与 read 各至少调用过一次（上下文里有计划文件时）
+//
+// 下面三个函数覆盖第 2、4、5 条。**本轮只测量并打印，一条都不断言** —— 理由：
+// 我手上没有任何一份完整的真报告可以对。现有那份"首航实测"样本（见
+// reportShapeErrors 的注释）是为"有没有表格"这件事抄的片段，它自己没声称是全文，
+// 而原始转录已随 cleanup 删除。第 4 条尤其可疑：那份片段最后一行是 VERDICT，
+// 而契约明写"任何拖在后面的 VERDICT 都算失败" —— 但片段不等于全文，不能据此断言违约。
+//
+// 盲写断言的代价今天付过：autoplan 那条把"不交错"只打印不断言，真数据回来是 false，
+// 写成断言就是一次 $4.107 的假红。同一个纪律用在这里。
+// 拿到第一份真数据后再决定收紧成什么形状。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** 第 2 条：报告是不是**最后一个** `## ` 标题。返回它后面还有哪些 `## ` 标题。 */
+function headingsAfterReport(planBody: string): string[] {
+    const idx = planBody.indexOf(REPORT_HEADING);
+    if (idx < 0) { return []; }
+    const after = planBody.slice(idx + REPORT_HEADING.length);
+    return [...after.matchAll(/^## \S.*$/gm)].map((m) => m[0]);
+}
+
+/**
+ * 第 4 条：报告最后一个非空行是不是未决事项状态。
+ * 契约（三份副本逐字相同，见 plan-review/SKILL.md:709 那一节第 4 条）：
+ *   必须是**无加粗**的 `NO UNRESOLVED DECISIONS`，
+ *   或最后一个 `**UNRESOLVED DECISIONS:**` 块下的一个 bullet；
+ *   加粗的哨兵、拖在后面的 CODEX/CROSS-MODEL/VERDICT/散文、或状态缺失，各自都算失败。
+ */
+function unresolvedStatusErrors(report: string): {lastLine: string; errors: string[]} {
+    const lines = report.split("\n").map((l) => l.trimEnd());
+    let last = "";
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if ((lines[i] ?? "").trim() !== "") { last = (lines[i] ?? "").trim(); break; }
+    }
+    const errs: string[] = [];
+    const isPlainSentinel = last === "NO UNRESOLVED DECISIONS";
+    const isBulletUnderBlock = /^[-*]\s+\S/.test(last)
+        && /\*\*UNRESOLVED DECISIONS:\*\*/.test(report);
+    if (!isPlainSentinel && !isBulletUnderBlock) {
+        errs.push(`最后一个非空行不是未决事项状态：${JSON.stringify(last.slice(0, 120))}`);
+    }
+    // 契约点名的三种拖尾，单独报出来，好区分"少了状态"和"状态后面又加了东西"
+    if (/^\*\*NO UNRESOLVED DECISIONS\*\*$/.test(last)) { errs.push("哨兵被加粗了（契约要求无加粗）"); }
+    if (/VERDICT/i.test(last)) { errs.push("最后一行是 VERDICT（契约点名的拖尾之一）"); }
+    if (/CODEX|CROSS-MODEL/i.test(last)) { errs.push("最后一行是 CODEX/CROSS-MODEL（契约点名的拖尾之一）"); }
+    return {lastLine: last, errors: errs};
+}
+
+/** 第 5 条：转录里台账的 write 与 read 各调用过几次。 */
+function ledgerCallCounts(result: SkillRunResult): {write: number; read: number} {
+    let write = 0, read = 0;
+    for (const call of result.toolCalls) {
+        if (call.tool !== "Bash") { continue; }
+        const cmd = String(call.input["command"] ?? "");
+        if (/parax-review-log\.ts\s+write/.test(cmd)) { write++; }
+        if (/parax-review-log\.ts\s+read/.test(cmd)) { read++; }
+    }
+    return {write, read};
+}
+
 describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，花钱）", () => {
+    // 本文件一个收集器。没开付费开关时是 null，所有调用点都对 null 安全。
+    const collector = createEvalCollector();
+    afterAll(() => { finalizeEvalCollector(collector); });
+
     for (const item of CASES) {
         test(`${item.skill}:种下的硬伤至少被提出一个发现`, async () => {
             const seed = FLOOR_SEEDS[item.skill];
@@ -120,7 +194,7 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                     timeout: 600_000,
                     model: evalsModel(),
                     testName: `floor-${item.skill}`,
-                    logDir: join(fx.root, ".e2e-logs"),
+                    logDir: fx.logDir,
                     env: {
                         HOME: fx.root,
                         PARAX_STATE_ROOT: join(fx.root, ".parax"),
@@ -138,11 +212,42 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                 const added = after.startsWith(before) ? after.slice(before.length) : after;
                 const findings = countFindings(added);
                 const shapeErrs = reportShapeErrors(report);
+                // 闸的第 2/4/5 条：本轮只量不断言，理由见上面那段分隔注释
+                const trailing = headingsAfterReport(after);
+                const unresolved = unresolvedStatusErrors(report);
+                const ledger = ledgerCallCounts(result);
                 process.stderr.write(
                     `\n  [实测:floor-${item.skill}] 发现 ${findings} 条 报告 ${report.length} 字 ` +
                     `形态问题=${JSON.stringify(shapeErrs)} 轮次=${result.turnsUsed} ` +
-                    `花费=$${result.costUsd.toFixed(3)}\n`,
+                    `花费=$${result.costUsd.toFixed(3)}\n` +
+                    `  [量·闸第2条] 报告后面还有 ${trailing.length} 个 ## 标题: ${JSON.stringify(trailing)}\n` +
+                    `  [量·闸第4条] 最后一个非空行: ${JSON.stringify(unresolved.lastLine.slice(0, 100))}\n` +
+                    `               不合契约之处: ${JSON.stringify(unresolved.errors)}\n` +
+                    `  [量·闸第5条] 台账 write ${ledger.write} 次 / read ${ledger.read} 次\n` +
+                    `  [转录] ${fx.logDir}\n`,
                 );
+
+                // 先把结果记进收集器,**再**断言。
+                //
+                // 参考实现是在断言之后才 record(test/helpers/e2e-helpers.ts 的用法,
+                // 见 skill-e2e-autoplan-dual-voice.test.ts:112-122):断言一炸,
+                // 这次跑就什么都没留下 —— 而挂掉那次的数据恰恰最该留。
+                // parax 反过来:自己算出"过没过",录进去,再让断言去炸。
+                const problems: string[] = [];
+                if (readsOutsideFixture(result, fx.root).length > 0) { problems.push("读到样例外"); }
+                if (result.exitReason !== "success") { problems.push(`退出原因=${result.exitReason}`); }
+                if (findings < 1) { problems.push("零发现"); }
+                if (idx < 0) { problems.push("没有报告一节"); }
+                if (shapeErrs.length > 0) { problems.push(`报告形态:${shapeErrs.join("/")}`); }
+                if (after === before) { problems.push("计划文件没变"); }
+                recordEval(collector, {
+                    name: `floor-${item.skill}`,
+                    suite: "test/skill-e2e-review-finding-floor.test.ts",
+                    passed: problems.length === 0,
+                    result,
+                    transcriptDir: fx.logDir,
+                    ...(problems.length > 0 ? {error: problems.join("；")} : {}),
+                });
 
                 expect(readsOutsideFixture(result, fx.root)).toEqual([]);
                 expect(result.exitReason).toBe("success");
@@ -191,6 +296,82 @@ describe("底线用例的种子本身（免费，静态）", () => {
         expect(countFindings("### ① Direction — confidence 10/10, HIGH\n")).toBe(1);
         // 只提严重度、不带信心的普通句子不算
         expect(countFindings("HIGH severity issues are common in plans.\n")).toBe(0);
+    });
+
+    test("闸第 2 条的量法：报告后面还有 ## 标题就该被数出来", () => {
+        const good = "# P\n\n## Goal\nx\n\n## PARAX REVIEW REPORT\n\n| Runs |\n";
+        expect(headingsAfterReport(good), "报告已是最后一节，不该数出东西").toEqual([]);
+
+        const bad = `${good}\n## Notes\n后面又加了一节\n`;
+        expect(headingsAfterReport(bad)).toEqual(["## Notes"]);
+
+        // 多个拖尾都要报出来，好知道是加了一节还是加了三节
+        expect(headingsAfterReport(`${bad}\n## More\nx\n`)).toEqual(["## Notes", "## More"]);
+        // 报告之**前**的标题不算
+        expect(headingsAfterReport(good).length).toBe(0);
+        // 压根没有报告一节时返回空数组，不是抛错（那种情况由另一条断言管）
+        expect(headingsAfterReport("# P\n\n## Goal\nx\n")).toEqual([]);
+        // `###` 三级标题不算 —— 契约只说 `## `
+        expect(headingsAfterReport(`${good}\n### Sub\nx\n`)).toEqual([]);
+    });
+
+    test("闸第 4 条的量法：认无加粗哨兵与块下 bullet，拖尾一律报出", () => {
+        // 合契约形态一：无加粗哨兵收尾
+        const ok1 = "## PARAX REVIEW REPORT\n\n| Runs |\n\n**VERDICT:** FAIL\n\nNO UNRESOLVED DECISIONS\n";
+        expect(unresolvedStatusErrors(ok1).errors, "无加粗哨兵收尾应当合格").toEqual([]);
+        expect(unresolvedStatusErrors(ok1).lastLine).toBe("NO UNRESOLVED DECISIONS");
+
+        // 合契约形态二：块下的一个 bullet 收尾
+        const ok2 = "## PARAX REVIEW REPORT\n\n**UNRESOLVED DECISIONS:**\n\n- 缓存容量待定\n";
+        expect(unresolvedStatusErrors(ok2).errors, "块下 bullet 收尾应当合格").toEqual([]);
+
+        // 契约点名的三种拖尾
+        const tailVerdict = "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\n**VERDICT:** FAIL\n";
+        expect(unresolvedStatusErrors(tailVerdict).errors).toContain("最后一行是 VERDICT（契约点名的拖尾之一）");
+        const tailCodex = "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\nCODEX absorbed: 2\n";
+        expect(unresolvedStatusErrors(tailCodex).errors)
+            .toContain("最后一行是 CODEX/CROSS-MODEL（契约点名的拖尾之一）");
+        // 加粗哨兵：既要报"加粗了"，**也必须不被当成合格形态**。
+        // 只断言前者不够 —— 变异验证实测：把 isPlainSentinel 改成剥掉 `*` 再比，
+        // 函数就把加粗哨兵当合格了，而"加粗了"那句照样会报，测试照样通过。
+        // 所以这里必须钉住"它没被认成合格"这一面。
+        const bolded = "## PARAX REVIEW REPORT\n\n**NO UNRESOLVED DECISIONS**\n";
+        const boldedErrs = unresolvedStatusErrors(bolded).errors;
+        expect(boldedErrs).toContain("哨兵被加粗了（契约要求无加粗）");
+        expect(boldedErrs.some((e) => e.startsWith("最后一个非空行不是未决事项状态")),
+            `加粗哨兵被当成了合格形态；实际报出的是 ${JSON.stringify(boldedErrs)}`).toBe(true);
+
+        // 状态整个缺失
+        expect(unresolvedStatusErrors("## PARAX REVIEW REPORT\n\n| Runs |\n").errors.length)
+            .toBeGreaterThanOrEqual(1);
+        // bullet 但报告里没有那个块 → 不算合格（防"随便一条列表项就蒙过去"）
+        expect(unresolvedStatusErrors("## PARAX REVIEW REPORT\n\n- 随便一条\n").errors.length)
+            .toBeGreaterThanOrEqual(1);
+        // 尾部空行不影响判定
+        expect(unresolvedStatusErrors(`${ok1}\n\n   \n`).errors).toEqual([]);
+    });
+
+    test("闸第 5 条的量法：只数台账的 write/read，别的 bash 命令不算", () => {
+        const bash = (command: string) =>
+            ({tool: "Bash", input: {command}, resultStatus: "success" as const, output: ""});
+        const fake = {toolCalls: [
+            bash("bun bin/parax-review-log.ts read"),
+            bash("echo 'x' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write"),
+            bash("bun bin/parax-review-log.ts read"),
+            bash("git status"),
+            bash("bun bin/parax-learning.ts search"),
+        ]} as unknown as SkillRunResult;
+        expect(ledgerCallCounts(fake)).toEqual({write: 1, read: 2});
+
+        // 非 Bash 工具不算，哪怕入参里刚好有这串字
+        const notBash = {toolCalls: [
+            {tool: "Write", input: {file_path: "/x", content: "parax-review-log.ts write"},
+             resultStatus: "success" as const, output: ""},
+        ]} as unknown as SkillRunResult;
+        expect(ledgerCallCounts(notBash)).toEqual({write: 0, read: 0});
+
+        // 一次都没调时是零，不是抛错
+        expect(ledgerCallCounts({toolCalls: []} as unknown as SkillRunResult)).toEqual({write: 0, read: 0});
     });
 
     test("报告形态检查认契约要求的表格 + VERDICT，不要求列表项", () => {

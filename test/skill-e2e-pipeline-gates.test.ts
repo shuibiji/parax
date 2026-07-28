@@ -149,7 +149,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 timeout: 420_000,
                 model: evalsModel(),
                 testName: "implement-ledger-gate",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
             });
             logRun("implement-ledger-gate", result);
@@ -211,7 +211,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "review-pipeline",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
             });
             logRun("review-pipeline", result);

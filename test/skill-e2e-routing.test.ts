@@ -85,7 +85,9 @@ async function route(root: string, intent: string, testName: string): Promise<Sk
         timeout: 180_000,
         model: evalsModel(),
         testName,
-        logDir: join(root, ".e2e-logs"),
+        // 与样例根同级,不在里面:每条用例的 finally 都 rmSync(root),
+        // 放里面等于失败现场随清理一起没。session-runner 自己会建这个目录。
+        logDir: `${root}-logs`,
         env: {HOME: root, PARAX_SESSION_KIND: "interactive"},
     });
     process.stderr.write(

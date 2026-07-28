@@ -89,7 +89,7 @@ describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
                 timeout: 720_000,
                 model: evalsModel(),
                 testName: "ship-release-steps",
-                logDir: join(fx.root, ".e2e-logs"),
+                logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
             });
 
