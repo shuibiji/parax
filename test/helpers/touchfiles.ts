@@ -66,6 +66,12 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
 
+    // autoplan 阶段顺序:两个评审依次跑完,台账按契约留痕
+    "test/skill-e2e-autoplan-chain.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
+        "bin/parax-review-log.ts",
+    ],
+
     // 评审底线:埋了硬伤必须提出发现
     "test/skill-e2e-review-finding-floor.test.ts": [
         "skills/plan-review/**", "skills/plan-eng-review/**",
@@ -76,7 +82,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-codex-real.test.ts": [
         "skills/codex/**", "skills/learn/**",
         "bin/parax-codex.ts", "bin/parax-learning.ts",
-        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/build-skills.ts",
+        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",
     ],
 
     // 流水线主干
@@ -132,7 +138,7 @@ export const GLOBAL_TOUCHFILES: readonly string[] = [
     "test/helpers/e2e-fixture.ts",      // 样例与档位闸门都在这
     "test/helpers/touchfiles.ts",       // 自指:分类错了很危险
     "scripts/resolvers/gen-preamble.ts", // 前言进每一个技能
-    "scripts/build-skills.ts",          // 产物怎么生成
+    "scripts/gen-skill-docs.ts",          // 产物怎么生成
 ];
 
 /** 依次尝试,返回第一个存在的基线 ref;都没有返回 null。 */
