@@ -53,6 +53,19 @@ beforeAll(() => {
         {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, ts: daysAgo(90)},
     ];
     writeFileSync(join(DIR, "learnings.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\nnot-json-line\n");
+
+    // 另一个项目的桶。跨项目检索的信任门只放行 trusted === true 的记录,
+    // 这里把会被误放行的几种写法都摆上:缺字段的、字符串 "true" 的、非用户来源的。
+    const otherDir = join(HOME, ".parax", "projects", "acme-other-project");
+    mkdirSync(otherDir, {recursive: true});
+    const otherRows = [
+        {type: "pitfall", key: "other-user-stated", insight: "user said watcher lags here too", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(2)},
+        {type: "pitfall", key: "other-observed", insight: "watcher lags observed elsewhere", confidence: 8, source: "observed", trusted: false, ts: daysAgo(2)},
+        {type: "tool", key: "other-trusted-missing", insight: "legacy row without the field", confidence: 8, source: "user-stated", ts: daysAgo(2)},
+        {type: "tool", key: "other-trusted-string", insight: "hand-edited row", confidence: 8, source: "user-stated", trusted: "true", ts: daysAgo(2)},
+        {type: "tool", key: "other-project-fact", insight: "only visible with cross-project", confidence: 9, source: "user-stated", trusted: true, ts: daysAgo(2)},
+    ];
+    writeFileSync(join(otherDir, "learnings.jsonl"), otherRows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 });
 
 afterAll(() => {
@@ -111,6 +124,27 @@ describe("检索语义", () => {
         const hits = search("--query", "outside-voice");
         expect(hits.length).toBe(1);
         expect(hits[0]!.key).toBe("dual-voice");
+    });
+
+    test("默认只看本项目,不碰别的项目", () => {
+        expect(search().every((r) => r.key !== "other-project-fact")).toBe(true);
+    });
+
+    test("--cross-project 只放行别的项目里用户亲口说的那些", () => {
+        // 信任门是白名单:必须严格等于布尔 true 才放行。
+        // 只写"不等于 false"会让缺字段的老记录、手改的、别的工具写的全部混进来——
+        // 那等于让某个项目里 AI 自己总结的经验去影响另一个项目的评审。
+        const keys = search("--cross-project").map((r) => r.key);
+        expect(keys).toContain("other-user-stated");
+        expect(keys).not.toContain("other-observed");
+        expect(keys).not.toContain("other-trusted-missing");
+        expect(keys).not.toContain("other-trusted-string");
+    });
+
+    test("跨项目的结果带标记,本项目的不带", () => {
+        const rows = search("--cross-project");
+        expect(rows.find((r) => r.key === "other-user-stated")?._crossProject).toBe(true);
+        expect(rows.find((r) => r.key === "race-window")?._crossProject).toBeUndefined();
     });
 
     test("排序按有效置信度降序", () => {

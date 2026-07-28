@@ -49,8 +49,9 @@ function parseJsonlLines(content: string): { records: unknown[]; warnings: strin
     return {records, warnings};
 }
 
-/** 把开头的 ~ 换成用户主目录。只在真正读写文件的那一刻换。 */
-function expandTilde(p: string): string {
+/** 把开头的 ~ 换成用户主目录。只在真正读写文件的那一刻换。
+ *  导出给要自己列目录的调用方(如跨项目检索)复用,免得各写一份而口径不一。 */
+export function expandTilde(p: string): string {
     if (p === "~") {
         return homedir();
     }

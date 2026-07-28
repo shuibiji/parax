@@ -4,8 +4,9 @@
  * slug 内部自算:工具自己算、调用方不传,不再接受位置参数。
  * 用法: printf '%s' '<json>' | bun parax-learning.ts log   |   bun parax-learning.ts search [flags...]
  */
-import {readFileSync} from "node:fs";
-import {readJsonl, appendJsonl, hasInjection} from "../lib/jsonl-store.ts";
+import {readFileSync, readdirSync, existsSync} from "node:fs";
+import {dirname} from "node:path";
+import {readJsonl, appendJsonl, hasInjection, expandTilde} from "../lib/jsonl-store.ts";
 import {projectDir, deriveSlug} from "./parax-slug.ts";
 
 const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;
@@ -16,11 +17,11 @@ type LearningSource = (typeof LEARNING_SOURCES)[number];
 
 /**
  * 经验记录。
- * 注: 缺少 `trusted` 字段。应在 log 时写入 trusted =
- * source === 'user-stated',跨项目检索以此为门禁(allowlist,不是 denylist),
- * 防止某项目 AI 生成的经验注入另一项目的评审。
- * parax 目前没有跨项目检索,暂不需要写入 trusted。加上跨项目检索时,
- * logLearning 必须补 trusted 推导,searchLearnings 必须补跨项目筛选。
+ *
+ * `trusted` 是跨项目检索的门禁,写入时由 source 推出(只有 user-stated 才为真),
+ * 不收调用方给的值——让写入方自己填,等于让它给自己发通行证。
+ * 别的项目的记录只有 trusted === true 才会被引用,挡的是"某项目里 AI 自己
+ * 总结的经验跑去影响另一个项目的评审"。
  */
 interface Learning {
     skill?: string;
@@ -30,6 +31,7 @@ interface Learning {
     confidence: number;
     source?: LearningSource;
     files?: string[];
+    trusted?: boolean;
     ts: string;
 }
 
@@ -96,13 +98,19 @@ function projectKnownFields(r: Learning): Learning {
     if (r.files !== undefined) {
         out.files = r.files;
     }
+    if (r.trusted !== undefined) {
+        out.trusted = r.trusted;
+    }
     return out;
 }
 
 function logLearning(file: string, rec: Omit<Learning, "ts">): void {
     validateLearning(rec);
     const ts = new Date().toISOString().slice(0, 10);
-    appendJsonl(file, projectKnownFields({...rec, ts}));
+    // trusted 就地重算,盖掉调用方给的任何值:它是跨项目引用的门禁,
+    // 只能由来源推出,不能由写入方自称。
+    const trusted = rec.source === "user-stated";
+    appendJsonl(file, projectKnownFields({...rec, trusted, ts}));
 }
 
 function isWellFormedLearning(r: unknown): r is Learning {
@@ -118,6 +126,40 @@ function isWellFormedLearning(r: unknown): r is Learning {
         return false;
     }
     return true;
+}
+
+/** 检索时给每条结果带上的派生字段,不落盘。 */
+type SearchHit = Learning & {_crossProject?: boolean};
+
+/**
+ * 别的项目的经验库文件,最多 5 个。
+ *
+ * 上限是刻意的:检索是每个技能开工前都要跑的热路径,项目多了逐个读会拖慢它,
+ * 而跨项目引用本来就只是补充。取不到目录就当没有,不让它挡住本项目的检索。
+ */
+function crossProjectFiles(currentSlug: string): string[] {
+    // projectDir 返回的是带 ~ 的字面路径(读写时才展开),列目录必须先展开成真路径。
+    const root = expandTilde(dirname(projectDir(currentSlug)));
+    let entries: string[];
+    try {
+        entries = readdirSync(root);
+    } catch {
+        return [];
+    }
+    const out: string[] = [];
+    for (const name of entries.sort()) {
+        if (name === currentSlug) {
+            continue;
+        }
+        const file = `${root}/${name}/learnings.jsonl`;
+        if (existsSync(file)) {
+            out.push(file);
+        }
+        if (out.length >= 5) {
+            break;
+        }
+    }
+    return out;
 }
 
 function loadLearnings(file: string): Learning[] {
@@ -169,10 +211,16 @@ function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
 
 function searchLearnings(
     file: string,
-    opts: { query?: string; type?: LearningType; limit?: number; now?: Date } = {},
-): Array<Learning & { _effectiveConfidence: number }> {
+    opts: { query?: string; type?: LearningType; limit?: number; now?: Date; crossProjectFiles?: readonly string[] } = {},
+): Array<SearchHit & { _effectiveConfidence: number }> {
     const now = opts.now ?? new Date();
-    let list = loadLearnings(file);
+    let list: SearchHit[] = loadLearnings(file);
+    for (const other of opts.crossProjectFiles ?? []) {
+        // 白名单,不是黑名单:必须严格等于布尔 true。写成"不等于 false"会把缺字段的
+        // 老记录、手改成字符串 "true" 的、别的工具写的全部放行——那正好绕开这道门。
+        const trusted = loadLearnings(other).filter((r) => r.trusted === true);
+        list.push(...trusted.map((r) => ({...r, _crossProject: true})));
+    }
     if (opts.type) {
         list = list.filter((r) => r.type === opts.type);
     }
@@ -219,7 +267,7 @@ type LearningSubcommand = (typeof LEARNING_SUBCOMMANDS)[number];
 
 type LearningArgs =
     | {cmd: "log"}
-    | {cmd: "search"; limit: number; type?: LearningType; query: string};
+    | {cmd: "search"; limit: number; type?: LearningType; query: string; crossProject: boolean};
 
 export type LearningArgvParseResult = {ok: true; value: LearningArgs} | {ok: false; error: string};
 
@@ -245,6 +293,7 @@ export function parseLearningArgv(
     let limit = 10;
     let type: LearningType | undefined;
     let query = "";
+    let crossProject = false;
     const takeValue = (i: number, flag: string): LearningArgvParseResult | string => {
         const value = args[i + 1];
         if (value === undefined || value.startsWith("--")) {
@@ -278,13 +327,15 @@ export function parseLearningArgv(
             } else if (!placeholder) {
                 query = taken;
             }
+        } else if (tok === "--cross-project") {
+            crossProject = true;
         } else if (tok.startsWith("--")) {
             return {ok: false, error: `learning search: unknown option "${tok}"`};
         } else {
             return {ok: false, error: `learning search: unexpected positional argument "${tok}" — slug is auto-derived; only flags allowed`};
         }
     }
-    return {ok: true, value: {cmd, query, limit, ...(type === undefined ? {} : {type})}};
+    return {ok: true, value: {cmd, query, limit, crossProject, ...(type === undefined ? {} : {type})}};
 }
 
 function dispatch(argv: readonly string[]): number {
@@ -338,6 +389,7 @@ function dispatch(argv: readonly string[]): number {
                 query: args.query,
                 limit: args.limit,
                 type: args.type,
+                ...(args.crossProject ? {crossProjectFiles: crossProjectFiles(slug)} : {}),
             })));
             return 0;
         }
