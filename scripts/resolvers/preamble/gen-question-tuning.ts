@@ -27,15 +27,35 @@
  *
  * @param skillName 构建时就填进日志命令的 skill 字段,不靠模型运行时自报
  * @param binDir bin/ 目录的路径前缀
- * @param hostName 目标宿主名;非 claude 宿主没有拦截钩子,整段返回空串——
- *   不能给没钩子的宿主留"钩子会执法/记账"的假承诺。
+ * @param hostName 目标宿主名;非 claude 宿主只发埋标记那一节,见下方注释
  */
 
 export function genQuestionTuning(skillName: string, binDir: string, hostName?: string): string {
-  // 这套偏好机制的执法/记账半边全靠 Claude 的 PreToolUse/PostToolUse 钩子。
-  // 其他宿主没有钩子机制,把这段发过去只剩"钩子会自动答/自动记"的空头支票。
+  // 这段里是两件事,只有一件依赖钩子。
+  //
+  // 依赖的:查偏好、替用户答、自动记账——全靠 Claude 的 PreToolUse/PostToolUse。
+  // 没钩子的宿主收到这些只剩空头支票,必须剥掉。
+  //
+  // 不依赖的:在问题文本里埋编号标记。那只是在文本尾巴加几个字,不承诺任何自动行为;
+  // 谁来读这个标记是另一回事——Claude 侧由钩子当场读,codex 侧由回填工具事后扫会话
+  // 记录时读。剥了它,codex 里问过的每道题都只剩内容 hash 编号,文字一改编号就变,
+  // 用户永远没法说"这题以后别问了"。上游同样把这句发给 codex(43 个技能产物里都有)。
   if (hostName && hostName !== "claude") {
-    return "";
+    return `## Question Tuning (marker only — no hooks on this host)
+
+Before each AskUserQuestion, pick the \`question_id\`: a registered id from
+\`scripts/question-registry.ts\` when one matches, else ad-hoc \`{skill}-{slug}\`
+(kebab-case ASCII, ≤64 chars). Append \`<parax-qid:{question_id}>\` at the end of
+the rendered question text — it does not render visibly to the user.
+
+**Mark the recommendation via the \`(recommended)\` label suffix** on exactly ONE
+option (the AskUserQuestion Format section already requires this).
+
+This host has no hooks, so nothing acts on the marker during the session. It is
+read afterwards, when the session transcript is imported into the question log:
+the marker is what lets a question keep the same id across runs, which is what
+per-question preferences are keyed on. Without it the imported question gets a
+content hash instead, and the id changes whenever the wording does.`;
   }
   return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
 
