@@ -27,6 +27,8 @@ import * as os from 'os';
 import { spawnSync } from 'child_process';
 import { slugify } from '../../../bin/parax-slug.ts';
 import { getConfigValue } from '../../../bin/parax-config.ts';
+import { resolveOptionKey } from '../../../lib/option-key.ts';
+import { loadQuestionLookup, type QuestionLookup } from '../../../lib/registry-load.ts';
 
 interface HookStdin {
   session_id?: string;
@@ -43,14 +45,10 @@ interface HookStdin {
   cwd?: string;
 }
 
-interface RegistryEntry { id: string; door_type?: 'one-way' | 'two-way'; }
-
 const RECOMMENDED_LABEL_RE = /\(recommended\)\s*$/i;
 
 /** 问题编号标记:skill 在问题文本里埋的 <parax-qid:编号>,钩子据此认出这是注册过的哪个问题。 */
 const MARKER_RE = /<parax-qid:([a-z0-9-]{1,64})>/i;
-
-let registryCache: Record<string, RegistryEntry> | null = null;
 
 function stateRoot(): string {
   return process.env.PARAX_STATE_ROOT || path.join(os.homedir(), '.parax');
@@ -122,24 +120,6 @@ function lookupPreference(slug: string, questionId: string): { preference: strin
   return { preference: undefined, source: 'none' };
 }
 
-function loadRegistry(): Record<string, RegistryEntry> {
-  if (registryCache) return registryCache;
-  registryCache = {};
-  try {
-    const here = path.dirname(new URL(import.meta.url).pathname);
-    const repoRoot = path.resolve(here, '..', '..', '..');
-    const regPath = path.join(repoRoot, 'scripts', 'question-registry.ts');
-    if (!fs.existsSync(regPath)) return registryCache;
-    const src = fs.readFileSync(regPath, 'utf-8');
-    const blockRe = /'([a-z0-9-]+)':\s*\{[^}]*?door_type:\s*'(one-way|two-way)'[^}]*?\}/g;
-    let m: RegExpExecArray | null;
-    while ((m = blockRe.exec(src))) {
-      registryCache[m[1]!] = { id: m[1]!, door_type: m[2] as 'one-way' | 'two-way' };
-    }
-  } catch (e) { logHookError(`registry load failed: ${(e as Error).message}`); }
-  return registryCache;
-}
-
 function optionLabels(opts: Array<string | { label?: string; description?: string }>): string[] {
   return opts.map((o) => (typeof o === 'string' ? o : o.label || o.description || ''));
 }
@@ -166,7 +146,8 @@ function logAutoDecided(
   questionId: string,
   questionSummary: string,
   recommended: string,
-  optionsCount: number,
+  options: string[],
+  registryKeys: string[] | undefined,
   sessionId: string | undefined,
   toolUseId: string | undefined,
   cwd: string | undefined,
@@ -175,13 +156,15 @@ function logAutoDecided(
     const here = path.dirname(new URL(import.meta.url).pathname);
     const repoRoot = path.resolve(here, '..', '..', '..');
     const bin = path.join(repoRoot, 'bin', 'parax-question-log.ts');
+    // 按花名册的键落盘,与提问后钩子同一把尺:存界面文字会让按键取值的下游恒查不到
+    const key = (resolveOptionKey(registryKeys, recommended, options) ?? recommended).slice(0, 64);
     const payload: Record<string, unknown> = {
       skill: 'unknown',
       question_id: questionId,
       question_summary: questionSummary.slice(0, 200),
-      options_count: optionsCount,
-      user_choice: recommended.slice(0, 64),
-      recommended: recommended.slice(0, 64),
+      options_count: options.length,
+      user_choice: key,
+      recommended: key,
       source: 'auto-decided',
       session_id: sessionId?.slice(0, 64),
       tool_use_id: toolUseId?.slice(0, 128),
@@ -213,17 +196,22 @@ async function main(): Promise<void> {
   const questions = stdin.tool_input?.questions || [];
   if (questions.length === 0) { defer(); return; }
 
-  const registry = loadRegistry();
+  // 花名册读不到时 lookup 对每个编号都返回 undefined,于是每题都在"未注册"那道闸
+  // 失败、整次调用放行——与文件头"任何异常都不拦会话"的承诺一致。
+  const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
   const slug = resolveSlug(stdin.cwd);
 
-  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项, 偏好值)供落日志和拼决定用
-  const autoDecisions: Array<{ id: string; recommended: string; pref: string }> = [];
+  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项, 偏好值, 选项键)供落日志和拼决定用
+  const autoDecisions: Array<{ id: string; recommended: string; pref: string; keys: string[] | undefined }> = [];
   let fullyAutoDecidable = true;
   for (const q of questions) {
     const qText = q.question || '';
     const marker = qText.match(MARKER_RE);
     if (!marker) { fullyAutoDecidable = false; break; }
-    const questionId = marker[1]!;
+    // 标记正则带 /i,大写标记也能匹配;而偏好表的键(CLI 只收小写 kebab)和花名册的键
+    // 都只可能是小写。不归一就两处都查不到,用户设过的偏好静默失效。
+    // 提问后钩子做同样的归一,两个钩子必须对同一次提问算出同一个编号。
+    const questionId = marker[1]!.toLowerCase();
 
     const pref = lookupPreference(slug, questionId);
     if (!pref.preference || pref.preference === 'always-ask') { fullyAutoDecidable = false; break; }
@@ -231,16 +219,19 @@ async function main(): Promise<void> {
     // 只对注册表内的编号执行代答:门型(one-way/two-way)的唯一事实来源是注册表,
     // 未注册的标记编号没有可信门型,一律只观察——否则破坏性的临时编号问题
     // 会按 two-way 默认被代答掉
-    const entry = registry[questionId];
+    const entry = lookup(questionId);
     if (!entry) { fullyAutoDecidable = false; break; }
     if ((entry.door_type || 'two-way') === 'one-way') { fullyAutoDecidable = false; break; }
 
     if (/-split-/.test(questionId)) { fullyAutoDecidable = false; break; }
 
     const opts = optionLabels(q.options || []);
-    const { recommended, ambiguous } = extractRecommended(qText, opts);
+    // 先剥标记再找推荐项:散文那条路只取 Recommendation 行的前 12 个字来比,
+    // 标记与推荐词同行时这 12 个字里就混进了标记,短选项名一个都匹配不上。
+    // 提问后钩子同样先剥,两个钩子对同一输入必须得出同一结论。
+    const { recommended, ambiguous } = extractRecommended(qText.replace(MARKER_RE, '').trim(), opts);
     if (!recommended || ambiguous) { fullyAutoDecidable = false; break; }
-    autoDecisions.push({ id: questionId, recommended, pref: pref.preference });
+    autoDecisions.push({ id: questionId, recommended, pref: pref.preference, keys: entry.options });
   }
 
   if (!fullyAutoDecidable || autoDecisions.length === 0) { defer(); return; }
@@ -248,13 +239,15 @@ async function main(): Promise<void> {
   for (let i = 0; i < autoDecisions.length; i++) {
     const d = autoDecisions[i]!;
     const q = questions[i]!;
-    const summary = (q.question || '').replace(MARKER_RE, '').trim();
+    // 剥掉标记后可能为空(问题文本只有一个标记)。日志 CLI 要求摘要非空,空串会让
+    // 整条记录被拒——代答已经发生却没有账,统计里这次决定凭空消失。退回用编号。
+    const summary = (q.question || '').replace(MARKER_RE, '').trim() || d.id;
     const opts = optionLabels(q.options || []);
     // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,
     // 一次调用带多题时不加后缀会只落第一条,其余全被当重复丢掉。
     // 先把 base 切到 120 给后缀留位:logAutoDecided 末尾会再 slice(128),超长 id 不预留会把 -qN 削掉。
     const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id.slice(0, 120)}-q${i + 1}` : undefined;
-    logAutoDecided(d.id, summary, d.recommended, opts.length, stdin.session_id, perQuestionToolUseId, stdin.cwd);
+    logAutoDecided(d.id, summary, d.recommended, opts, d.keys, stdin.session_id, perQuestionToolUseId, stdin.cwd);
   }
 
   // 理由里回显真实偏好值:ask-only-for-one-way 的代答不能谎称成 never-ask

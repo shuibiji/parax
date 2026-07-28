@@ -60,6 +60,15 @@ const REGISTRY: Record<string, QuestionDef> = {
   },
 };
 
+/**
+ * 按编号取登记项;查不到返回 undefined。
+ *
+ * 必须走 hasOwn:REGISTRY 是普通对象字面量,带着 Object.prototype,
+ * 直接下标取值时 "constructor" / "toString" / "valueOf" 这些名字会取到原型上的
+ * 函数——真值,但没有 door_type。调用方按"取到了就是登记过"放行,再把缺失的
+ * door_type 兜成 two-way,一个从没登记、门型未知的问题就会被自动代答掉。
+ * 编号来自问题文本里的标记,这些名字都在标记正则允许的字符集内。
+ */
 export function getQuestion(id: string): QuestionDef | undefined {
-  return REGISTRY[id];
+  return Object.hasOwn(REGISTRY, id) ? REGISTRY[id] : undefined;
 }

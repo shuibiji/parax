@@ -83,11 +83,19 @@ function ensureAndRead(file: string): Prefs {
   if (!existsSync(file)) {
     writeFileSync(file, "{}\n");
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(readFileSync(file, "utf8")) as Prefs;
+    parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
   }
+  // null / 数组 / 字符串 / 数字都是合法 JSON,能过 JSON.parse,但都不是偏好表:
+  // null 会让按 key 取值抛未捕获异常,数组能接受属性赋值却在序列化时丢掉,
+  // --write 于是报成功而实际什么都没存。一律按损坏处理,走同一个重置出口。
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  }
+  return parsed as Prefs;
 }
 
 function doCheck(qid: string, qsummary: string): void {
@@ -97,7 +105,9 @@ function doCheck(qid: string, qsummary: string): void {
   }
   const file = prefFile();
   const prefs = ensureAndRead(file);
-  const pref = prefs[qid];
+  // 同 doClear:绕开原型链,否则 constructor 之类的编号会取到函数、走进 default 分支
+  // 打一句莫名其妙的 "unknown preference value: function Object()"。
+  const pref = Object.hasOwn(prefs, qid) ? prefs[qid] : undefined;
   const oneWay = isOneWayDoor({ question_id: qid, summary: qsummary || undefined });
   if (oneWay) {
     process.stdout.write("ASK_NORMALLY\n");
@@ -200,7 +210,9 @@ function doClear(qid: string): void {
     return;
   }
   const prefs = ensureAndRead(file);
-  if (prefs[qid] !== undefined) {
+  // hasOwn 而非 !== undefined:偏好表是 JSON.parse 出来的普通对象,带 Object.prototype,
+  // --clear constructor 会取到原型上的函数、报"已清除"而实际什么都没删。
+  if (Object.hasOwn(prefs, qid)) {
     delete prefs[qid];
     writeFileSync(file, JSON.stringify(prefs, null, 2));
     process.stdout.write(`OK: cleared ${qid}\n`);

@@ -69,6 +69,17 @@ describe("parax-question-preference --check", () => {
     expect(run("--check", "one-way-only-question").stdout.trim()).toBe("AUTO_DECIDE");
   });
 
+  test("treats prototype member names as unset, not as stored preferences", () => {
+    // 偏好表是 JSON.parse 出来的普通对象,带 Object.prototype。按下标取 constructor
+    // 会取到原型上的函数——真值,却不是任何合法偏好值。
+    const check = run("--check", "constructor");
+    expect(check.stdout.trim()).toBe("ASK_NORMALLY");
+    expect(check.stdout).not.toContain("unknown preference value");
+
+    const clear = run("--clear", "toString");
+    expect(clear.stdout).toContain("NOOP");
+  });
+
   test("one-way classification and split-chain safety override never-ask", () => {
     expect(writePref("destructive-question", "never-ask").exitCode).toBe(0);
     const oneWay = run("--check", "destructive-question", "Delete the production database");
@@ -157,6 +168,34 @@ describe("parax-question-preference storage and origin gate", () => {
       expect(readFileSync(file, "utf8")).toBe("{corrupt");
     }
 
+    expect(run("--clear").exitCode).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe("{}\n");
+  });
+
+  test("rejects a preference file whose root is not a plain object", () => {
+    // null 和 [] 都是合法 JSON,能通过 JSON.parse。当成偏好表用时:
+    // null 会让按 key 取值直接抛未捕获异常;数组能接受属性赋值但
+    // JSON.stringify 只输出 [],于是 --write 报成功而实际什么都没存。
+    expect(run("--read").exitCode).toBe(0);
+    const file = prefFile();
+
+    for (const root of ["null", "[]", '"text"', "42"]) {
+      writeFileSync(file, root, "utf8");
+
+      const check = run("--check", "q-one");
+      expect(check.exitCode, `root=${root} 的 --check`).toBe(1);
+      expect(check.stderr).toStartWith("parax-question-preference:");
+      expect(check.stderr).not.toContain("TypeError");
+
+      const write = run("--write", JSON.stringify({question_id: "q-one", preference: "never-ask", source: "plan-tune"}));
+      expect(write.exitCode, `root=${root} 的 --write`).toBe(1);
+      expect(readFileSync(file, "utf8"), `root=${root} 被静默改写`).toBe(root);
+
+      expect(run("--stats").exitCode).toBe(1);
+      expect(run("--clear", "q-one").exitCode).toBe(1);
+    }
+
+    // 不带 id 的 --clear 是既有的重置出口,任何坏根节点都能靠它恢复
     expect(run("--clear").exitCode).toBe(0);
     expect(readFileSync(file, "utf8")).toBe("{}\n");
   });

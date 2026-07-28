@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -58,6 +58,51 @@ function question(questionId: string, options: Array<string | {label: string}>, 
 
 function logFile(): string {
     return join(state, "projects", slug, "question-log.jsonl");
+}
+
+/**
+ * 用改过的花名册跑真钩子。
+ *
+ * 钩子按自己所在目录往上找 scripts/question-registry.ts,所以要整棵树复制一份再改。
+ * 每个锚点单独校验:多处替换里只要有一处漂了,测试就会拿半改的花名册跑出假绿,
+ * 而整体比对("改后 !== 原文")挡不住这种情况。
+ */
+function withRegistry(
+    replacements: ReadonlyArray<readonly [string, string]>,
+    run: (hook: string) => {status: number | null; stdout: string},
+): {status: number | null; stdout: string} {
+    const tree = mkdtempSync(join(tmpdir(), "parax-question-registry-"));
+    try {
+        for (const dir of ["scripts", "hosts", "lib", "bin"]) {
+            cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
+        }
+        let source = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8");
+        for (const [from, to] of replacements) {
+            expect(source, `锚点没匹配上: ${from.slice(0, 40)}`).toContain(from);
+            source = source.replace(from, to);
+        }
+        writeFileSync(join(tree, "scripts", "question-registry.ts"), source);
+        return run(join(tree, "hosts", "claude", "hooks", "question-preference-hook"));
+    } finally {
+        rmSync(tree, {recursive: true, force: true});
+    }
+}
+
+/** 提问前钩子的标准输入:带标记、三个选项、唯一推荐项。 */
+function preferenceInput(overrides: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+        tool_name: "AskUserQuestion",
+        tool_use_id: "registry-tool",
+        cwd: repo,
+        tool_input: {
+            questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])],
+        },
+        ...overrides,
+    });
+}
+
+function hookEnv() {
+    return {encoding: "utf8" as const, timeout: 5000, cwd: repo, env: {...process.env, HOME: home, PARAX_STATE_ROOT: state}};
 }
 
 beforeEach(() => {
@@ -128,6 +173,10 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain("your never-ask preference");
         expect(readFileSync(logFile(), "utf8")).toContain('"source":"auto-decided"');
         expect(readFileSync(logFile(), "utf8")).toContain('"tool_use_id":"tool-1-q1"');
+        // 代答这条记录同样按键落盘,与提问后钩子那条同一把尺
+        const decided = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(decided.user_choice).toBe("accept");
+        expect(decided.recommended).toBe("accept");
     });
 
     test("always-ask preference is deferred instead of denied", () => {
@@ -172,10 +221,518 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const lines = readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
         expect(lines).toHaveLength(2);
-        expect(lines[0]).toMatchObject({question_id: "plan-premises-confirm", user_choice: "Accept (recommended)", recommended: "Accept", source: "hook", tool_use_id: "log-tool-q1"});
+        expect(lines[0]).toMatchObject({question_id: "plan-premises-confirm", user_choice: "accept", recommended: "accept", source: "hook", tool_use_id: "log-tool-q1"});
         expect(lines[0]?.question_summary).toBe("Choose an option");
         expect(lines[1]?.question_id).toMatch(/^hook-[0-9a-f]{10}$/);
         expect(lines[1]?.user_choice).toBe("__unknown__");
+    });
+
+    test("scrapes option keys from the registry whichever quote style it uses", () => {
+        // 钩子不 import 花名册,是读源码正则扒的。仓库里现在全是单引号,只认单引号
+        // 的正则会在有人改成双引号时扒出空清单——映射静默失效而测试照绿。
+        // 这里造一份双引号花名册跑真钩子,验代答记录仍按键落盘。
+        const tree = mkdtempSync(join(tmpdir(), "parax-question-quote-"));
+        try {
+            for (const dir of ["scripts", "hosts", "lib", "bin"]) {
+                cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
+            }
+            const registry = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8")
+                .replace("options: ['accept', 'revise', 'reject'],", 'options: ["accept", "revise", "reject"],');
+            writeFileSync(join(tree, "scripts", "question-registry.ts"), registry);
+            writeConfig("true");
+            writePreference("plan-premises-confirm", "never-ask");
+            const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
+                input: JSON.stringify({
+                    tool_name: "AskUserQuestion",
+                    tool_use_id: "quote-tool",
+                    cwd: repo,
+                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])]},
+                }),
+                encoding: "utf8",
+                timeout: 5000,
+                cwd: repo,
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
+            });
+            expect(result.status).toBe(0);
+            const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+            expect(line.user_choice).toBe("accept");
+        } finally {
+            rmSync(tree, {recursive: true, force: true});
+        }
+    });
+
+    test("defers instead of crashing when the registry file is unreadable", () => {
+        // 钩子刻意不 import 花名册模块,而是读文件 + 正则扒——import 会让 bun 在钩子
+        // 被调用那一刻解析模块,花名册一有语法错就在 main() 之前抛,连 defer 都输出
+        // 不了,用户的提问被卡死。这里把花名册换成坏文件,验它仍照常放行。
+        const tree = mkdtempSync(join(tmpdir(), "parax-question-tree-"));
+        try {
+            for (const dir of ["scripts", "hosts", "lib", "bin"]) {
+                cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
+            }
+            writeFileSync(join(tree, "scripts", "question-registry.ts"), "not valid typescript {{{\n");
+            writeConfig("true");
+            const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
+                input: JSON.stringify({
+                    tool_name: "AskUserQuestion",
+                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+                }),
+                encoding: "utf8",
+                timeout: 5000,
+                cwd: repo,
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
+            });
+            expect(result.status).toBe(0);
+            expect(JSON.parse(result.stdout ?? "")).toEqual({
+                hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
+            });
+        } finally {
+            rmSync(tree, {recursive: true, force: true});
+        }
+    });
+
+    test("never auto-decides a question id that only exists on Object.prototype", () => {
+        writeConfig("true");
+        // 花名册是普通对象字面量,带 Object.prototype。"constructor" 按下标能取到
+        // 原型上的函数(真值、无 door_type),会被兜成 two-way 代答掉——而它从没登记过,
+        // 门型未知的问题必须照常弹窗。
+        writePreference("constructor", "never-ask");
+        const input = {
+            session_id: "session-proto",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "proto-tool",
+            cwd: repo,
+            tool_input: {questions: [question("constructor", ["Accept (recommended)", "Revise"])]},
+        };
+        const hook = hookOutput(PREFERENCE_HOOK, input) as {
+            hookSpecificOutput?: {permissionDecision?: string};
+        };
+        expect(hook.hookSpecificOutput?.permissionDecision).toBe("defer");
+    });
+
+    test("question-log accepts the real Claude Code answers-object response shape", () => {
+        writeConfig("true");
+        const questionText = "Choose a plan premise <parax-qid:plan-premises-confirm>?";
+        const questions = [{
+            question: questionText,
+            header: "Plan premise",
+            options: [
+                {label: "Accept (recommended)", description: "Proceed with these premises."},
+                {label: "Revise", description: "Change them first."},
+                {label: "Reject", description: "Stop."},
+            ],
+            multiSelect: false,
+        }];
+        const input = {
+            session_id: "session-real-shape",
+            hook_event_name: "PostToolUse",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "real-shape-tool",
+            cwd: repo,
+            tool_input: {questions},
+            // Claude Code 2.1.220 真实 PTY 抓包:answers 是“问题原文 → 选择文字”的对象,
+            // 不是 gstack/parax 旧测试夹具假定的 [{option_label: ...}] 数组。
+            tool_response: {
+                questions,
+                answers: {[questionText]: "Accept (recommended)"},
+                annotations: {},
+            },
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.user_choice).toBe("accept");
+        expect(line.recommended).toBe("accept");
+        expect(line.followed_recommendation).toBe(true);
+    });
+
+    test("question-log stores the registry option key, not the rendered label", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-key",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "key-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])],
+            },
+            tool_response: {answers: [{option_label: "Accept (recommended)"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        // 花名册给这题登记的选项键是 accept;用户看到的标签是 "Accept (recommended)"。
+        // 存标签会让下游按键查表的统计恒查不到,所以落盘必须是键。
+        expect(line.user_choice).toBe("accept");
+        expect(line.recommended).toBe("accept");
+        expect(line.followed_recommendation).toBe(true);
+    });
+
+    test("question-log maps a bare letter answer to the option key", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-letter",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "letter-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("implement-branch-mismatch", ["Switch", "Continue here"])],
+            },
+            // 散文兜底路径下用户只打一个字母,宿主原样回传
+            tool_response: {answers: [{option_label: "B"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("continue-here");
+    });
+
+    test("question-log maps a label carrying its letter prefix", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-prefix",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "prefix-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["A) Accept (recommended)", "B) Revise", "C) Reject"])],
+            },
+            tool_response: {answers: [{option_label: "A) Accept (recommended)"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("accept");
+        expect(line.recommended).toBe("accept");
+    });
+
+    test("question-log resolves by label text, not by registry position", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-reorder",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "reorder-tool",
+            cwd: repo,
+            tool_input: {
+                // 花名册键序是 accept/revise/reject,这里技能把 Reject 提到了首位。
+                // 按位置取键会记成 accept,即用户没选过的那一项。
+                questions: [question("plan-premises-confirm", ["Reject (recommended)", "Revise", "Accept"])],
+            },
+            tool_response: {answers: [{option_label: "Reject (recommended)"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("reject");
+        expect(line.recommended).toBe("reject");
+        expect(line.followed_recommendation).toBe(true);
+    });
+
+    test("question-log resolves a bare letter through the shown options, not the registry order", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-letter-reorder",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "letter-reorder-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["Reject (recommended)", "Revise", "Accept"])],
+            },
+            // 用户打 A,界面上 A 是 Reject
+            tool_response: {answers: [{option_label: "A"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("reject");
+    });
+
+    test("question-log keeps the raw label when a letter answer has no matching option", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-oob",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "oob-tool",
+            cwd: repo,
+            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+            // 界面只有两项,用户打了 D:还原不到任何一行,不猜
+            tool_response: {answers: [{option_label: "D"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("D");
+    });
+
+    test("question-log keeps the raw label when the question is not registered", () => {
+        writeConfig("true");
+        const input = {
+            session_id: "session-adhoc",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "adhoc-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{question: "Unregistered question", options: [{label: "Yes"}, {label: "No"}]}],
+            },
+            tool_response: {answers: [{option_label: "Yes"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        // 没登记过就没有键可映射,如实存标签
+        expect(line.user_choice).toBe("Yes");
+    });
+
+    test("the preference hook honors a preference when the marker is uppercase", () => {
+        // 标记正则带 /i,大写标记能匹配。偏好表和花名册的键都只可能是小写,
+        // 不归一就两处都查不到:用户设过的 never-ask 静默失效,而日志钩子那边
+        // 归了小写——同一次提问,两个钩子算出不同的编号。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const decision = hookOutput(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion",
+            tool_use_id: "upper-pref-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{
+                    question: "Choose an option <parax-qid:PLAN-PREMISES-CONFIRM>",
+                    options: ["Accept (recommended)", "Revise"],
+                }],
+            },
+        }) as {hookSpecificOutput?: {permissionDecision?: string}};
+        expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
+    });
+
+    test("the preference hook reads a prose recommendation that shares a line with the marker", () => {
+        // 散文推荐项只取 Recommendation 那行的前 12 个字来比。标记跟推荐词同行时,
+        // 12 个字里就混进了标记,短选项名一个都匹配不上——现有三道题的选项名
+        // (accept/revise/reject/continue/stop/switch)全都短于 12 字,即全部落在失效区。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const decision = hookOutput(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion",
+            tool_use_id: "prose-pref-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["Accept", "Revise", "Reject"], "Recommendation: Accept")],
+            },
+        }) as {hookSpecificOutput?: {permissionDecisionReason?: string; permissionDecision?: string}};
+        expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
+        expect(decision.hookSpecificOutput?.permissionDecisionReason).toContain("Accept");
+    });
+
+    test("question-log does not claim the recommendation was followed when the label is ambiguous", () => {
+        // 推荐项剥掉 (recommended) 尾巴后,可能与另一个选项的文字撞上。
+        // 用户点的是那个没带推荐标记的同名项,却被记成"跟随了推荐"。
+        writeConfig("true");
+        const q = "Pick <parax-qid:plan-premises-confirm>";
+        const input = {
+            session_id: "session-collide",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "collide-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{
+                    question: q,
+                    options: [{label: "Accept (recommended)"}, {label: "Accept"}, {label: "Reject"}],
+                }],
+            },
+            tool_response: {answers: {[q]: "Accept"}},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.followed_recommendation).not.toBe(true);
+    });
+
+    test("question-log picks up free-text notes from the real answers-object shape", () => {
+        // 自由文本在真实响应里走 annotations,按问题原文取,带一个 notes 字段。
+        // 只认旧的数组形状会让 auq-other 这个来源在真实链路上永远产生不了。
+        writeConfig("true");
+        const q = "Pick <parax-qid:plan-premises-confirm>";
+        const input = {
+            session_id: "session-notes",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "notes-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{question: q, options: [{label: "Accept (recommended)"}, {label: "Revise"}]}],
+            },
+            tool_response: {
+                answers: {[q]: "Revise"},
+                annotations: {[q]: {notes: "prefer a smaller first cut"}},
+            },
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.free_text).toBe("prefer a smaller first cut");
+        expect(line.source).toBe("auq-other");
+    });
+
+    test("a registry rewritten in another legal style is still understood", () => {
+        // 花名册是常改的数据表。引号风格、把选项抽成常量都是合法写法差异,
+        // 认不出条目会让用户设过的 never-ask 静默失效——弹窗照旧,没有任何报错。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const result = withRegistry(
+            [
+                ["'plan-premises-confirm': {", '"plan-premises-confirm": {'],
+                ["door_type: 'two-way',\n    options: ['accept'", 'door_type: "two-way",\n    options: ["accept"'],
+                ["'revise', 'reject'],", '"revise", "reject"],'],
+            ],
+            (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
+        );
+        expect(result.status).toBe(0);
+        const decision = JSON.parse(result.stdout ?? "") as {
+            hookSpecificOutput?: {permissionDecision?: string};
+        };
+        expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
+    });
+
+    test("option keys survive when the registry references them through a constant", () => {
+        // 键写成变量后仍要能落成键:退回界面文字会让下游按键取值的统计查空。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const result = withRegistry(
+            [
+                ["    options: ['accept', 'revise', 'reject'],", "    options: PREMISE_OPTIONS,"],
+                [
+                    "const REGISTRY: Record<string, QuestionDef> = {",
+                    "const PREMISE_OPTIONS = ['accept', 'revise', 'reject'];\n\nconst REGISTRY: Record<string, QuestionDef> = {",
+                ],
+            ],
+            (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
+        );
+        expect(result.status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("accept");
+    });
+
+    test("a registry that no longer parses stops auto-decide instead of using stale entries", () => {
+        // 整份文件已经不成立时,里面的门型就不可信了。拿它替用户做决定,
+        // 等于用一份坏数据决定"这题不用问了"。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const result = withRegistry(
+            [["export function getQuestion", "this is not valid typescript {{{\n\nexport function getQuestion"]],
+            (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
+        );
+        expect(result.status).toBe(0);
+        const decision = JSON.parse(result.stdout ?? "") as {
+            hookSpecificOutput?: {permissionDecision?: string};
+        };
+        expect(decision.hookSpecificOutput?.permissionDecision).toBe("defer");
+    });
+
+    test("the log hook stays fail-open when the registry file is unreadable", () => {
+        // 提问前钩子已经验过这条。提问后钩子承诺同样的"任何异常都不拦会话",
+        // 但它是静态 import 花名册的,解析失败发生在 main() 之前。
+        writeConfig("true");
+        const tree = mkdtempSync(join(tmpdir(), "parax-question-loghook-"));
+        try {
+            for (const dir of ["scripts", "hosts", "lib", "bin"]) {
+                cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
+            }
+            writeFileSync(join(tree, "scripts", "question-registry.ts"), "not valid typescript {{{\n");
+            const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-log-hook"), [], {
+                input: JSON.stringify({
+                    tool_name: "AskUserQuestion",
+                    tool_use_id: "loghook-broken",
+                    cwd: repo,
+                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+                    tool_response: {answers: [{option_label: "Accept (recommended)"}]},
+                }),
+                ...hookEnv(),
+            });
+            expect(result.status).toBe(0);
+        } finally {
+            rmSync(tree, {recursive: true, force: true});
+        }
+    });
+
+    test("question-log leaves recommended unset when the prose line matches more than one option", () => {
+        // 提问前钩子对同样的输入判歧义并放行。提问后钩子若擅自选第一个,
+        // 会把"跟随推荐"记成真,而用户其实选的是另一项。
+        writeConfig("true");
+        const input = {
+            session_id: "session-ambiguous",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "ambiguous-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["Revise", "Reject", "Accept"], "Recommendation: Re")],
+            },
+            tool_response: {answers: [{option_label: "Revise"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.user_choice).toBe("revise");
+        expect(line.recommended).toBeUndefined();
+        expect(line.followed_recommendation).toBeUndefined();
+    });
+
+    test("question-log normalizes an uppercase marker instead of dropping the record", () => {
+        // 标记正则带 /i,大写编号能匹配;日志 CLI 只收小写 kebab。原样透传会让
+        // 整条记录被拒,钩子只剩一行错误日志,用户的选择丢了。
+        writeConfig("true");
+        const input = {
+            session_id: "session-upper",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "upper-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{
+                    question: "Choose an option <parax-qid:PLAN-PREMISES-CONFIRM>",
+                    options: ["Accept (recommended)", "Revise", "Reject"],
+                }],
+            },
+            tool_response: {answers: [{option_label: "Accept (recommended)"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.user_choice).toBe("accept");
+    });
+
+    test("question-log records a question whose text is nothing but a marker", () => {
+        // 剥掉标记后摘要为空,日志 CLI 要求非空。原样送过去整条被拒,
+        // 这次提问在账上就不存在了。
+        writeConfig("true");
+        const input = {
+            session_id: "session-marker-only",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "marker-only-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{
+                    question: "<parax-qid:plan-premises-confirm>",
+                    options: ["Accept (recommended)", "Revise"],
+                }],
+            },
+            tool_response: {answers: [{option_label: "Accept (recommended)"}]},
+        };
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
+        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.user_choice).toBe("accept");
+        expect(String(line.question_summary).length).toBeGreaterThan(0);
+    });
+
+    test("an auto-decided question whose text is only a marker still lands in the log", () => {
+        // 剥掉标记后摘要为空,日志 CLI 会拒收。代答已经发生却没有记录,
+        // 统计里这次决定就凭空消失了。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const input = {
+            session_id: "session-empty-summary",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "empty-summary-tool",
+            cwd: repo,
+            tool_input: {
+                questions: [{
+                    question: "<parax-qid:plan-premises-confirm>",
+                    options: ["Accept (recommended)", "Revise"],
+                }],
+            },
+        };
+        const decision = hookOutput(PREFERENCE_HOOK, input) as {
+            hookSpecificOutput?: {permissionDecision?: string};
+        };
+        expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
+        const lines = readFileSync(logFile(), "utf8").trim().split("\n").filter(Boolean);
+        expect(lines).toHaveLength(1);
     });
 
     test("question-log logs free text as auq-other and malformed input remains fail-open", () => {
