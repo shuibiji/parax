@@ -15,18 +15,16 @@
  * 4. 选项超过五个:拆成几轮问,不许偷偷砍,用户的选项集不能动。
  * 5. 发出去前自己对着清单过一遍。
  *
- * 消费方(带交互协议的 10 个 skill):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
- * learn、parax-upgrade 只带基础开场白,不问用户,所以没有这段。
+ * 消费方**不是手写清单,是由 preamble-tier 决定的**:这段由 gen-preamble.ts:83
+ * 装进 tier 2 的开场白,所以凡 `preamble-tier: 2` 的技能都带它,一个不多一个不少。
+ * 当前 11 个:autoplan、codegraph、codex、implement、plan、plan-case、
+ * plan-eng-review、plan-review、plan-tune、review、ship。
+ *
+ * (此处原先手写"10 个"并漏了 ship —— ship 是 tier 2、确实带这段。
+ *  2026-07-28 由 test/resolver-ask-user-format.test.ts 的消费方核对当场抓出。
+ *  所以那条测试按 tier 推导,不按这份注释,注释只作说明。)
+ *
+ * learn、parax-upgrade 是 tier 1,只带基础开场白、不问用户,所以没有这段。
  */
 
 export function genAskUserFormat(): string {

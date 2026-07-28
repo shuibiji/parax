@@ -7,7 +7,7 @@
  * 有一条是有意为之:**不从宿主去猜模型**。宿主和模型是两回事——同一个
  * Claude Code 可以跑不同的模型,猜必错。想用哪个模型的补丁,就明确传 --model。
  *
- * 消费方:scripts/build-skills.ts 和 preamble/gen-model-overlay.ts。
+ * 消费方:scripts/gen-skill-docs.ts 和 preamble/gen-model-overlay.ts。
  * 这个文件保持中立,不 import hosts/ 也不 import resolvers/,免得转出循环依赖。
  */
 export const ALL_MODEL_NAMES = [

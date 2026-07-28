@@ -28,7 +28,7 @@ function sandbox(): string {
 }
 
 function runBuild(root: string): void {
-    const result = Bun.spawnSync(["bun", join(root, "scripts", "build-skills.ts")], {
+    const result = Bun.spawnSync(["bun", join(root, "scripts", "gen-skill-docs.ts")], {
         cwd: root,
         env: {...process.env, CLAUDE_PLUGIN_ROOT: "/tmp/unrelated-plugin"},
         stdout: "pipe",

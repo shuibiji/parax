@@ -93,7 +93,7 @@ function installClaude(host: HostConfig): void {
 function installCodex(host: HostConfig): void {
     // 1) 按 codex 宿主构建(产物进 <hostSubdir>/skills/parax-*)
     log(`parax: building ${host.name} skills...`);
-    const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "build-skills.ts")], {
+    const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
         cwd: REPO_ROOT,
         env: {...process.env, PARAX_HOST: host.name},
         stdio: QUIET ? "ignore" : "inherit",
@@ -143,7 +143,7 @@ function installCodex(host: HostConfig): void {
         }
     }
 
-    // 装法镜像 build-skills.ts 的技能选择:有 SKILL.md.tmpl、不在 skipSkills、
+    // 装法镜像 gen-skill-docs.ts 的技能选择:有 SKILL.md.tmpl、不在 skipSkills、
     // (includeSkills 为空或被 include)——只装本次该生成的技能。旧技能被删(源目录没了)
     // 或被移进 skipSkills 后,其残留产物(尸体)不在这份清单里、不会被装;所以构建期
     // 不必 rm -rf 生成目录、也就没有破坏性删除。末尾 existsSync 是防御:该生成却缺

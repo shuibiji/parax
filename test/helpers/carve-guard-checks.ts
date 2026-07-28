@@ -98,7 +98,7 @@ function readManifest(root: string, skill: string): {files: string[]; errors: st
  * 生成孤儿:盘上有 `sections/X.md` 却没有 `sections/X.md.tmpl`。
  *
  * 移植自参考实现 test/section-manifest-consistency.test.ts:79-82(那边判 FAIL)。
- * 为什么会出现:构建器**只写不删**(scripts/build-skills.ts),模板改名或删除后,
+ * 为什么会出现:构建器**只写不删**(scripts/gen-skill-docs.ts),模板改名或删除后,
  * 上一次渲染出的 .md 会原地留下。它不再被任何模板维护,却仍在 sections/ 目录里
  * 像一份正常分段 —— 读它的人拿到的是过时正文。
  *

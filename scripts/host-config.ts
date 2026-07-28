@@ -7,7 +7,7 @@
  * 架构:
  *   hosts/*.ts  →  hosts/index.ts  →  host-config.ts(本文件)
  *        │                                    │
- *        └── 带类型的配置 ──────────────────→ 消费方:scripts/build-skills.ts、
+ *        └── 带类型的配置 ──────────────────→ 消费方:scripts/gen-skill-docs.ts、
  *                                              setup.ts、bin/parax-platform-detect.ts、
  *                                              bin/parax-uninstall.ts、
  *                                              scripts/host-config-export.ts

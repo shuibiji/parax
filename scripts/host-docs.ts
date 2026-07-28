@@ -3,11 +3,11 @@
  *
  * Claude 是基准宿主,产物原样落在 skills/ 里;其他宿主(Codex 等)各有规矩:
  * frontmatter 只认部分字段、需要伴生元数据文件(openai.yaml)、路径变量不同。
- * 这里集中放"按宿主配置变换内容"的纯函数,构建器(build-skills.ts)在给
+ * 这里集中放"按宿主配置变换内容"的纯函数,构建器(gen-skill-docs.ts)在给
  * 非 claude 宿主构建时逐个调用,产物写进宿主自己的生成目录(hostSubdir),
  * 绝不覆盖 skills/ 下的正式产物。
  *
- * 消费方:scripts/build-skills.ts、setup.ts(经构建产物)、测试。
+ * 消费方:scripts/gen-skill-docs.ts、setup.ts(经构建产物)、测试。
  */
 import type {HostConfig} from "./host-config.ts";
 

@@ -69,7 +69,7 @@ describe("skill:check 新鲜度判定", () => {
         // 改模板并重建：产物与 HEAD 不同，但它确实是当前模板生成的。
         const tmpl = join(root, "skills", "bdd", "SKILL.md.tmpl");
         writeFileSync(tmpl, `${readFileSync(tmpl, "utf8")}\n\n新增一段散文，用来让产物合法地偏离已提交版本。\n`);
-        expect(spawnSync("bun", [join(root, "scripts", "build-skills.ts")], {cwd: root, timeout: 120_000}).status).toBe(0);
+        expect(spawnSync("bun", [join(root, "scripts", "gen-skill-docs.ts")], {cwd: root, timeout: 120_000}).status).toBe(0);
         const dirty = spawnSync("git", ["status", "--porcelain", "--", "skills/"], {cwd: root, encoding: "utf8"}).stdout;
         expect(dirty).toContain("skills/bdd/SKILL.md");
 

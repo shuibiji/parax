@@ -8,7 +8,7 @@
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {renderTemplate} from "../scripts/build-skills.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {getHostConfig} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");

@@ -38,6 +38,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "代理依次执行 plan-review 与 plan-eng-review 并留下阶段顺序产物",
     },
     {
+        skill: "autoplan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-autoplan-chain.test.ts",
+        testName: "两个计划评审依次跑完，台账按契约顺序留痕",
+        observable: "Phase 1 的外部声音子代理先于 Phase 2 派发，且两者不在同一条消息里并排；台账两条记录都带 via:\"autoplan\"",
+    },
+    {
         skill: "plan-case",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",

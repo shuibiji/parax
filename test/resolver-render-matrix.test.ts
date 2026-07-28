@@ -10,7 +10,7 @@ import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts/index.ts";
-import {renderTemplate} from "../scripts/build-skills.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers/index.ts";
 

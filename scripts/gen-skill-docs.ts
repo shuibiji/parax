@@ -37,18 +37,31 @@ import {
 import {RESOLVERS, type BuildContext} from "./resolvers/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 
+/**
+ * --dry-run:渲染到内存,与盘上的产物逐字节比,**一个文件都不写**;有差异 exit 1。
+ *
+ * 为什么要它:`skill:check` 的新鲜度检查此前只能"真写一遍再比",于是每跑一次
+ * `bun run test`(链头就是 skill:check)就把 19 份 SKILL.md 重写一遍 —— 想查
+ * "产物是不是旧的",一查就把它更新了,工作树跟着脏。并发会话下尤其危险。
+ *
+ * 形态照参考实现 `scripts/gen-skill-docs.ts` 的文件头原话:
+ *   "Supports --dry-run: generate to memory, exit 1 if different from committed file."
+ * 它的 skill-check 就是这么调的(参考实现 scripts/skill-check.ts:139)。
+ */
+const DRY_RUN = process.argv.includes("--dry-run");
+
 /** --model CLI 参数:指定模型 family,选择对应的 model-overlays/{model}.md。未传 → 默认 'claude'(宿主默认跑 Claude 模型,发行产物恒带补丁段)。 */
 const MODEL_ARG = process.argv.find(a => a.startsWith('--model'));
 const MODEL_VALUE: string = (() => {
   if (!MODEL_ARG) { return 'claude'; }
   const val = MODEL_ARG.includes('=') ? MODEL_ARG.split('=')[1] : process.argv[process.argv.indexOf(MODEL_ARG) + 1];
   if (!val || val.startsWith('-')) {
-    console.error(`build-skills: --model requires a value. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
+    console.error(`gen-skill-docs: --model requires a value. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
     process.exit(1);
   }
   const resolved = resolveModel(val);
   if (!resolved) {
-    console.error(`build-skills: unknown model '${val}'. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
+    console.error(`gen-skill-docs: unknown model '${val}'. Use ${ALL_MODEL_NAMES.join(', ')} or a family variant.`);
     process.exit(1);
   }
   return resolved;
@@ -170,14 +183,19 @@ function buildExternalSkill(host: HostConfig, dirName: string, tmplPath: string,
 
     const extName = externalSkillName(dirName);
     const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
-    mkdirSync(outputDir, {recursive: true});
-    writeFileSync(join(outputDir, "SKILL.md"), content, "utf8");
+    // --dry-run 下**不建目录、不写文件** —— 只建目录也是写盘,同样会弄脏工作树。
+    if (!DRY_RUN) {
+        mkdirSync(outputDir, {recursive: true});
+        writeFileSync(join(outputDir, "SKILL.md"), content, "utf8");
+    }
 
     if (host.generation.generateMetadata) {
         const {description} = extractNameAndDescription(content);
         const agentsDir = join(outputDir, "agents");
-        mkdirSync(agentsDir, {recursive: true});
-        writeFileSync(join(agentsDir, "openai.yaml"), generateOpenAIYaml(extName, condenseOpenAIShortDescription(description)), "utf8");
+        if (!DRY_RUN) {
+            mkdirSync(agentsDir, {recursive: true});
+            writeFileSync(join(agentsDir, "openai.yaml"), generateOpenAIYaml(extName, condenseOpenAIShortDescription(description)), "utf8");
+        }
     }
     return extName;
 }
@@ -228,6 +246,19 @@ function main(): void {
 
     let built = 0;
     let sections = 0;
+    /** --dry-run 下,内容与盘上不一致的产物路径(相对仓库根)。 */
+    const stale: string[] = [];
+
+    /** 写盘,或在 --dry-run 下只比对。返回是否落盘。 */
+    const emit = (path: string, content: string, rel: string): void => {
+        if (!DRY_RUN) {
+            writeFileSync(path, content, "utf8");
+            return;
+        }
+        const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
+        if (onDisk !== content) { stale.push(rel); }
+    };
+
     for (const d of dirs) {
         const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
         if (!existsSync(tmplPath)) {
@@ -235,7 +266,7 @@ function main(): void {
         }
         const rendered = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
         const out = addGeneratedHeader(rendered, `${d.name}/SKILL.md.tmpl`, host.name);
-        writeFileSync(join(SKILLS_DIR, d.name, "SKILL.md"), out, "utf8");
+        emit(join(SKILLS_DIR, d.name, "SKILL.md"), out, `skills/${d.name}/SKILL.md`);
         built++;
         // 分段技能:sections/ 下每个 <id>.md.tmpl 单独渲染成 <id>.md(claude 运行时按
         // SECTION 指针读它;其他宿主内联进主文件,镜像仍生成以保持产物稳定)。
@@ -247,10 +278,22 @@ function main(): void {
                 }
                 const rendered = renderTemplate(readFileSync(join(sectionsDir, f), "utf8"), d.name, host);
                 const header = `<!-- AUTO-GENERATED from ${d.name}/sections/${f} — do not edit directly -->\n`;
-                writeFileSync(join(sectionsDir, f.slice(0, -".tmpl".length)), header + rendered, "utf8");
+                const name = f.slice(0, -".tmpl".length);
+                emit(join(sectionsDir, name), header + rendered, `skills/${d.name}/sections/${name}`);
                 sections++;
             }
         }
+    }
+
+    if (DRY_RUN) {
+        if (stale.length > 0) {
+            console.error(`stale (${stale.length}/${built + sections}) — 盘上的产物不是当前模板生成的,跑 bun run build:`);
+            for (const p of stale) { console.error(`  ${p}`); }
+            process.exitCode = 1;
+            return;
+        }
+        console.log(`dry-run: ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} 全部与模板一致`);
+        return;
     }
     console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""}`);
 }

@@ -9,7 +9,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "../hosts/index.ts";
 import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts";
-import {renderTemplate} from "../scripts/build-skills.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     externalSkillName,
     extractNameAndDescription,
@@ -136,7 +136,7 @@ describe("外宿主端到端构建(真跑子进程)", () => {
         // 有没有 NEW 改动 skills/",而不是开发过程中 skills/ 本来就带的未提交 diff。
         const before = Bun.spawnSync(["git", "status", "--short", "skills/"], {cwd: ROOT, stdout: "pipe"}).stdout.toString().trim();
 
-        const build = Bun.spawnSync(["bun", "scripts/build-skills.ts"], {
+        const build = Bun.spawnSync(["bun", "scripts/gen-skill-docs.ts"], {
             cwd: ROOT,
             env: {...process.env, PARAX_HOST: "codex"},
             stdout: "pipe",
