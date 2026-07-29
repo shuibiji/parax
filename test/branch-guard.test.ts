@@ -50,6 +50,26 @@ function locateStart(text: string): number {
     return text.indexOf("**Locate the plan");
 }
 
+describe("每个代码块自给自足", () => {
+    // 拆成两步之后,分支名在第一块里取。但每个 bash 块是独立进程,第二块拿不到
+    // 上一块的变量:branch_safe 会算成空串,glob 变成 *--plan-*.md,什么都扫不到,
+    // 而且不报错——安静地当作"没有计划",review 误进单独模式、implement 误判无计划。
+    for (const site of SITES) {
+        test(`${site.name}:用到 $branch 的每个代码块都自己取过分支名`, () => {
+            const text = body(site.file);
+            const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]!);
+            const users = blocks.filter((b) => b.includes("$branch") || b.includes('"$branch"'));
+            expect(users.length, `${site.name} 没有代码块用到 $branch`).toBeGreaterThan(0);
+            for (const block of users) {
+                expect(
+                    block.includes("branch=$(git branch --show-current)"),
+                    `${site.name} 有代码块用 $branch 却没自己取:\n${block.slice(0, 200)}`,
+                ).toBe(true);
+            }
+        });
+    }
+});
+
 describe("分支闸独立于定位计划", () => {
     for (const site of SITES) {
         for (const guard of site.guards) {
@@ -71,6 +91,36 @@ describe("分支闸独立于定位计划", () => {
                 const guardAt = text.indexOf(guard);
                 expect(guardAt, `${site.name} 的「${guard}」落在了 Otherwise 分支里`).toBeLessThan(otherwise);
             }
+        });
+
+        test(`${site.name}:分支闸前面没有任何条件把它包住`, () => {
+            // 只断"排在 Otherwise 之前"挡不住这种改法:在分支检查步之前加一句
+            // "仅当用户未指定计划时才执行以下检查",闸的位置没动,却被条件包住了。
+            // 所以还要求这一步自称"永远跑"。
+            const text = body(site.file);
+            const step = text.slice(text.indexOf("**Check the branch.**"), text.indexOf("**Locate the plan"));
+            expect(step.length, `${site.name} 找不到分支检查步`).toBeGreaterThan(0);
+            expect(
+                step.includes("runs first and always"),
+                `${site.name} 的分支检查步没有声明它无条件执行`,
+            ).toBe(true);
+        });
+    }
+});
+
+describe("产物与模板同源", () => {
+    // 只断产物挡不住这种情况:从模板里删掉分支闸但还没重建,测试读的是旧产物,全绿;
+    // 下次任意原因触发重建,闸静默消失,而消失发生在"绿"的状态里。
+    const SOURCES = [
+        {name: "review 模板", file: "skills/review/SKILL.md.tmpl"},
+        {name: "implement 模板", file: "skills/implement/SKILL.md.tmpl"},
+    ] as const;
+
+    for (const src of SOURCES) {
+        test(`${src.name} 里有独立的分支检查步`, () => {
+            const text = body(src.file);
+            expect(text.includes("**Check the branch.**")).toBe(true);
+            expect(text.includes("- DETACHED_HEAD (no branch checked out) → STOP.")).toBe(true);
         });
     }
 });

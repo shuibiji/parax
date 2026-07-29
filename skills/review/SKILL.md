@@ -669,6 +669,10 @@ echo "BRANCH: $branch"
    plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
+# 自己取分支名,不依赖上一个代码块:每个 bash 块是独立进程,上面那块的 $branch
+# 到不了这里。少了这一行,branch_safe 会是空串,glob 变成 *--plan-*.md,
+# 什么都扫不到——而且不报错,只是安静地当作"没有计划"。
+branch=$(git branch --show-current)
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
