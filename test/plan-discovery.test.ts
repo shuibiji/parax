@@ -5,8 +5,11 @@
  * 是退而求其次:分支上可能有多份计划、也可能计划不在默认位置,扫出来的未必是他要的
  * 那份。所以顺序必须是"先看会话、再扫盘",而不是反过来。
  *
- * 这一步在三处出现(review / implement 的 Step 0,ship 的完成度审计),三处必须同序,
- * 否则同一次会话里不同技能会认到不同的计划。
+ * 三处各自扫盘,必须同序同措辞——否则同一次会话里,review 用会话指定的那份、
+ * ship 的完成度审计用 `ls -t | head -1` 扫出来的另一份,审的根本不是同一个计划。
+ *
+ * 判据要锚在"定位计划"那一段之内:review 的产物里这段文字出现两次(它自己的 Step 0
+ * 一次、内联的 ship 分叉一次),拿整份文件做 indexOf 会比到另一处,撤回 Step 0 也照绿。
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -14,37 +17,92 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-/**
- * 自己定位计划的技能。ship 不在此列——它从上游步骤接过已定位的计划
- * (skills/ship/SKILL.md.tmpl:346「用前面步骤里的真实值」),不自己扫盘,
- * 所以也没有"先看会话"这一步可言。
- */
-const SKILLS = ["review", "implement"] as const;
+const CONVERSATION_FIRST = "named a plan file in this conversation";
+const SCAN = "flat files keyed by the git branch";
 
-function body(skill: string): string {
-    return readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+/**
+ * 自己定位计划的三处产物。
+ * ship 走的是分段文件(完成度审计),不在主 SKILL.md 里——按主文件路径去找会漏掉它,
+ * 而它恰恰是唯一由生成器注入的那处。
+ */
+const SITES = [
+    {name: "review", file: "skills/review/SKILL.md"},
+    {name: "implement", file: "skills/implement/SKILL.md"},
+    {name: "ship 完成度审计", file: "skills/ship/sections/plan-completion.md"},
+] as const;
+
+function body(rel: string): string {
+    return readFileSync(join(ROOT, rel), "utf8");
+}
+
+/**
+ * 切出"定位计划"那一段:从这一处的 **Locate the plan 起,到它的 bash 块结束。
+ * 不切段直接在整份文件上比,会比到别处的拷贝。
+ */
+function locateBlock(text: string, occurrence = 0): string {
+    const marker = "**Locate the plan";
+    let from = -1;
+    for (let i = 0; i <= occurrence; i++) {
+        from = text.indexOf(marker, from + 1);
+        if (from < 0) {
+            return "";
+        }
+    }
+    const fence = text.indexOf("```", from);
+    const end = fence < 0 ? text.length : text.indexOf("```", fence + 3);
+    return text.slice(from, end < 0 ? text.length : end);
 }
 
 describe("定位计划:会话指定优先于扫盘", () => {
-    for (const skill of SKILLS) {
-        test(`${skill} 先看会话里有没有指定计划`, () => {
-            // 断言布尔而非 toContain:产物有几万字,失败时 toContain 会把整份打进输出
-            expect(body(skill).includes("named a plan file in this conversation")).toBe(true);
+    for (const site of SITES) {
+        test(`${site.name} 的定位段落里有会话那一级`, () => {
+            const block = locateBlock(body(site.file));
+            expect(block.length, `${site.name} 找不到定位段落`).toBeGreaterThan(0);
+            expect(block.includes(CONVERSATION_FIRST)).toBe(true);
         });
 
-        test(`${skill} 的会话那一级排在扫盘之前`, () => {
-            const text = body(skill);
-            const conversation = text.indexOf("named a plan file in this conversation");
-            const scan = text.indexOf("flat files keyed by the git branch");
-            expect(conversation, `${skill} 缺会话那一级`).toBeGreaterThan(-1);
-            expect(scan, `${skill} 缺扫盘那一级`).toBeGreaterThan(-1);
-            expect(conversation, `${skill} 的会话那一级排在扫盘之后`).toBeLessThan(scan);
+        test(`${site.name} 的会话那一级排在扫盘之前`, () => {
+            const block = locateBlock(body(site.file));
+            const conversation = block.indexOf(CONVERSATION_FIRST);
+            const scan = block.indexOf(SCAN);
+            expect(conversation, `${site.name} 缺会话那一级`).toBeGreaterThan(-1);
+            expect(scan, `${site.name} 缺扫盘那一级`).toBeGreaterThan(-1);
+            expect(conversation, `${site.name} 的会话那一级排在扫盘之后`).toBeLessThan(scan);
         });
     }
 
-    test("三处措辞一致——同一次会话里各技能必须认到同一份计划", () => {
-        const marker = "named a plan file in this conversation";
-        const counts = SKILLS.map((s) => body(s).split(marker).length - 1);
-        expect(counts.every((n) => n >= 1)).toBe(true);
+    test("三处的会话那一句逐字相同", () => {
+        // 只数标记串出现次数是挡不住漂移的:保留那 6 个词、把后半句改成"除非它同时
+        // 匹配分支名,否则忽略",标记还在、顺序还对,而 review 用会话指定的那份、
+        // implement 用扫出来的那份——测试却全绿。所以要比整句。
+        const sentences = SITES.map((site) => {
+            const block = locateBlock(body(site.file));
+            const from = block.indexOf("If the user " + CONVERSATION_FIRST);
+            const to = block.indexOf("Otherwise scan", from);
+            return {name: site.name, text: block.slice(from, to).replace(/\s+/g, " ").trim()};
+        });
+        for (const s of sentences) {
+            expect(s.text.length, `${s.name} 抽不出会话那一句`).toBeGreaterThan(0);
+        }
+        const [first, ...rest] = sentences;
+        for (const s of rest) {
+            expect(s.text, `${s.name} 与 ${first!.name} 措辞不同`).toBe(first!.text);
+        }
     });
+});
+
+describe("产物与模板同源", () => {
+    // 只断产物挡不住反向漂移:改了产物没改模板,下次重建就静默回退,而且回退发生在
+    // "绿"的状态里。这里核对每处产物的源头都带着同一句。
+    const SOURCES = [
+        {name: "review 模板", file: "skills/review/SKILL.md.tmpl"},
+        {name: "implement 模板", file: "skills/implement/SKILL.md.tmpl"},
+        {name: "ship 分段的生成器", file: "scripts/resolvers/gen-review-completion-audit.ts"},
+    ] as const;
+
+    for (const src of SOURCES) {
+        test(`${src.name} 里有会话那一级`, () => {
+            expect(body(src.file).includes(CONVERSATION_FIRST)).toBe(true);
+        });
+    }
 });
