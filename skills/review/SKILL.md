@@ -680,7 +680,10 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently reviewing
-  a different one is worse than stopping.
+  a different one is worse than stopping. (Upstream skips an unreadable plan instead of
+  stopping, but its plan discovery has no user-named path at all — every candidate there
+  comes from its own content search, where a bad hit is expected and skipping is right.
+  A path the user typed is not a guess.)
 - No plan found → **standalone review mode**: "No plan on branch <branch> —
   standalone review: diff-first; no acceptance bar, audit only."
   Proceed.

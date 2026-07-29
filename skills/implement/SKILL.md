@@ -673,7 +673,10 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently building
-  against a different one is worse than stopping.
+  against a different one is worse than stopping. (Upstream skips an unreadable plan
+  instead of stopping, but its plan discovery has no user-named path at all — every
+  candidate there comes from its own content search, where a bad hit is expected and
+  skipping is right. A path the user typed is not a guess.)
 - No plan found → do NOT stop — the Mode fork (item 3 below) handles the
   no-plan path.
 - 1 plan → use it.

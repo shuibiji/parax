@@ -28,10 +28,6 @@ PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | he
 [ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
 ```
 
-**A user-named plan that cannot be read → STOP**: "Named plan file unreadable: <path>."
-Do not fall back to scanning — the user pointed at a specific file; auditing a different
-one is worse than stopping.
-
 **DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
 branch cannot run without a branch, and an empty result here would read as "no plan".
 
@@ -39,10 +35,13 @@ branch cannot run without a branch, and an empty result here would read as "no p
 "No plan file detected — skipping plan completion audit." Continue to Step 9.
 
 **Plan found but UNREADABLE** (permissions, encoding, parse failure) → do NOT skip and do
-NOT emit a completion result. The plan exists, so intent exists — an audit that cannot read
-it has not passed, it has failed to run. Report the failure and its reason instead of any
-counts or summary; the caller's failure path decides what happens next. Emitting zero items
-here would read as "nothing was planned", which is the silent pass this rule exists to stop.
+NOT emit a completion result, whichever way the plan was located. The plan exists, so
+intent exists — an audit that cannot read it has not passed, it has failed to run. Report
+the failure and its reason instead of any counts or summary; the caller's failure path
+decides what happens next. Emitting zero items here would read as "nothing was planned",
+which is the silent pass this rule exists to stop. When the path came from the user naming
+it, say so and quote the path — do not fall back to scanning: they pointed at one file,
+and auditing a different one is worse than reporting the failure.
 
 ### Extract from the plan
 

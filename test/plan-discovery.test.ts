@@ -72,13 +72,15 @@ describe("定位计划:会话指定优先于扫盘", () => {
     }
 
     for (const site of SITES) {
-        test(`${site.name}:点名的计划读不出来就停,不偷偷换一份`, () => {
+        test(`${site.name}:点名的计划读不出来不许退回扫盘`, () => {
             // 用户指着一个文件,却去审/建另一份,比停下更糟。三处都要有这条出路,
-            // 否则同一次会话里 review 停下、ship 照过,审的根本不是同一个计划。
+            // 否则同一次会话里 review 停下、ship 照过,处理的根本不是同一个计划。
+            // 措辞不锁死:ship 那处是审计(报告失败、不出结果),另两处是直接 STOP,
+            // 停法本来就不同;锁死措辞只会逼着三处写成一样,而它们做的不是一件事。
             const text = body(site.file);
             expect(
-                text.includes("A user-named plan that cannot be read → STOP"),
-                `${site.name} 缺"点名计划读不出来 → STOP"`,
+                text.includes("do not fall back to scanning") || text.includes("Do not fall back to scanning"),
+                `${site.name} 缺"点名计划读不出来不退回扫盘"`,
             ).toBe(true);
         });
     }
