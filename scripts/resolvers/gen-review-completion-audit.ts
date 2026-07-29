@@ -290,7 +290,10 @@ const REVIEW_GATE = `### Gate
 
 /* ─────────────── ship 分叉 ─────────────── */
 
-const SHIP_HEAD = `**Locate the plan** the standard way — plans are flat files keyed by the git branch:
+const SHIP_HEAD = `**Locate the plan.** If the user named a plan file in this conversation,
+use that path — it is the most reliable signal, and it beats scanning because the branch
+may carry several plans or the file may sit outside the default location. Otherwise scan
+the standard way — plans are flat files keyed by the git branch:
 
 \`\`\`bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat

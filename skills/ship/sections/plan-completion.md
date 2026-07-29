@@ -11,7 +11,10 @@ crowd the parent context for the ten steps that follow.
 > You are running a ship-workflow plan completion audit. The base branch is `<base>`.
 > Do not commit, push, or edit anything — report only.
 >
-> **Locate the plan** the standard way — plans are flat files keyed by the git branch:
+> **Locate the plan.** If the user named a plan file in this conversation,
+use that path — it is the most reliable signal, and it beats scanning because the branch
+may carry several plans or the file may sit outside the default location. Otherwise scan
+the standard way — plans are flat files keyed by the git branch:
 
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat

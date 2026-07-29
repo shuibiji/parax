@@ -644,7 +644,10 @@ printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch.
+1. **Locate the plan.** If the user named a plan file in this conversation, use that
+   path — it is the most reliable signal, and it beats scanning because the branch may
+   carry several plans or the file may sit outside the default location. Otherwise scan:
+   plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
