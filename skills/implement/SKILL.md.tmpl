@@ -46,32 +46,47 @@ the pipeline (/review, then /ship). Progress is the branch diff — no notes fil
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** If the user named a plan file in this conversation, use that
+1. **Check the branch.** This runs first and always — it does not depend on where the
+   plan comes from. Folding these stops into plan discovery would let a user-named plan
+   skip them.
+```bash
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+echo "BRANCH: $branch"
+```
+- DETACHED_HEAD (no branch checked out) → STOP.
+- **On the base branch** (`$branch` equals `<base>` as detected at the top of this skill)
+  → STOP: "You're on the base branch — create a feature branch first." Implementation
+  lands commits; on the base itself those commits bypass the whole review-then-ship path,
+  and /review refuses the same situation (its Step 0 aborts), so work built here has no
+  route to delivery.
+
+2. **Locate the plan.** If the user named a plan file in this conversation, use that
    path — it is the most reliable signal, and it beats scanning because the branch may
    carry several plans or the file may sit outside the default location. Otherwise scan:
    plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
-branch=$(git branch --show-current)
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- No plan found → do NOT stop — the Mode fork (item 2 below) handles the
+- A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
+  Do not fall back to scanning — the user pointed at a specific file; silently building
+  against a different one is worse than stopping.
+- No plan found → do NOT stop — the Mode fork (item 3 below) handles the
   no-plan path.
 - 1 plan → use it.
 - 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
   same current-plan rule every other locator uses. One branch tracks one current
   plan; older plan files are superseded history, not alternatives to pick between.
-2. **Mode fork.** Step 0.1 found a plan for THIS branch → **pipeline mode**:
+3. **Mode fork.** Step 0.2 found a plan for THIS branch → **pipeline mode**:
    read plan.md and build from whatever it contains — the 10 sections are a writing
    template, not a presence gate, so a missing or empty section is never "structurally
    broken" (the engineering-substance gate in Step 1.2 is a separate, real check that
    stays). plan.md unreadable → STOP (check path / permissions).
-   No plan for this branch (Step 0.1 found no branch-local plan) → first check
+   No plan for this branch (Step 0.2 found no plan) → first check
    the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
    explicitly request standalone implement" (the fork below has no safe default
@@ -83,7 +98,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no ledger gate, no
    case file to consume) and continue from Step 1.4.
 
-3. **Load prior learnings.**
+4. **Load prior learnings.**
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---

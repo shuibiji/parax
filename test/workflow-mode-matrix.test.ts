@@ -41,7 +41,7 @@ describe("没有 plan 时的三类分流", () => {
     test("implement:有 plan 走 pipeline；无 plan 的 headless 阻断，交互可选 standalone", () => {
         const text = skill("implement");
         expect(text).toContain("No plan found → do NOT stop");
-        expect(text).toContain("Step 0.1 found a plan for THIS branch → pipeline mode");
+        expect(text).toContain("Step 0.2 found a plan for THIS branch → pipeline mode");
         expect(text).toContain("if SESSION_KIND is headless, BLOCKED");
         expect(text).toContain("explicitly request standalone implement");
         expect(text).toContain("If B: standalone mode");

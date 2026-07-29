@@ -644,18 +644,13 @@ printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** If the user named a plan file in this conversation, use that
-   path — it is the most reliable signal, and it beats scanning because the branch may
-   carry several plans or the file may sit outside the default location. Otherwise scan:
-   plans are flat files keyed by the git branch.
+1. **Check the branch.** This runs first and always — it does not depend on where the
+   plan comes from. Both stops below are about *whether reviewing makes sense here at
+   all*; folding them into plan discovery would let a user-named plan skip them.
 ```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+echo "BRANCH: $branch"
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - **On the base branch** (`$branch` equals `<base>` as detected at the top of this skill)
@@ -667,6 +662,21 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
   from HEAD and the gate lets you through. (Only when the remote lookup fails and the local
   `<base>` fallback is used — while standing on `<base>` — does the merge-base equal HEAD and
   the gate stop you. Do not rely on that path.)
+
+2. **Locate the plan.** If the user named a plan file in this conversation, use that
+   path — it is the most reliable signal, and it beats scanning because the branch may
+   carry several plans or the file may sit outside the default location. Otherwise scan:
+   plans are flat files keyed by the git branch.
+```bash
+setopt +o nomatch 2>/dev/null || true  # zsh compat
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
+[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+```
+- A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
+  Do not fall back to scanning — the user pointed at a specific file; silently reviewing
+  a different one is worse than stopping.
 - No plan found → **standalone review mode**: "No plan on branch <branch> —
   standalone review: diff-first; no acceptance bar, audit only."
   Proceed.
@@ -674,7 +684,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
   same current-plan rule every other locator uses. One branch tracks one current
   plan; older plan files are superseded history, not alternatives to pick between.
-2. **Gate: is there an implementation to review?**
+3. **Gate: is there an implementation to review?**
    `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
    Three outcomes — do NOT conflate the first two:
    - `DIFF_BASE` empty (merge-base failed — the base itself is unresolvable; the command
@@ -691,7 +701,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      pass (Step 2.3) covers worktree-only standalone reviews.
    - Otherwise → `git diff "$DIFF_BASE" --stat` shows the implementation; proceed.
 
-3. **Probe /codegraph.** Use callers/impact/explore for the audit.
+4. **Probe /codegraph.** Use callers/impact/explore for the audit.
 
    **Codegraph Probe Rules**
 
