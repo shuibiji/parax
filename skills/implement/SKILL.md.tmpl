@@ -88,12 +88,15 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
   same current-plan rule every other locator uses. One branch tracks one current
   plan; older plan files are superseded history, not alternatives to pick between.
-3. **Mode fork.** Step 0.2 found a plan for THIS branch → **pipeline mode**:
+3. **Mode fork.** The fork turns on what Step 0.2 located, not on where the file sits —
+   a plan the user named is a located plan even when it lives outside the default
+   directory or its filename carries no branch key. Step 0.2 located a plan →
+   **pipeline mode**:
    read plan.md and build from whatever it contains — the 10 sections are a writing
    template, not a presence gate, so a missing or empty section is never "structurally
    broken" (the engineering-substance gate in Step 1.2 is a separate, real check that
    stays). plan.md unreadable → STOP (check path / permissions).
-   No plan for this branch (Step 0.2 found no plan) → first check
+   Step 0.2 located no plan → first check
    the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
    explicitly request standalone implement" (the fork below has no safe default
@@ -131,6 +134,13 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
      filter to records whose `plan` field matches the located plan's basename.
      (Legacy records without a `plan` field: treat as matching only when this
      branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
+     **A user-named plan whose reviews live on another branch**: the ledger is per
+     branch (`<branch>-reviews.jsonl`), so a plan reviewed elsewhere has no record
+     readable from here — that is a missing ledger, not a failed review. Say so and
+     ask once whether to build against it anyway; on yes, proceed under the same
+     warning shape the `risk_accepted` path uses. Blocking here would be permanent:
+     no run of /plan-eng-review on THIS branch can produce a record for a plan that
+     is not this branch's.
      THEN take the most recent by `ts` per type:
      - A `type: "plan-eng-review"` record with `status: "clean"` exists → proceed.
      - The most recent plan-eng-review record has `status: "issues_found"` AND carries a

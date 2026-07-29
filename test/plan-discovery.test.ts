@@ -105,6 +105,29 @@ describe("定位计划:会话指定优先于扫盘", () => {
     });
 });
 
+describe("下游判据认「定位到了」,不认「是不是本分支的」", () => {
+    // "计划可以不在默认位置"这句一旦成立,下游就不能再按分支筛。否则用户点名一份
+    // 别处的计划,第 2 步拿到了,第 3 步却判"这个分支没有计划",转头问他要不要
+    // 不用计划直接写——手里有计划却按无计划建。
+    test("implement 的模式分叉锚在「定位到了」,不锚分支", () => {
+        const text = body("skills/implement/SKILL.md");
+        const fork = text.slice(text.indexOf("**Mode fork.**"), text.indexOf("**Load prior learnings.**"));
+        expect(fork.length, "找不到模式分叉那一段").toBeGreaterThan(0);
+        expect(fork.includes("Step 0.2 located a plan"), "分叉判据没锚在「定位到了」").toBe(true);
+        expect(fork.includes("found a plan for THIS branch"), "分叉判据仍锚着「本分支」").toBe(false);
+    });
+
+    test("台账闸给跨分支点名的计划留了出口", () => {
+        // 账本按分支存,别处评审过的计划在这里永远读不到。没有出口就是恒定拦死:
+        // 在本分支上跑多少次 plan-eng-review 都产生不了那份计划的记录。
+        const text = body("skills/implement/SKILL.md");
+        expect(
+            text.includes("that is a missing ledger, not a failed review"),
+            "台账闸没有区分「没记录」和「没通过」",
+        ).toBe(true);
+    });
+});
+
 describe("产物与模板同源", () => {
     // 只断产物挡不住反向漂移:改了产物没改模板,下次重建就静默回退,而且回退发生在
     // "绿"的状态里。这里核对每处产物的源头都带着同一句。
