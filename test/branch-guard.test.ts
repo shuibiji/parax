@@ -87,8 +87,12 @@ describe("分支闸独立于定位计划", () => {
             // 闸若落在 Otherwise 之后,用户指定计划时整段不跑,闸跟着失效。
             const text = body(site.file);
             const otherwise = text.indexOf("Otherwise scan");
+            expect(otherwise, `${site.name} 找不到 Otherwise scan`).toBeGreaterThan(-1);
             for (const guard of site.guards) {
                 const guardAt = text.indexOf(guard);
+                // 先断存在:闸整个消失时 indexOf 返回 -1,而 -1 < 任何正数都成立,
+                // 只比大小的话这条会把"找不到"当成"位置很靠前"放行。
+                expect(guardAt, `${site.name} 找不到「${guard}」`).toBeGreaterThan(-1);
                 expect(guardAt, `${site.name} 的「${guard}」落在了 Otherwise 分支里`).toBeLessThan(otherwise);
             }
         });

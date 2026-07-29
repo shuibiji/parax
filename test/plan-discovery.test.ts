@@ -71,6 +71,18 @@ describe("定位计划:会话指定优先于扫盘", () => {
         });
     }
 
+    for (const site of SITES) {
+        test(`${site.name}:点名的计划读不出来就停,不偷偷换一份`, () => {
+            // 用户指着一个文件,却去审/建另一份,比停下更糟。三处都要有这条出路,
+            // 否则同一次会话里 review 停下、ship 照过,审的根本不是同一个计划。
+            const text = body(site.file);
+            expect(
+                text.includes("A user-named plan that cannot be read → STOP"),
+                `${site.name} 缺"点名计划读不出来 → STOP"`,
+            ).toBe(true);
+        });
+    }
+
     test("三处的会话那一句逐字相同", () => {
         // 只数标记串出现次数是挡不住漂移的:保留那 6 个词、把后半句改成"除非它同时
         // 匹配分支名,否则忽略",标记还在、顺序还对,而 review 用会话指定的那份、

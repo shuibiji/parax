@@ -298,11 +298,21 @@ the standard way — plans are flat files keyed by the git branch:
 \`\`\`bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
+# detached HEAD 下 branch 为空,glob 会落空并被当成"没有计划"静默跳过审计。
+# 计划找不到和无从判断计划,是两回事。
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
 SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
 PLAN=$(ls -t ~/.parax/projects/$SLUG/*-\${branch_safe}-plan-*.md 2>/dev/null | head -1)
 [ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
 \`\`\`
+
+**A user-named plan that cannot be read → STOP**: "Named plan file unreadable: <path>."
+Do not fall back to scanning — the user pointed at a specific file; auditing a different
+one is worse than stopping.
+
+**DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
+branch cannot run without a branch, and an empty result here would read as "no plan".
 
 **No plan file found → standalone mode:** skip this whole step with one line:
 "No plan file detected — skipping plan completion audit." Continue to Step 9.
