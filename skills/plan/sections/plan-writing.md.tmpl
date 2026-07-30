@@ -72,13 +72,15 @@ Generate the filename and write the file:
 
 ```bash
 branch=$(git branch --show-current)
-# detached HEAD 的键会退化成 "unknown",建出串档的孤儿计划——先硬停
+# On a detached HEAD the key degrades to "unknown", filing an orphan plan under a name
+# that collides with every other detached run. Stop hard instead.
 if [ -z "$branch" ]; then
   echo "PLAN: DETACHED_HEAD"; exit 1
 fi
 user=$(git config user.name)
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-# 碰撞守卫:键相等或后缀嵌套(a-b vs b,通配会互吃)都会让档案互串——建档前硬停
+# Collision guard: equal keys, or one nested as a suffix of the other (a-b vs b — the
+# globs eat each other), cross-file two branches' plans. Stop before filing.
 COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
   k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
   if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then

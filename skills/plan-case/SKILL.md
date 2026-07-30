@@ -48,8 +48,9 @@ echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
-# 详略引导的两个信号:问过没有(标记文件)+ 用户显式设过没有(is-set;
-# get 会回落默认值分不出"未设",引导段靠 is-set 决定要不要问)
+# Two signals drive the explain-level prompt: whether we already asked (marker file)
+# and whether the user ever set it explicitly (is-set). A plain get falls back to the default
+# and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac

@@ -50,8 +50,9 @@ echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
-# 详略引导的两个信号:问过没有(标记文件)+ 用户显式设过没有(is-set;
-# get 会回落默认值分不出"未设",引导段靠 is-set 决定要不要问)
+# Two signals drive the explain-level prompt: whether we already asked (marker file)
+# and whether the user ever set it explicitly (is-set). A plain get falls back to the default
+# and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
@@ -624,7 +625,8 @@ no such builtin and harmlessly skips it):
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-# 碰撞守卫:键相等或后缀嵌套的分支,glob 会把外分支的计划误认成本分支的——先硬停
+# Collision guard: when two branches produce the same key, or one key is a suffix of the
+# other, the glob claims the other branch's plan as this branch's. Stop hard instead.
 COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
   k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
   if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then

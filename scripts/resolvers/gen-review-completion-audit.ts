@@ -298,8 +298,8 @@ the standard way — plans are flat files keyed by the git branch:
 \`\`\`bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
-# detached HEAD 下 branch 为空,glob 会落空并被当成"没有计划"静默跳过审计。
-# 计划找不到和无从判断计划,是两回事。
+# On a detached HEAD $branch is empty, the glob misses, and the audit skips itself
+# as if no plan existed. "No plan found" and "cannot tell" are different answers.
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
 SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")

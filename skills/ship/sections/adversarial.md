@@ -19,8 +19,9 @@ elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
   baseState=no-branch-diff
   diffLines=0
 else
-  # 先把 diff 落到变量再数行:直接 | wc -l 会把 git diff 自己的失败吞掉,
-  # 数出来是 0 —— 于是"命令失败"被当成"改动很小",该跑的 pass 就被跳过了。
+  # Capture the diff first, then count: piping straight into wc -l swallows a git diff
+  # failure and reports 0 lines — "the command failed" would read as "barely any change",
+  # and the pass that should have run gets skipped.
   _diff=$(git diff "$DIFF_BASE")
   if [ $? -ne 0 ]; then
     baseState=unresolvable

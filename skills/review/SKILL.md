@@ -51,8 +51,9 @@ echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
-# 详略引导的两个信号:问过没有(标记文件)+ 用户显式设过没有(is-set;
-# get 会回落默认值分不出"未设",引导段靠 is-set 决定要不要问)
+# Two signals drive the explain-level prompt: whether we already asked (marker file)
+# and whether the user ever set it explicitly (is-set). A plain get falls back to the default
+# and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
@@ -669,9 +670,10 @@ echo "BRANCH: $branch"
    plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
-# 自己取分支名,不依赖上一个代码块:每个 bash 块是独立进程,上面那块的 $branch
-# 到不了这里。少了这一行,branch_safe 会是空串,glob 变成 *--plan-*.md,
-# 什么都扫不到——而且不报错,只是安静地当作"没有计划"。
+# Re-read the branch here — each fenced block runs as its own process, so the
+# $branch assigned in the block above does not reach this one. Without this line
+# branch_safe is empty, the glob degrades to *--plan-*.md, nothing matches, and
+# the miss is silent: it reads as "no plan on this branch".
 branch=$(git branch --show-current)
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
@@ -1194,8 +1196,9 @@ elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
   baseState=no-branch-diff
   diffLines=0
 else
-  # 先把 diff 落到变量再数行:直接 | wc -l 会把 git diff 自己的失败吞掉,
-  # 数出来是 0 —— 于是"命令失败"被当成"改动很小",整轮清单审查就被跳过了。
+  # Capture the diff first, then count: piping straight into wc -l swallows a git diff
+  # failure and reports 0 lines — "the command failed" would read as "barely any change",
+  # and the whole checklist round gets skipped.
   _diff=$(git diff "$DIFF_BASE")
   if [ $? -ne 0 ]; then
     baseState=unresolvable
@@ -1719,8 +1722,9 @@ elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
   baseState=no-branch-diff
   diffLines=0
 else
-  # 先把 diff 落到变量再数行:直接 | wc -l 会把 git diff 自己的失败吞掉,
-  # 数出来是 0 —— 于是"命令失败"被当成"改动很小",该跑的 pass 就被跳过了。
+  # Capture the diff first, then count: piping straight into wc -l swallows a git diff
+  # failure and reports 0 lines — "the command failed" would read as "barely any change",
+  # and the pass that should have run gets skipped.
   _diff=$(git diff "$DIFF_BASE")
   if [ $? -ne 0 ]; then
     baseState=unresolvable

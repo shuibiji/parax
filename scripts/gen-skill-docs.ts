@@ -287,7 +287,7 @@ function main(): void {
 
     if (DRY_RUN) {
         if (stale.length > 0) {
-            console.error(`stale (${stale.length}/${built + sections}) — 盘上的产物不是当前模板生成的,跑 bun run build:`);
+            console.error(`stale (${stale.length}/${built + sections}) — on-disk docs were not built from the current templates; run bun run build:`);
             for (const p of stale) { console.error(`  ${p}`); }
             process.exitCode = 1;
             return;

@@ -93,7 +93,8 @@ no such builtin and harmlessly skips it):
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-# 碰撞守卫:键相等或后缀嵌套的分支,glob 会把外分支的计划误认成本分支的——先硬停
+# Collision guard: when two branches produce the same key, or one key is a suffix of the
+# other, the glob claims the other branch's plan as this branch's. Stop hard instead.
 COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
   k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
   if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
