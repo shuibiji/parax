@@ -84,13 +84,15 @@ OLD_VERSION="{old}"
 
 ### Step 3: Upgrade
 
-**Confirm the npm package is actually this project before installing.** The name `parax`
-on the public registry currently belongs to an unrelated package (`> parallel exec`), and
-this plugin is installed from `.claude-plugin/marketplace.json` — not from npm. Installing
-that name would put a stranger's package into the user's global npm and upgrade nothing.
+**Confirm the npm package is actually this project before installing.** `parax` on the
+public registry is an unrelated package (`> parallel exec`); this plugin installs from
+`.claude-plugin/marketplace.json`. Installing that name would put a stranger's package
+into the user's global npm and upgrade nothing.
 
 ```bash
-_WANT=$(node -p "require('${CLAUDE_PLUGIN_ROOT}/package.json').description" 2>/dev/null || echo "")
+# bun, not node — the plugin requires bun; a missing node would make _WANT empty and
+# pin this check to MISMATCH forever, blaming the npm name for a missing runtime.
+_WANT=$(bun -e "console.log(require('${CLAUDE_PLUGIN_ROOT}/package.json').description)" 2>/dev/null || echo "")
 _GOT=$(npm view parax description 2>/dev/null || echo "")
 if [ -z "$_WANT" ] || [ "$_WANT" != "$_GOT" ]; then
   echo "NPM_IDENTITY_MISMATCH"
