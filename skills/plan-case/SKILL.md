@@ -2,8 +2,8 @@
 name: plan-case
 description: |
   Write behavior case (BDD/Gherkin) for the whole requirement, consuming
-  the plan.md body sections (incl the plan-eng-review substance: `## Implementation
-  Contract`, `## Failure Modes`, `## Implementation Tasks`). One requirement = one
+  the plan.md body sections (incl the plan-eng-review substance: `## Failure Modes`,
+  `## Implementation Tasks`). One requirement = one
   case file (\`{branch_safe}-plan-case.md\`, flat sequence, no grouping). The file IS the
   acceptance standard for this requirement.
   Use when asked to "write test case", "case design", "BDD case".
@@ -532,8 +532,8 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 <!-- /PREAMBLE -->
 
-Consume plan.md (its body sections, incl the plan-eng-review substance — Implementation
-Contract, Failure Modes, Implementation Tasks) and write the case file
+Consume plan.md (its body sections, incl the plan-eng-review substance — Failure Modes,
+Implementation Tasks) and write the case file
 (`{branch_safe}-plan-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
 as the acceptance standard for this requirement. The `## PARAX REVIEW REPORT` is only the
 thin status table, not the substance.
@@ -639,8 +639,8 @@ first."
    - Both `plan-review` AND `plan-eng-review` records exist with `status: "clean"` →
      reviews passed; proceed.
    - `plan-review` has `status: "clean"` but the most recent `plan-eng-review` record is
-     absent → plan-eng-review has NOT been run. Warn: "No plan-eng-review yet — Implementation
-     Contract, Failure Modes, and Implementation Tasks are not written. Case from the
+     absent → plan-eng-review has NOT been run. Warn: "No plan-eng-review yet — Failure Modes
+     and Implementation Tasks are not written. Case from the
      design alone may miss error paths. Run /plan-eng-review (or /autoplan) first, or
      continue anyway?"
    - `plan-review` has `status: "clean"` but the most recent `plan-eng-review` record has

@@ -96,8 +96,8 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   needed. The `## PARAX REVIEW REPORT` section is appended (delete-old-write-new) by a
   standalone plan-review / plan-eng-review / codex run — NOT by autoplan, which only
   logs the review to the ledger; the next standalone review writes the report from that
-  ledger. plan-eng-review additionally appends technical sections (Implementation
-  Contract, Failure Modes, Implementation Tasks).
+  ledger. plan-eng-review additionally appends technical sections (Failure Modes,
+  Implementation Tasks).
 - If the plan is too thin to identify a requirement or a direction, tell the user it is
   thin and ask whether to revise or keep it — do NOT delete it for missing headings.
   The user walking away (no approval) is the only path that discards the draft.
