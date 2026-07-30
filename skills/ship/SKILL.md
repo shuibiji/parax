@@ -972,7 +972,9 @@ The full create/update procedure (idempotency, self-check) is in the section bel
 
 ## Step 20: Persist ship metrics
 
-Log coverage and plan completion data to the ledger so later sessions can track trends.
+Log coverage and plan completion data to the ledger as an audit trail — readable with
+`parax-review-log.ts read`, but note no skill consumes these fields automatically today,
+so do not count on a downstream step reacting to them.
 Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
