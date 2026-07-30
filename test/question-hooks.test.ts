@@ -749,4 +749,45 @@ describe("Claude AskUserQuestion hooks", () => {
         const malformed = runHook(LOG_HOOK, "not-json");
         expect(malformed.status).toBe(0);
     });
+
+    test("非 AskUserQuestion 的工具一律放过 —— 否则每次 Bash/Edit 都要过偏好拦截", () => {
+        // 钩子第一道判据是工具名(question-preference-hook.ts:194)。判据写反或漏掉,
+        // PreToolUse 会对**所有**工具调用生效 —— 一条 never-ask 偏好就能拒掉 Bash。
+        // 守卫一直在,但此前没有任何用例喂过非 AUQ 的工具名,它有没有效没人证明过。
+        // 对照上游 test/question-preference-hook.test.ts:174 的同名判据。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const payload = {tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}};
+        for (const toolName of ["Bash", "Edit", "Read", "mcp__conductor__SomethingElse", "askuserquestion", ""]) {
+            expect(
+                hookOutput(PREFERENCE_HOOK, {tool_name: toolName, cwd: repo, ...payload}),
+                `工具名 "${toolName}" 没被放过`,
+            ).toEqual({
+                hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
+            });
+        }
+    });
+
+    test("tool_name 整个缺失时也放过,不是崩掉", () => {
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        expect(
+            hookOutput(PREFERENCE_HOOK, {cwd: repo, tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}}),
+        ).toEqual({
+            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
+        });
+    });
+
+    test("MCP 变体必须仍被认作 AUQ（放过的判据不能宽到把它也放了）", () => {
+        // 上一条把非 AUQ 全放过。若判据宽到 mcp__*__AskUserQuestion 也算"非 AUQ",
+        // 那 MCP 宿主上偏好就整个失效了 —— 两条互为反面,一起才立得住。
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const out = hookOutput(PREFERENCE_HOOK, {
+            tool_name: "mcp__conductor__AskUserQuestion",
+            cwd: repo,
+            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+        }) as {hookSpecificOutput?: {permissionDecision?: string}};
+        expect(out.hookSpecificOutput?.permissionDecision, "MCP 变体被误当成非 AUQ 放过了").not.toBe("defer");
+    });
 });
