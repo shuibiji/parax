@@ -9,9 +9,9 @@
  * 也算成"引号内"。现存的数据类中文最长 8 字(`- 冻结目录 / 只允许改`),最短的
  * 叙述 15 字,阈值取 12,两边都有余量。
  *
- * 产散文的脚本(resolvers + 构建器)连注释都不该有中文:它的模板字符串和注释挨在
- * 一起,混着写就会像本轮这样——在 .ts 里写下的"注释"其实是会渲染进产物的散文。
- * 存量 749 行用棘轮锁住:只能减不能增,清理时不必改测试,新增才会红。
+ * 分界是**这行字会不会变成散文**,不是它在哪个文件里。生成器的 .ts 注释照旧写
+ * 中文——那是给开发者的。危险的是它的模板字符串:bash 的 `#` 注释写在模板字符串
+ * 里就是产物内容,长得像注释而已。本轮我就是这么错的。
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -62,7 +62,10 @@ describe("散文里的中文只能是被引用的数据", () => {
 });
 
 describe("产散文的脚本:渲染进产物的中文同样不许是叙述", () => {
-    /** 注释行不算在这条里——它由下面的棘轮管。 */
+    /**
+     * `.ts` 的真注释(双斜杠与块注释)不在管辖内 —— 那是给开发者的,中文照写。
+     * 这条只管会离开这个文件的字:模板字符串里的内容、终端输出。
+     */
     const isComment = (s: string): boolean => /^\s*(\/\/|\*|\/\*)/.test(s);
 
     for (const rel of PROSE_GENERATORS) {
@@ -74,76 +77,4 @@ describe("产散文的脚本:渲染进产物的中文同样不许是叙述", () 
             ).toBe("");
         });
     }
-});
-
-describe("产散文的脚本:中文注释只减不增", () => {
-    // 棘轮基线。清理一个文件后把它的数字改小(或删掉这一行),数字只许降。
-    // 规矩是这类脚本连注释都不该有中文;这里锁住存量,防止一边清一边新增。
-    const BASELINE: Record<string, number> = {
-        "scripts/gen-skill-docs.ts": 59,
-        "scripts/resolvers/gen-anti-shortcut.ts": 18,
-        "scripts/resolvers/gen-base-branch-detect.ts": 16,
-        "scripts/resolvers/gen-benefits-from.ts": 25,
-        "scripts/resolvers/gen-capture-learnings.ts": 11,
-        "scripts/resolvers/gen-co-author-trailer.ts": 6,
-        "scripts/resolvers/gen-codegraph-probe.ts": 11,
-        "scripts/resolvers/gen-confidence-calibration.ts": 14,
-        "scripts/resolvers/gen-counter-evidence.ts": 33,
-        "scripts/resolvers/gen-exit-plan-mode-gate.ts": 12,
-        "scripts/resolvers/gen-outside-voice.ts": 21,
-        "scripts/resolvers/gen-parax-review-log.ts": 12,
-        "scripts/resolvers/gen-plan-file-review-report.ts": 12,
-        "scripts/resolvers/gen-plan-question-format.ts": 16,
-        "scripts/resolvers/gen-plan-sections.ts": 12,
-        "scripts/resolvers/gen-preamble.ts": 26,
-        "scripts/resolvers/gen-prior-learnings.ts": 10,
-        "scripts/resolvers/gen-review-adversarial-step.ts": 17,
-        "scripts/resolvers/gen-review-completion-audit.ts": 35,
-        "scripts/resolvers/gen-review-cross-dedup.ts": 16,
-        "scripts/resolvers/gen-review-dashboard.ts": 15,
-        "scripts/resolvers/gen-review-parallel-checklists.ts": 26,
-        "scripts/resolvers/gen-review-scope-drift.ts": 13,
-        "scripts/resolvers/gen-review-suppressions.ts": 14,
-        "scripts/resolvers/gen-sections.ts": 16,
-        "scripts/resolvers/gen-tasks-section.ts": 17,
-        "scripts/resolvers/gen-test-failure-triage.ts": 20,
-        "scripts/resolvers/index.ts": 53,
-        "scripts/resolvers/preamble/gen-ask-user-format.ts": 21,
-        "scripts/resolvers/preamble/gen-completeness.ts": 7,
-        "scripts/resolvers/preamble/gen-completion-status.ts": 9,
-        "scripts/resolvers/preamble/gen-confusion-protocol.ts": 5,
-        "scripts/resolvers/preamble/gen-context-health.ts": 7,
-        "scripts/resolvers/preamble/gen-explain-prompt.ts": 9,
-        "scripts/resolvers/preamble/gen-first-run-guidance.ts": 14,
-        "scripts/resolvers/preamble/gen-model-overlay.ts": 13,
-        "scripts/resolvers/preamble/gen-plan-mode.ts": 8,
-        "scripts/resolvers/preamble/gen-preamble-bash.ts": 14,
-        "scripts/resolvers/preamble/gen-question-tuning.ts": 22,
-        "scripts/resolvers/preamble/gen-routing-injection.ts": 13,
-        "scripts/resolvers/preamble/gen-search-before-building.ts": 8,
-        "scripts/resolvers/preamble/gen-slug-setup.ts": 8,
-        "scripts/resolvers/preamble/gen-upgrade-check.ts": 8,
-        "scripts/resolvers/preamble/gen-voice-directive.ts": 18,
-        "scripts/resolvers/preamble/gen-writing-style.ts": 9,
-    };
-
-    /** 数的是**带中文的注释行数**,与 BASELINE 同一把尺。 */
-    const commentLines = (rel: string): number =>
-        readFileSync(join(ROOT, rel), "utf8")
-            .split("\n")
-            .filter((l) => /^\s*(\/\/|\*|\/\*)/.test(l) && HAN.test(l)).length;
-
-    for (const rel of PROSE_GENERATORS) {
-        test(`${rel} 的中文注释没有变多`, () => {
-            const now = commentLines(rel);
-            const cap = BASELINE[rel] ?? 0;
-            expect(now, `${rel} 的中文注释从 ${cap} 涨到 ${now} —— 这类脚本不该新增中文`).toBeLessThanOrEqual(cap);
-        });
-    }
-
-    test("基线里没有已经清干净的条目", () => {
-        // 清完的文件要从基线删掉,否则它成了永久豁免额度。
-        const stale = Object.keys(BASELINE).filter((rel) => commentLines(rel) === 0);
-        expect(stale.join(", "), "这些文件已无中文注释,把它们从 BASELINE 里删掉").toBe("");
-    });
 });
