@@ -83,16 +83,49 @@ parax 有：`test/question-hooks.test.ts`（752 行）、`test/agent-sdk-runner.
 **缺** `required-reads`：验"该读的文件读了没有"。这正是 `test/sections-resolver.test.ts`
 文件头承认测不到的那部分——而上游用合成 transcript **免费**做到了。
 
-### ⑥ 尺寸/预算回归（免费）—— **parax 一处都没有**
+### ⑥ 尺寸/预算回归（免费）—— parax **有**，但少三条
 
-防散文膨胀。上游：
-- `skill-size-budget` — "Asserts that **no skill's generated SKILL.md grew beyond**
-  the v1.47.0[.0 baseline]"
-- `skill-budget-regression` — "no test in the most recent eval run **grew its tool calls
-  or turns by more than** [threshold]"
-- `skill-preflight-budget` — per-skill token 预算
+**更正**：本篇初稿写"parax 一处都没有"，是错的。我按 "size budget" 这个词搜，
+而 parax 把它叫 `parity-baseline` —— 同一个病第三次：按关键词搜，搜不到就说没有。
 
-parax 实测 0 个。产物现状：19 个 SKILL.md 共 679 KB。**没有任何东西挡住它继续长。**
+上游 `skill-size-budget.test.ts`（通读 235 行）四条断言：
+每技能 ≤ 基线×1.50 · 总语料 ≤ 基线×1.50 · 每技能 ≥ 基线×0.80 · 目录 token ≤ 7000。
+
+两边逐条比：
+
+| 判据 | 上游 | parax | 出处 |
+|---|---|---|---|
+| 每技能上限 | ×1.50 | **×1.10** | `test/parity-baseline.test.ts:92` |
+| 缩水地板 | ×0.80 | **×0.85** | 同上 `:94` |
+| 骨架上限 | 有 | 有 | 同上 `:98` |
+| **总语料回归门** | 有（`:109-134`） | **无** | parax 的 `:138`/`:174` 只断自洽与两读一致 |
+| **超标覆盖+审计落账** | 有 | **无** | 上游 `GSTACK_SIZE_BUDGET_OVERRIDE_REASON` → `spend-overrides.jsonl` |
+| **目录 token 上限** | ≤7000 | **无** | 实搜无 `estTotalCatalogTokens` 等价物 |
+| 基线 SHA256 钉死 | 无 | **有** | parax `:111` —— 这条 parax 多 |
+| 基线 tag 与文件名一致 | 无 | **有** | parax `:129`，防改名式篡改 |
+
+**阈值差异值得注意**：parax 1.10 比上游 1.50 严。上游注释（`:41-48`）写明它从 1.05
+调到 1.50 的理由——"5% 的比例会在正当的功能增加上误报（plan-tune cathedral T13
+让 SKILL.md 涨了 ×1.24，加的是承重内容）。**真正的膨胀是 2-3 倍**"。
+parax 取 1.10，按同一经验会在正常功能增加时误报。**未实测是否已误报过。**
+
+上游还有两条 parax 没有的邻居：
+- `skill-budget-regression` — 比**实跑**评测的工具调用数/轮数/成本（`:13-15` 写明与
+  静态尺寸那条的分工："那个比 LIVE eval runs，这个比 static SKILL.md sizes"）
+- `skill-preflight-budget` — per-skill token 预算（gbrain 业务，不适用）
+
+### ⑥ 附：上游那条缩水地板的理由值得单记
+
+`skill-size-budget.test.ts:136-148` 原话：现有的 coverage-floor 只要求正文 ≥ 200 字节，
+那是个很小的噪声地板——**"一个技能在基线时是 100 KB，缩到 250 字节也能过那个检查，
+尽管丢了 99.75% 的内容。"**
+
+这与本轮踩过的 `-1 < 5000` 是同一类病：**检查在，但形同虚设**。
+parax 的 `minBytes` 已经守住了这一条（`:94`），此处只记这个判断方式。
+
+另一条设计值得抄：分段技能豁免缩水地板时，豁免名单**从 `CARVED_SKILLS` 注册表派生**
+（上游 `:167` 原话 "EQ1: derived from the canonical CARVE_GUARDS registry — **no parallel
+list**"）。不搞平行清单。
 
 ### ⑦ LLM 判官（花钱）—— **parax 一处都没有**
 
@@ -146,17 +179,32 @@ parax 没有等价物。这是"散文到底有没有用"最硬的证据。
 | 缺什么 | 类别 | 花钱 |
 |---|---|---|
 | `llm-judge.ts` + 手工评级样例测试 | ⑦ | 写不花，跑 ~$0.04 |
-| 尺寸/预算回归 | ⑥ | 免费 |
+| 植入 bug 的检出率用例（`outcomeJudge`） | ⑦ | 花钱 |
+| 总语料回归门 + 超标覆盖落账 + 目录 token 上限 | ⑥ | 免费，小 |
 | `required-reads`（合成 transcript 验该读的读了） | ⑤ | 免费 |
 | 构建幂等性（连跑两次产物一致） | ① | 免费 |
 | 把散文里的 bash 抽出来真跑（现只一处） | ④ | 免费 |
-| 植入 bug 的检出率用例 | ⑦ | 花钱 |
 | `codex-session-runner` / `skill-parser` / `tool-map` | 骨架 | 免费 |
 
-## 五、差点报错的（其实早已移植）
+**唯一整类缺失的是 ⑦（LLM 判官）。** ⑥ 是三条零碎，其余各类 parax 都有主体。
 
-`hermetic-wiring`、`agent-sdk-runner`、问答两个钩子——文件头都写着"移植自参考实现"。
-教训同旧账：**说"parax 没有 X"之前必须真搜**。
+## 五、本轮我报错四次，全是同一个病
+
+按关键词搜，搜不到就说"没有"：
+
+| 我说 | 实际 | 真名叫什么 |
+|---|---|---|
+| parax 缺隔离环境静态守卫 | 有 | `test/hermetic-wiring.test.ts`（自述"移植自参考实现"） |
+| parax 缺 SDK 桩单测 | 有 | `test/agent-sdk-runner.test.ts`（同上） |
+| parax 缺问答钩子测试 | 有 | `test/question-hooks.test.ts`（752 行） |
+| **parax 缺尺寸预算** | **有** | **`test/parity-baseline.test.ts`** |
+
+外加一次筛选出错：按 "migration" 这个词把 `upgrade-migration-v1` 错排进"gstack 独有"，
+而 parax 有 `parax-upgrade` 技能，那是两边都有的业务。
+
+旧账里已记过这条（"说 gstack 没有 X 前必须真搜；按内容搜不按文件名"）。
+**这次是反方向——说 parax 没有——同一个病。判据要改成：先找它在本项目里可能叫
+什么名字，再断言不存在。**
 
 ## 六、本篇的边界
 
