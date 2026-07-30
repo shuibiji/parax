@@ -276,7 +276,10 @@ printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 b
    If recovery does not apply, decide by what the `reason` means — not by status name alone:
    - The saved pointer is bad or gone — `reason` says the session id is invalid (a corrupt
      record) or the session no longer exists / aged out → the id is stale: delete the record
-     (`rm -f ~/.parax/projects/$SLUG/codex-session.json`) and re-run as a NEW conversation
+     (`rm -f ~/.parax/projects/<slug>/codex-session.json` — substitute the real slug from the
+     preamble echo; `$SLUG` does not survive into a fresh Bash call, and `rm -f` on the
+     resulting empty path exits 0 while deleting nothing, so the stale record would stay
+     and the next run would fail the same way) and re-run as a NEW conversation
      (re-embed the full context this time).
    - Otherwise the failure is global or transient and the id is still good (`auth_failed`
      needs re-`codex login`; `timeout`/`version_bad`; `unavailable` because the Codex CLI is
