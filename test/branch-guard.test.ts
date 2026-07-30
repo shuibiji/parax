@@ -58,11 +58,15 @@ describe("每个代码块自给自足", () => {
         test(`${site.name}:用到 $branch 的每个代码块都自己取过分支名`, () => {
             const text = body(site.file);
             const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]!);
-            const users = blocks.filter((b) => b.includes("$branch") || b.includes('"$branch"'));
+            // 只看**代码行**用没用 $branch。注释里提它是在解释"变量跨不了块",
+            // 那正是这条守卫存在的理由 —— 把解释当成违规,守卫就把自己的说明书咬了。
+            const codeOf = (b: string): string =>
+                b.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+            const users = blocks.filter((b) => codeOf(b).includes("$branch"));
             expect(users.length, `${site.name} 没有代码块用到 $branch`).toBeGreaterThan(0);
             for (const block of users) {
                 expect(
-                    block.includes("branch=$(git branch --show-current)"),
+                    codeOf(block).includes("branch=$(git branch --show-current)"),
                     `${site.name} 有代码块用 $branch 却没自己取:\n${block.slice(0, 200)}`,
                 ).toBe(true);
             }

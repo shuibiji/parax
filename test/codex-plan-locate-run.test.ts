@@ -97,7 +97,11 @@ describe("口径：这里问、别处不问，且写明了为什么", () => {
         // 那段解释也要跟着改。
         for (const skill of ["autoplan", "plan-review", "plan-eng-review", "implement"]) {
             const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(text, `${skill} 不再是"取最新"`).toMatch(/2\+ plans → use the latest/);
+            // 措辞随共享命令改过一次:现在是 "Several `PLAN:` lines → use the first (newest)"。
+            // 判据钉语义不钉旧字面 —— 但仍要能区分"取最新"与"要问"。
+            expect(text, `${skill} 不再是"取最新"`).toMatch(/Several `PLAN:` lines → use the first \(newest\)/);
+            expect(text, `${skill} 改成要问了 —— codex 那段"有意不同"的解释要跟着改`)
+                .not.toMatch(/AskUserQuestion which plan/);
         }
     });
 

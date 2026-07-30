@@ -662,16 +662,11 @@ echo "BRANCH: $branch"
    carry several plans or the file may sit outside the default location. Otherwise scan:
    plans are flat files keyed by the git branch.
 ```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-# Re-read the branch here — each fenced block runs as its own process, so the
-# $branch assigned in the block above does not reach this one. Without this line
-# branch_safe is empty, the glob degrades to *--plan-*.md, nothing matches, and
-# the miss is silent: it reads as "no plan on this branch".
-branch=$(git branch --show-current)
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+# One locator for every skill. It re-reads the branch itself — each fenced block runs
+# as its own process, so the $branch from the block above does not reach here. It also
+# disambiguates: a raw glob on `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from
+# `{user-a}-{b}`, so on branch `b` it would also match branch `a-b`'s plan.
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently building
@@ -679,12 +674,15 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
   instead of stopping, but its plan discovery has no user-named path at all — every
   candidate there comes from its own content search, where a bad hit is expected and
   skipping is right. A path the user typed is not a guess.)
-- No plan found → do NOT stop — the Mode fork (item 3 below) handles the
-  no-plan path.
-- 1 plan → use it.
-- 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
-  same current-plan rule every other locator uses. One branch tracks one current
-  plan; older plan files are superseded history, not alternatives to pick between.
+- `NO_PLAN` → do NOT stop — the Mode fork (item 3 below) handles the no-plan path.
+- One `PLAN: <path>` → use it.
+- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
+  older plan files are a revision chain (each records `> Continues:` pointing at its
+  predecessor), i.e. superseded history, not alternatives to pick between.
+- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
+  AND `<keys>`, so it may be another branch's plan. Do NOT build against it. If there is
+  no unambiguous `PLAN:` line either, stop and tell the user to rename one of the
+  colliding branches — building against another branch's plan is worse than not building.
 3. **Mode fork.** The fork turns on what Step 0.2 located, not on where the file sits —
    a plan the user named is a located plan even when it lives outside the default
    directory or its filename carries no branch key. Step 0.2 located a plan →

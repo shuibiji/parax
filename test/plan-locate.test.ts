@@ -233,3 +233,50 @@ describe("两处静默选错的调用点已接上共享定位命令", () => {
         expect(text).toMatch(/AMBIGUOUS lines are excluded here on purpose/);
     });
 });
+
+describe("八处定位点全部走共享命令，不许再有裸 glob", () => {
+    const read = (rel: string): string =>
+        require("node:fs").readFileSync(join(ROOT, rel), "utf8") as string;
+
+    /** 会去找计划文件的全部产物。plan 自己那处例外,见下一组。 */
+    const SITES = [
+        "skills/autoplan/SKILL.md",
+        "skills/plan-review/SKILL.md",
+        "skills/plan-eng-review/SKILL.md",
+        "skills/plan-case/SKILL.md",
+        "skills/implement/SKILL.md",
+        "skills/codex/SKILL.md",
+        "skills/ship/sections/plan-completion.md",
+    ] as const;
+
+    for (const rel of SITES) {
+        test(`${rel} 调共享命令`, () => {
+            expect(read(rel), "没接上共享定位命令").toContain("bin/parax-plan-locate.ts");
+        });
+
+        test(`${rel} 没留裸 glob`, () => {
+            // 留一处就等于留一条绕过消歧的路,兄弟分支的计划会从那里漏进来。
+            expect(
+                read(rel),
+                "还留着 ls -t …*-<key>-plan-*.md 这种裸写法",
+            ).not.toMatch(/ls -t[^\n]*-\$\{branch_safe\}-plan-\*\.md/);
+        });
+    }
+
+    test("plan 自己那处保留裸 glob —— 它前面有碰撞硬停", () => {
+        // plan 是**建档端**:它在 glob 之前先枚举分支硬停(KEY_COLLISION),
+        // 所以能走到那行就说明键已唯一。读端没有那道,才需要共享命令。
+        const text = read("skills/plan/SKILL.md");
+        expect(text).toMatch(/KEY_COLLISION/);
+        const guardAt = text.indexOf("KEY_COLLISION");
+        const globAt = text.indexOf("-plan-*.md", guardAt);
+        expect(globAt, "碰撞守卫后面没有那个 glob 了 —— 结构变了,更新本条").toBeGreaterThan(guardAt);
+    });
+
+    test("七处的多份处置口径一致：取最新，且都点明歧义不能用", () => {
+        for (const rel of SITES) {
+            const text = read(rel);
+            expect(text, `${rel} 没说明 AMBIGUOUS 怎么办`).toContain("AMBIGUOUS");
+        }
+    });
+});

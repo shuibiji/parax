@@ -552,20 +552,22 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 1. **Locate the plan.** Plans are flat files keyed by the git branch.
 ```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-branch=$(git branch --show-current)
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+# One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
+# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
+# `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
-- No plan found → go to the Prerequisite Skill Offer section below.
-- 1 plan → use it.
-- 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
-  same current-plan rule every other locator uses. One branch tracks one current
-  plan; older plan files are superseded history, not alternatives to pick between.
+- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
+  Offer section below.
+- One `PLAN: <path>` → use it.
+- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
+  older plan files are a revision chain (each records `> Continues:` pointing at its
+  predecessor), i.e. superseded history, not alternatives to pick between.
+- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
+  AND `<keys>`, so it may be another branch's plan. Do NOT use it as the current plan.
+  If there is no unambiguous `PLAN:` line either, stop and tell the user to rename one of
+  the colliding branches — proceeding would review the wrong requirement.
 2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
    whatever it contains: a thin or partial plan (a missing or empty section) is itself a

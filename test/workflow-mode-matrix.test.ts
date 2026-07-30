@@ -28,7 +28,8 @@ describe("没有 plan 时的三类分流", () => {
         test(`${name}:定位段出口指向提议，spawned 选停，headless BLOCKED`, () => {
             const text = skill(name);
             // 定位段的出口本身
-            expect(text).toContain("No plan found → go to the Prerequisite Skill Offer section below");
+            // 定位改用共享命令后,出口判据是它的输出词 NO_PLAN,不再是散文自造的 "No plan found"。
+            expect(text).toContain("NO_PLAN (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill");
             // 提议段的实际内容
             expect(text).toContain("## Prerequisite Skill Offer");
             expect(text).toContain("A) Run /plan now");
@@ -40,7 +41,7 @@ describe("没有 plan 时的三类分流", () => {
 
     test("implement:有 plan 走 pipeline；无 plan 的 headless 阻断，交互可选 standalone", () => {
         const text = skill("implement");
-        expect(text).toContain("No plan found → do NOT stop");
+        expect(text).toContain("NO_PLAN → do NOT stop");
         // 判据锚在"定位到了",不锚"是不是本分支的":用户点名的计划可以在默认位置
         // 之外、文件名也可以不带分支键,按分支筛会把它判成没有计划。
         expect(text).toContain("Step 0.2 located a plan");
