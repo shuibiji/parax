@@ -27,10 +27,21 @@ beforeEach(() => {
   mkdirSync(stateRoot, {recursive: true});
   mkdirSync(binDir, {recursive: true});
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
-  writeFileSync(join(fixtureRoot, "package.json"), '{"name":"parax-fixture","version":"1.2.3"}\n');
+  // description 是身份校验的判据(bin/parax-upgrade-check.ts 的 remoteVersion):
+  // npm 上叫 parax 的包是别人的,远端 description 不等于本地就不报升级。
+  // fixture 不带这个字段的话,检测会在查版本之前就退空 —— 一条 npm 都不会调。
+  writeFileSync(
+    join(fixtureRoot, "package.json"),
+    '{"name":"parax-fixture","version":"1.2.3","description":"fixture pkg"}\n',
+  );
 
   const fakeNpm = join(binDir, "npm");
-  writeFileSync(fakeNpm, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_NPM_LOG"\nif [ "\${FAKE_NPM_FAIL:-0}" = 1 ]; then exit 1; fi\nprintf '%s\\n' "$FAKE_NPM_VERSION"\n`);
+  // 按字段作答:身份校验先问 description,通过了才问 version。
+  // FAKE_NPM_DESCRIPTION 默认与 fixture 的 description 一致(即"是同一个包")。
+  writeFileSync(
+    fakeNpm,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_NPM_LOG"\nif [ "\${FAKE_NPM_FAIL:-0}" = 1 ]; then exit 1; fi\ncase "$*" in\n  *description*) printf '%s\\n' "\${FAKE_NPM_DESCRIPTION-fixture pkg}" ;;\n  *) printf '%s\\n' "$FAKE_NPM_VERSION" ;;\nesac\n`,
+  );
   chmodSync(fakeNpm, 0o755);
 
   const fakeBun = join(binDir, "bun");
@@ -97,7 +108,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8"))).toMatchObject({
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
@@ -114,7 +125,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     writeHomeState("last-update-check", "{malformed");
     expect(run([], {FAKE_NPM_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
   });
 
   test("snooze suppresses a cached upgrade until the version changes or expires", () => {
@@ -150,7 +161,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     const r = run(["--force"], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
     expect(existsSync(homeState("update-snoozed"))).toBe(false);
   });
 
@@ -195,5 +206,20 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     const malformed = run([], {FAKE_NPM_VERSION: "latest"});
     expect(malformed.stdout).toBe("");
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("UP_TO_DATE");
+  });
+
+  test("远端是同名的别人的包(description 不同) → 不报升级,也不去问版本", () => {
+    // 这条是本项目 2026-07-30 的真实处境:npm 上的 parax 是别人的
+    // ("> parallel exec"),本地 0.1.0.0 恒小于它的 1.6.0。没有身份校验时
+    // 开场白每次都提示升级,用户一同意就把陌生包装进全局,而插件一点没升。
+    const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
+    expect(r.stdout.trim()).toBe("");
+    // 身份都不对,连版本都不该去问 —— 省一次网络往返,也别让缓存记下别人的版本号。
+    expect(invocations(npmLog)).toEqual(["view parax description"]);
+  });
+
+  test("远端 description 为空(未发布) → 不报升级", () => {
+    const r = run([], {FAKE_NPM_DESCRIPTION: "", FAKE_NPM_VERSION: "9.9.9"});
+    expect(r.stdout.trim()).toBe("");
   });
 });

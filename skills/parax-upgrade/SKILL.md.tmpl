@@ -33,7 +33,7 @@ _AUTO=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/nu
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. If `npm install -g parax@latest` fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate; installing a same-named stranger's package without asking is the worst version of this failure. If `npm install -g parax@latest` fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
@@ -83,6 +83,27 @@ OLD_VERSION="{old}"
 ```
 
 ### Step 3: Upgrade
+
+**Confirm the npm package is actually this project before installing.** The name `parax`
+on the public registry currently belongs to an unrelated package (`> parallel exec`), and
+this plugin is installed from `.claude-plugin/marketplace.json` — not from npm. Installing
+that name would put a stranger's package into the user's global npm and upgrade nothing.
+
+```bash
+_WANT=$(node -p "require('${CLAUDE_PLUGIN_ROOT}/package.json').description" 2>/dev/null || echo "")
+_GOT=$(npm view parax description 2>/dev/null || echo "")
+if [ -z "$_WANT" ] || [ "$_WANT" != "$_GOT" ]; then
+  echo "NPM_IDENTITY_MISMATCH"
+else
+  echo "NPM_IDENTITY_OK"
+fi
+```
+
+- `NPM_IDENTITY_MISMATCH` → **STOP. Do NOT run npm install.** Tell the user: "The npm
+  package named `parax` is not this project, so there is no npm upgrade path. This plugin
+  updates through its marketplace entry — pull the repo, or re-add the plugin." This is the
+  current state: the project has never been published to npm.
+- `NPM_IDENTITY_OK` → proceed:
 
 ```bash
 npm install -g parax@latest

@@ -47,17 +47,47 @@ function localVersion(): string {
     }
 }
 
-/** 远端版本号,从 npm registry 拉取。超时/失败/未发布退空。 */
-function remoteVersion(): string {
+/** 本地 package.json 的 description,用来核远端那个包是不是同一个项目。 */
+function localDescription(): string {
     try {
-        return execFileSync("npm", ["view", "parax", "version"], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: REMOTE_CMD_TIMEOUT,
-        }).trim();
+        if (!existsSync(PKG_PATH)) {return "";}
+        const d = JSON.parse(readFileSync(PKG_PATH, "utf8")).description;
+        return typeof d === "string" ? d.trim() : "";
     } catch {
         return "";
     }
+}
+
+/**
+ * 远端版本号,从 npm registry 拉取。超时/失败/未发布/**不是同一个包** 退空。
+ *
+ * 身份校验不能省:npm 上叫 `parax` 的包是别人的("> parallel exec"),
+ * 而本项目从没发布到 npm(靠 .claude-plugin/marketplace.json 装)。
+ * 没有这道校验时,`npm view parax version` 会拿回陌生人的 1.6.0,
+ * 而 0.1.0.0 < 1.6.0 恒成立 —— 于是每次跑任何技能都提示"有新版",
+ * 用户一同意就 `npm install -g parax@latest`,把一个无关的包装到全局,
+ * 而插件本身一点没升。
+ *
+ * 判据取 description 相等:名字必然相同(是查询键),版本号形状不可靠
+ * (对方也可能发四段版本)。一旦本项目以自己拥有的名字发布,发布出去的
+ * description 就是这一份,校验自然通过。
+ */
+function remoteVersion(): string {
+    const wantDesc = localDescription();
+    if (wantDesc === "") {return "";}
+    const view = (field: string): string => {
+        try {
+            return execFileSync("npm", ["view", "parax", field], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+                timeout: REMOTE_CMD_TIMEOUT,
+            }).trim();
+        } catch {
+            return "";
+        }
+    };
+    if (view("description") !== wantDesc) {return "";}
+    return view("version");
 }
 
 /** 有意义的版本号(^数字+点+数字)。 */
