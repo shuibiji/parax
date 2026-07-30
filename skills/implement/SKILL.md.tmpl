@@ -191,8 +191,14 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
 SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
-PLAN_BASE=$(basename "$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)" 2>/dev/null || true)
-PLAN_COUNT=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | wc -l | tr -d ' ' || true)
+# Locate through the shared command, not a raw glob: `*-<key>-plan-*.md` cannot tell
+# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch `a-b`'s plan.
+# `| head -1` would then scope this staleness check to another branch's plan silently.
+# AMBIGUOUS lines are excluded here on purpose — a stale-check keyed to the wrong plan is
+# worse than no stale-check; the Step 0.2 locator already surfaced the ambiguity to the user.
+PLAN_LINES=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
+PLAN_BASE=$(printf '%s\n' "$PLAN_LINES" | head -1 | sed 's|^PLAN: ||' | xargs -r basename 2>/dev/null || true)
+PLAN_COUNT=$(printf '%s' "$PLAN_LINES" | grep -c . || true)
 if [ -f "$CASE" ]; then
   CASE_MTIME=$(stat -c %Y "$CASE" 2>/dev/null || stat -f %m "$CASE")   # GNU || BSD
   # Latest plan-eng-review ts → epoch seconds, read PROGRAMMATICALLY from the ledger

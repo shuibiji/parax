@@ -22,11 +22,22 @@ branch=$(git branch --show-current)
 # On a detached HEAD $branch is empty, the glob misses, and the audit skips itself
 # as if no plan existed. "No plan found" and "cannot tell" are different answers.
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)
-[ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
+# Locate via the shared command, not a raw glob. A glob on `*-<key>-plan-*.md` cannot
+# tell `{user}-{a-b}` from `{user-a}-{b}`, so standing on `b` it also matches
+# branch `a-b`'s plan — and `| head -1` would then silently audit the wrong plan.
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
+
+Read the output lines:
+- `NO_PLAN` → standalone mode, see below.
+- One `PLAN: <path>` → that is the plan; use it.
+- Several `PLAN:` lines → use the first (newest); they are all this branch's.
+- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → the filename fits this branch
+  AND another one. **Do NOT audit it silently.** If there is at least one unambiguous
+  `PLAN:` line, use that and mention the ambiguous file was skipped. If ALL candidates are
+  ambiguous, stop the audit and report: "plan file ambiguous between branches <keys> —
+  rename one branch's plan, or pass the intended file explicitly." Auditing completion
+  against another branch's plan produces a wrong verdict with no visible error.
 
 **DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
 branch cannot run without a branch, and an empty result here would read as "no plan".
