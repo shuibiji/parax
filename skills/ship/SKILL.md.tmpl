@@ -313,7 +313,13 @@ Claiming work is complete without verification is dishonesty, not efficiency.
 ```bash
 git fetch origin <branch-name> 2>/dev/null
 LOCAL=$(git rev-parse HEAD)
-REMOTE=$(git rev-parse origin/<branch-name> 2>/dev/null || echo "none")
+# --verify is load-bearing: without it, `git rev-parse origin/X` on a missing ref
+# PRINTS "origin/X" to stdout and *then* exits 128, so `|| echo "none"` appends
+# instead of replacing — REMOTE becomes "origin/X\nnone". The comparison below
+# still says PUSH_NEEDED (a two-line string never equals a sha), but the printed
+# diagnostic is garbage and anyone later treating REMOTE as "sha or exactly none"
+# would be reading a value that is neither.
+REMOTE=$(git rev-parse --verify origin/<branch-name> 2>/dev/null || echo "none")
 echo "LOCAL: $LOCAL  REMOTE: $REMOTE"
 [ "$LOCAL" = "$REMOTE" ] && echo "ALREADY_PUSHED" || echo "PUSH_NEEDED"
 ```
