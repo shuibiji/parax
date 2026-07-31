@@ -447,8 +447,10 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
-- `quality_score` is the PR quality score (1-10), computed from the checklist
-  round's merged findings only; `10.0` when no checklist round ran.
+- `quality_score` is the PR quality score (0-10), computed from the checklist
+  round's merged findings only; `10.0` when no checklist round ran. The floor is
+  `0`, not `1` — the formula is `max(0, …)`, so e.g. 3 critical + 7 informational
+  scores `0.5` and 5 critical scores `0`.
 - `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
 - Include `findings` only when there are per-finding actions to preserve.
 - This ledger row is the clearance record the review dashboard (and /ship's pre-flight
