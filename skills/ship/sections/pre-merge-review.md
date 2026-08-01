@@ -440,6 +440,11 @@ unchanged code repeatedly is noise.
 
 5. Suppress a finding only when ALL of these hold:
    - Its fingerprint matches a prior `skipped` fingerprint exactly
+   - AND it is in the **same file**: this finding's path equals that skip's `file`.
+     Do not lean on the fingerprint to carry identity — step 4 uses a supplied
+     `fingerprint` field as-is, so two findings in different files can share one
+     (`null-check`, say). Without this check, a skip on `a.ts` silently suppresses a
+     real finding in `b.ts` that the user never saw.
    - AND its file path is NOT in the changed-file set belonging to THAT skip's own record
      (the one computed from that record's `commit` in step 3)
    - AND the prior skip record's `plan` context matches this round's plan context:
