@@ -12,15 +12,15 @@ import {tmpdir} from "node:os";
 const ROOT = join(import.meta.dir, "..");
 let HOME = "";
 
-function write(json: string): {exitCode: number} {
+function write(json: string): {exitCode: number; stderr: string} {
     const p = Bun.spawnSync(["bun", "bin/parax-review-log.ts", "write"], {
         cwd: ROOT,
         env: {...process.env, HOME},
         stdin: Buffer.from(json),
         stdout: "ignore",
-        stderr: "ignore",
+        stderr: "pipe",
     });
-    return {exitCode: p.exitCode};
+    return {exitCode: p.exitCode, stderr: p.stderr.toString()};
 }
 
 function read(): {exitCode: number; records: Array<Record<string, unknown>>} {
@@ -96,5 +96,84 @@ describe("review-log 写读往返", () => {
             expect(Array.isArray(r)).toBe(false);
             expect(r).not.toBeNull();
         }
+    });
+});
+
+/**
+ * findings 里每条的形状。**去重完全靠它**：下一轮只收 `action:"skipped"` 且
+ * `fingerprint` 与 `file` 都非空的条目（`scripts/resolvers/gen-review-cross-dedup.ts`）。
+ * 少写一个字段，这条记录下一轮被静默丢掉 —— 用户说过"不用管"的问题会再冒出来。
+ *
+ * ## 为什么要在写入端拦
+ *
+ * 散文里已经写明"这几项不是可选的"，但**散文拦不住**：这个 CLI 从前只验最外层是不是
+ * JSON 对象，里面有什么一概不看。上游 gstack 的 `bin/gstack-review-log` 同样只验
+ * JSON —— 两边都没做，所以这是往前走一步，不是抄它。
+ *
+ * ## 拦的边界（拦过头比不拦更糟）
+ *
+ * 拦掉整条评审记录，会让 /ship 的放行判断读不到这次评审 —— 那比"下次多问一遍"严重
+ * 得多。所以只在**能明确指出哪条 finding 坏了**时拒绝，且：
+ *  - 没有 findings 字段 → 放行（很多记录本来就不带）
+ *  - findings 是空数组 → 放行
+ *  - fixed / auto-fixed 条目缺 file → 放行（去重根本不读它们）
+ * 只有 `action:"skipped"` 却缺 fingerprint/file 的，才是"写了等于没写"，必须拦。
+ */
+describe("findings 条目形状：去重读得到才算写成功", () => {
+    const rec = (findings: unknown): string => JSON.stringify({
+        type: "review", plan: "p.md", ts: "2026-08-01T00:00:00Z",
+        status: "clean", commit: "abc1234", findings,
+    });
+
+    test("skipped 条目齐全 → 收", () => {
+        expect(write(rec([{fingerprint: "a.ts:1:null", action: "skipped", file: "a.ts", confidence: 7}])).exitCode).toBe(0);
+    });
+
+    test("skipped 缺 file → 拒，并说清是哪个字段", () => {
+        // 这正是 /ship 那份字段清单漏掉 file 时会写出来的形状。
+        const r = write(rec([{fingerprint: "a.ts:1:null", action: "skipped"}]));
+        expect(r.exitCode, "缺 file 照样写进去了 —— 下一轮会被静默丢掉").not.toBe(0);
+        expect(r.stderr).toContain("file");
+    });
+
+    test("skipped 缺 fingerprint → 拒", () => {
+        expect(write(rec([{action: "skipped", file: "a.ts"}])).exitCode).not.toBe(0);
+    });
+
+    test("空串与纯空白等于没写 → 拒", () => {
+        for (const bad of ["", "   ", "\t"]) {
+            expect(write(rec([{fingerprint: "a.ts:1:x", action: "skipped", file: bad}])).exitCode,
+                `file=${JSON.stringify(bad)} 被当成有值`).not.toBe(0);
+        }
+    });
+
+    test("字段不是字符串 → 拒（null / 数字 / 对象都算没写）", () => {
+        for (const bad of [null, 0, 42, {}, []]) {
+            expect(write(rec([{fingerprint: "a.ts:1:x", action: "skipped", file: bad}])).exitCode,
+                `file=${JSON.stringify(bad)} 被当成有值`).not.toBe(0);
+        }
+    });
+
+    test("fixed / auto-fixed 缺 file → 放行（去重不读它们）", () => {
+        // 拦这些等于无故拒掉整条评审记录,而 /ship 的放行判断要靠它。
+        for (const action of ["fixed", "auto-fixed"]) {
+            expect(write(rec([{fingerprint: "a.ts:1:x", action}])).exitCode,
+                `${action} 被误拦`).toBe(0);
+        }
+    });
+
+    test("没有 findings 字段 / 空数组 → 放行", () => {
+        expect(write(JSON.stringify({type: "review", status: "clean", commit: "abc"})).exitCode).toBe(0);
+        expect(write(rec([])).exitCode).toBe(0);
+    });
+
+    test("findings 不是数组 → 拒", () => {
+        expect(write(rec({fingerprint: "x"})).exitCode).not.toBe(0);
+        expect(write(rec("nope")).exitCode).not.toBe(0);
+    });
+
+    test("codex-review 的 findings 是计数不是数组 → 放行", () => {
+        // 去重那段自己写明要跳过这类记录;它的 findings 是个数字。
+        expect(write(JSON.stringify({type: "codex-review", status: "clean", findings: 3})).exitCode).toBe(0);
     });
 });

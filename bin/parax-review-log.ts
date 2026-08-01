@@ -30,6 +30,46 @@ function reviewLogPath(slug: string): string {
 export const REVIEW_LOG_SUBCOMMANDS = ["write", "read"] as const;
 type ReviewLogSubcommand = (typeof REVIEW_LOG_SUBCOMMANDS)[number];
 
+/**
+ * findings 里的 skipped 条目形状。跨轮去重只收 `action:"skipped"` 且 fingerprint 与
+ * file 都非空的条目(scripts/resolvers/gen-review-cross-dedup.ts),少一个就被静默丢掉 ——
+ * 用户说过"不用管"的问题下一轮会再冒出来,而且没有任何报错。散文里写了"这几项不是
+ * 可选的"拦不住,判据得落在真正写盘这一步。
+ *
+ * **拦过头比不拦更糟**:拒掉整条记录会让 /ship 的放行判断读不到这次评审。所以只拦
+ * "写了等于没写"的那一种:
+ *  - 没有 findings / 空数组 / findings 是数字(codex-review 的计数) → 放行
+ *  - fixed / auto-fixed 缺字段 → 放行,去重根本不读它们
+ * 返回空串表示没问题。
+ */
+function findingsShapeError(record: Record<string, unknown>): string {
+    const f = record["findings"];
+    if (f === undefined || typeof f === "number") {
+        return "";
+    }
+    if (!Array.isArray(f)) {
+        return "findings must be an array (or a count for codex-review records)";
+    }
+    for (const [i, item] of f.entries()) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) {
+            return `findings[${i}] must be an object`;
+        }
+        const e = item as Record<string, unknown>;
+        if (e["action"] !== "skipped") {
+            continue;
+        }
+        for (const key of ["fingerprint", "file"]) {
+            const v = e[key];
+            if (typeof v !== "string" || v.trim() === "") {
+                return `findings[${i}] has action:"skipped" but no usable \`${key}\` — ` +
+                    "cross-review dedup only reads entries where fingerprint and file are " +
+                    "non-empty strings, so this entry would be silently dropped next round";
+            }
+        }
+    }
+    return "";
+}
+
 export type ReviewLogArgvParseResult =
     | {ok: true; value: {cmd: ReviewLogSubcommand}}
     | {ok: false; error: string};
@@ -78,6 +118,11 @@ function dispatch(argv: readonly string[]): number {
         }
         if (typeof record !== "object" || record === null || Array.isArray(record)) {
             process.stderr.write("review-log write: record must be a JSON object\n");
+            return 1;
+        }
+        const shapeError = findingsShapeError(record as Record<string, unknown>);
+        if (shapeError !== "") {
+            process.stderr.write(`review-log write: ${shapeError}\n`);
             return 1;
         }
         try {
