@@ -124,6 +124,32 @@ describe("一条坏行不许毁掉整份统计", () => {
         expect(run()).toContain("1x  q1");
     });
 
+    test("只有空白的行不算坏行 —— 它是分隔符，不是记录", () => {
+        // `.filter(Boolean)` 不 trim,一行空格是真值,会被当成坏行计进去:
+        // 报出的 malformed 数比实际多,而且一个只有空白的文件会被判成"损坏"。
+        writeLog(["坏行一", "   ", "坏行二"]);
+        expect(runFull().stdout, "空白行被算成坏行了").toContain("malformed:2");
+    });
+
+    test("问题 ID 叫 constructor 时不许凭空消失", () => {
+        // question_id 只要求 kebab-case(bin/parax-question-log.ts:81),`constructor`
+        // 完全合法。用普通对象做累加器时 `byId.constructor` 天生是真值,那一行永远
+        // 建不出来 —— 记录静默消失,输出为空,看起来像"没有数据"。
+        writeLog([rec({question_id: "constructor", followed_recommendation: true})]);
+        const out = runFull().stdout;
+        expect(out, "constructor 那条记录不见了").toContain("1x  constructor");
+        expect(out, "有有效记录却报了损坏").not.toContain("CORRUPT_LOG");
+    });
+
+    test("valid 计数不许撒谎:有有效记录就不能报 valid:0", () => {
+        // 上一条的连带伤害:constructor 记录被吞掉后 rows 为空,于是"一条都没解析出来"
+        // 的诊断照样触发,还打出 valid:0 —— 明明有一条是好的。
+        writeLog([rec({question_id: "constructor"}), "不是 JSON"]);
+        const out = runFull().stdout;
+        expect(out, "有有效记录却报 CORRUPT_LOG").not.toContain("CORRUPT_LOG");
+        expect(out).toContain("1x  constructor");
+    });
+
     test("全部都是坏行 → 明说日志坏了，不许和「没有记录」长得一样", () => {
         // 三种状态对用户的下一步完全不同:
         //   没有日志文件      → 正常,还没攒下数据 → NO_LOG
@@ -208,5 +234,35 @@ describe("状态根覆盖：不许去读操作者的真日志", () => {
 
     test("那段散文里确实写了覆盖优先", () => {
         expect(extractStatsBash()).toContain('${PARAX_STATE_ROOT:-$HOME/.parax}');
+    });
+});
+
+describe("给模型的处置说明也要在（bash 抽取看不到这一段）", () => {
+    /**
+     * 上面所有用例都只抽 fenced bash 真跑，**围栏之外那几行看不见**。
+     * 于是把"遇到 CORRUPT_LOG 该怎么办"整段删掉，行为测试全绿 ——
+     * 命令照样打出那个标记，而模型不知道它意味着什么，多半会说成"还没有数据"，
+     * 正是这次要修的那个误导。所以另立一条守围栏外那段。
+     */
+    const prose = (): string => readFileSync(join(ROOT, "skills/plan-tune/SKILL.md"), "utf8");
+
+    test("两个标记各自都有处置说明", () => {
+        expect(prose(), "缺 NO_LOG 的处置").toMatch(/If `NO_LOG`/);
+        expect(prose(), "缺 CORRUPT_LOG 的处置 —— 模型不知道这标记什么意思").toMatch(/If `CORRUPT_LOG`/);
+    });
+
+    test("说明里点明它不是「还没有数据」", () => {
+        // 这句是整条修复的要害:两种状态的下一步相反。
+        expect(prose()).toMatch(/NOT the same as\s*having no questions yet/);
+        expect(prose(), "没说清不许讲成 no data yet").toMatch(/Do not present\s*it as "no data yet"/);
+    });
+
+    test("说明里给出要报的东西：路径与坏行数", () => {
+        const p = prose();
+        const from = p.indexOf("If `CORRUPT_LOG`");
+        expect(from, "找不到那段").toBeGreaterThan(-1);
+        const block = p.slice(from, from + 400);
+        expect(block, "没让它报路径").toContain("question-log.jsonl");
+        expect(block, "没让它报坏行数").toMatch(/malformed count/);
     });
 });

@@ -49,24 +49,32 @@ if [ ! -f "$_LOG" ]; then
   echo "NO_LOG"
 else
   bun -e "
-    const lines = require('fs').readFileSync('$_LOG','utf-8').trim().split('\n').filter(Boolean);
-    const byId = {};
-    let malformed = 0;
+    // Blank-only lines are separators, not records: counting them as malformed
+    // inflates the diagnostic and marks a whitespace-only file as corrupt.
+    const lines = require('fs').readFileSync('$_LOG','utf-8').split('\n').filter(l => l.trim() !== '');
+    // Map, not a plain object: 'constructor' is a valid kebab-case question_id, and
+    // byId.constructor is truthy on a plain object — the row is never created, the
+    // record silently vanishes, and valid:0 below becomes a lie.
+    const byId = new Map();
+    let malformed = 0, valid = 0;
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
-        if (!byId[e.question_id]) byId[e.question_id] = { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 };
-        byId[e.question_id].count++;
-        if (e.source === 'auto-decided') byId[e.question_id].auto++;
-        if (e.followed_recommendation === true) byId[e.question_id].followed++;
-        else if (e.followed_recommendation === false) byId[e.question_id].overridden++;
+        if (!byId.has(e.question_id)) byId.set(e.question_id, { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 });
+        const row = byId.get(e.question_id);
+        valid++;
+        row.count++;
+        if (e.source === 'auto-decided') row.auto++;
+        if (e.followed_recommendation === true) row.followed++;
+        else if (e.followed_recommendation === false) row.overridden++;
       } catch { malformed++; }
     }
-    const rows = Object.entries(byId).map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
+    const rows = [...byId].map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
     // Say so when nothing parsed: silence here is indistinguishable from
     // 'file exists, no questions yet', and those need opposite next steps.
-    if (rows.length === 0 && malformed > 0) {
-      console.log(\`CORRUPT_LOG  malformed:\${malformed} valid:0\`);
+    // Keyed on valid, not rows.length — they can diverge.
+    if (valid === 0 && malformed > 0) {
+      console.log(\`CORRUPT_LOG  malformed:\${malformed} valid:\${valid}\`);
     }
     for (const r of rows.slice(0, 20)) {
       console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));

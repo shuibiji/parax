@@ -211,6 +211,10 @@ describe("台账写入点", () => {
                 for (const field of ["fingerprint", "action", "file", "confidence"]) {
                     expect(shape, `${rel} 的 findings 清单漏了 ${field}:\n${shape}`)
                         .toContain(`"${field}"`);
+                    // 只查字段名会被 `"file":""` 骗过去 —— 名字在,值是空串,
+                    // 而读端要的正是"非空"。占位符必须真给了东西。
+                    expect(shape, `${rel} 的 ${field} 给了空占位符,读端会当它不存在`)
+                        .not.toMatch(new RegExp(`"${field}"\\s*:\\s*""`));
                 }
             }
         });
