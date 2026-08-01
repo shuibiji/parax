@@ -40,13 +40,13 @@ It fires on every Bash command automatically — no need to keep the skill loade
 
 | Pattern | Risk |
 |---------|------|
-| `rm -rf` / `rm -r` / `rm --recursive` (non-whitelist targets) | Recursive delete |
-| `DROP TABLE` / `DROP DATABASE` / `TRUNCATE` | Data loss |
+| `rm -rf` / `rm -r` / `rm --recursive` / `rm --force` (non-whitelist targets) | Recursive delete |
+| `DROP TABLE` / `DROP DATABASE` / `DROP SCHEMA` / `TRUNCATE` | Data loss |
 | `git push --force` / `-f` (excluding `--force-with-lease`) | History rewrite |
 | `git reset --hard` | Uncommitted work loss |
 | `git checkout .` / `git restore .` | Uncommitted work loss |
 | `kubectl delete` | Production impact |
-| `docker rm -f` / `docker system prune` / `docker rmi -f` | Container/image loss |
+| `docker rm -f` / `docker container rm` / `docker rmi -f` / `docker system prune` / `docker volume rm` / `docker network rm` | Container/image/volume loss |
 
 ## Safe exceptions
 
