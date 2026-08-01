@@ -6,8 +6,10 @@
  *
  * 三处只有真跑才验得了：
  *
- *  - **`try {} catch {}` 静默吞坏行**：一条坏行不该让整份统计消失。但反过来，
- *    **全部都是坏行时输出为空且不吭声** —— 那和"没有记录"看起来一模一样。
+ *  - **`try {} catch {}` 静默吞坏行**：一条坏行不该让整份统计消失；但**全部都是
+ *    坏行时必须出声**，否则和"有文件、没记录"长得一模一样，排障方向会全错。
+ *    上游 gstack 同一段（`plan-tune/SKILL.md:1048-1072`）也是全坏静默，
+ *    所以这里**不能拿它当期望行为**——照抄的是它"坏 JSONL 真喂生产读者"的手法。
  *  - **三态计数**：`followed_recommendation` 是 true / false / 缺失三态，
  *    缺失的那些两边都不该计。塌成布尔会让"没答过"混进"推翻了"。
  *  - **状态根覆盖**：路径是 `${PARAX_STATE_ROOT:-$HOME/.parax}`。丢掉那个覆盖，
@@ -39,14 +41,26 @@ let home = "";
 let repo = "";
 let slug = "";
 
-function run(env: Record<string, string> = {}): string {
+/** 完整终端结果。**只看 stdout 证明不了契约**：一段把诊断写进 stderr、或者
+ *  非零退出把整个会话拦下来的实现，单看 stdout 与正常情况分不出来。 */
+function runFull(env: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
     const p = Bun.spawnSync(["bash", "-c", extractStatsBash()], {
         cwd: repo,
         env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"), ...env},
         stdout: "pipe", stderr: "pipe",
     });
-    return new TextDecoder().decode(p.stdout).trim();
+    const dec = new TextDecoder();
+    return {
+        status: p.exitCode,
+        stdout: dec.decode(p.stdout).trim(),
+        stderr: dec.decode(p.stderr).trim(),
+    };
+}
+
+/** 只要 stdout —— 多数用例只关心用户看到什么。 */
+function run(env: Record<string, string> = {}): string {
+    return runFull(env).stdout;
 }
 
 /** 写日志。行内容直接给字符串，方便塞坏行。 */
@@ -95,6 +109,9 @@ describe("一条坏行不许毁掉整份统计", () => {
         const out = run();
         expect(out).toContain("2x  q1");
         expect(out).toContain("followed:1 overridden:1");
+        // 还有好记录时不许报"日志坏了" —— 那条诊断的触发条件是**一条都读不出来**。
+        // 放宽成"有坏行就报"会让正常统计顶上一行吓人的警告。
+        expect(out, "有有效记录时不该打 CORRUPT_LOG").not.toContain("CORRUPT_LOG");
     });
 
     test("半个对象也跳过", () => {
@@ -107,16 +124,22 @@ describe("一条坏行不许毁掉整份统计", () => {
         expect(run()).toContain("1x  q1");
     });
 
-    test("全部都是坏行 → 输出为空，与「没有日志」区分不开", () => {
-        // 这条记录的是**当前行为**，不是期望行为。catch {} 把每一条都吞了，
-        // 于是"日志全坏"和"日志里没有记录"都表现为空输出，而两者该做的事不同
-        // （前者要看日志文件，后者是正常的"还没积累数据"）。
-        // 修好之后这条会红 —— 提醒把断言改成"应当有一句说明"。
+    test("全部都是坏行 → 明说日志坏了，不许和「没有记录」长得一样", () => {
+        // 三种状态对用户的下一步完全不同:
+        //   没有日志文件      → 正常,还没攒下数据 → NO_LOG
+        //   有文件、有记录    → 正常统计
+        //   有文件、一条读不出 → **日志坏了**,该去看那个文件
+        // 第三种从前输出空白,与"有文件但一条记录都没有"分不出来,于是排障方向全错。
         writeLog(["坏行一", "坏行二"]);
-        expect(
-            run(),
-            "已经能区分「日志全坏」与「没有记录」了 —— 请更新这条断言与文件头说明",
-        ).toBe("");
+        const r = runFull();
+        expect(r.stdout, "全坏时没有任何说明 —— 与「没有记录」分不开").toMatch(/^CORRUPT_LOG\b/);
+        expect(r.stdout, "没说清坏了几条").toContain("malformed:2");
+        expect(r.stdout, "没说清有效记录为零").toContain("valid:0");
+        // 与缺文件那条严格区分:两者的下一步不同,不能复用同一个词。
+        expect(r.stdout).not.toBe("NO_LOG");
+        // 统计读不出来不该拦下整个会话,也不该把诊断写进 stderr(调用方只读 stdout)。
+        expect(r.status, "统计失败把会话拦下了").toBe(0);
+        expect(r.stderr, "诊断跑到 stderr 去了,调用方看不见").toBe("");
     });
 });
 

@@ -558,6 +558,7 @@ else
   bun -e "
     const lines = require('fs').readFileSync('$_LOG','utf-8').trim().split('\n').filter(Boolean);
     const byId = {};
+    let malformed = 0;
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
@@ -566,9 +567,14 @@ else
         if (e.source === 'auto-decided') byId[e.question_id].auto++;
         if (e.followed_recommendation === true) byId[e.question_id].followed++;
         else if (e.followed_recommendation === false) byId[e.question_id].overridden++;
-      } catch {}
+      } catch { malformed++; }
     }
     const rows = Object.entries(byId).map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
+    // Say so when nothing parsed: silence here is indistinguishable from
+    // 'file exists, no questions yet', and those need opposite next steps.
+    if (rows.length === 0 && malformed > 0) {
+      console.log(\`CORRUPT_LOG  malformed:\${malformed} valid:0\`);
+    }
     for (const r of rows.slice(0, 20)) {
       console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));
       console.log(\`     \${r.summary}\`);
@@ -578,6 +584,11 @@ fi
 ```
 
 If `NO_LOG`: "No questions logged yet. As you use parax skills, questions will appear here."
+
+If `CORRUPT_LOG`: the log file exists but not one line parsed. This is NOT the same as
+having no questions yet — say so, print the path (`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/question-log.jsonl`)
+and the malformed count, and suggest inspecting or moving that file aside. Do not present
+it as "no data yet"; that sends the user to the wrong place.
 
 Otherwise present with counts and follow-rate. Highlight questions the user overrode frequently — candidates for `never-ask`. Rows with `source:"auto-decided"` are enforcement hits — call those out separately so the user sees what was decided on their behalf.
 
