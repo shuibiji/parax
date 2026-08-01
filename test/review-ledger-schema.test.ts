@@ -208,14 +208,24 @@ describe("台账写入点", () => {
             // 会再冒出来一次,而且不报错。
             for (const rel of SITES) {
                 const shape = findingsShape(rel);
-                for (const field of ["fingerprint", "action", "file", "confidence"]) {
-                    expect(shape, `${rel} 的 findings 清单漏了 ${field}:\n${shape}`)
-                        .toContain(`"${field}"`);
-                    // 只查字段名会被 `"file":""` 骗过去 —— 名字在,值是空串,
-                    // 而读端要的正是"非空"。占位符必须真给了东西。
-                    expect(shape, `${rel} 的 ${field} 给了空占位符,读端会当它不存在`)
-                        .not.toMatch(new RegExp(`"${field}"\\s*:\\s*""`));
+                // 真解析成对象再判。只查字段名会被 `"file":""` 骗过去;只加一条
+                // "不等于空串"的反向正则,又会被 `"file":null` 骗过去 —— 读端要的是
+                // **非空字符串**,判据就该判到那一层。
+                // 清单里数字位写的是占位符 N(不是合法 JSON),解析前先把它归一成 0;
+                // 判"给没给东西"用下面的原文,不用这个归一值。
+                const obj = JSON.parse(shape.replace(/:\s*N\b/g, ":0")) as Record<string, unknown>;
+                for (const field of ["fingerprint", "action", "file"]) {
+                    expect(Object.hasOwn(obj, field), `${rel} 的 findings 清单漏了 ${field}`).toBe(true);
+                    const v = obj[field];
+                    expect(typeof v, `${rel} 的 ${field} 不是字符串(${JSON.stringify(v)}),读端会当它不存在`)
+                        .toBe("string");
+                    expect((v as string).trim().length,
+                        `${rel} 的 ${field} 是空占位符,读端要的是非空`).toBeGreaterThan(0);
                 }
+                // confidence 是数字位。判它在、且原文里真给了占位符(不是 null/空)。
+                expect(Object.hasOwn(obj, "confidence"), `${rel} 的清单漏了 confidence`).toBe(true);
+                expect(shape, `${rel} 的 confidence 没给占位符`).toMatch(/"confidence"\s*:\s*[^,}\s"]/);
+                expect(shape, `${rel} 的 confidence 写成了 null`).not.toMatch(/"confidence"\s*:\s*null/);
             }
         });
 

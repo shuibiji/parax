@@ -128,7 +128,52 @@ describe("一条坏行不许毁掉整份统计", () => {
         // `.filter(Boolean)` 不 trim,一行空格是真值,会被当成坏行计进去:
         // 报出的 malformed 数比实际多,而且一个只有空白的文件会被判成"损坏"。
         writeLog(["坏行一", "   ", "坏行二"]);
-        expect(runFull().stdout, "空白行被算成坏行了").toContain("malformed:2");
+        // 用完整 token 比,不用子串:`malformed:20` 也含 `malformed:2`,
+        // 计数被放大十倍照样能过。
+        expect(runFull().stdout, "空白行被算成坏行了").toMatch(/\bmalformed:2\b/);
+    });
+
+    test("正常统计那条路也必须干净收尾", () => {
+        // 上面多数用例只看 stdout。那样的话,在打完统计后加一句 console.error
+        // 并把退出码置 1,所有断言照样绿 —— 而每一次正常统计都在报错退出。
+        writeLog([rec({followed_recommendation: true})]);
+        const r = runFull();
+        expect(r.stdout).toContain("1x  q1");
+        expect(r.status, "正常统计却非零退出").toBe(0);
+        expect(r.stderr, "正常统计却往 stderr 写东西").toBe("");
+    });
+
+    test("JSON 能解析不等于是一条记录", () => {
+        // `{}` / `42` / `[]` 都能 parse。当成记录会打出一行 undefined,
+        // 更糟的是它让 valid>0,把同一份文件里真正的坏行整个藏起来。
+        for (const junk of ["{}", "42", "[]", "true", '"str"', "null"]) {
+            writeLog([junk, "不是 JSON"]);
+            const out = runFull().stdout;
+            expect(out, `${junk} 被当成了一条记录`).not.toContain("undefined");
+            expect(out, `${junk} 让损坏诊断失效`).toMatch(/^CORRUPT_LOG\b/);
+        }
+    });
+
+    test("部分坏掉时必须出声,不能只给能读的那些", () => {
+        // 一条好的 + 三条坏的:原来只打 1x q1,用户以为这就是全部。
+        writeLog([rec({question_id: "q1"}), "bad-1", "bad-2", "bad-3"]);
+        const out = runFull().stdout;
+        expect(out, "三条读不出来却一声不吭").toMatch(/^PARTIAL_LOG\b/);
+        expect(out).toContain("malformed:3");
+        expect(out).toContain("valid:1");
+        expect(out, "能读的那条还是要统计出来").toContain("1x  q1");
+        // 与全坏严格区分:两者说法不同,不能复用同一个词。
+        expect(out).not.toContain("CORRUPT_LOG");
+    });
+
+    test("只有空白的文件:不报损坏,也不假装有数据", () => {
+        // 空白行是分隔符不是记录。若把它算成坏行,一个只有空白的文件会被判成"损坏",
+        // 让人去查一个其实没坏的文件。
+        writeLog(["   ", "\t", ""]);
+        const r = runFull();
+        expect(r.stdout, "空白被当成坏行了").not.toContain("CORRUPT_LOG");
+        expect(r.stdout, "凭空造出了统计").toBe("");
+        expect(r.status).toBe(0);
     });
 
     test("问题 ID 叫 constructor 时不许凭空消失", () => {
@@ -255,6 +300,27 @@ describe("给模型的处置说明也要在（bash 抽取看不到这一段）",
         // 这句是整条修复的要害:两种状态的下一步相反。
         expect(prose()).toMatch(/NOT the same as\s*having no questions yet/);
         expect(prose(), "没说清不许讲成 no data yet").toMatch(/Do not present\s*it as "no data yet"/);
+    });
+
+    test("三种状态各有自己的处置，且没有相反的指示混在里面", () => {
+        // 只查"某几个词出现过"挡不住一段自相矛盾的说明:把"忽略它,就说还没有数据"
+        // 和原来那几句并排放着,词都在,意思反了。所以另查**不许出现**反向指示。
+        const p = prose();
+        expect(p, "缺 PARTIAL_LOG 的处置").toMatch(/If `PARTIAL_LOG`/);
+        expect(p, "缺「空输出=有文件没记录」的说明").toMatch(/Empty output with no marker/);
+        // 反向指示:任何叫它忽略、或叫它讲成"还没有数据"的句子。
+        expect(p, "散文里混进了相反的指示").not.toMatch(/ignore it and report no data/i);
+        expect(p, "散文里出现了「已废弃/旧规则」这类自相矛盾的标注")
+            .not.toMatch(/Obsolete rule|no longer applies/i);
+    });
+
+    test("PARTIAL_LOG 的处置说清了「下面的数只覆盖读得出来的那些」", () => {
+        const p = prose();
+        const from = p.indexOf("If `PARTIAL_LOG`");
+        expect(from, "找不到那段").toBeGreaterThan(-1);
+        const block = p.slice(from, from + 420);
+        expect(block, "没让它先报再统计").toMatch(/BEFORE the statistics/);
+        expect(block, "没说清数字不完整").toMatch(/only the readable records/);
     });
 
     test("说明里给出要报的东西：路径与坏行数", () => {

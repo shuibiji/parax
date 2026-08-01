@@ -567,6 +567,13 @@ else
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
+        // Parsing is not validating. '{}', '42', '[]' all parse, and counting them as
+        // records prints a row of 'undefined' AND suppresses the corruption warning
+        // below. The writer guarantees these three (bin/parax-question-log.ts:78-106),
+        // so anything without them did not come from it.
+        if (!e || typeof e !== 'object' || typeof e.question_id !== 'string' || !e.question_id) {
+          malformed++; continue;
+        }
         if (!byId.has(e.question_id)) byId.set(e.question_id, { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 });
         const row = byId.get(e.question_id);
         valid++;
@@ -577,11 +584,13 @@ else
       } catch { malformed++; }
     }
     const rows = [...byId].map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
-    // Say so when nothing parsed: silence here is indistinguishable from
-    // 'file exists, no questions yet', and those need opposite next steps.
-    // Keyed on valid, not rows.length — they can diverge.
-    if (valid === 0 && malformed > 0) {
-      console.log(\`CORRUPT_LOG  malformed:\${malformed} valid:\${valid}\`);
+    // Three states, three signals. Silence is only correct when the file genuinely
+    // holds nothing; anything discarded must be said out loud, or the counts below
+    // are presented as complete when they are not.
+    if (malformed > 0) {
+      console.log(valid === 0
+        ? \`CORRUPT_LOG  malformed:\${malformed} valid:0\`
+        : \`PARTIAL_LOG  malformed:\${malformed} valid:\${valid}\`);
     }
     for (const r of rows.slice(0, 20)) {
       console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));
@@ -597,6 +606,14 @@ If `CORRUPT_LOG`: the log file exists but not one line parsed. This is NOT the s
 having no questions yet — say so, print the path (`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/question-log.jsonl`)
 and the malformed count, and suggest inspecting or moving that file aside. Do not present
 it as "no data yet"; that sends the user to the wrong place.
+
+If `PARTIAL_LOG`: some lines parsed and some did not. Report the counts and the same path
+BEFORE the statistics, and say the numbers below cover only the readable records. Without
+that, partial counts are read as complete ones and a question the user overrode repeatedly
+can look rare.
+
+Empty output with no marker means the file exists but holds no records at all — say that,
+and do not invent statistics for it.
 
 Otherwise present with counts and follow-rate. Highlight questions the user overrode frequently — candidates for `never-ask`. Rows with `source:"auto-decided"` are enforcement hits — call those out separately so the user sees what was decided on their behalf.
 
