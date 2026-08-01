@@ -48,10 +48,14 @@ _LOG="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/question-log.jsonl"
 if [ ! -f "$_LOG" ]; then
   echo "NO_LOG"
 else
-  bun -e "
+  # Hand the path through the environment, never by splicing it into the program text:
+  # a directory named O'Brien would close the string literal early and the whole block
+  # dies with a syntax error — printing neither statistics nor the corruption notice,
+  # which looks exactly like "no data yet".
+  _LOG="$_LOG" bun -e "
     // Blank-only lines are separators, not records: counting them as malformed
     // inflates the diagnostic and marks a whitespace-only file as corrupt.
-    const lines = require('fs').readFileSync('$_LOG','utf-8').split('\n').filter(l => l.trim() !== '');
+    const lines = require('fs').readFileSync(process.env._LOG,'utf-8').split('\n').filter(l => l.trim() !== '');
     // Map, not a plain object: 'constructor' is a valid kebab-case question_id, and
     // byId.constructor is truthy on a plain object — the row is never created, the
     // record silently vanishes, and valid:0 below becomes a lie.

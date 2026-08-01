@@ -282,6 +282,29 @@ describe("状态根覆盖：不许去读操作者的真日志", () => {
     test("那段散文里确实写了覆盖优先", () => {
         expect(extractStatsBash()).toContain('${PARAX_STATE_ROOT:-$HOME/.parax}');
     });
+
+    test("路径里有单引号也照常工作", () => {
+        // 路径原本直接拼进一对单引号里:`readFileSync('$_LOG', ...)`。目录名带 `'`
+        // (用户名 O'Brien 之类)会把那对引号提前闭合,整段 bun -e 语法错 ——
+        // 统计和损坏诊断**都不输出**,而且看起来跟"还没有数据"一模一样。
+        const weird = mkdtempSync(join(tmpdir(), "parax-tune-quote-"));
+        const root = join(weird, "O'Brien", ".parax");
+        try {
+            writeLog([rec({followed_recommendation: true})], root);
+            const p = Bun.spawnSync(["bash", "-c", extractStatsBash()], {
+                cwd: repo,
+                env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+                    PARAX_STATE_ROOT: root},
+                stdout: "pipe", stderr: "pipe",
+            });
+            const dec = new TextDecoder();
+            expect(dec.decode(p.stdout).trim(), "带单引号的路径下什么都没输出")
+                .toContain("1x  q1");
+            expect(dec.decode(p.stderr), "整段语法错了").not.toMatch(/SyntaxError|error:/i);
+        } finally {
+            rmSync(weird, {recursive: true, force: true});
+        }
+    });
 });
 
 describe("给模型的处置说明也要在（bash 抽取看不到这一段）", () => {
