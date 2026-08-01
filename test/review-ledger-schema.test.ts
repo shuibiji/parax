@@ -162,4 +162,69 @@ describe("台账写入点", () => {
             }
         }
     });
+
+    /**
+     * 上面那条**对整份文件搜**，所以挡不住这次真出的事：
+     * 产物前半段的跨轮去重说明里提过 `file`，而后半段落账那份自己的字段清单漏了它 ——
+     * 两处都在同一个文件里，整文件 toContain 照样绿。这与 `-1 < 任何正数` 同一类病：
+     * 判据太松，坏了也不红。
+     *
+     * 所以这一组把判据锚到**那份清单本身**：紧跟 "`findings` = array of per-finding
+     * records:" 之后的那个 JSON 例子。它是离真正落账命令最近的一份说明，模型照它写。
+     */
+    describe("落账那份 findings 字段清单本身（不是整份文件）", () => {
+        /** 抽出紧跟在 findings 字段说明之后的 JSON 例子。抽不到就抛 —— 不许空转。 */
+        function findingsShape(rel: string): string {
+            const text = readFileSync(join(ROOT, rel), "utf8");
+            // 锚点只取到 "`findings` = array of per-finding records"，**不含后面的措辞** ——
+            // 我第一版把冒号也写进锚点，改文案时顺手加了一句解释，锚点当场失配。
+            // 判据不该被同一次改动里的散文措辞带崩。
+            const anchor = "`findings` = array of per-finding records";
+            const from = text.indexOf(anchor);
+            if (from < 0) {
+                throw new Error(`${rel} 里找不到 findings 的字段清单`);
+            }
+            const rest = text.slice(from + anchor.length);
+            const json = /\{[^{}]*"fingerprint"[^{}]*\}/.exec(rest);
+            if (!json) {
+                throw new Error(`${rel} 的 findings 清单后面没有 JSON 例子`);
+            }
+            return json[0];
+        }
+
+        // 现在只有 ship 在落账处另写了一份;review 那边形状由去重段自己给出。
+        const SITES = ["skills/ship/sections/pre-merge-review.md"];
+
+        test("抽得到那份清单（判据没空转）", () => {
+            for (const rel of SITES) {
+                expect(findingsShape(rel).length, `${rel} 抽出来是空的`).toBeGreaterThan(20);
+            }
+        });
+
+        test("清单里带齐下一轮去重要读的字段", () => {
+            // 读端只收 fingerprint 与 file 都非空、且 action 为 skipped 的条目
+            // (scripts/resolvers/gen-review-cross-dedup.ts:39-48)。清单漏掉 file,
+            // 这条流程写出来的记录下一轮**全被过滤掉** —— 用户说过"不用管"的问题
+            // 会再冒出来一次,而且不报错。
+            for (const rel of SITES) {
+                const shape = findingsShape(rel);
+                for (const field of ["fingerprint", "action", "file", "confidence"]) {
+                    expect(shape, `${rel} 的 findings 清单漏了 ${field}:\n${shape}`)
+                        .toContain(`"${field}"`);
+                }
+            }
+        });
+
+        test("与去重段自己给的写法是同一套字段", () => {
+            // 同一份产物里两处说法不一致时,模型照哪份写都有依据 —— 这次就是照后面那份
+            // 写的。这条钉住两处同源。
+            const src = readFileSync(
+                join(ROOT, "scripts/resolvers/gen-review-cross-dedup.ts"), "utf8");
+            const canonical = /\{ "fingerprint":[^}]*\}/.exec(src);
+            expect(canonical, "去重生成器里那份权威写法不见了").not.toBeNull();
+            for (const field of ["fingerprint", "action", "file", "confidence"]) {
+                expect(canonical![0], `权威写法自己漏了 ${field}`).toContain(`"${field}"`);
+            }
+        });
+    });
 });

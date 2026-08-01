@@ -500,8 +500,11 @@ Substitute real values from the summary counts above.
 - `checklists` = the per-checklist stats object from the parallel round. Each checklist
   that was considered gets an entry: `{"dispatched":true/false,"findings":N}` if
   dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped
-- `findings` = array of per-finding records:
-  `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"auto-fixed|fixed|skipped"}`
+- `findings` = array of per-finding records. `file` and `confidence` are NOT optional
+  here: next round's cross-review dedup only collects entries whose `fingerprint` AND
+  `file` are non-empty, so a record written without `file` is silently dropped — a
+  finding the user already dismissed gets raised again:
+  `{"fingerprint":"path:line:category","file":"path","severity":"CRITICAL|INFORMATIONAL","action":"auto-fixed|fixed|skipped","confidence":N}`
 
 Save the review output — it goes into the PR body in Step 19.
 
