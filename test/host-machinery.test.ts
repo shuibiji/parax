@@ -39,6 +39,23 @@ describe("宿主配置表", () => {
         expect(resolveHostArg("codex")).toBe("codex");
         expect(() => resolveHostArg("gpt")).toThrow(/Unknown host/);
     });
+
+    test("原型链上的名字不算宿主名", () => {
+        // 上一条用的是拼错的良性名字("clade"/"gpt"),永远碰不到原型链。
+        // 宿主表是普通对象,`HOST_CONFIG_MAP["constructor"]` 会命中 Object.prototype:
+        // 那道闸(它自己的注释写着"静默回退会把打错的宿主名悄悄构建成默认产物")
+        // 直接被绕过,getHostConfig 返回一个**函数**,构建期死在下游校验器里,
+        // 报的是 `value.split is not a function`,而不是"未知宿主"。
+        // 项目里已有三处按 Object.hasOwn 设防(scripts/gen-skill-docs.ts:106、
+        // scripts/question-registry.ts:73、bin/parax-question-preference.ts:110),
+        // 这里用同一套,不另造写法。
+        for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+            expect(() => getHostConfig(name), `getHostConfig("${name}") 没报未知宿主`)
+                .toThrow(/Unknown host/);
+            expect(() => resolveHostArg(name), `resolveHostArg("${name}") 把它当成了合法宿主名`)
+                .toThrow(/Unknown host/);
+        }
+    });
 });
 
 describe("外宿主文档变换(纯函数)", () => {

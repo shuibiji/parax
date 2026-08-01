@@ -127,7 +127,9 @@ describe("一条坏行不许毁掉整份统计", () => {
     test("只有空白的行不算坏行 —— 它是分隔符，不是记录", () => {
         // `.filter(Boolean)` 不 trim,一行空格是真值,会被当成坏行计进去:
         // 报出的 malformed 数比实际多,而且一个只有空白的文件会被判成"损坏"。
-        writeLog(["坏行一", "   ", "坏行二"]);
+        // 只放纯空格挡不住"改成只 trim 空格"那种改法:制表符和回车同样是空白,
+        // 散文自己写的意图是 blank-only lines are separators,三种都在其内。
+        writeLog(["坏行一", "   ", "\t", "\r", "坏行二"]);
         // 用完整 token 比,不用子串:`malformed:20` 也含 `malformed:2`,
         // 计数被放大十倍照样能过。
         expect(runFull().stdout, "空白行被算成坏行了").toMatch(/\bmalformed:2\b/);
@@ -291,6 +293,19 @@ describe("给模型的处置说明也要在（bash 抽取看不到这一段）",
      */
     const prose = (): string => readFileSync(join(ROOT, "skills/plan-tune/SKILL.md"), "utf8");
 
+    /**
+     * 截出某个标记的处置说明。**按段落边界截，不按字数** —— 定长窗口是活的假失败
+     * 陷阱：那段离窗口尾只剩一百多字，谁多写一句解释，判据就会报"没让它报坏行数"，
+     * 而说明其实一个字没少。
+     */
+    function handling(marker: string): string {
+        const p = prose();
+        const from = p.indexOf(marker);
+        expect(from, `找不到 ${marker} 那段`).toBeGreaterThan(-1);
+        const end = p.indexOf("\n\n", from);
+        return p.slice(from, end > from ? end : undefined);
+    }
+
     test("两个标记各自都有处置说明", () => {
         expect(prose(), "缺 NO_LOG 的处置").toMatch(/If `NO_LOG`/);
         expect(prose(), "缺 CORRUPT_LOG 的处置 —— 模型不知道这标记什么意思").toMatch(/If `CORRUPT_LOG`/);
@@ -316,18 +331,14 @@ describe("给模型的处置说明也要在（bash 抽取看不到这一段）",
 
     test("PARTIAL_LOG 的处置说清了「下面的数只覆盖读得出来的那些」", () => {
         const p = prose();
-        const from = p.indexOf("If `PARTIAL_LOG`");
-        expect(from, "找不到那段").toBeGreaterThan(-1);
-        const block = p.slice(from, from + 420);
+        const block = handling("If `PARTIAL_LOG`");
         expect(block, "没让它先报再统计").toMatch(/BEFORE the statistics/);
         expect(block, "没说清数字不完整").toMatch(/only the readable records/);
     });
 
     test("说明里给出要报的东西：路径与坏行数", () => {
         const p = prose();
-        const from = p.indexOf("If `CORRUPT_LOG`");
-        expect(from, "找不到那段").toBeGreaterThan(-1);
-        const block = p.slice(from, from + 400);
+        const block = handling("If `CORRUPT_LOG`");
         expect(block, "没让它报路径").toContain("question-log.jsonl");
         expect(block, "没让它报坏行数").toMatch(/malformed count/);
     });

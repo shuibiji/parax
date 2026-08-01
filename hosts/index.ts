@@ -19,18 +19,23 @@ export const HOST_CONFIG_MAP: Record<string, HostConfig> = Object.fromEntries(
 /** 全部宿主名(CLI 参数校验等用)。 */
 export const ALL_HOST_NAMES: string[] = ALL_HOST_CONFIGS.map((c) => c.name);
 
+/** 只认自有属性。宿主表是普通对象,裸取会命中 Object.prototype:`constructor`、
+ *  `toString` 之类的名字会绕过下面那道闸,取到一个**函数**当配置用,构建期死在
+ *  下游校验器里(报 `value.split is not a function`),而不是"未知宿主"。
+ *  同 scripts/gen-skill-docs.ts:106、scripts/question-registry.ts:73 的写法。 */
+const isKnownHost = (name: string): boolean => Object.hasOwn(HOST_CONFIG_MAP, name);
+
 /** 按名取宿主配置;未知名直接报错——静默回退会把打错的宿主名悄悄构建成默认产物。 */
 export function getHostConfig(name: string): HostConfig {
-    const config = HOST_CONFIG_MAP[name];
-    if (!config) {
+    if (!isKnownHost(name)) {
         throw new Error(`Unknown host '${name}'. Valid hosts: ${ALL_HOST_NAMES.join(", ")}`);
     }
-    return config;
+    return HOST_CONFIG_MAP[name]!;
 }
 
 /** 从 CLI 参数解析宿主名(认别名)。 */
 export function resolveHostArg(arg: string): string {
-    if (HOST_CONFIG_MAP[arg]) {
+    if (isKnownHost(arg)) {
         return arg;
     }
     for (const config of ALL_HOST_CONFIGS) {
