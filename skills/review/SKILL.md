@@ -1468,35 +1468,37 @@ unchanged code repeatedly is noise.
    - `file` is non-empty
 
    For each collected skipped finding, ALSO note its PARENT record's `plan` field
-   and `commit` field (from the ledger row that contains the `findings` array).
-   The finding's suppression scope is the parent record's plan context, not an
-   intrinsic field on the finding itself.
+   (from the ledger row that contains the `findings` array). The finding's suppression
+   scope is the parent record's plan context, not an intrinsic field on the finding
+   itself. The parent's `commit` is audit trail only — step 3 does NOT use it to decide
+   whether the file changed.
 
    Ignore `fixed` / `auto-fixed` entries — those findings can recur and must
    be re-checked.
 
-3. Each skipped finding is anchored to the commit of ITS OWN parent record — different
-   prior reviews ran at different commits, so they need different comparisons. Group the
-   skipped findings by their parent record's `commit`, then run one diff per distinct
-   commit:
+3. Decide whether each skipped finding's file still holds what the user actually saw.
+   Compare CONTENT, not commits. Each skipped entry carries `file_sha` — the hash of
+   that file at the moment it was skipped (step 7 writes it). Recompute it now:
    ```bash
-   # Omitting HEAD makes git compare that commit against the WORKING TREE, not just HEAD —
-   # a file the user edited since the skip but has not committed yet still counts as changed.
-   git diff --name-only "<that-record's-commit>"
-   # Brand-new files git has never tracked produce no diff line — treat any listed path as changed.
-   git ls-files --others --exclude-standard
+   git hash-object -- "<that skip's file>"
    ```
-   This is the NET changed-file set for that record: a file edited and then reverted does
-   not appear, so the skip stays valid. (Do NOT use `git log` — commit history would count
-   a reverted file as changed and re-raise a finding the user already dismissed.)
+   Same hash → the file is byte-for-byte what was reviewed. Different, or the file is
+   gone → it changed.
 
-   Each skipped finding is then checked against the changed-file set of its own record —
-   never against another record's set.
+   **Why not the record's `commit`.** A review may cover UNCOMMITTED work — the diff it
+   reads is `git diff "$DIFF_BASE"`, which includes the working tree. In that case the
+   stored commit holds the OLD content, not what was on screen, so both directions
+   misfire: a file the user never touched looks changed (asks again), and — worse — a
+   file edited back to the committed state looks unchanged, silently burying a finding
+   the user never dismissed. `git hash-object` reads the file on disk, so it answers
+   the actual question, and it works on untracked files too (no `git ls-files --others`
+   special case needed).
 
-   **The stored commit does not resolve** (rewritten history, squashed branch, or the row
-   has no `commit` field at all) → its changed-file set is unknowable. Fail OPEN: raise the
-   finding rather than suppress it. Silently suppressing on an unverifiable skip is how a
-   real defect disappears.
+   **A skipped entry has no `file_sha`** (written before this field existed, or the
+   file is unreadable now) → what the user saw is unknowable. Fail OPEN: raise the
+   finding rather than suppress it. Silently suppressing on an unverifiable skip is how
+   a real defect disappears. Do NOT fall back to the record's `commit` — that is the
+   comparison this step exists to replace.
 
 4. Compute each of this round's findings' fingerprint with the SAME rule the checklist
    merge step uses — the two ends must agree or suppression silently fails:
@@ -1513,8 +1515,9 @@ unchanged code repeatedly is noise.
      `fingerprint` field as-is, so two findings in different files can share one
      (`null-check`, say). Without this check, a skip on `a.ts` silently suppresses a
      real finding in `b.ts` that the user never saw.
-   - AND its file path is NOT in the changed-file set belonging to THAT skip's own record
-     (the one computed from that record's `commit` in step 3)
+   - AND the file's current `git hash-object` equals that skip's stored `file_sha`
+     (step 3). Missing `file_sha`, or a file that no longer reads, means unknowable —
+     raise, do not suppress.
    - AND the prior skip record's `plan` context matches this round's plan context:
      a skip from a standalone review (`plan: "none"`) does NOT suppress a finding
      in a plan-bound review, and vice versa. Two standalone reviews on the same
@@ -1526,8 +1529,14 @@ unchanged code repeatedly is noise.
    `Review: N issues (X critical, Y informational)`
 
 7. When writing this round's {branch}-reviews.jsonl record, include `action` and
-   `confidence` for each finding. Use the same fingerprint you computed in step 4:
-   - User skips → `{ "fingerprint":"<computed above>", "action":"skipped", "file":"path", "confidence":N }`
+   `confidence` for each finding. Use the same fingerprint you computed in step 4.
+   For a skip, capture what the user actually saw:
+   ```bash
+   git hash-object -- "<that finding's file>"
+   ```
+   and store it as `file_sha`. Take it at skip time, from the working tree — that is the
+   content the decision was made against; a commit hash would record something else.
+   - User skips → `{ "fingerprint":"<computed above>", "action":"skipped", "file":"path", "file_sha":"<git hash-object output>", "confidence":N }`
    - Manually fixed after review → `action:"fixed", confidence:N`
    - Auto-fixed during review → `action:"auto-fixed", confidence:N`
 

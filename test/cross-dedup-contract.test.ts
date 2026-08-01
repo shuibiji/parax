@@ -63,7 +63,8 @@ describe("压制判据：宁可多报一次，不许吞掉真发现", () => {
     });
 
     test("要求文件自上次跳过以来没变过", () => {
-        expect(suppressBlock()).toMatch(/NOT in the changed-file set/);
+        // 判据从"不在变更集里"改成"内容指纹相同" —— 见下面那一组。
+        expect(suppressBlock()).toMatch(/equals that skip's stored \\?`file_sha\\?`/);
     });
 
     test("要求计划范围一致（A 计划跳过的不压 B 计划）", () => {
@@ -74,6 +75,62 @@ describe("压制判据：宁可多报一次，不许吞掉真发现", () => {
         // 整段的兜底方向。少了它,后人放宽任何一条判据都没有反向约束。
         expect(out, "没写清拿不准该往哪边倒")
             .toMatch(/When uncertain whether two findings\s*are the same, raise rather than suppress/);
+    });
+});
+
+/**
+ * 判"这个文件自跳过以来变没变"的**基准**。
+ *
+ * 原来拿账本里存的 commit 去比。但 `/review` 明确支持审**没提交的改动**
+ * （`skills/review/SKILL.md` 的 worktree-only 分支），那时候：
+ *
+ *   实际看到的 = 工作区里的新内容
+ *   记录下来的 = 那个 commit 里的旧内容
+ *
+ * 两者不是一回事，于是两个方向都判错：
+ *
+ *   明明没改 → 判成改了 → 又问一遍（烦）
+ *   **明明改了 → 判成没改 → 不问了**（真发现被吞 ← 严重）
+ *
+ * 上游 gstack 同样如此（`review/SKILL.md:1119-1126` 明写它的 diff 含未提交改动，
+ * `:1805` 落账同样只存 commit），所以这不是抄漏，两边同源、都没处理。
+ *
+ * 改法：跳过时记下那个文件**当时的内容指纹**，下一轮重算再比。
+ * 项目里没有现成的内容指纹做法（`implement` 判计划新鲜度也用 commit），是新机制。
+ */
+describe("变没变的基准：比内容，不比提交号", () => {
+    test("跳过时要记下那个文件当时的内容指纹", () => {
+        // 落到写入形状里才算数:只在别处提一句 hash-object,模型照样会按老样子写。
+        expect(out, "写入形状里没有 file_sha —— 模型不会去记它")
+            .toMatch(/"action":"skipped"[^}]*"file_sha":/);
+        expect(out, "没告诉它这个值怎么算出来").toMatch(/git hash-object/);
+    });
+
+    test("取指纹的时机是「跳过那一刻的工作区」，不是某个提交", () => {
+        // 拿 commit 里的内容算哈希等于什么都没改 —— 那正是这次要修的病。
+        expect(out).toMatch(/at skip time, from the working tree/);
+    });
+
+    test("判「变没变」的基准是内容，不是跑 diff", () => {
+        expect(out, "基准退回比 commit 了").toMatch(/git hash-object -- "<that skip's file>"/);
+        expect(out, "还在用 git diff 算变更集").not.toMatch(/git diff --name-only/);
+        // commit 只留作审计,明确不参与判断 —— 否则后人会把它当兜底加回来。
+        expect(out).toMatch(/\\?`commit\\?` is audit trail only/);
+    });
+
+    test("老记录没有这个字段时报出来，不许当成「没变过」", () => {
+        // 这条是整改的安全边:旧账本里的记录都没有 file_sha。若把"缺字段"当成
+        // "没变",一条真发现会因为一条老记录被永久压掉。
+        expect(out, "缺字段时没写清往哪边倒")
+            .toMatch(/unknowable\.\s*Fail OPEN: raise the\s*finding rather than suppress it/);
+        // 并且明确禁止退回去比 commit —— 那等于把刚修的洞原样加回来。
+        expect(out, "没堵住「缺字段就退回比 commit」这条回头路")
+            .toMatch(/Do NOT fall back to the record's \\?`commit\\?`/);
+    });
+
+    test("说清了为什么不能只靠 commit", () => {
+        // 不写清理由,后人会觉得多存一个字段是冗余而删掉它。
+        expect(out).toMatch(/uncommitted|working tree/i);
     });
 });
 

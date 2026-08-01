@@ -58,12 +58,14 @@ function findingsShapeError(record: Record<string, unknown>): string {
         if (e["action"] !== "skipped") {
             continue;
         }
-        for (const key of ["fingerprint", "file"]) {
+        // file_sha 与 file 同样承重:去重比的是内容(git hash-object),缺了它这条 skip
+        // 永远无法核实,下一轮只能 fail open 重新报 —— 等于这次跳过白记。
+        for (const key of ["fingerprint", "file", "file_sha"]) {
             const v = e[key];
             if (typeof v !== "string" || v.trim() === "") {
                 return `findings[${i}] has action:"skipped" but no usable \`${key}\` — ` +
-                    "cross-review dedup only reads entries where fingerprint and file are " +
-                    "non-empty strings, so this entry would be silently dropped next round";
+                    "cross-review dedup needs fingerprint, file and file_sha as non-empty " +
+                    "strings, so this entry would be unverifiable and re-raised next round";
             }
         }
     }

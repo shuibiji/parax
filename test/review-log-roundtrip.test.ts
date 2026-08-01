@@ -126,7 +126,16 @@ describe("findings 条目形状：去重读得到才算写成功", () => {
     });
 
     test("skipped 条目齐全 → 收", () => {
-        expect(write(rec([{fingerprint: "a.ts:1:null", action: "skipped", file: "a.ts", confidence: 7}])).exitCode).toBe(0);
+        expect(write(rec([{fingerprint: "a.ts:1:null", action: "skipped", file: "a.ts",
+            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a", confidence: 7}])).exitCode).toBe(0);
+    });
+
+    test("skipped 缺 file_sha → 拒", () => {
+        // file_sha 是判"文件变没变"的唯一依据(内容指纹)。缺了它这条 skip 永远无法
+        // 核实,下一轮只能 fail open 重新报 —— 等于这次跳过白记。
+        const r = write(rec([{fingerprint: "a.ts:1:null", action: "skipped", file: "a.ts"}]));
+        expect(r.exitCode, "缺 file_sha 照样写进去了").not.toBe(0);
+        expect(r.stderr).toContain("file_sha");
     });
 
     test("skipped 缺 file → 拒，并说清是哪个字段", () => {

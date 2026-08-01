@@ -214,7 +214,7 @@ describe("台账写入点", () => {
                 // 清单里数字位写的是占位符 N(不是合法 JSON),解析前先把它归一成 0;
                 // 判"给没给东西"用下面的原文,不用这个归一值。
                 const obj = JSON.parse(shape.replace(/:\s*N\b/g, ":0")) as Record<string, unknown>;
-                for (const field of ["fingerprint", "action", "file"]) {
+                for (const field of ["fingerprint", "action", "file", "file_sha"]) {
                     expect(Object.hasOwn(obj, field), `${rel} 的 findings 清单漏了 ${field}`).toBe(true);
                     const v = obj[field];
                     expect(typeof v, `${rel} 的 ${field} 不是字符串(${JSON.stringify(v)}),读端会当它不存在`)
