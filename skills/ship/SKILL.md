@@ -767,8 +767,22 @@ Fetch and merge the base branch into the feature branch so tests run against the
 merged state:
 
 ```bash
-git fetch origin <base> && git merge origin/<base> --no-edit
+if git fetch origin <base>; then
+  git merge origin/<base> --no-edit
+else
+  echo "FETCH_FAILED"
+fi
 ```
+
+The `if` matters: with `fetch && merge`, a failed fetch short-circuits — the merge
+never runs, yet the whole line just exits non-zero like any other error. Steps 4-5
+would then test the UNMERGED branch while this step's own heading says
+`BEFORE tests`, and a green suite would mean nothing about the merged state.
+
+**If `FETCH_FAILED`:** **STOP.** The base could not be fetched (offline, no such
+remote branch, auth). Do NOT continue to the tests — they would run against code
+that never saw the base. Report what failed and let the user decide: retry, fix the
+remote, or explicitly ship without merging.
 
 **If there are merge conflicts:** Try to auto-resolve if they are simple (VERSION,
 schema.rb, CHANGELOG ordering). If conflicts are complex or ambiguous, **STOP** and
