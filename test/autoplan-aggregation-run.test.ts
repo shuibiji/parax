@@ -170,6 +170,20 @@ describe("一条坏数据不许毁掉整段", () => {
         expect(runBlock().agg).toContain("- [ ] **T1 (P1)**");
     });
 
+    test("一条都读不出来时,不许说成「没有任务」", () => {
+        // `fromjson? // empty` 逐行丢坏行是对的,但**全丢光**时结果与"这个分支
+        // 压根没发过任务"一模一样。两者的下一步相反:
+        //   真没发过 → 正常,去跑评审
+        //   文件坏了 → 去看那个文件,数据可能已经丢了
+        // 现在两种都说 "_No tasks emitted..._",用户被指到错的方向。
+        writeTasks("eng", ["坏行一", "{ 半个", "也不是 JSON"]);
+        const {agg, overwrite} = runBlock();
+        expect(agg, "全坏与「没发过任务」说的是同一句话").toMatch(/CORRUPT/i);
+        expect(agg, "没说清坏了几条").toMatch(/\b3\b/);
+        // 仍然不许覆写:读不出来的时候更要保住 plan 里原有的内容。
+        expect(overwrite, "读不出来还去覆写").toBe("0");
+    });
+
     test("files 写成字符串而非数组也能出来", () => {
         writeTasks("eng", [rec({files: "single.ts"})]);
         expect(runBlock().agg).toContain("Files: single.ts");

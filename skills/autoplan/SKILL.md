@@ -1017,6 +1017,17 @@ else
   # level, so other branches' lists must never mix in) → inside the recent-commit
   # window → the latest run_id per phase. A re-run supersedes older emissions this
   # way, so stale files are inert and nothing is ever deleted.
+  # Count what fromjson drops. Discarding a bad line is right; discarding EVERY
+  # line and then saying "no tasks emitted" is not — that reads as "this branch
+  # never emitted any", and the user goes looking in the wrong place while the
+  # real task list sits unreadable on disk.
+  _NONBLANK=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
+    [ -f "$f" ] && grep -c '[^[:space:]]' "$f" 2>/dev/null || true
+  done | awk '{s+=$1} END {print s+0}')
+  _PARSED=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
+    [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null || true
+  done | grep -c . || true)
+  _BAD=$(( _NONBLANK - _PARSED ))
   AGG=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
     [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
   done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
@@ -1036,6 +1047,13 @@ else
         then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
       else map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(oneline) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")
       end')
+  # Nothing survived parsing, yet the files hold non-blank lines: the list is not
+  # absent, it is unreadable. Say which — the two need opposite next steps (run the
+  # reviews vs. inspect the files). Only override the "no tasks" note; a real list
+  # or another degradation note stands.
+  if [ "$_PARSED" -eq 0 ] && [ "$_BAD" -gt 0 ]; then
+    AGG="_CORRUPT task list: $_BAD unreadable line(s) in \`$TASKS_DIR/tasks-*.jsonl\`, 0 readable. This is NOT 'no tasks emitted' — inspect those files before re-running the reviews._"
+  fi
 fi
 
 # Guard: overwrite only when $AGG is a real task list (first line `- [ ]`). Any
