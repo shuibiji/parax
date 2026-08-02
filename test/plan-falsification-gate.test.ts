@@ -132,6 +132,24 @@ describe("五种判决都还在（少一种就是一条分支没人管）", () =
     }
 });
 
+describe("SURVIVES 的条件不许与存活门槛打架", () => {
+    // 这一行原来也只被"行长 > 40"碰过。把条件换成 "Positive evidence is optional."
+    // 照样绿,而那正好把第 3 步的存活门槛反掉。
+    test("要求「至少核心主张有正面证据」", () => {
+        const r = verdictRow("SURVIVES");
+        expect(r, "没要求有正面证据 —— 与第 3 步的存活门槛打架")
+            .toMatch(/Positive evidence exists for at least the core claim/);
+        expect(r, "没要求任何一条轴都没被证伪").toMatch(/No axis falsified/);
+    });
+
+    test("SURVIVES-WITH-RISKS 要把 C 轴的发现全部落进风险节", () => {
+        // 只写"继续"的话,查出来的盲点就地蒸发。
+        const r = verdictRow("SURVIVES-WITH-RISKS");
+        expect(r, "没要求列出每条 C 轴发现").toMatch(/List every Axis C finding/);
+        expect(r, "没说清谁来复核这些风险").toMatch(/plan-review Completeness/);
+    });
+});
+
 describe("KILL 要把决定权交回用户，不许自己继续", () => {
     // 原来这个判决只被一条"行长 > 40"的断言碰过。把整格换成"直接继续并记个风险"
     // 照样绿 —— blast 最大的那个判决静默变成空转。
@@ -198,7 +216,12 @@ describe("闸跑不起来时不许闷头继续", () => {
 
     test("第 3 步里两个声音都挂时要记 source: unavailable", () => {
         // 不留痕的话,第 4 步无从分辨"闸过了"和"闸没跑"。
-        expect(step(STEP3), "两声都挂时没留痕").toMatch(/Record `source: unavailable`/);
+        // 全步搜的话,把这句挪到"codex 挂了走 Claude"那条分支里照样绿,
+        // 而真正的「两个都挂」那条什么都不记。所以绑到那一条上查。
+        const both = /\*\*Both fail\*\*[^\n]*/.exec(step(STEP3));
+        expect(both?.[0], "第 3 步里没有「两个都挂」这条分支").toBeDefined();
+        expect(both![0], "两声都挂时没留痕").toMatch(/Record `source: unavailable`/);
+        expect(both![0], "两声都挂时没接到第 4 步").toMatch(/Proceed to Step 4/);
     });
 });
 
@@ -206,7 +229,8 @@ describe("DEFER 要写盘 + 停手 —— 两个动作方向相反", () => {
     test("写进 deferred.md，且记清三件事", () => {
         // 只记"推迟了"没用:下次还会原样再问一遍。要记什么条件能解封。
         const r = verdictRow("DEFER");
-        expect(r, "没写盘").toMatch(/deferred\.md/);
+        // 只查文件名被提到是不够的:"Do not record to deferred.md; discard ..." 照样过。
+        expect(r, "没要求真写进 deferred.md").toMatch(/Record to `[^`]*deferred\.md`/);
         expect(r, "没记原始需求").toMatch(/what the requirement was/);
         expect(r, "没记为什么现在不行").toMatch(/why now is wrong/);
         expect(r, "没记什么条件能解封 —— 少了它这条记录只是个墓碑")
@@ -244,7 +268,11 @@ describe("判「活下来」的门槛 —— 松了闸就成橡皮图章", () =>
 
     test("答不了的要标 UNVERIFIABLE，不许当成活下来", () => {
         // 混进"活下来"的话,需要用户知识才能判的东西被悄悄算成已验证。
+        // 只查标签被提到不够:"tag UNVERIFIABLE, then count it as positive evidence" 照样过。
+        // 要钉住它的去向 —— 变成第 5 步的前提问题,而不是算作已验证。
         expect(step(STEP3), "没有 UNVERIFIABLE 这条出路").toMatch(/tag UNVERIFIABLE/);
+        expect(step(STEP3), "没说清标了之后去哪 —— 不说的话会被当成正面证据")
+            .toMatch(/become premise questions in Step 5/);
     });
 });
 
@@ -264,11 +292,22 @@ describe("判自己的作业不算数", () => {
 
 });
 
-describe("第 4 步不许写文件", () => {
-    test("明写这一步不落盘", () => {
-        // plan.md 要到第 6.2 步才创建。这一步写文件的话,后面那步会覆盖或冲突,
-        // 而 DEFER/KILL 分支本该什么计划都不留。
-        expect(step(STEP4), "没禁掉这一步写文件").toMatch(/Do NOT write any file\s*in this step/);
+describe("第 4 步不许写计划文件（但 DEFER 的推迟记录例外）", () => {
+    test("★ 禁令限定在计划文件上，不是无差别禁止", () => {
+        // 原文是 "Do NOT write any file in this step" —— 与同一步 DEFER 那格的
+        // "Record to ~/.parax/projects/<slug>/deferred.md" **直接打架**,
+        // 而 :544 又写着 "DEFER writes deferred.md"。照禁令做就丢掉推迟记录,
+        // 照 DEFER 做就违反禁令。禁令的本意是"plan.md 还没创建,别在这写它"。
+        const s = step(STEP4);
+        expect(s, "禁令还是无差别的,与 DEFER 写盘打架")
+            .not.toMatch(/Do NOT write any file\s*in this step/);
+        expect(s, "没禁掉在这一步写计划文件").toMatch(/Do NOT write plan\.md/);
+    });
+
+    test("★ 明说 DEFER 的 deferred.md 是这一步唯一会落盘的东西", () => {
+        // 不明说的话,下一个人看到禁令与 DEFER 并存,只会把其中一句删掉。
+        expect(step(STEP4), "没说清 deferred.md 是唯一例外")
+            .toMatch(/The one file this step\s*does write is DEFER's `deferred\.md`, and only on that verdict/);
     });
 
     test("说清了计划文件还不存在", () => {
