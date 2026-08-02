@@ -109,6 +109,11 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
 
     // ship 的各步
+    // 判官也要登记：它一改，覆盖判据的松紧就跟着变，而分数看不出来。
+    "test/skill-e2e-ship-changelog-coverage.test.ts": [
+        "skills/ship/**", "test/helpers/ship-changelog-cases.ts", "test/helpers/llm-judge.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
     "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
