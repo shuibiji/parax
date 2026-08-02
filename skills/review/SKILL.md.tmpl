@@ -186,7 +186,7 @@ incomplete, and an incomplete audit may not APPROVE.
 Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview)
 - [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
-- [ ] 2.1 Acceptance: every scenario walked (one report row each) — or accepted against plan if none; standalone → skip (no plan/case)
+- [ ] 2.1 Acceptance: every scenario walked (one `cases` entry each, logged in Step 4) — or accepted against plan if none; standalone → skip (no plan/case)
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
@@ -371,7 +371,7 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 
 ## Step 3 — Verdict Gate
 
-**BLOCKING: You MUST pass this gate before writing the verdict file.**
+**BLOCKING: You MUST pass this gate before logging the verdict.**
 
 - [ ] ALL checklist boxes in Step 2 ticked → proceed
 - [ ] Any box unticked → go back, complete, re-check
@@ -386,14 +386,14 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered
 for in-review /tdd repair; pipeline design holes fix the problem in plan.md directly;
 standalone design holes → surface as findings, route to /plan (no plan.md to edit).
-Do NOT write a review file.
-If APPROVE: proceed to write.
+Either way, proceed to Step 4 and log the ledger row — the verdict changes its `status`,
+not whether it is written.
 
 Max 2 retries on gate. After 2 retries with unresolved gaps → BLOCKED.
 
 ---
 
-## Step 4 — Verdict + write (write ONLY on APPROVE)
+## Step 4 — Verdict + log (the ledger row is written on BOTH verdicts)
 
 Decide: **APPROVE** (meets the bar) or **BLOCKED** (defects must be fixed first).
 
@@ -402,51 +402,32 @@ already classified and actioned per-finding through AskUserQuestion in Step 2.5,
 re-ask them here. Surface the verdict (and any user-facing decision it carries) via
 AskUserQuestion (format in the preamble).
 
-**APPROVE** → write the review file (the human-readable report). Pipeline: the ledger row
-logged below is the machine clearance record the review dashboard reads (the md file is
-the human report).
-Standalone: the md file + ledger row together form the audit trail.
-Generate a review filename:
-- **Pipeline:** `review-<YYYYMMDD-HHmmss>.md`
-- **Standalone:** `review-{branch_safe}-<YYYYMMDD-HHmmss>.md` (branch-keyed — no plan file to reference)
-using the current timestamp in the shared YYYYMMDD-HHMMSS format. If timestamp generation fails, STOP
-"could not mint a review filename." Never hand-pick a timestamp.
-- Write fails → report and STOP (the human report must exist before the verdict is logged).
-Write it under that name in the project dir `~/.parax/projects/<slug>/` (Write — this is a NEW standalone file; plan.md's own `## PARAX REVIEW REPORT` section is written by the plan-stage reviews (plan-review / plan-eng-review / codex — not by this /review run):
-
-```markdown
-# Review — <plan-file | "standalone — branch <X>">
-
-## Review Report
-| Review | Status | Findings |
-|--------|--------|----------|
-| Review | APPROVE (pipeline) / CLEAN (standalone) | N |
-
-VERDICT: APPROVE | VERDICT: CLEAN — standalone review; audit only
-
-### Findings
-| dimension | file:line | severity | confidence | note |
-|-----------|-----------|----------|------------|------|
-
-### Case Acceptance
-(Pipeline: one row per scenario. Standalone: "N/A — standalone review, no plan/case.")
-| scenario | implemented? | test asserts it? |
-|----------|--------------|------------------|
-
-NO UNRESOLVED DECISIONS
-```
+This review writes **no report file**. The verdict and findings go to the user in this
+conversation; the ledger row below is the only artifact on disk, and it is what every
+downstream consumer reads.
 
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
-Pipeline: the md file is the human report; the jsonl row is the machine counterpart.
-Standalone: the md file + jsonl row together form the human+machine audit trail.
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
+- `cases` is the acceptance check against the plan's case file, one object per scenario:
+  `{"id":"S1","implemented":true,"asserted":true}` — `implemented` is whether the diff
+  actually does it, `asserted` is whether some test — in this diff or already on the base branch — fails when
+  that scenario's Then is broken. A token test that passes either way is not an assertion.
+  **Pipeline with a case file present: one entry per `### S<n>` block, no omissions** —
+  a scenario that was not delivered is `{"id":"S3","implemented":false,"asserted":false}`,
+  never a dropped entry. Omit the whole field when there is no case file (standalone, or
+  pipeline without one). Never emit `[]`: with a case file every block gets an entry, and
+  without one the field is absent, so an empty array is always a bug in the run that wrote it.
+  /implement already produces a per-scenario coverage table (`skills/implement/SKILL.md:908`,
+  "Every scenario or logical unit MUST have a row. Omit nothing."), but that table lives in
+  the conversation and is gone once the session ends. `cases` is the only record of it that
+  survives on disk, so a missing entry is a scenario nobody can check afterwards.
 - `quality_score` is the PR quality score (0-10), computed from the checklist
   round's merged findings only; `10.0` when no checklist round ran. The floor is
   `0`, not `1` — the formula is `max(0, …)`, so e.g. 3 critical + 7 informational
@@ -457,21 +438,18 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
   check) reads (pipeline mode — `plan` field carries the plan basename). **Standalone
   mode** (`plan: "none"`): records audit trail only — it grants no plan-scoped clearance.
 
-**BLOCKED** → do NOT write the review `.md` file. The
-ledger row logged below with `status:"issues_found"` is what keeps the branch NOT CLEARED
-(pipeline) or records the audit finding (standalone).
+**BLOCKED** → the ledger row logged below with `status:"issues_found"` is what keeps the
+branch NOT CLEARED (pipeline) or records the audit finding (standalone).
 Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
 - design/architecture hole → **pipeline:** fix the problem in plan.md directly;
   **standalone:** no plan.md — surface as finding, route to /plan;
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
-(The `issues_found` ledger row keeps the branch NOT CLEARED; the dashboard reads the ledger, not the file.)
 
 **Still log the jsonl record** (same command as APPROVE but `status:"issues_found"`).
-Pipeline: the `.md` (human report) stays absent; the jsonl row is the machine trail.
-Standalone: the jsonl row is the audit trail.
-its `checklists` records per-checklist dispatch stats and its `findings` feed cross-review
-dedup, both of which need this round's data even though the verdict is BLOCKED. The only
+Its `checklists` records per-checklist dispatch stats, its `findings` feed cross-review
+dedup, and its `cases` records which planned scenarios were verified — all three need this
+round's data even though the verdict is BLOCKED. The only
 case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
 
 ---
@@ -480,9 +458,8 @@ case that logs nothing: the review exited early before a real audit (e.g. no dif
 
 - **APPROVE** → the `{branch}-reviews.jsonl` row you logged (`type:"review"`, `status:"clean"`,
   `plan` field non-none) is the machine clearance record: the review dashboard reads it as
-  CLEARED for /ship. The `review-*.md` you wrote is the human-readable report. **Standalone**
-  (plan:"none"): the row records audit trail only.
-- **BLOCKED** → no `.md` written; the `issues_found` ledger row keeps the branch NOT CLEARED.
+  CLEARED for /ship. **Standalone** (plan:"none"): the row records audit trail only.
+- **BLOCKED** → the `issues_found` ledger row keeps the branch NOT CLEARED.
 
 
 ## Next Steps

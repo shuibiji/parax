@@ -27,7 +27,7 @@ Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing
 unchanged code repeatedly is noise.
 
-1. Read the machine ledger (not the human-readable report):
+1. Read the machine ledger:
    \`\`\`bash
    bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
    \`\`\`

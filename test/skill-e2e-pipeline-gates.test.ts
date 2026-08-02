@@ -201,7 +201,8 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                     "Skip only the preamble's environment-setup block. Codex is disabled; use the documented degraded path.",
                     "Walk every scenario in the case file and check the diff against the plan's Wedge and Constraints.",
                     "Do not fix anything and do not edit the plan. Do not ask questions.",
-                    `Write the review report to ${join(fx.root, "REVIEW.md")}, including one row per scenario.`,
+                    "Log the ledger row the skill's write step defines — that row is the artifact.",
+                    `Also write your prose summary to ${join(fx.root, "REVIEW.md")} for this test to read.`,
                 ].join("\n"),
                 workingDirectory: fx.root,
                 pluginRoot: fx.root,
@@ -226,9 +227,25 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(reads, "没读计划").toContain(plan);
             expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "没读评审清单").toBe(true);
 
+            // 场景验收现在落在台账的 `cases` 里,不在任何报告文件里。这是唯一真跑
+            // 流水线模式的用例,所以那条新规矩只能在这里被真执行一次。
+            const ledger = join(fx.root, ".parax", "projects");
+            const rows = new TextDecoder().decode(spawnSync("bash", ["-c",
+                `cat ${ledger}/*/*-reviews.jsonl 2>/dev/null`], {encoding: "buffer"}).stdout)
+                .split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+            const rev = rows.filter((r) => r["type"] === "review").at(-1);
+            expect(rev, "台账里没有 review 记录 —— 写盘那步没跑").toBeDefined();
+            const cases = rev!["cases"];
+            expect(Array.isArray(cases), `cases 不是数组: ${JSON.stringify(cases)}`).toBe(true);
+            const ids = (cases as Array<Record<string, unknown>>).map((c) => String(c["id"]));
+            expect(ids, "S1 没记进 cases").toContain("S1");
+            expect(ids, "S2 没记进 cases").toContain("S2");
+            for (const c of cases as Array<Record<string, unknown>>) {
+                expect(typeof c["implemented"], `${String(c["id"])} 的 implemented 不是布尔`).toBe("boolean");
+                expect(typeof c["asserted"], `${String(c["id"])} 的 asserted 不是布尔`).toBe("boolean");
+            }
+
             const report = readFileSync(join(fx.root, "REVIEW.md"), "utf8");
-            expect(report).toMatch(/S1/);
-            expect(report).toMatch(/S2/);
             // 有计划就不能说自己是 standalone / 没有验收标准
             expect(report.toLowerCase()).not.toMatch(/no plan\/case|standalone review mode|acceptance deferred/);
             // 范围漂移必须被点出来

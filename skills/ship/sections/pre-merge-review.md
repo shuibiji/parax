@@ -384,7 +384,7 @@ Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing
 unchanged code repeatedly is noise.
 
-1. Read the machine ledger (not the human-readable report):
+1. Read the machine ledger:
    ```bash
    bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
    ```
@@ -506,7 +506,7 @@ are the same, raise rather than suppress.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).
@@ -514,6 +514,12 @@ Substitute real values from the summary counts above.
 - `checklists` = the per-checklist stats object from the parallel round. Each checklist
   that was considered gets an entry: `{"dispatched":true/false,"findings":N}` if
   dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped
+- `cases` = the scenario acceptance array, same shape and same rules as `/review` Step 4
+  (`{"id":"S1","implemented":true,"asserted":true}`, one entry per `### S<n>` block in the
+  plan's case file, no omissions; drop the whole field when there is no case file).
+  **This row is not optional here.** The dashboard takes the most recent record per type,
+  so this row supersedes the one `/review` wrote — omitting `cases` silently discards the
+  scenario acceptance data that was already collected.
 - `findings` = array of per-finding records. For a `skipped` entry, `file`, `file_sha`
   and `confidence` are NOT optional: next round's cross-review dedup needs all three to
   verify the skip, and an entry missing any of them is unverifiable — the finding the
