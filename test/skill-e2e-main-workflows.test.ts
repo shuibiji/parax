@@ -9,6 +9,7 @@ import {spawnSync} from "node:child_process";
 import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
 const PLAN = `# Plan: Correct arithmetic behavior
@@ -170,7 +171,12 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
             const cases = readFileSync(join(fx.root, "CASES.md"), "utf8");
             expect(cases).toMatch(/### S\d+/);
-            expect(cases).toMatch(/Given[\s\S]*When[\s\S]*Then/);
+            // 形状按 /bdd 的格式契约**逐块**查,不再用整篇的
+            // `/Given[\s\S]*When[\s\S]*Then/` —— 那条是整篇匹配,实测放行
+            // "三个场景各只有一个关键词" 与 "用 ## 分组"(契约明令禁止)两种。
+            const shape = checkCaseShape(cases);
+            expect(shape, `用例文件不合 /bdd 的格式契约:\n${JSON.stringify(shape, null, 2)}`)
+                .toEqual([]);
         } finally { fx.cleanup(); }
     }, 480_000);
 });

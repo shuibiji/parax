@@ -55,7 +55,8 @@ Each scenario is:
 Structure check (LLM-read, not script-enforced — no validator exists): verify the
 title line, that at least one \`### \` block exists (any \`### \` heading counts;
 the \`S<n>:\` form is a convention, not enforced), and Given/When/Then per block.
-\`##\` groups are not enforced.
+That check does not look at grouping — but the FLAT rule above still stands:
+\`##\` grouping is forbidden, it is simply not what this particular check verifies.
 
 ## Guiding principles (universal)
 
