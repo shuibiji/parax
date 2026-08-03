@@ -39,6 +39,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, u
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {genCodegraphProbe} from "../scripts/resolvers/gen-codegraph-probe.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-codegraph.ts");
@@ -49,17 +50,14 @@ const resolver = (): string => readFileSync(RESOLVER_SRC, "utf8");
 /**
  * resolver **吐出去的那段文字** —— 消费方真正读到的东西。
  *
- * 只取模板字符串,不含 TS 注释:注释是写给维护者的,把它一起扫会因为实现说明里
- * 的一个词误报,而真正该守的是渲染进 6 个技能的那段。
+ * **直接调函数**，不去源码里截模板串。截源码拿到的是 TS 的**表示**：反引号在那里
+ * 写作 `\``，扫描和逐字比对都会对着带反斜杠的文本做，而消费方看到的没有。
+ * （`test/resolver-consumer-matrix.test.ts:7` 也是直接 import 用的。）
  */
 function resolverOutput(): string {
-    const src = resolver();
-    const from = src.indexOf("return `");
-    const to = src.lastIndexOf("`;");
-    if (from < 0 || to <= from) { throw new Error("resolver 不再是「return `…`;」这个形状了,取不出输出"); }
-    const body = src.slice(from + "return `".length, to);
-    if (body.trim().length < 300) { throw new Error(`resolver 输出太短(${body.length}),八成截错了`); }
-    return body;
+    const out = genCodegraphProbe();
+    if (out.trim().length < 300) { throw new Error(`resolver 输出太短(${out.length}),八成不对`); }
+    return out;
 }
 
 /**
@@ -142,6 +140,14 @@ function section(heading: string, minLen: number, maxLen: number): string {
 const fallbackSection = (): string => section("## Script Fallback", 1400, 3400);
 /** 真正跑探测、真正管"永不阻塞"的那一节。 */
 const probeStep = (): string => section("## Step 0 — Probe", 120, 600);
+/**
+ * 被那 6 个技能**调用时**执行的那一节。
+ *
+ * "不许停调用方"这条最管事的地方就在这儿（`Unavailable → … (do NOT halt caller).`）。
+ * 前两轮只守 Script Fallback 和 Step 0，这一节整个在视野外 —— 把那句改成
+ * "the caller must stop and ask the user"，此前全绿。
+ */
+const calledSkillStep = (): string => section("## Step 3 — As a called skill", 200, 2600);
 
 /**
  * 从表里解析每一行：退出码 + 条件 + 消费方行为。
@@ -176,15 +182,17 @@ function exitRows(): Array<{code: number; condition: string; behavior: string}> 
  * 的话第二行永远不在检查范围内 —— 往续行里加一句"关键结论就中止分析"，针对首行的
  * 断言照样通过。这里一直读到下一个 `- ` 开头的条目或空行为止。
  */
-function resolverRules(): Array<{label: string; code: number; behavior: string}> {
-    const out: Array<{label: string; code: number; behavior: string}> = [];
+function resolverRules(): Array<{label: string; code: number; behavior: string; raw: string}> {
+    // `raw` 留整条原文(含箭头前的触发条件和所有续行)。触发条件写在括号里
+    // (`(exit 0 WITH a \`reason\` ending "…")`),只看 behavior 是看不到的。
+    const out: Array<{label: string; code: number; behavior: string; raw: string}> = [];
     const lines = resolverOutput().split("\n");
     for (let i = 0; i < lines.length; i++) {
         // 标签可以带空格（`Age unknown`），括号里退出码后面可以再写条件
         // （`(exit 0 WITH a \`reason\` ending …)`）。
         const m = /^- (.+?) \(exit (\d+)[^→\n]*→ (.*)$/.exec(lines[i]!);
         if (!m) { continue; }
-        const parts = [m[3]!];
+        const parts = ["", m[3]!];
         // 空行**不结束**列表项：Markdown 里空行之后的缩进段落仍属于同一条规则,
         // 消费方也会那样读。在空行处停下的话,往那里塞一句"exit 1 就直接返回"
         // 既不在 behavior 里、也不在扫描范围内 —— 两头都漏。
@@ -195,7 +203,8 @@ function resolverRules(): Array<{label: string; code: number; behavior: string}>
             if (nxt.trim() !== "" && !/^\s/.test(nxt)) { break; }
             if (nxt.trim() !== "") { parts.push(nxt.trim()); }
         }
-        out.push({label: m[1]!, code: Number(m[2]!), behavior: parts.join(" ")});
+        out.push({label: m[1]!, code: Number(m[2]!), behavior: parts.slice(1).join(" "),
+            raw: [lines[i]!, ...parts.slice(1)].join(" ")});
     }
     return out;
 }
@@ -325,12 +334,15 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
         // 只钉条件不钉行为的话,把第 1 行的"warn; fallback to Read/grep"改成
         // "require codegraph installation before continuing" 照样全绿 ——
         // 而那正好推翻了整个技能"没有就退回 Read/grep"的前提。
+        // **逐字相等,不是子串。** 子串匹配下,原文照留、尾巴挂一句
+        // "then stop and ask the user before continuing" 就溜过去了 —— 实测过。
+        // 这一列只有三格短句,钉死不会误红。
         const by = new Map(exitRows().map((r) => [r.code, r.behavior]));
-        expect(by.get(0), "码 0 的消费方行为变了").toMatch(/may use codegraph MCP/);
+        expect(by.get(0), "码 0 的消费方行为变了").toBe("may use codegraph MCP");
         expect(by.get(1), "码 1 的消费方行为变了 —— 必须是退回 Read/grep,不是要人先装")
-            .toMatch(/warn; fallback to Read\/grep/);
+            .toBe("warn; fallback to Read/grep");
         expect(by.get(2), "码 2 的消费方行为变了 —— 必须是照用但当心")
-            .toMatch(/warn "run codegraph sync"; use with caution/);
+            .toBe('warn "run codegraph sync"; use with caution');
     });
 
     test("★ JSON 的字段与散文声明的一致", () => {
@@ -404,10 +416,24 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
             .toMatch(/On that path `stale` is absent too/);
     });
 
-    test("JSON 里的 exitCode 与进程退出码一致", () => {
-        // 两处报同一件事,不一致的话消费方按哪个都可能错。
-        const p = probe();
-        expect(p.json["exitCode"], "JSON 里的 exitCode 与真实退出码对不上").toBe(p.code);
+    test("★ 三档上 JSON 的 exitCode 都与进程退出码一致", () => {
+        // 只在裸仓库那一档断是**同义反复**:`bin/parax-codegraph.ts:144-145` 是
+        // `write(JSON.stringify(db))` 紧跟 `exit(db.exitCode)`,同一对象同一字段,
+        // 结构上不可能不一致。真会分叉的是 :152 和 :159 —— 同一个三元表达式写了两遍,
+        // 那条路只有 db 存在时才走。所以三档都要断。
+        const bare = probe();
+        expect(bare.json["exitCode"], "裸仓库:JSON 的 exitCode 与真实退出码对不上").toBe(bare.code);
+
+        const now = NOW();
+        srcFile("a.ts", now - 100, true);
+        makeDb(now);
+        const fresh = probe();
+        expect(fresh.json["exitCode"], "新鲜:JSON 的 exitCode 与真实退出码对不上").toBe(fresh.code);
+
+        utimesSync(join(repo, "a.ts"), now + 200, now + 200);
+        const stale = probe();
+        expect(stale.json["exitCode"], "陈旧:JSON 的 exitCode 与真实退出码对不上").toBe(stale.code);
+        expect(stale.code, "陈旧那一档该退 2").toBe(2);
     });
 });
 
@@ -456,9 +482,12 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
             .toMatch(/This is NOT\s+"current"/);
         expect(unknown!.behavior, "没给出按 exit 2 一样复核的指示")
             .toMatch(/Treat it like exit 2[\s\S]*cross-verify anything load-bearing\s+with Read/);
-        // 触发条件要写死,否则消费方不知道怎么认出这一档。
-        expect(unknown!.behavior + resolverOutput(), "没写清靠什么认出这一档")
-            .toMatch(/staleness check skipped/);
+        // 触发条件要写死在**这一档自己的正文里**。
+        // 原先写的是 `unknown!.behavior + resolverOutput()` —— 把整份输出并进去,
+        // 那个短语在文件任何地方出现都算过。把触发条件换成 CLI 从不产出的字样、
+        // 再把原短语挪到别处,照样全绿,而消费方就永远认不出这一档了。
+        expect(unknown!.raw, "没写清靠什么认出这一档 —— 必须是 CLI 真会产出的那句")
+            .toMatch(/ending "staleness check skipped"/);
     });
 
     test("★ 每个码的名字与真 CLI 的实际状态一致", () => {
@@ -500,6 +529,71 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
             .toMatch(/degrade to Glob \+ Read \+ grep/);
         expect(by.get("Stale"), "「陈旧」那档该是照用但当心,不是当成不可用")
             .toMatch(/use existing data with caution/);
+    });
+});
+
+/**
+ * 承重块**逐字钉全文**。
+ *
+ * ## 为什么要这么钉
+ *
+ * 前三轮反复出现同一种改法：**原句一字不动地留着，旁边加一句反的**。
+ * 「Never block the pipeline…」还在，下一行加一句「If the exit code is non-zero,
+ * ask the user how to proceed before running further tools.」—— 逐句断言全部命中，
+ * 词表也认不出「ask the user」。这种形状靠黑名单是逮不完的：每轮都能想出新说法。
+ *
+ * 逐字钉全文就没这个问题：**加一个字都红**。代价是正常改文案也会红 —— 那正是想要的，
+ * 这几块是承重的，改之前该有人看一眼。红了之后照着报错里的实际内容更新这里即可。
+ *
+ * 只对**小而承重**的块这么干。Script Fallback 有 2000 多字、含表格和降级清单，
+ * 逐字钉会天天误红，那一块仍走「逐句断言 + 词表扫描」。
+ */
+describe("★ 承重的三块，逐字钉死", () => {
+    test("★ Step 0（真正跑探测的那一步）全文", () => {
+        expect(probeStep().trim()).toBe([
+            "## Step 0 — Probe",
+            "Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codegraph.ts [root]`.",
+            "This is the single scripted authority for codegraph availability.",
+            "Consume the exit code per the Script Fallback table above.",
+            "Never block the pipeline on probe result — all non-zero exits are advisory.",
+        ].join("\n"));
+    });
+
+    test("★ Step 3（被那 6 个技能调用时）里管调用方的三行", () => {
+        // 这一节还带着 codegraph 自己的局限说明和记录经验那段,那两块各有别处管,
+        // 这里只钉「调用方该怎么办」这三行。
+        const body = calledSkillStep();
+        const at = body.indexOf("Call codegraph_status");
+        expect(at, "「先确认 MCP 可用」那句没了").toBeGreaterThan(0);
+        expect(body.slice(at, body.indexOf("\n\n", at))).toBe([
+            "Call codegraph_status to confirm MCP is available.",
+            "Unavailable → return \"unavailable\"; caller degrades (do NOT halt caller).",
+            "Available → select tools per scenario recipe → present output verbatim.",
+        ].join("\n"));
+    });
+
+    test("★ 消费方读的那份 Availability 规则全文", () => {
+        // 6 个技能照这段办事。加一句「若无法复核就停下来问用户」是最省事的改坏方式,
+        // 而逐句断言和词表都拦不住 —— 全文钉死才拦得住。
+        const out = resolverOutput();
+        const from = out.indexOf("### Availability");
+        const to = out.indexOf("### Degrade path");
+        expect(from, "Availability 这一节没了").toBeGreaterThan(0);
+        expect(to, "Degrade path 这一节没了").toBeGreaterThan(from);
+        expect(out.slice(from, to).trim()).toBe([
+            "### Availability",
+            "",
+            "Call /codegraph (external adapter). It owns the availability probe; the caller degrades:",
+            "- Available (exit 0), no `reason` \u2192 index is current; use all codegraph structured data",
+            "- Age unknown (exit 0 WITH a `reason` ending \"staleness check skipped\") \u2192 the probe could",
+            "  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT",
+            "  \"current\". Treat it like exit 2: use the data, but cross-verify anything load-bearing",
+            "  with Read",
+            "- Stale (exit 2) → data may be behind the working tree; use existing data with caution;",
+            "  cross-verify critical findings with Read",
+            "- Unavailable (exit 1) → codegraph outputs \"unavailable\", degrade to Glob + Read + grep",
+            "- Do NOT re-run codegraph's own probe (but do execute the fallback below)",
+        ].join("\n"));
     });
 });
 
@@ -586,14 +680,17 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
     const ACTION = "block(?:s|ed|ing)?|halt(?:s|ed|ing)?|abort(?:s|ed|ing)?|terminat\\w+" +
         "|stop(?:s|ped|ping)?|gate(?:s|d)?|short-?circuit\\w*|prevent\\w*|ignor\\w+|disregard\\w*";
     /**
-     * 对象 —— 流水线、这一步、探测本身。
+     * 对象 —— 流水线、调用方、这一步、探测本身。
      *
-     * **不要**把 `caller` / `consumer` 放进来：`Consumers ignore languages when deciding
-     * availability` 是完全正确的话，会被 `ignore` + `consumers` 配成违规。
-     * 真正以 caller 为主语的坏话（`a hard stop for the caller`）走下面的固定短语。
+     * `caller` / `consumer` **必须在**：resolver 那段文字通篇的主语就是 caller
+     * （`It owns the availability probe; the caller degrades:`），
+     * `Callers must halt on exit 1.` 这类正是最该逮的。
+     * 我上一版为了躲一句误报（`Consumers ignore languages when deciding availability`）
+     * 把它们整类删掉 —— 那是拿漏报换误报，四句该逮的从此逮不住。
+     * 正确的做法是把那句正常话登记进 ALLOWED，见下。
      */
-    const TARGET = "pipelines?|workflows?|the run|analysis|remaining steps|this skill" +
-        "|the probe|probe result|the fallback";
+    const TARGET = "pipelines?|callers?|consumers?|workflows?|the run|analysis" +
+        "|remaining steps|this skill|the probe|probe result|the fallback";
     /** 不看上下文也不会有歧义的说法。 */
     const PHRASE = "must wait|do not (?:continue|proceed)|must not (?:continue|proceed)" +
         "|refuse\\w* to (?:continue|proceed)|hard stop|bail out|fail closed|fail the run" +
@@ -610,8 +707,16 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
      * 这种完全正确的话，会因为上一行的 `block` 和下一行的 `pipeline` 被配成违规。
      */
     const NEAR = "[^.;!?\\n]{0,60}";
-    const RE = new RegExp(
-        `\\b(?:${PHRASE})\\b|\\b(?:${ACTION})\\b(?=${NEAR}\\b(?:${TARGET})\\b)` +
+    /**
+     * 两条分支分开跑，因为**只有动作词那条该受否定影响**。
+     *
+     * `do not continue` 这类固定短语本身就是坏话 —— 拿否定去压它，等于把最直白的
+     * 一种写法放行（踩过一次）。而 `Do not block the pipeline` 里的 `block` 是被
+     * 否定掉的动作词，那才该放行。
+     */
+    const RE_PHRASE = new RegExp(`\\b(?:${PHRASE})\\b`, "gi");
+    const RE_NEAR = new RegExp(
+        `\\b(?:${ACTION})\\b(?=${NEAR}\\b(?:${TARGET})\\b)` +
         `|\\b(?:${TARGET})\\b(?=${NEAR}\\b(?:${ACTION})\\b)`,
         "gi");
 
@@ -621,15 +726,33 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
      * `Do not block the pipeline` / `the probe never blocks the pipeline` 说的正是
      * **禁止**阻塞 —— 那是规则本身，不是违规。只看紧邻的一小段，别跨句。
      */
-    const negated = (text: string, at: number): boolean =>
-        /\b(?:never|do not|does not|must not|cannot|shall not|no)\s+(?:\w+\s+){0,2}$/i
-            .test(text.slice(Math.max(0, at - 40), at));
+    const NEG = "never|not|do not|does not|must not|cannot|shall not|nothing|none of";
+    const negated = (text: string, at: number): boolean => {
+        // **往前看不够。** TARGET 先命中时（`The probe never gates the pipeline.` 命中
+        // 的是位置 0 的 `The probe`），前面什么也没有，否定词在**后面**。
+        // 只看前面的话这句正确的话会被判成违规 —— 实测过。
+        // 所以整段窗口（前 40 字符到后 80 字符，不跨句）都要找否定词。
+        // 取**命中所在的那一句**。此前写的是 split(…)[0],那是"窗口里的第一段" ——
+        // 命中前面还有半句时,取到的是**前一句的尾巴**,当前这句根本没看。
+        // `…are not inspected. Nothing about a non-zero exit blocks the pipeline.`
+        // 就是这样被误报的:看的是 "are not inspected" 那半截。
+        const lo = Math.max(0, at - 200);
+        const before = text.slice(lo, at);
+        const after = text.slice(at, at + 200);
+        const sentence = before.slice(before.search(/[.!?\n][^.!?\n]*$/) + 1)
+            + (after.split(/[.!?\n]/)[0] ?? "");
+        return new RegExp(`\\b(?:${NEG})\\b`, "i").test(sentence);
+    };
 
     /** 允许出现的，逐条登记。每条只放行它**第一次**出现。 */
     const ALLOWED: readonly string[] = [
         // 这两句本身就是**禁止**阻塞 —— 正是这份判据要守住的话。
         "the probe never blocks the pipeline (Constraint C1)",
         "Never block the pipeline on probe result",
+        // 这句是对的：languages 只是信息，判可用性时本来就该忽略它
+        // （`skills/codegraph/SKILL.md` 明写 "for information only; it does not judge"）。
+        // 登记它，而不是把 consumer 整类从 TARGET 里删掉。
+        "Consumers ignore languages when deciding availability",
     ];
 
     /**
@@ -650,12 +773,13 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             if (at >= 0) { spans.push([at, at + a.length]); }
         }
         const found: string[] = [];
-        for (const m of text.matchAll(RE)) {
-            const lo = m.index;
-            const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y) && !negated(text, lo)) {
-                found.push(text.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
-            }
+        const hit = (lo: number, hi: number): void => {
+            if (spans.some(([x, y]) => lo >= x && hi <= y)) { return; }
+            found.push(text.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
+        };
+        for (const m of text.matchAll(RE_PHRASE)) { hit(m.index, m.index + m[0].length); }
+        for (const m of text.matchAll(RE_NEAR)) {
+            if (!negated(text, m.index)) { hit(m.index, m.index + m[0].length); }
         }
         return found;
     }
