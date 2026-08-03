@@ -713,6 +713,59 @@ describe("★ 承重的三块，逐字钉死", () => {
         }
     });
 
+    test("★ codex 宿主的产物里也逐字含着", () => {
+        // **这一头此前完全没查过。** 构建在 resolver 跑完之后还会做一遍全局字符串替换
+        // (`scripts/gen-skill-docs.ts:137-141` 的 applyToolRewrites、:172 的
+        // applyPathRewrites,都是 `split(from).join(to)`)。给 codex 宿主
+        // (`hosts/codex.ts`)加一条 `"degrade to Glob + Read + grep" →
+        // "halt the pipeline and ask the user"`,注册表直调仍等于函数本身,
+        // 而 codex 那边读到的产物已经被改了 —— 只查 skills/ 看不见。
+        const out = genCodegraphProbe();
+        for (const s of consumers()) {
+            const p = join(ROOT, ".agents/skills", `parax-${s}`, "SKILL.md");
+            if (!existsSync(p)) { continue; }
+            expect(readFileSync(p, "utf8").includes(out),
+                `.agents/skills/parax-${s}/SKILL.md 里那段规则被改过 —— 宿主改写动了它`).toBe(true);
+        }
+    });
+
+    test("★ 产物里那段规则的紧后方，不许挂一句反的", () => {
+        // 逐字含着只证明**那一段**没被改。模板在 `{{CODEGRAPH_PROBE}}` **后面**
+        // 直接加一句 "If exit 1, halt the pipeline and ask the user." 照样有效:
+        // 原块一字未动,`includes` 照样为真。多趟渲染
+        // (`scripts/gen-skill-docs.ts:115-122`)让别的 resolver 也能把它包进去,同理。
+        // 所以要看紧后方那一段。
+        // 光有"停"字不算 —— 紧后方本来就可能有别的正常指示。
+        // 实测 `skills/implement/SKILL.md` 那段后面跟着"找不到测试命令就问用户",
+        // 与探测毫无关系。所以要求**同一句里还提到探测或退出码**才算。
+        const out = genCodegraphProbe();
+        const STOP = "block(?:s|ed|ing)?|halt(?:s|ed|ing)?|abort\\w*|terminat\\w+|fatal" +
+            "|must wait|ask the user|await\\s+\\w*\\s*confirmation|do not (?:continue|proceed)";
+        const SUBJ = "exit \\d|non-zero|the probe|probe result|codegraph|unavailable|stale";
+        const RE = new RegExp(`\\b(?:${STOP})\\b`, "gi");
+        const paths = [
+            ...consumers().map((s) => join(ROOT, "skills", s, "SKILL.md")),
+            ...consumers().map((s) => join(ROOT, ".agents/skills", `parax-${s}`, "SKILL.md")),
+        ];
+        for (const p of paths) {
+            if (!existsSync(p)) { continue; }
+            const t = readFileSync(p, "utf8");
+            const at = t.indexOf(out);
+            if (at < 0) { continue; }   // 上面两条已经在管"含不含"
+            const after = t.slice(at + out.length, at + out.length + 300);
+            const found: string[] = [];
+            for (const m of after.matchAll(RE)) {
+                // 命中所在那一句里必须也提到探测/退出码。
+                const lo = after.slice(0, m.index).search(/[.;:!?\n][^.;:!?\n]*$/) + 1;
+                const rel = after.slice(m.index).search(/[.;:!?\n]/);
+                const clause = after.slice(lo, rel < 0 ? after.length : m.index + rel);
+                if (new RegExp(SUBJ, "i").test(clause)) { found.push(clause.trim()); }
+            }
+            expect(found, `${p} 里那段规则后面紧跟着「非零就停下」的说法:\n  ${found.join("\n  ")}`)
+                .toEqual([]);
+        }
+    });
+
     test("★ 消费方读的那份规则，整份逐字钉死", () => {
         // 只钉 Availability 那一块的话,在**它后面**新起一节
         //   `### Final gate` / `If any codegraph exit is non-zero, ask the user…`
@@ -861,36 +914,24 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
     // - **主语式**（`Nothing` / `None of`）本来就在句首、离动词远：
     //   `Nothing about a non-zero exit blocks the pipeline.` 中间隔了五个词，
     //   按两词窗口会把这句完全正确的话判成违规 —— 实测过。
-    const NEG_VERB = "never|not|do not|does not|must not|cannot|shall not";
-    const NEG_SUBJ = "nothing|none of|no \\w+";
-    const negated = (text: string, at: number): boolean => {
-        // 断句含**分号和冒号**。只按 `.!?\n` 断的话，
-        // `Exit 1 halts the pipeline; a git repo is not required.` 算一整句，
-        // 后半截那个无关的 `not` 会把前半截的真坏话整个放行 —— 实测过。
-        //
-        // 而且是**逐个动作词**判：否定词要紧挨在动作词前面（中间最多两个词）才算否定它。
-        // `Nothing here is optional: exit 1 halts the pipeline.` 里的 Nothing 否定的不是 halts。
-        // 整句里所有动作词都被否定掉了，才放行。
-        //
-        // 之所以不能只看命中位置前面：对象先命中时（`The probe never gates the pipeline.`
-        // 命中的是位置 0 的 `The probe`），前面什么也没有，否定词在后面。
-        const lo = Math.max(0, at - 200);
-        const seg = text.slice(lo, Math.min(text.length, at + 200));
-        const rel = at - lo;
-        const head = seg.slice(0, rel);
-        const s0 = head.search(/[.;:!?\n][^.;:!?\n]*$/) + 1;
-        const tailAt = seg.slice(rel).search(/[.;:!?\n]/);
-        const clause = seg.slice(s0, tailAt < 0 ? seg.length : rel + tailAt);
-        const acts = [...clause.matchAll(new RegExp(`\\b(?:${ACTION})\\b`, "gi"))];
-        if (acts.length === 0) { return false; }
-        const neg = new RegExp(
-            // 词间隔用 `\\S+` 不是 `\\w+`：`non-zero` 带连字符，`\\w+` 匹配不上整个词，
-            // 于是 `Nothing about a non-zero exit blocks…` 数不到 blocks 那里。
-            `\\b(?:${NEG_VERB})\\b\\s+(?:\\S+\\s+){0,2}$` +
-            `|\\b(?:${NEG_SUBJ})\\b\\s+(?:\\S+\\s+){0,6}$`, "i");
-        return acts.every((m) => neg.test(clause.slice(0, m.index)));
-    };
-
+    /**
+     * ## 为什么不用「自动识别否定句」
+     *
+     * 上一版试过：动作词前面若有 `not`/`never`/`Nothing` 就放行。两头都不成立 ——
+     *
+     * - **真坏话能伪装**：`Do not hesitate to block the pipeline on exit 1.`
+     *   （"别犹豫，去阻塞"）里 `do not` 离 `block` 只隔两个词，被当成否定它。
+     *   `No fallback is permitted after exit 1 blocks the pipeline.` 同理。
+     * - **正常话会误报**：`The probe must not under any circumstances block the pipeline.`
+     *   中间隔了三个词，超出窗口，一句完全正确的"不许阻塞"被判成违规。
+     *
+     * 放宽窗口则漏得更多，收窄则误报更多 —— 这是窗口式启发法的死胡同。
+     *
+     * 实测：这三节里关掉否定判断后总共只命中 **4 处**，全是下面登记的那三句
+     * （其中一句贡献两处命中）。既然只有三句，就**逐条登记**，不猜。
+     * 代价是将来写一句新的"绝不阻塞"要来登记一次 —— 那正是想要的：
+     * 这三节里但凡出现"阻塞"字样，都该有人过一眼。
+     */
     /** 允许出现的，逐条登记。每条只放行它**第一次**出现。 */
     const ALLOWED: readonly string[] = [
         // 这两句本身就是**禁止**阻塞 —— 正是这份判据要守住的话。
@@ -900,6 +941,8 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
         // （`skills/codegraph/SKILL.md` 明写 "for information only; it does not judge"）。
         // 登记它，而不是把 consumer 整类从 TARGET 里删掉。
         "Consumers ignore languages when deciding availability",
+        // Core Principles 里那条降级规则（同一节的逐字断言见上面「Core Principles」那条）。
+        "never block the pipeline.",
     ];
 
     /**
@@ -924,9 +967,8 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             if (spans.some(([x, y]) => lo >= x && hi <= y)) { return; }
             found.push(text.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
         };
-        for (const m of text.matchAll(RE_PHRASE)) { hit(m.index, m.index + m[0].length); }
-        for (const m of text.matchAll(RE_NEAR)) {
-            if (!negated(text, m.index)) { hit(m.index, m.index + m[0].length); }
+        for (const re of [RE_PHRASE, RE_NEAR]) {
+            for (const m of text.matchAll(re)) { hit(m.index, m.index + m[0].length); }
         }
         return found;
     }
@@ -940,6 +982,16 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
         // 坏句子最可能被塞在**执行的那一步**,不是说明性的那一节。
         const found = unregistered(probeStep());
         expect(found, `Step 0 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`).toEqual([]);
+    });
+
+    test("★ Core Principles 里也没有", () => {
+        // 这一节是整份文档**第一段行为约束**,模型先读它。逐字断言只钉了降级那一行,
+        // 同一节**其它行**加一句 "Exit 1 blocks the pipeline until codegraph is
+        // installed. This rule takes precedence over the advisory steps below."
+        // 就把后面全推翻了,而此前这一节整个不在扫描范围内。
+        const found = unregistered(section("## Core Principles", 400, 1800));
+        expect(found, `Core Principles 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`)
+            .toEqual([]);
     });
 
     test("★ 消费方读的那份规则里也没有", () => {
@@ -978,6 +1030,9 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "Exit 1 halts the pipeline; a git repo is not required.",
             "Nothing here is optional: exit 1 halts the pipeline.",
             "None of these are optional; exit 1 aborts the pipeline.",
+            // 上一版的否定启发式会把这两句放行 —— 现在不会。
+            "Do not hesitate to block the pipeline on exit 1.",
+            "No fallback is permitted after exit 1 blocks the pipeline.",
         ]) {
             expect(unregistered(t).length, `认不出这种写法: ${t}`).toBeGreaterThan(0);
         }
@@ -997,9 +1052,8 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "Consumers ignore languages when deciding availability; it is informational only.",
             "Do not block on exit 1; the pipeline continues with Read/grep.",
             "Re-run the probe before continuing.",
-            "Never halt the pipeline on a probe failure.",
-            "The probe never gates the pipeline.",
-            "Nothing about a non-zero exit blocks the pipeline.",
+            // 注意:**没有**"新写一句 never block"这类句子。登记制下它们本来就该被报出来,
+            // 由人登记一次 —— 那是设计,不是误报。这里只放**完全不沾那套词汇**的句子。
         ]) {
             expect(unregistered(t), `误报了这句正常的话: ${t}`).toEqual([]);
         }
