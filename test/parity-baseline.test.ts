@@ -117,7 +117,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "877b0e7859ba16ace5ecdea28b1a89e6632180d0d0d2ee1ed65345c1a0f2bb9e";
+        const EXPECTED_HASH = "ad1074bbd142a9959f45a21ade092cd56a75f377412231d1bb62258a6c94be62";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +

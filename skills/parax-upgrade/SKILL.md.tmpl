@@ -93,7 +93,10 @@ into the user's global npm and upgrade nothing.
 # bun, not node — the plugin requires bun; a missing node would make _WANT empty and
 # pin this check to MISMATCH forever, blaming the npm name for a missing runtime.
 _WANT=$(bun -e "console.log(require('${CLAUDE_PLUGIN_ROOT}/package.json').description)" 2>/dev/null || echo "")
-_GOT=$(npm view parax description 2>/dev/null || echo "")
+# `|| echo ""` keeps whatever the command already printed on stdout, so an npm that
+# prints the right description and THEN exits non-zero would pass this gate. The
+# assignment's exit status is the command's, so clear _GOT on failure instead.
+_GOT=$(npm view parax description 2>/dev/null) || _GOT=""
 if [ -z "$_WANT" ] || [ "$_WANT" != "$_GOT" ]; then
   echo "NPM_IDENTITY_MISMATCH"
 else

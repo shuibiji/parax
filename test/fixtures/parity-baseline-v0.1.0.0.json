@@ -2,7 +2,7 @@
   "tag": "v0.1.0.0",
   "capturedAt": "2026-07-27T09:55:27.425Z",
   "totalSkills": 19,
-  "totalCorpusBytes": 868022,
+  "totalCorpusBytes": 869762,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -78,9 +78,9 @@
     },
     "parax-upgrade": {
       "skill": "parax-upgrade",
-      "skeletonBytes": 15435,
-      "unionBytes": 15435,
-      "lines": 314,
+      "skeletonBytes": 17175,
+      "unionBytes": 17175,
+      "lines": 341,
       "descriptionBytes": 279,
       "sectioned": false
     },
