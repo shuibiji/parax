@@ -654,7 +654,7 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — clean review; branch cleared for /ship          |
+| VERDICT: CLEARED — clean review, cases accepted; cleared for /ship |
 +====================================================================+
 ```
 
@@ -663,8 +663,9 @@ clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
-  within 7 days, AND its `commit` matches the current HEAD from the `---HEAD---` trailer.
-  The branch is cleared for /ship.
+  within 7 days, its `commit` matches the current HEAD from the `---HEAD---` trailer,
+  AND — when that record carries a `cases` array — every entry in it has both
+  `implemented: true` and `asserted: true`. The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no `review` record for this plan → the plan still needs review;
   - the most recent one is `issues_found` → blocking findings remain;
@@ -672,6 +673,18 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
   - **its `commit` is not the current HEAD** → code landed after that review; what it
     cleared is not what is on the branch now. A clean review of an older commit does not
     clear the commits that followed it.
+  - **some `cases` entry has `implemented: false`** → a scenario the plan asked for was
+    never built. Name each one by its `id`. `status: "clean"` does not cover this: that
+    field reports whether the code that EXISTS has findings, so a scenario nobody wrote
+    produces no finding at all.
+  - **some `cases` entry has `asserted: false`** → the scenario was built but no test
+    fails when its Then is broken. Name each one by its `id`. Shipping it means the
+    behaviour is unguarded from the next commit onward.
+
+  A record with **no** `cases` field is not blocked by this rule — it means there was no
+  case file to check against (see /review Step 4). An **empty** `cases` array is different:
+  /review is told never to emit one, so treat `"cases": []` on a record whose plan HAS a
+  case file as NOT CLEARED — the acceptance walk did not happen.
 
   List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 
