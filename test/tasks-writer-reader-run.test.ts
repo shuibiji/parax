@@ -18,6 +18,7 @@
  * 没证明过那段 bash 真跑得起来。
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {npmStub, REAL_NPM_PARAX, type NpmStub} from "./helpers/npm-stub.ts";
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -40,19 +41,26 @@ function extractBlock(file: string, startsWith: string): string {
 
 let home = "";
 let repo = "";
+let npm: NpmStub;
 
 function sh(script: string): {out: string; code: number} {
     const p = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
-        env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        // **npm 走桩,不连 registry。** 下面那组身份闸用例会跑含 `npm view` 的散文 bash;
+        // 真去连的话单次就要 2-200 秒(实测),而用例超时是 5 秒 —— 网一慢整片红,
+        // 2026-08-03 就这样把 pre-push 堵死过。桩的回答用真 registry 上的实际值。
+        env: npm.env({...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
-            GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"},
+            GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}),
         stdout: "pipe", stderr: "pipe",
     });
     return {out: new TextDecoder().decode(p.stdout).trim(), code: p.exitCode ?? -1};
 }
 
 beforeEach(() => {
+    // npm 上那个 `parax` 是**别人的包**,描述是 "> parallel exec";本项目从没发布到
+    // npm。身份闸要认出这一点并判 MISMATCH —— 桩就照真 registry 的实际回答给。
+    npm = npmStub(REAL_NPM_PARAX.description);
     home = mkdtempSync(join(tmpdir(), "parax-tasks-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-tasks-repo-"));
     Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
@@ -64,6 +72,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    npm.dispose();
     for (const d of [home, repo]) {
         rmSync(d, {recursive: true, force: true});
     }
@@ -203,6 +212,10 @@ describe("npm 身份闸：本轮新加的那段 bash 真跑得起来", () => {
         const blk = extractBlock("skills/parax-upgrade/SKILL.md", "# bun, not node");
         const {out} = sh(blk);
         expect(out).toBe("NPM_IDENTITY_MISMATCH");
+        // 桩若对任何参数都吐同一个值,上面那条证明不了 bash 真去问了 npm ——
+        // 换成查别的包、别的字段,照样 MISMATCH。所以要看它到底问了什么。
+        expect(npm.calls().join("\n"), "那段 bash 没真的执行 npm view parax description")
+            .toContain("view parax description");
     });
 
     test("用 bun 取本地 description，不依赖 node", () => {

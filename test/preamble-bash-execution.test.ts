@@ -26,6 +26,7 @@
  * `homedir()`（`lib/jsonl-store.ts:56`），不隔离会写坏操作者真配置（旧账里犯过一次）。
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {npmStub, REAL_NPM_PARAX, type NpmStub} from "./helpers/npm-stub.ts";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -46,8 +47,15 @@ let home = "";
 let repo = "";
 let out = "";
 let status = 0;
+let npm: NpmStub;
 
 beforeAll(() => {
+    // **npm 走桩,不连 registry。** 开场白那段 bash 里有 `npm view parax version`;
+    // 真去连的话这个 beforeAll 会跑 2-200 秒(实测),而 hook 超时是 5 秒 ——
+    // 网一慢整个文件红,跟改了什么无关,2026-08-03 就这样把 pre-push 堵死过。
+    // 桩的回答用真 registry 上的实际值:npm 上那个 parax 是**别人的包**,
+    // 版本 1.6.0 高于本项目 —— 下面那组用例要的正是"别把它当成新版"。
+    npm = npmStub(REAL_NPM_PARAX.version);
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
     Bun.spawnSync(["git", "init", "-q"], {cwd: repo});
@@ -57,7 +65,8 @@ beforeAll(() => {
     });
     const p = Bun.spawnSync(["bash", "-c", extractPreambleBash("review")], {
         cwd: repo,
-        env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")},
+        env: npm.env({...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+            PARAX_STATE_ROOT: join(home, ".parax")}),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -66,6 +75,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+    npm.dispose();
     for (const d of [home, repo]) {
         rmSync(d, {recursive: true, force: true});
     }
