@@ -617,7 +617,7 @@ Probe exit codes (bin/parax-codegraph.ts):
 
 | Exit | Condition | Consumer behavior |
 |------|-----------|-------------------|
-| 0 | db exists + fresh | may use codegraph MCP |
+| 0 | db exists + fresh, OR freshness could not be checked (see `reason`) | may use codegraph MCP |
 | 1 | .codegraph/ missing or db not found | warn; fallback to Read/grep |
 | 2 | db exists but behind the working tree (a source file is newer than the index) | warn "run codegraph sync"; use with caution |
 
@@ -627,7 +627,16 @@ degrades naturally at query time (codegraph MCP returns empty results → fall
 back to Read/grep), so the probe does not emit a separate verdict for it.
 
 All non-zero exits are ADVISORY — the probe never blocks the pipeline (Constraint C1).
-JSON: {available, exitCode, reason, dbExists, stale, languages}.
+JSON: always {available, exitCode, dbExists}; plus `reason` whenever there is
+something to report, and `stale` + `languages` once the db exists. Treat those
+three as optional — do not assume they are set.
+
+`reason` is absent ONLY when the freshness check actually ran and found the index
+current. Exit 0 with a `reason` ending in "staleness check skipped" means the age
+of the index is UNKNOWN, not that it is current: the probe found no git repo, no
+source files, or no readable mtime. On that path `stale` is absent too. Treat an
+unknown age as "may be arbitrarily old" — cross-verify anything load-bearing with
+Read, exactly as you would on exit 2.
 
 Degrade paths:
   - No .codegraph/ → prompt: run codegraph init; fallback to Read/grep
