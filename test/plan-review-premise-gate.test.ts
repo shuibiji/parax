@@ -6,7 +6,7 @@
  * `/autoplan` 有一条硬约束：**至少 1 条前提被 confirmed**，否则最终闸不许放行
  * （`skills/autoplan/SKILL.md:849-850`）。而 "confirmed" 是什么意思，定义在这里：
  *
- *   `skills/plan-review/SKILL.md:678-680`
+ *   `skills/plan-review/SKILL.md:676-678`
  *   "A premise that you merely agree with is NOT confirmed — only cite it as
  *    confirmed when the plan itself provides the evidence."
  *
@@ -70,16 +70,62 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
 /** 取某一节的正文。标题落在围栏里、或截出来太短，都抛。 */
 function section(headingPrefix: string): string {
     const t = skill();
-    const from = t.indexOf(headingPrefix);
-    if (from < 0) { throw new Error(`找不到「${headingPrefix}」—— 小节改名了,这份测试要重写`); }
+    // **整行相等**,不是前缀:前缀匹配放得过 `## Step 1 — Premise Gate (advisory)`
+    // —— 这道闸在读者真正看到的标题里被降级成"建议",而判据照样绿。
+    const m0 = new RegExp(`^${headingPrefix.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m").exec(t);
+    const from = m0 ? m0.index : -1;
+    if (from < 0) { throw new Error(`找不到整行相等的「${headingPrefix}」—— 小节改名或被加了后缀`); }
     const own = sectionBounds(t).find((b) => b.start === from);
     if (!own) { throw new Error(`「${headingPrefix}」这一行落在代码围栏里 —— 它是示例文本,不是活的指令`); }
     const body = t.slice(own.start, own.end);
     if (body.trim().length < 400) { throw new Error(`「${headingPrefix}」正文太短(${body.length}),八成截错了`); }
+    // **整节被围栏包起来也要发现** —— 把 Step 1 的正文整段裹进一个闭合的
+    // ~~~~text 围栏,每条判据照样在文本里匹配到,而那些指令已经变成"示例",
+    // 模型不会执行。sectionBounds 只跳过围栏里的**标题**,不管正文死活。
+    const fenced = body.split("\n").slice(1).filter((l) => l.trim() !== "");
+    const inFence = (() => {
+        let f: {char: string; len: number} | null = null;
+        let n = 0;
+        for (const line of fenced) {
+            const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+            if (m) {
+                const c = m[1]![0]!; const L = m[1]!.length;
+                if (f === null) { f = {char: c, len: L}; } 
+                else if (c === f.char && L >= f.len && m[2]!.trim() === "") { f = null; }
+                continue;
+            }
+            if (f !== null) { n++; }
+        }
+        return n;
+    })();
+    if (inFence > fenced.length * 0.5) {
+        throw new Error(`「${headingPrefix}」正文有 ${inFence}/${fenced.length} 行在代码围栏里 —— 整节被变成了示例文本`);
+    }
     return body;
 }
 
 const GATE = "## Step 1 — Premise Gate";
+
+/**
+ * 判据读的是**产物** `SKILL.md`。产物由模板生成，而单独跑这份测试时不会重建 ——
+ * 于是改坏模板、还没重建，这份测试是绿的。项目的推送闸会跑 `build`，漂移是有界的，
+ * 但这里再钉一道：模板里那几条关键规矩必须与产物一致。
+ */
+describe("模板与产物没有漂移", () => {
+    const tmpl = (): string => readFileSync(join(REPO, "skills/plan-review/SKILL.md.tmpl"), "utf8");
+
+    for (const rule of [
+        "A premise that you merely agree with is NOT confirmed",
+        "merely suspect is wrong is NOT rejected",
+        "For EACH premise, classify into exactly one bucket",
+        "If rejected > 0: this blocks the review",
+        "A plan with zero premises is a wishlist, not an engineering plan",
+    ]) {
+        test(`模板里也有：${rule.slice(0, 34)}…`, () => {
+            expect(tmpl(), `模板里没有这条 —— 产物与源已经分叉: ${rule}`).toContain(rule);
+        });
+    }
+});
 
 describe("「confirmed」的门槛 —— 松了 /autoplan 那道闸就是空的", () => {
     test("★ 只是同意，不算 confirmed", () => {
@@ -124,16 +170,44 @@ describe("「rejected」的门槛 —— 松了可以凭直觉否掉计划", () 
     });
 });
 
+describe("零前提的计划要被当成硬伤，不是「没什么可说的」", () => {
+    // 三条计数全为 0 时,`rejected == 0`,于是"否决就拦下"那条永远不触发 ——
+    // 一份没有任何可检验主张的计划会安静走完前提闸。这一条是唯一拦它的。
+    test("★ 三项全 0 → 要开一条 HIGH 级发现", () => {
+        const s = section(GATE);
+        expect(s, "「三项全 0」这条分支没了")
+            .toMatch(/If confirmed == 0 AND revised == 0 AND rejected == 0/);
+        expect(s, "没要求开发现,或级别被降了")
+            .toMatch(/flag as a finding \(Direction dimension, HIGH severity\)/);
+    });
+
+    test("写清了为什么 —— 否则会被当成过严而删掉", () => {
+        expect(section(GATE), "「零前提=愿望清单」那句没了")
+            .toMatch(/A plan with zero premises is a wishlist, not an engineering plan/);
+    });
+});
+
 describe("三个桶互斥且穷尽，输出格式是硬的", () => {
     test("每条前提必须恰好落进一个桶", () => {
         // 允许"不确定"这种第四态的话,拿不准的前提会被悄悄放过。
-        expect(section(GATE), "不再要求恰好分入一个桶")
-            .toMatch(/classify into exactly one bucket/);
+        const s = section(GATE);
+        // 量词也要钉:"For EACH premise" 换成 "For important premises" 的话,
+        // 不方便的前提直接从所有计数里消失,而"恰好一个桶"照样成立。
+        expect(s, "不再要求恰好分入一个桶").toMatch(/For EACH premise, classify into exactly one bucket/);
+        // **数量也要封顶** —— "恰好一个桶"只说互斥,没说有几个桶。加一个
+        // `- **uncertain** — …它不进计数` 这样的第四态,该被否决的前提停在那里,
+        // `rejected == 0`,于是什么都不拦,而上面那条照样绿。
+        const buckets = s.split("\n").filter((l) => /^- \*\*[a-z-]+\*\* — /.test(l));
+        expect(buckets.length, `桶的数量变成了 ${buckets.length} 个: ` +
+            buckets.map((b) => /\*\*([a-z-]+)\*\*/.exec(b)?.[1]).join("/")).toBe(3);
     });
 
     test("三个桶都在，且各自的记录要求写清了", () => {
         const s = section(GATE);
-        expect(s, "confirmed 那个桶没了").toMatch(/\*\*confirmed\*\* — the plan cites evidence/);
+        // **"支持该主张"这半句不能少** —— 加一句 "whether or not it supports the claim",
+        // 一条不相干的引用就能产出 confirmed 1,直接解锁 /autoplan 那道闸。
+        expect(s, "confirmed 那个桶没了,或不再要求证据支持该主张")
+            .toMatch(/\*\*confirmed\*\* — the plan cites evidence[\s\S]{0,80}that supports the claim/);
         expect(s, "revised 那个桶没了或不再要求记原文与理由")
             .toMatch(/\*\*revised\*\* — .*\n.*text, the revision, and the reason/);
         expect(s, "rejected 那个桶没了或不再要求引反证")
@@ -145,7 +219,11 @@ describe("三个桶互斥且穷尽，输出格式是硬的", () => {
         // 少一项,那边的计数就对不上。
         const s = section(GATE);
         expect(s, "输出不再是强制的").toMatch(/\*\*Premise Gate output \(mandatory\):\*\*/);
-        expect(s, "计数三项没齐").toMatch(/Premise Gate: confirmed N · revised N · rejected N/);
+        // **锚到行尾** —— 不锚的话追加一个 `· uncertain N` 照样过,而 /autoplan
+        // Phase 3 的展示格式(test/autoplan-never-auto-decide.test.ts:360 钉着)
+        // 没有这一格,两个技能的契约就此静默分叉。
+        expect(s, "计数三项没齐或被追加了第四项")
+            .toMatch(/^Premise Gate: confirmed N · revised N · rejected N$/m);
     });
 
     test("要逐句过一遍问题与方案两节，不是抽查", () => {
@@ -156,10 +234,18 @@ describe("三个桶互斥且穷尽，输出格式是硬的", () => {
     });
 
     test("★ 前提闸排在所有维度审计之前", () => {
-        // 排后面的话,前提是错的而六个维度已经审完了 —— 与 plan-eng-review
+        // 排后面的话,前提是错的而**七个**维度已经审完了(plan-review 是七维,
+        // 六维是 plan-eng-review) —— 与 plan-eng-review
         // 那道范围闸同一个道理。
+        const t = skill();
         expect(section(GATE), "不再要求排在维度审计之前")
             .toMatch(/\*\*Before auditing any dimension/);
+        // **还要按位置比** —— 把整个 Step 1 挪到那条派发指针之后,散文仍写着
+        // "Before auditing any dimension",而它已经排在"进入七维审计"那句后面了。
+        const gate = t.indexOf(GATE);
+        const dispatch = t.indexOf("> **STOP.** Before running the seven-dimension audit");
+        expect(dispatch, "找不到七维审计的派发指针").toBeGreaterThan(-1);
+        expect(dispatch, "前提闸排到了七维审计的派发之后 —— 顺序反了").toBeGreaterThan(gate);
     });
 });
 
@@ -174,9 +260,16 @@ describe("★ 这一节里不许出现没登记过的口子", () => {
      * 新塞的口子一起放行）。
      */
     const RE = new RegExp(
-        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skipp?e?d?s?|waiv\\w+" +
+        // `skip` 用 `\\w*` 展开 —— `skipp?e?d?s?` 认不得 `Skipping`,而
+        // "Skipping this gate is fine for follow-up plans." 是最自然的写法。
+        // 另补 override/drop/relax/ignore/omit/may —— 都实测过能穿过旧词表。
+        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skip\\w*|omit\\w*|forgo\\w*" +
+        "|overrid\\w+|relax\\w*|ignor\\w+|drop(?:s|ped|ping)?|may |waiv\\w+" +
         "|discretion|bypass\\w*|no need to|optional(?:ly)?|not required" +
-        "|resum\\w+|downgrad\\w+|proceed directly|then continue|carry on|revert to|only to record" +
+        // "then continue" 写死两个词 —— `and continue` / `continue with` / `continue anyway`
+        // 全都穿得过。实测:"record the block and continue with the audit." 让 14 条全绿。
+        "|resum\\w+|downgrad\\w+|proceed directly|(?:then|and) continue|continue (?:with|anyway)" +
+        "|carry on|revert to|only to record" +
         "|counts? as confirmed|treat(?:ed)? as confirmed)\\b", "gi");
 
     /** 允许出现的口子，逐条登记。目前一处都没有。 */
@@ -209,8 +302,17 @@ describe("★ 这一节里不许出现没登记过的口子", () => {
             "「同意就算确认」没被逮到").toBeGreaterThan(0);
         expect(unlisted("Exception: skip the premise gate for follow-up plans.").length,
             "「跳过前提闸」没被逮到").toBeGreaterThan(0);
-        expect(unlisted("If rejected > 0 this blocks the review; then continue to the dimensions.").length,
-            "「拦下之后继续」没被逮到").toBeGreaterThan(0);
+        // **自测用例不许照抄词表里的字面** —— 那样只证明"词表里有这一条",
+        // 不证明这类写法被认得。下面四种是同一个绕过的不同说法。
+        for (const probe of [
+            "If rejected > 0 this blocks the review; then continue to the dimensions.",
+            "record the block and continue with the audit.",
+            "note it and continue anyway.",
+            "Skipping this gate is fine for follow-up plans.",
+            "The reviewer may override this bar when the plan is small.",
+        ]) {
+            expect(unlisted(probe).length, `认不出这种写法: ${probe}`).toBeGreaterThan(0);
+        }
         expect(unlisted("Classify each premise and record the evidence."),
             "干净的句子被误报").toEqual([]);
     });
