@@ -266,6 +266,64 @@ describe("那段 bash 的形状不许退化", () => {
     });
 });
 
+describe("★ 直接调用 /parax-upgrade 时有出路，不是死路", () => {
+    /**
+     * 这一条是「19 个技能逐个对流程」查出来的：整个 `## Inline upgrade flow`
+     * 的开头写着它由**开场白检测到 `UPGRADE_AVAILABLE` 时**引用，Step 1 直接拿
+     * `{old}`/`{new}` 去替换。而用户手动敲 `/parax-upgrade` 时那一行常常不存在：
+     * 检查结果被缓存（UP_TO_DATE 缓存 60 分钟）、或此前选过「Not now」(snooze)、
+     * 或选过「Never ask again」(`update_check false`)。没有那一行就没有可替换的
+     * 版本号、也没有任何分支可走 —— 技能当场停摆。
+     *
+     * `--force` 那一层的行为判据在 `test/upgrade-check.test.ts`（真跑二进制）；
+     * 这里守的是**散文里那条分支还在**，且没退化成"直接装"。
+     */
+    test("★ 没有 UPGRADE_AVAILABLE 时，散文要求先强制重查", () => {
+        const t = skill();
+        expect(t, "少了「直接调用」那一节 —— 手动敲 /parax-upgrade 会没有分支可走")
+            .toMatch(/## Standalone invocation/);
+        expect(t, "没写强制重查的命令").toMatch(/parax-upgrade-check\.ts --force/);
+        expect(t, "没说清 --force 越过的是哪三样")
+            .toMatch(/deletes the cache and the snooze file, and overrides `update_check: false`/);
+    });
+
+    test("★ 三种输出各有去处，「已是最新」不许去装包", () => {
+        const t = skill();
+        expect(t, "没写 UPGRADE_AVAILABLE 时怎么接回主流程")
+            .toMatch(/UPGRADE_AVAILABLE <old> <new>`[\s\S]{0,160}continue with Step 1/);
+        expect(t, "没写 JUST_UPGRADED 那一档").toMatch(/JUST_UPGRADED <old> <new>`[\s\S]{0,120}do not re-install/);
+        // 这一句是防「查不出新版就当成要装」——那正是身份闸要拦的同一类事故。
+        expect(t, "「无输出」那一档没有明写不许 npm install")
+            .toMatch(/No output →[\s\S]{0,600}[Dd]o NOT run\s+`npm install`/);
+    });
+
+    test("★ 「无输出」不许被说成「已是最新」", () => {
+        // `bin/parax-upgrade-check.ts:265-267` —— 远端取不到(npm 不可达/超时/
+        // 身份校验不过/版本号畸形)时同样是静默退出。把它报成"已是最新"就是
+        // 拿一次**失败的检查**冒充一次成功的确认。
+        const t = skill();
+        expect(t, "把「无输出」说成了已确认最新")
+            .toMatch(/NOT proof the install is current/);
+        expect(t, "没点名网络不可达也会静默退出").toMatch(/registry unreachable or timed out/);
+        expect(t, "没点名身份校验失败也会静默退出").toMatch(/identity\s+check failing/);
+    });
+
+    test("★ 自动检查那条路真的不带 --force（查产物，不只查它自称）", () => {
+        // 只断言散文"自称"不带,等于没查。这里去开场白**真正会跑的那段 bash** 里看:
+        // 若哪天有人给它加上 --force,update_check:false 就形同虚设 ——
+        // 用户关掉自动检查后照样每次被打扰,而且每次都真去连 registry。
+        expect(skill(), "没写清自动检查不带 --force")
+            .toMatch(/[Aa]utomatic checks from the preamble omit `--force`/);
+        const preamble = readFileSync(join(ROOT, "skills", "review", "SKILL.md"), "utf8");
+        const calls = [...preamble.matchAll(/parax-upgrade-check\.ts[^\n`]*/g)].map((m) => m[0]);
+        expect(calls.length, "开场白里找不到升级检查的调用 —— 这条成了空转")
+            .toBeGreaterThan(0);
+        for (const c of calls) {
+            expect(c, `开场白的升级检查带上了 --force:${c}`).not.toContain("--force");
+        }
+    });
+});
+
 describe("散文把后果和归属写清了", () => {
     const spec = (): string => {
         const s3 = step(3);

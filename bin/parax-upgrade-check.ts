@@ -7,6 +7,9 @@
  * 缓存 TTL 不对称:UP_TO_DATE=60min,UPGRADE_AVAILABLE=720min(持续提醒)。
  * Snooze 递进:level 1=24h, 2=48h, 3+=7d。新版本号变动 → snooze 重置。
  * 用法: bun parax-upgrade-check.ts [--force]   stdout=状态行或空
+ *
+ * `--force` = 用户显式请求(手动 /parax-upgrade):删缓存、删 snooze,并越过
+ * `update_check: false`。不带它时三者都照旧生效 —— 自动检查仍受配置管辖。
  */
 import {execFileSync} from "node:child_process";
 import {readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync} from "node:fs";
@@ -208,7 +211,11 @@ function main(): void {
         }
     }
 
-    if (!updateCheckEnabled()) {
+    // `update_check` 管的是**要不要自动去查**(开场白那条路)。`--force` 是用户
+    // 手动敲 /parax-upgrade,属于显式意图,不受它压制 —— 否则用户在升级提示里
+    // 选过一次「Never ask again」(那一档写的就是 `set update_check false`),
+    // 此后连手动升级都没有出路,而 --force 只删缓存和 snooze,救不回来。
+    if (!force && !updateCheckEnabled()) {
         process.exit(0);
     }
 

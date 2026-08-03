@@ -222,9 +222,41 @@ Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interact
 
 Upgrade parax to the latest version and show what's new.
 
+## Standalone invocation (user typed `/parax-upgrade` directly)
+
+The flow below assumes the preamble printed `UPGRADE_AVAILABLE <old> <new>` — Step 1
+substitutes `{old}`/`{new}` from it. On a direct invocation that line is often absent:
+result cached (`UP_TO_DATE`, 60 min), snoozed ("Not now"), or checks turned off
+("Never ask again" → `update_check false`). No line, nothing to substitute, no branch.
+
+**With no `UPGRADE_AVAILABLE` line, run a forced re-check first:**
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts --force
+```
+
+`--force` deletes the cache and the snooze file, and overrides `update_check: false` —
+typing `/parax-upgrade` is an explicit request, so a "stop nagging me" preference does not
+suppress it. (Automatic checks from the preamble omit `--force` and stay fully governed by
+that config.)
+
+- Output `UPGRADE_AVAILABLE <old> <new>` → use those two versions as `{old}`/`{new}` and
+  continue with Step 1 below.
+- Output `JUST_UPGRADED <old> <new>` → report the completed upgrade; do not re-install.
+  It does not exit early, so an `UPGRADE_AVAILABLE` line can follow it — handle both.
+- No output → **no upgrade on offer, which is NOT proof the install is current.** The same
+  silent exit covers registry unreachable or timed out, the npm-package identity
+  check failing (Step 3), and an unparseable local or remote version. Say "no upgrade
+  available; the remote version could not be confirmed if the registry was unreachable",
+  quote the local version from `${CLAUDE_PLUGIN_ROOT}/package.json`, and do NOT run
+  `npm install`.
+
+---
+
 ## Inline upgrade flow
 
-This section is referenced by all skill preambles when they detect `UPGRADE_AVAILABLE`.
+This section is referenced by all skill preambles when they detect `UPGRADE_AVAILABLE`,
+and by the standalone branch above once it has resolved `{old}`/`{new}`.
 
 ### Step 1: Ask the user (or auto-upgrade)
 

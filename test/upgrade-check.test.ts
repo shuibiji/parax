@@ -104,6 +104,19 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
+  test("★ --force 是用户显式请求，不受 update_check=false 压制", () => {
+    // 「Never ask again」那一档写的就是 `parax-config set update_check false`
+    // (skills/parax-upgrade/SKILL.md.tmpl 的 Step 1)。而 --force 只删缓存和 snooze,
+    // 紧接着的 updateCheckEnabled() 仍会把它挡回去 —— 于是用户选过一次「别再问我」,
+    // 此后**手动**敲 /parax-upgrade 也永远升不了级,连 --force 都救不回来。
+    // update_check 管的是「要不要自动去查」;手动调用是显式意图,不该被它压制。
+    const r = run(["--force"], {FAKE_CONFIG_VALUE: "false", FAKE_NPM_VERSION: "9.9.9"});
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout, "手动 --force 被 update_check=false 挡住了 —— 这是升级死路").toBe(
+      "UPGRADE_AVAILABLE 1.2.3 9.9.9\n",
+    );
+  });
+
   test("reports a newer fake registry version and caches it under the state root", () => {
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
