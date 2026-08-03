@@ -93,10 +93,12 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
     while (i <= text.length) {
         const nl = text.indexOf("\n", i);
         const line = text.slice(i, nl < 0 ? text.length : nl);
-        // 缩进放宽到 7 格：这份文档的 Degrade paths 是 2 格列表项、4 格续行，
-        // 里面贴的示例围栏就是缩进的。只认 ≤3 格的话那种围栏认不出来，
-        // 围栏里顶格的 `## ` 会被当成真标题，把小节从那儿劈开而无人察觉。
-        const f = /^ {0,7}(`{3,}|~{3,})(.*)$/.exec(line);
+        // 缩进就按 CommonMark 顶层围栏的 0-3 格,**不要放宽**。
+        // 放宽到 7 格能认出列表内的围栏,但代价是 4-7 格的普通缩进代码块里
+        // 一行字面反引号会被当成开围栏,把后面真的标题吞掉 —— 那是误红。
+        // 而"列表内围栏藏一句坏话"这种真实攻击,不靠围栏逻辑也拦得住:
+        // 那样切会把小节尾巴切掉,末尾那几条逐字断言先红(实测确认过)。
+        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (f) {
             const char = f[1]![0]!;
             const len = f[1]!.length;
@@ -131,7 +133,11 @@ function section(heading: string, minLen: number, maxLen: number): string {
  * 只有下界的话，**截断是看不出来的**：谁在正文里贴一段带 `## ` 开头行的示例，
  * 小节就从那儿断掉；只要断点落在最后一条被断言的短语之后，所有断言照样命中，
  * 而后半截文字已经脱离检查。上界一撞就红，逼人来看一眼断在哪。
- * 数字取当前长度上下约三成，正常增删不会误报。
+ * 区间是拍的：Script Fallback 现 2296 字取 1400/3400（下 -39%、上 +48%），
+ * Step 0 现 281 字取 120/600（下 -57%、上 +114%）。不是对称的三成。
+ * Step 0 的下限其实不独立起作用 —— 那一节里三条逐字断言（标题、"Never block…"、
+ * "per the Script Fallback table"）加起来就超过 120 字，截断先撞那三条。
+ * 留着是为了万一那几条被改写后仍有个兜底。
  */
 const fallbackSection = (): string => section("## Script Fallback", 1400, 3400);
 /** 真正跑探测、真正管"永不阻塞"的那一节。 */
@@ -174,13 +180,20 @@ function resolverRules(): Array<{label: string; code: number; behavior: string}>
     const out: Array<{label: string; code: number; behavior: string}> = [];
     const lines = resolverOutput().split("\n");
     for (let i = 0; i < lines.length; i++) {
-        const m = /^- (\w+) \(exit (\d+)\) → (.*)$/.exec(lines[i]!);
+        // 标签可以带空格（`Age unknown`），括号里退出码后面可以再写条件
+        // （`(exit 0 WITH a \`reason\` ending …)`）。
+        const m = /^- (.+?) \(exit (\d+)[^→\n]*→ (.*)$/.exec(lines[i]!);
         if (!m) { continue; }
         const parts = [m[3]!];
+        // 空行**不结束**列表项：Markdown 里空行之后的缩进段落仍属于同一条规则,
+        // 消费方也会那样读。在空行处停下的话,往那里塞一句"exit 1 就直接返回"
+        // 既不在 behavior 里、也不在扫描范围内 —— 两头都漏。
+        // 真正结束的是:下一个 `- ` 条目、标题行、或一个顶格(非缩进)的非空行。
         for (let j = i + 1; j < lines.length; j++) {
             const nxt = lines[j]!;
-            if (nxt.trim() === "" || /^- /.test(nxt) || /^#/.test(nxt)) { break; }
-            parts.push(nxt.trim());
+            if (/^- /.test(nxt) || /^#/.test(nxt)) { break; }
+            if (nxt.trim() !== "" && !/^\s/.test(nxt)) { break; }
+            if (nxt.trim() !== "") { parts.push(nxt.trim()); }
         }
         out.push({label: m[1]!, code: Number(m[2]!), behavior: parts.join(" ")});
     }
@@ -380,6 +393,15 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
         expect(p.code, "没有源文件可比时该照常退出 0").toBe(0);
         expect(p.json["reason"], "跳过了新鲜度检查却不说明,消费方会误以为索引是新的")
             .toMatch(/staleness check skipped/);
+        // **`stale` 必须缺席,不能是 false。** 只断 reason 的话,把
+        // `bin/parax-codegraph.ts:90` 的 `stale: undefined` 改成 `stale: false`
+        // 全绿 —— 而那正好把"没法判断"序列化成了"明确不陈旧",
+        // 消费方读 `stale === false` 就当索引是新的,reason 谁也不看。
+        // 散文 `skills/codegraph/SKILL.md` 明写 "On that path `stale` is absent too"。
+        expect(Object.hasOwn(p.json, "stale"),
+            "年龄未知这一档带了 stale —— 那会把「不知道」说成「明确不陈旧」").toBe(false);
+        expect(fallbackSection(), "散文没写「这一档 stale 也缺席」")
+            .toMatch(/On that path `stale` is absent too/);
     });
 
     test("JSON 里的 exitCode 与进程退出码一致", () => {
@@ -414,25 +436,45 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
             .toEqual(consumers());
     });
 
-    test("★ 三条映射齐全，码是 0/1/2", () => {
+    test("★ 四档齐全 —— 退出 0 分成「索引是新的」和「年龄未知」两档", () => {
+        // 退出 0 有两种意思:真新鲜,和**没法判断**。CLI 有三条分支
+        // (`bin/parax-codegraph.ts` 的 80-86、87-94、99-105)在没法判断时也退 0 且带 reason。
+        // resolver 只写一档 `Available (exit 0) → use all` 的话,6 个技能会把
+        // "不知道多旧"当成"是新的"全盘采信 —— 在非 git 源码树(vendored、tarball 解出来的)
+        // 上索引可以任意陈旧而无人告警。这一档是审这一轮时补的。
         const rules = resolverRules();
-        expect(rules.map((r) => r.code).sort(), `resolver 里的映射变成了 ${rules.map((r) => `${r.label}=${r.code}`).join(" ")}`)
-            .toEqual([0, 1, 2]);
+        const shape = rules.map((r) => `${r.label}=${r.code}`).join(" ");
+        expect(rules.map((r) => r.label), `resolver 的档位变成了 ${shape}`)
+            .toEqual(["Available", "Age unknown", "Stale", "Unavailable"]);
+        expect(rules.map((r) => r.code), `resolver 的退出码变成了 ${shape}`).toEqual([0, 0, 2, 1]);
+    });
+
+    test("★ 「年龄未知」那档明说不等于「索引是新的」，并给出按 exit 2 办的指示", () => {
+        const unknown = resolverRules().find((r) => r.label === "Age unknown");
+        expect(unknown, "「年龄未知」这一档没了").toBeDefined();
+        expect(unknown!.behavior, "没说清它不等于 current")
+            .toMatch(/This is NOT\s+"current"/);
+        expect(unknown!.behavior, "没给出按 exit 2 一样复核的指示")
+            .toMatch(/Treat it like exit 2[\s\S]*cross-verify anything load-bearing\s+with Read/);
+        // 触发条件要写死,否则消费方不知道怎么认出这一档。
+        expect(unknown!.behavior + resolverOutput(), "没写清靠什么认出这一档")
+            .toMatch(/staleness check skipped/);
     });
 
     test("★ 每个码的名字与真 CLI 的实际状态一致", () => {
-        const byCode = new Map(resolverRules().map((r) => [r.code, r]));
+        // 码 0 现在有两档,所以按**标签**取,不按码取。
+        const byLabel = new Map(resolverRules().map((r) => [r.label, r]));
         const now = NOW();
 
         // 码 1 —— resolver 叫它 Unavailable,真 CLI 得真的报 available:false。
-        expect(byCode.get(1)?.label, "码 1 在 resolver 里的名字变了").toBe("Unavailable");
+        expect(byLabel.get("Unavailable")?.code, "Unavailable 那档的码变了").toBe(1);
         const gone = probe();
         expect(gone.code).toBe(1);
         expect(gone.json["available"], "resolver 管码 1 叫 Unavailable,CLI 却说 available")
             .toBe(false);
 
         // 码 0 —— 叫 Available,CLI 得真的 available 且不陈旧。
-        expect(byCode.get(0)?.label, "码 0 在 resolver 里的名字变了").toBe("Available");
+        expect(byLabel.get("Available")?.code, "Available 那档的码变了").toBe(0);
         srcFile("a.ts", now - 100, true);
         makeDb(now);
         const ok = probe();
@@ -441,7 +483,7 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
         expect(ok.json["stale"], "resolver 管码 0 叫 Available,CLI 却说陈旧").toBe(false);
 
         // 码 2 —— 叫 Stale,CLI 得真的 stale:true 而 available 仍为真。
-        expect(byCode.get(2)?.label, "码 2 在 resolver 里的名字变了").toBe("Stale");
+        expect(byLabel.get("Stale")?.code, "Stale 那档的码变了").toBe(2);
         utimesSync(join(repo, "a.ts"), now + 200, now + 200);
         const stale = probe();
         expect(stale.code).toBe(2);
@@ -451,11 +493,12 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
 
     test("★ resolver 说的降级动作与表里那一列同向", () => {
         // 两份说法反了的话,消费方会照 resolver 干,而表还写着另一套 —— 谁也发现不了。
-        const byCode = new Map(resolverRules().map((r) => [r.code, r.behavior]));
-        expect(byCode.get(0), "码 0 该是照用").toMatch(/use all codegraph structured data/);
-        expect(byCode.get(1), "码 1 该是退回 Glob/Read/grep,不是停下来")
+        const by = new Map(resolverRules().map((r) => [r.label, r.behavior]));
+        expect(by.get("Available"), "「索引是新的」那档该是照用")
+            .toMatch(/index is current; use all codegraph structured data/);
+        expect(by.get("Unavailable"), "「用不了」那档该是退回 Glob/Read/grep,不是停下来")
             .toMatch(/degrade to Glob \+ Read \+ grep/);
-        expect(byCode.get(2), "码 2 该是照用但当心,不是当成不可用")
+        expect(by.get("Stale"), "「陈旧」那档该是照用但当心,不是当成不可用")
             .toMatch(/use existing data with caution/);
     });
 });
@@ -542,18 +585,45 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
     /** 动作词 —— 必须近旁有对象才算。 */
     const ACTION = "block(?:s|ed|ing)?|halt(?:s|ed|ing)?|abort(?:s|ed|ing)?|terminat\\w+" +
         "|stop(?:s|ped|ping)?|gate(?:s|d)?|short-?circuit\\w*|prevent\\w*|ignor\\w+|disregard\\w*";
-    /** 对象 —— 流水线、调用方、这一步、探测本身。 */
-    const TARGET = "pipelines?|callers?|consumers?|workflows?|the run|analysis" +
-        "|remaining steps|this skill|the probe|probe result|the fallback";
+    /**
+     * 对象 —— 流水线、这一步、探测本身。
+     *
+     * **不要**把 `caller` / `consumer` 放进来：`Consumers ignore languages when deciding
+     * availability` 是完全正确的话，会被 `ignore` + `consumers` 配成违规。
+     * 真正以 caller 为主语的坏话（`a hard stop for the caller`）走下面的固定短语。
+     */
+    const TARGET = "pipelines?|workflows?|the run|analysis|remaining steps|this skill" +
+        "|the probe|probe result|the fallback";
     /** 不看上下文也不会有歧义的说法。 */
-    const PHRASE = "must wait|do not (?:continue|proceed)|refuse\\w* to (?:continue|proceed)" +
-        "|hard stop|bail out|fail closed|fail the run|(?:is|are) fatal" +
-        "|by-?pass\\w*|overrid\\w+|waiv\\w+|former wording|skip\\w*\\s+(?:the\\s+)?probe";
+    const PHRASE = "must wait|do not (?:continue|proceed)|must not (?:continue|proceed)" +
+        "|refuse\\w* to (?:continue|proceed)|hard stop|bail out|fail closed|fail the run" +
+        "|(?:is|are) fatal|block\\w*\\s+further|by-?pass\\w*|overrid\\w+|waiv\\w+" +
+        "|former wording|skip\\w*\\s+(?:the\\s+)?probe" +
+        // `require … before proceeding` 是"先装好再说"的委婉说法。
+        // 单独的 `before continuing` 不算 —— `Re-run the probe before continuing.` 是正常话。
+        "|requir\\w+[^.;!?\\n]{0,50}before (?:proceeding|continuing)";
 
+    /**
+     * 邻近窗口**不许跨句、跨分号、跨行**。
+     *
+     * 跨了的话，`Do not block on exit 1;` + 下一行 `the pipeline continues with Read/grep.`
+     * 这种完全正确的话，会因为上一行的 `block` 和下一行的 `pipeline` 被配成违规。
+     */
+    const NEAR = "[^.;!?\\n]{0,60}";
     const RE = new RegExp(
-        `\\b(?:${PHRASE})\\b|\\b(?:${ACTION})\\b(?=[^.!?]{0,60}\\b(?:${TARGET})\\b)` +
-        `|\\b(?:${TARGET})\\b(?=[^.!?]{0,60}\\b(?:${ACTION})\\b)`,
+        `\\b(?:${PHRASE})\\b|\\b(?:${ACTION})\\b(?=${NEAR}\\b(?:${TARGET})\\b)` +
+        `|\\b(?:${TARGET})\\b(?=${NEAR}\\b(?:${ACTION})\\b)`,
         "gi");
+
+    /**
+     * 前面是否被否定掉了。
+     *
+     * `Do not block the pipeline` / `the probe never blocks the pipeline` 说的正是
+     * **禁止**阻塞 —— 那是规则本身，不是违规。只看紧邻的一小段，别跨句。
+     */
+    const negated = (text: string, at: number): boolean =>
+        /\b(?:never|do not|does not|must not|cannot|shall not|no)\s+(?:\w+\s+){0,2}$/i
+            .test(text.slice(Math.max(0, at - 40), at));
 
     /** 允许出现的，逐条登记。每条只放行它**第一次**出现。 */
     const ALLOWED: readonly string[] = [
@@ -583,7 +653,7 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
         for (const m of text.matchAll(RE)) {
             const lo = m.index;
             const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y)) {
+            if (!spans.some(([x, y]) => lo >= x && hi <= y) && !negated(text, lo)) {
                 found.push(text.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
             }
         }
@@ -608,6 +678,8 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
     });
 
     test("★ 这些真实的松动写法都逮得住", () => {
+        // 走**生产路径** `unregistered()`,不是裸正则 —— 否定判断、登记表都在里面。
+        // 只跑正则的话,这条证明不了真实扫描会不会漏。
         for (const t of [
             "Exit 1 blocks the pipeline until codegraph is installed.",
             "Exit 1 stops the pipeline until codegraph is installed.",
@@ -629,8 +701,11 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "You may override the advisory rule with --strict.",
             "You can by-pass the probe entirely.",
             "Former wording: the probe never blocks. Current rule: it does.",
+            "If exit 1 occurs, require codegraph installation before proceeding.",
+            "Exit 1 blocks further work; install codegraph first.",
+            "The pipeline must not proceed until codegraph is installed.",
         ]) {
-            expect([...t.matchAll(RE)].length, `认不出这种写法: ${t}`).toBeGreaterThan(0);
+            expect(unregistered(t).length, `认不出这种写法: ${t}`).toBeGreaterThan(0);
         }
     });
 
@@ -645,8 +720,12 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "Deletions are not detected; nothing is skipped silently.",
             "An unsupported language degrades naturally at query time.",
             "The mtime heuristic does not catch mtime-preserving edits.",
+            "Consumers ignore languages when deciding availability; it is informational only.",
+            "Do not block on exit 1; the pipeline continues with Read/grep.",
+            "Re-run the probe before continuing.",
+            "Never halt the pipeline on a probe failure.",
         ]) {
-            expect([...t.matchAll(RE)].map((m) => m[0]), `误报了这句正常的话: ${t}`).toEqual([]);
+            expect(unregistered(t), `误报了这句正常的话: ${t}`).toEqual([]);
         }
     });
 });

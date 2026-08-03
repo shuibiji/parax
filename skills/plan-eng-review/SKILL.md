@@ -608,7 +608,11 @@ Every fact must come from codegraph or Read, or be marked "unverified". Do not f
 ### Availability
 
 Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
-- Available (exit 0) → use all codegraph structured data
+- Available (exit 0), no `reason` → index is current; use all codegraph structured data
+- Age unknown (exit 0 WITH a `reason` ending "staleness check skipped") → the probe could
+  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT
+  "current". Treat it like exit 2: use the data, but cross-verify anything load-bearing
+  with Read
 - Stale (exit 2) → data may be behind the working tree; use existing data with caution;
   cross-verify critical findings with Read
 - Unavailable (exit 1) → codegraph outputs "unavailable", degrade to Glob + Read + grep
