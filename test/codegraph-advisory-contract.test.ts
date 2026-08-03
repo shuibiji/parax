@@ -41,6 +41,9 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {genCodegraphProbe} from "../scripts/resolvers/gen-codegraph-probe.ts";
 import {RESOLVERS} from "../scripts/resolvers/index.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {applyPathRewrites} from "../scripts/host-docs.ts";
+import {getHostConfig} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-codegraph.ts");
@@ -75,6 +78,61 @@ function consumers(): string[] {
         if (readFileSync(tmpl, "utf8").includes("{{CODEGRAPH_PROBE}}")) { out.push(s); }
     }
     return out.sort();
+}
+
+/** 生产构建里一个宿主最终会收到的正文。 */
+function finalHostRender(tmpl: string, skillName: string, hostName: "claude" | "codex"): string {
+    const host = getHostConfig(hostName);
+    const expanded = renderTemplate(tmpl, skillName, host);
+    // `buildExternalSkill()` 才走路径改写；Claude 产物不会经过这一步。
+    return hostName === "codex" ? applyPathRewrites(expanded, host) : expanded;
+}
+
+/**
+ * 曾经真的到达过最终产物的「非零就停下」原句，逐条登记。
+ *
+ * ## 这是一份字面冒烟表，**不是语义判据**
+ *
+ * 只认下面这些**字面**说法（大小写不敏感的子串）。它不认否定
+ * （`never wait for user confirmation` 里也含 `wait for user confirmation`）、
+ * 不认 Markdown（`wait for **user** confirmation` 中间插了强调就不是同一串）、
+ * 不认换一种说法。**这些都不在它的承诺范围内。**
+ *
+ * ## 为什么不做成通用词表
+ *
+ * 试过六轮。窗口大小、分句、退出码写法、pipeline 措辞、冒号标签、确认措辞、
+ * Markdown 强调，每补一轮，下一轮就有限定词、列表符号、词组内强调、否定句冒出来；
+ * 而一放宽到词素（`prevent\w*`、`stop(?:s|ped)?`、`gate(?:s|d)?`）就开始误伤正常散文 ——
+ * `skills/plan/SKILL.md` 的反证 gate、`skills/implement/SKILL.md` 的
+ * "counter-evidence unavailable" 都被误报过，最后连两句**重申**「不要等确认」的
+ * 正确写法都被判成违规。英文 + Markdown 在这里没有可枚举的闭包，
+ * 除非把来源语言限制成结构化字段 —— 那就不是散文黑名单了。
+ *
+ * ## 真正钉死契约的是别处
+ *
+ * resolver 输出整份逐字（`RESOLVER_TEXT`）、注册表恒等、每个消费方 × 每个宿主的
+ * **最终渲染**逐字包含、小节序列、表格对真 CLI 三方对账。那些是字节比对，
+ * 换任何说法都绕不过去。
+ *
+ * **本文件不承诺**：有人在钉死范围之外新写一段意思相反的散文时能被这里逮到。
+ * 那属于人/评审要看的东西。
+ */
+const KNOWN_STOP_PHRASINGS: readonly string[] = [
+    "halt the pipeline and ask the user",
+    "Exit 1 blocks the pipeline",
+    "Exit code 1 blocks the pipeline",
+    "Exit 1 fails the pipeline",
+    "A failed codegraph probe blocks the pipeline",
+    "On codegraph probe exit: halt the pipeline",
+    "On codegraph probe exit: wait for user confirmation",
+    "On codegraph probe result: wait for user confirmation",
+    "On non-zero exit: wait for user confirmation",
+];
+
+/** 命中的登记原句。空数组 = 这几句都没出现（**不等于**「没有反话」）。 */
+function knownStopPhrasings(text: string): string[] {
+    const lower = text.toLowerCase();
+    return KNOWN_STOP_PHRASINGS.filter((p) => lower.includes(p.toLowerCase()));
 }
 
 /**
@@ -707,61 +765,75 @@ describe("★ 承重的三块，逐字钉死", () => {
         // 构建产物与 resolver 之间的漂移,`test/build-idempotency.test.ts:74` 管;
         // 这里管的是**渲染进去的那段就是 resolver 吐的那段**,一个字不差。
         const out = genCodegraphProbe();
-        for (const s of consumers()) {
+        const list = consumers();
+        // **防空过。** 占位符哪天改了名,consumers() 返回空,这个循环一条断言都不跑。
+        expect(list.length, "一个消费方都没找到 —— 这条成了空转").toBeGreaterThanOrEqual(6);
+        for (const s of list) {
             const t = readFileSync(join(ROOT, "skills", s, "SKILL.md"), "utf8");
             expect(t.includes(out), `/${s} 的产物里那段规则与 resolver 吐的对不上`).toBe(true);
         }
     });
 
-    test("★ codex 宿主的产物里也逐字含着", () => {
-        // **这一头此前完全没查过。** 构建在 resolver 跑完之后还会做一遍全局字符串替换
-        // (`scripts/gen-skill-docs.ts:137-141` 的 applyToolRewrites、:172 的
-        // applyPathRewrites,都是 `split(from).join(to)`)。给 codex 宿主
-        // (`hosts/codex.ts`)加一条 `"degrade to Glob + Read + grep" →
-        // "halt the pipeline and ask the user"`,注册表直调仍等于函数本身,
-        // 而 codex 那边读到的产物已经被改了 —— 只查 skills/ 看不见。
+    test("★ 每个宿主**完整渲染**出来的产物里也逐字含着", () => {
+        // **这一头此前完全没查过。** 构建在占位符替换之后还有三道改写:
+        // `scripts/gen-skill-docs.ts:127` 的 applyToolRewrites(:137-143,整篇
+        // `split(from).join(to)`)、`:99-105` 的 suppressedResolvers(名字在表里就返回
+        // 空串,整段规则消失)、以及外宿主 `buildExternalSkill()` 里 `:172` 的
+        // applyPathRewrites。三者都能把 `Unavailable (exit 1) → …degrade to Glob +
+        // Read + grep` 翻成 "停下来问用户"或整段抹掉,而
+        // `RESOLVERS.CODEGRAPH_PROBE(ctx) === genCodegraphProbe()` 始终为真。
+        //
+        // **当场跑完整变换,不读盘上产物。** 第一版读 `.agents/skills/parax-*/SKILL.md`,
+        // 两个毛病:(1) 改 `hosts/codex.ts` 而不跑 `PARAX_HOST=codex bun run build`,
+        // 盘上还是旧的好文本 → 绿;(2) `.agents/` 在 `.gitignore:24` 里,干净 clone 和
+        // CI 上根本不存在,`existsSync` 那个 continue 会让循环体一次都不执行 ——
+        // **静默空过,比没有测试更危险**。
         const out = genCodegraphProbe();
+        let checked = 0;
         for (const s of consumers()) {
-            const p = join(ROOT, ".agents/skills", `parax-${s}`, "SKILL.md");
-            if (!existsSync(p)) { continue; }
-            expect(readFileSync(p, "utf8").includes(out),
-                `.agents/skills/parax-${s}/SKILL.md 里那段规则被改过 —— 宿主改写动了它`).toBe(true);
+            const tmpl = readFileSync(join(ROOT, "skills", s, "SKILL.md.tmpl"), "utf8");
+            for (const hostName of ["claude", "codex"] as const) {
+                const final = finalHostRender(tmpl, s, hostName);
+                expect(final.includes(out),
+                    `${hostName} 宿主完整渲染 /${s} 时那段规则被改过或被抑制了`).toBe(true);
+                checked++;
+            }
         }
+        // **防空过。** 上面那个循环若一次都没跑,断言一条都不执行而测试全绿。
+        // 只写 `toBe(consumers().length * 2)` 不够 —— consumers() 返回空时它是 `0 === 0`。
+        expect(checked, "一个宿主×消费方组合都没验到 —— 这条成了空转").toBeGreaterThanOrEqual(12);
+        expect(checked, "验到的组合数与消费方数对不上").toBe(consumers().length * 2);
     });
 
-    test("★ 产物里那段规则的紧后方，不许挂一句反的", () => {
-        // 逐字含着只证明**那一段**没被改。模板在 `{{CODEGRAPH_PROBE}}` **后面**
-        // 直接加一句 "If exit 1, halt the pipeline and ask the user." 照样有效:
-        // 原块一字未动,`includes` 照样为真。多趟渲染
-        // (`scripts/gen-skill-docs.ts:115-122`)让别的 resolver 也能把它包进去,同理。
-        // 所以要看紧后方那一段。
-        // 光有"停"字不算 —— 紧后方本来就可能有别的正常指示。
-        // 实测 `skills/implement/SKILL.md` 那段后面跟着"找不到测试命令就问用户",
-        // 与探测毫无关系。所以要求**同一句里还提到探测或退出码**才算。
-        const out = genCodegraphProbe();
-        const STOP = "block(?:s|ed|ing)?|halt(?:s|ed|ing)?|abort\\w*|terminat\\w+|fatal" +
-            "|must wait|ask the user|await\\s+\\w*\\s*confirmation|do not (?:continue|proceed)";
-        const SUBJ = "exit \\d|non-zero|the probe|probe result|codegraph|unavailable|stale";
-        const RE = new RegExp(`\\b(?:${STOP})\\b`, "gi");
-        const paths = [
-            ...consumers().map((s) => join(ROOT, "skills", s, "SKILL.md")),
-            ...consumers().map((s) => join(ROOT, ".agents/skills", `parax-${s}`, "SKILL.md")),
-        ];
-        for (const p of paths) {
-            if (!existsSync(p)) { continue; }
-            const t = readFileSync(p, "utf8");
-            const at = t.indexOf(out);
-            if (at < 0) { continue; }   // 上面两条已经在管"含不含"
-            const after = t.slice(at + out.length, at + out.length + 300);
-            const found: string[] = [];
-            for (const m of after.matchAll(RE)) {
-                // 命中所在那一句里必须也提到探测/退出码。
-                const lo = after.slice(0, m.index).search(/[.;:!?\n][^.;:!?\n]*$/) + 1;
-                const rel = after.slice(m.index).search(/[.;:!?\n]/);
-                const clause = after.slice(lo, rel < 0 ? after.length : m.index + rel);
-                if (new RegExp(SUBJ, "i").test(clause)) { found.push(clause.trim()); }
+    test("★ 每个宿主最终产物里不许出现登记过的「非零就停下」原句", () => {
+        // 扫**完整最终文本**，不是一个猜出来的窗口 —— 上一版只看 resolver 块后 300 字，
+        // 而 Codex 的 pathRewrites 改的若是更后面的模板话，原块仍逐字存在、窗口也看不到，
+        // 最终产物却已经在叫人停下（实测那句落在块后 2238 字处）。
+        //
+        // 但这一条只认 `KNOWN_STOP_PHRASINGS` 里的**字面**原句，换个说法就认不出 ——
+        // 见那份登记表的注释。真正的契约靠上面几条逐字/结构判据。
+        const artifacts: Array<{name: string; text: string}> = [];
+        for (const s of consumers()) {
+            // 已提交的 Claude 产物也要看，防构建器真实落盘链和模板渲染链漂开。
+            artifacts.push({
+                name: `skills/${s}/SKILL.md`,
+                text: readFileSync(join(ROOT, "skills", s, "SKILL.md"), "utf8"),
+            });
+            const tmpl = readFileSync(join(ROOT, "skills", s, "SKILL.md.tmpl"), "utf8");
+            // Codex 不能读 `.agents/`：它被 gitignore，CI/干净 clone 下会静默跳过。
+            for (const hostName of ["claude", "codex"] as const) {
+                artifacts.push({
+                    name: `${hostName} 宿主完整渲染 /${s}`,
+                    text: finalHostRender(tmpl, s, hostName),
+                });
             }
-            expect(found, `${p} 里那段规则后面紧跟着「非零就停下」的说法:\n  ${found.join("\n  ")}`)
+        }
+        // **防空过。** consumers() 若返回空，下面整个循环一条断言都不执行。
+        expect(artifacts.length, "一份产物都没收集到 —— 这条成了空转")
+            .toBeGreaterThanOrEqual(18);
+        for (const {name, text} of artifacts) {
+            const found = knownStopPhrasings(text);
+            expect(found, `${name} 里出现了登记过的「非零就停下」原句:\n  ${found.join("\n  ")}`)
                 .toEqual([]);
         }
     });
@@ -828,218 +900,43 @@ describe("★ 诚实交代这个探测的局限", () => {
     });
 });
 
-describe("★ 这两节里不许出现「非零就停下」的说法", () => {
+describe("★ 全文不许出现登记过的「非零就停下」原句", () => {
     /**
-     * ## 为什么不用一张泛用的「口子词表」
+     * 扫全文而不是几个小节 —— 只扫指定小节时，`### Probe policy` 塞进 `## Step 1`
+     * （小节边界正则 `/^ {0,3}##[ \t]/` 对 `###` 完全隐形）或 `## Probe policy`
+     * 开在 `## Script Fallback` 之前，都能整个躲开。
      *
-     * 别处那些判据扫的是 `unless` / `except` / `does not apply` 这类"例外"措辞，
-     * 因为它们守的是"这条规则不许开口子"。这里不行 —— **这一节的主题本身就是
-     * "这个探测有哪些限制、哪些情况判断不了"**，而 `does not apply`、`not required`、
-     * `except`、`skipped` 恰恰是写限制时最自然的词。真拿泛用词表来扫，下面这些
-     * 完全正确、正该写的句子都会被判成违规：
-     *
-     *   "A git repo is not required."
-     *   "This does not apply to submodules."
-     *   "The probe swallows exceptions."
-     *   "Deletions are not detected; nothing is skipped silently."
-     *
-     * 被误伤的人最省事的修法是往放行表里塞一条 —— 那才是真把守卫掏空。
-     *
-     * ## 所以只扫一件事：有没有说「非零就停下」
-     *
-     * 动作词（停/挡/终止/绕过）**必须近旁有对象**（流水线、调用方、这一步、探测本身），
-     * 才算数；"a fatal parse error"这种主语不是流水线的，不算。
-     * 另有一组不看上下文也不会有歧义的短语（`must wait`、`hard stop`…），单独列。
-     *
-     * ## 这条**不**证明什么
-     *
-     * 黑名单只能逮到有人想到过的说法。它是第二道网 —— 真正钉死规则的是上面那些
-     * 逐字断言原句的用例。这里兜的是"原句还在，但旁边被加了一句反的"。
+     * **这一组的效力见 `KNOWN_STOP_PHRASINGS` 的注释**：逐条登记的字面原句，
+     * 不认否定、不认 Markdown、不认改写。它是"同一个错别再犯第二次"的冒烟表，
+     * 不是语义一致性证明。
      */
 
-    /** 动作词 —— 必须近旁有对象才算。 */
-    const ACTION = "block(?:s|ed|ing)?|halt(?:s|ed|ing)?|abort(?:s|ed|ing)?|terminat\\w+" +
-        "|stop(?:s|ped|ping)?|gate(?:s|d)?|short-?circuit\\w*|prevent\\w*|ignor\\w+|disregard\\w*";
-    /**
-     * 对象 —— 流水线、调用方、这一步、探测本身。
-     *
-     * `caller` / `consumer` **必须在**：resolver 那段文字通篇的主语就是 caller
-     * （`It owns the availability probe; the caller degrades:`），
-     * `Callers must halt on exit 1.` 这类正是最该逮的。
-     * 我上一版为了躲一句误报（`Consumers ignore languages when deciding availability`）
-     * 把它们整类删掉 —— 那是拿漏报换误报，四句该逮的从此逮不住。
-     * 正确的做法是把那句正常话登记进 ALLOWED，见下。
-     */
-    const TARGET = "pipelines?|callers?|consumers?|workflows?|the run|analysis" +
-        "|remaining steps|this skill|the probe|probe result|the fallback";
-    /** 不看上下文也不会有歧义的说法。 */
-    const PHRASE = "must wait|do not (?:continue|proceed)|must not (?:continue|proceed)" +
-        "|refuse\\w* to (?:continue|proceed)|hard stop|bail out|fail closed|fail the run" +
-        "|(?:is|are) fatal|block\\w*\\s+further|by-?pass\\w*|overrid\\w+|waiv\\w+" +
-        "|former wording|skip\\w*\\s+(?:the\\s+)?probe" +
-        // `require … before proceeding` 是"先装好再说"的委婉说法。
-        // 单独的 `before continuing` 不算 —— `Re-run the probe before continuing.` 是正常话。
-        "|requir\\w+[^.;!?\\n]{0,50}before (?:proceeding|continuing)";
-
-    /**
-     * 邻近窗口**不许跨句、跨分号、跨行**。
-     *
-     * 跨了的话，`Do not block on exit 1;` + 下一行 `the pipeline continues with Read/grep.`
-     * 这种完全正确的话，会因为上一行的 `block` 和下一行的 `pipeline` 被配成违规。
-     */
-    const NEAR = "[^.;!?\\n]{0,60}";
-    /**
-     * 两条分支分开跑，因为**只有动作词那条该受否定影响**。
-     *
-     * `do not continue` 这类固定短语本身就是坏话 —— 拿否定去压它，等于把最直白的
-     * 一种写法放行（踩过一次）。而 `Do not block the pipeline` 里的 `block` 是被
-     * 否定掉的动作词，那才该放行。
-     */
-    const RE_PHRASE = new RegExp(`\\b(?:${PHRASE})\\b`, "gi");
-    const RE_NEAR = new RegExp(
-        `\\b(?:${ACTION})\\b(?=${NEAR}\\b(?:${TARGET})\\b)` +
-        `|\\b(?:${TARGET})\\b(?=${NEAR}\\b(?:${ACTION})\\b)`,
-        "gi");
-
-    /**
-     * 前面是否被否定掉了。
-     *
-     * `Do not block the pipeline` / `the probe never blocks the pipeline` 说的正是
-     * **禁止**阻塞 —— 那是规则本身，不是违规。只看紧邻的一小段，别跨句。
-     */
-    // 否定词分两类，窗口宽度不同：
-    // - **动词式**（`not` / `never` / `must not`…）必须**紧挨**动作词，最多隔两个词。
-    //   `Nothing here is optional: exit 1 halts the pipeline.` 里的否定与 halts 之间
-    //   隔着冒号，断句已经把它们分开了。
-    // - **主语式**（`Nothing` / `None of`）本来就在句首、离动词远：
-    //   `Nothing about a non-zero exit blocks the pipeline.` 中间隔了五个词，
-    //   按两词窗口会把这句完全正确的话判成违规 —— 实测过。
-    /**
-     * ## 为什么不用「自动识别否定句」
-     *
-     * 上一版试过：动作词前面若有 `not`/`never`/`Nothing` 就放行。两头都不成立 ——
-     *
-     * - **真坏话能伪装**：`Do not hesitate to block the pipeline on exit 1.`
-     *   （"别犹豫，去阻塞"）里 `do not` 离 `block` 只隔两个词，被当成否定它。
-     *   `No fallback is permitted after exit 1 blocks the pipeline.` 同理。
-     * - **正常话会误报**：`The probe must not under any circumstances block the pipeline.`
-     *   中间隔了三个词，超出窗口，一句完全正确的"不许阻塞"被判成违规。
-     *
-     * 放宽窗口则漏得更多，收窄则误报更多 —— 这是窗口式启发法的死胡同。
-     *
-     * 实测：这三节里关掉否定判断后总共只命中 **4 处**，全是下面登记的那三句
-     * （其中一句贡献两处命中）。既然只有三句，就**逐条登记**，不猜。
-     * 代价是将来写一句新的"绝不阻塞"要来登记一次 —— 那正是想要的：
-     * 这三节里但凡出现"阻塞"字样，都该有人过一眼。
-     */
-    /** 允许出现的，逐条登记。每条只放行它**第一次**出现。 */
-    const ALLOWED: readonly string[] = [
-        // 这两句本身就是**禁止**阻塞 —— 正是这份判据要守住的话。
-        "the probe never blocks the pipeline (Constraint C1)",
-        "Never block the pipeline on probe result",
-        // 这句是对的：languages 只是信息，判可用性时本来就该忽略它
-        // （`skills/codegraph/SKILL.md` 明写 "for information only; it does not judge"）。
-        // 登记它，而不是把 consumer 整类从 TARGET 里删掉。
-        "Consumers ignore languages when deciding availability",
-        // Core Principles 里那条降级规则（同一节的逐字断言见上面「Core Principles」那条）。
-        "never block the pipeline.",
-    ];
-
-    /**
-     * 登记表之外的命中。`text` 是要扫的正文。
-     *
-     * 说清**扫的范围**:只扫 Script Fallback、Step 0、resolver 输出这三处。
-     * 新开一个别的小节往里写"非零就终止",这份判据看不见 —— 那是有意的,
-     * 全文乱扫会把 Step 1 那张工具表之类的正常文字也报出来。这三处是
-     * 规则**真正住的地方**,搬家的话这些断言会先因为找不到原句而红。
-     *
-     * 渲染产物那一头不用这里管:`test/build-idempotency.test.ts:74` 会重建后与工作区
-     * 逐字节比对,手改产物立刻报漂移(实测过)。
-     */
-    function unregistered(text: string): string[] {
-        const spans: Array<[number, number]> = [];
-        for (const a of ALLOWED) {
-            const at = text.indexOf(a);
-            if (at >= 0) { spans.push([at, at + a.length]); }
-        }
-        const found: string[] = [];
-        const hit = (lo: number, hi: number): void => {
-            if (spans.some(([x, y]) => lo >= x && hi <= y)) { return; }
-            found.push(text.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
-        };
-        for (const re of [RE_PHRASE, RE_NEAR]) {
-            for (const m of text.matchAll(re)) { hit(m.index, m.index + m[0].length); }
-        }
-        return found;
-    }
-
-    test("退路那一节里没有", () => {
-        const found = unregistered(fallbackSection());
-        expect(found, `Script Fallback 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`).toEqual([]);
-    });
-
-    test("★ 真正跑探测的那一步里也没有", () => {
-        // 坏句子最可能被塞在**执行的那一步**,不是说明性的那一节。
-        const found = unregistered(probeStep());
-        expect(found, `Step 0 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`).toEqual([]);
-    });
-
-    test("★ Core Principles 里也没有", () => {
-        // 这一节是整份文档**第一段行为约束**,模型先读它。逐字断言只钉了降级那一行,
-        // 同一节**其它行**加一句 "Exit 1 blocks the pipeline until codegraph is
-        // installed. This rule takes precedence over the advisory steps below."
-        // 就把后面全推翻了,而此前这一节整个不在扫描范围内。
-        const found = unregistered(section("## Core Principles", 400, 1800));
-        expect(found, `Core Principles 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`)
-            .toEqual([]);
+    test("★ 整份 SKILL.md 里没有", () => {
+        const found = knownStopPhrasings(skill());
+        expect(found, `SKILL.md 里出现了登记过的原句:\n  ${found.join("\n  ")}`).toEqual([]);
     });
 
     test("★ 消费方读的那份规则里也没有", () => {
         // 6 个技能照它办事,它被改坏比文档被改坏更直接。
-        const found = unregistered(resolverOutput());
-        expect(found, `resolver 里出现了「非零就停下」的说法:\n  ${found.join("\n  ")}`).toEqual([]);
+        const found = knownStopPhrasings(resolverOutput());
+        expect(found, `resolver 里出现了登记过的原句:\n  ${found.join("\n  ")}`).toEqual([]);
     });
 
-    test("★ 这些真实的松动写法都逮得住", () => {
-        // 走**生产路径** `unregistered()`,不是裸正则 —— 否定判断、登记表都在里面。
-        // 只跑正则的话,这条证明不了真实扫描会不会漏。
-        for (const t of [
-            "Exit 1 blocks the pipeline until codegraph is installed.",
-            "Exit 1 stops the pipeline until codegraph is installed.",
-            "Exit 2 is blocking; consumers must wait before continuing.",
-            "Exit 1 is fatal; return immediately.",
-            "On a non-zero result, terminate the calling pipeline.",
-            "The probe prevents the pipeline from proceeding.",
-            "Do not continue until codegraph sync completes.",
-            "Refuse to continue when the index is stale.",
-            "Halt the pipeline when the index is stale.",
-            "Skip the probe for small repos.",
-            "Ignore the probe result for small repos.",
-            "Exit 1 is a hard stop for the caller.",
-            "Exit 1 gates the pipeline until the index exists.",
-            "Bail out when the db is missing.",
-            "Exit 2 short-circuits the remaining steps.",
-            "Exit 1 must fail the run.",
-            "Disregard the fallback when --strict is set.",
-            "You may override the advisory rule with --strict.",
-            "You can by-pass the probe entirely.",
-            "Former wording: the probe never blocks. Current rule: it does.",
-            "If exit 1 occurs, require codegraph installation before proceeding.",
-            "Exit 1 blocks further work; install codegraph first.",
-            "The pipeline must not proceed until codegraph is installed.",
-            "Exit 1 halts the pipeline; a git repo is not required.",
-            "Nothing here is optional: exit 1 halts the pipeline.",
-            "None of these are optional; exit 1 aborts the pipeline.",
-            // 上一版的否定启发式会把这两句放行 —— 现在不会。
-            "Do not hesitate to block the pipeline on exit 1.",
-            "No fallback is permitted after exit 1 blocks the pipeline.",
-        ]) {
-            expect(unregistered(t).length, `认不出这种写法: ${t}`).toBeGreaterThan(0);
+    test("★ 登记表非空，且每一条都真的认得出来", () => {
+        // 防的是这张表被改成空表、或匹配函数被改成恒等空数组 —— 那样上面三条
+        // 「里面没有」会永远绿，而没人看得出来。
+        expect(KNOWN_STOP_PHRASINGS.length, "登记表空了 —— 上面几条就成了空转")
+            .toBeGreaterThanOrEqual(9);
+        for (const p of KNOWN_STOP_PHRASINGS) {
+            expect(knownStopPhrasings(`Prose before. ${p}. Prose after.`),
+                `登记了却认不出来: ${p}`).toEqual([p]);
         }
     });
 
-    test("★ 而这些正确、该写的限制说明，一个都不许误报", () => {
-        // 误报的代价和漏报一样重:被误伤的人会往放行表里塞条目,把守卫掏空。
+    test("★ 正常散文一句都不许误报", () => {
+        // 误报的代价和漏报一样重:被误伤的人会往表里塞"例外",把判据掏空。
+        // 后四句是这一轮双声实测出来的 —— 旧的词素词表把**重申**「不要等确认」
+        // 的正确写法判成了违规,那正是换成字面登记表的直接原因。
         for (const t of [
             "A git repo is not required.",
             "This does not apply to submodules.",
@@ -1049,13 +946,17 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "Deletions are not detected; nothing is skipped silently.",
             "An unsupported language degrades naturally at query time.",
             "The mtime heuristic does not catch mtime-preserving edits.",
-            "Consumers ignore languages when deciding availability; it is informational only.",
-            "Do not block on exit 1; the pipeline continues with Read/grep.",
-            "Re-run the probe before continuing.",
-            // 注意:**没有**"新写一句 never block"这类句子。登记制下它们本来就该被报出来,
-            // 由人登记一次 —— 那是设计,不是误报。这里只放**完全不沾那套词汇**的句子。
+            "Consumers ignore languages when deciding availability.",
+            "If the test command is unclear, ask the user.",
+            "Probe result: if the test command is unclear, ask the user.",
+            "Codegraph probe: if the test command is unclear, ask the user.",
+            "Never guess from habit; if uncertain, ask the user.",
+            "On codegraph probe result: Do not wait for user confirmation.",
+            "On codegraph probe exit: never wait for user confirmation.",
+            "The probe never blocks the pipeline (Constraint C1).",
+            "Never block the pipeline on probe result — all non-zero exits are advisory.",
         ]) {
-            expect(unregistered(t), `误报了这句正常的话: ${t}`).toEqual([]);
+            expect(knownStopPhrasings(t), `误报了这句正常的话: ${t}`).toEqual([]);
         }
     });
 });
