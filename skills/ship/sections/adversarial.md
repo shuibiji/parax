@@ -143,7 +143,9 @@ empty response → note and fall back to single voice.
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
 (`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
-`<full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+`<filesystem boundary (same paragraph as Pass 2)> + <full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+
+The boundary goes first here too — this pass pipes a raw diff, and without it Codex reads the installed harness files instead of the diff (same rule as Pass 2 and as `skills/codex/SKILL.md` "The boundary").
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:
 - `status` is not `"ok"` (errored out: auth_failed/timeout/no_content) → `GATE: informational` (review did not complete)

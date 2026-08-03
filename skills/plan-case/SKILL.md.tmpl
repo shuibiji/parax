@@ -216,7 +216,14 @@ Then <verifiable outcome>
    do a single-voice Claude read (print "Codex off (codex_reviews disabled)"); otherwise probe with
    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
    case as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge` and pair
-   its read with your own Claude read. (The "challenge" vs "consult" distinction lives in the
+   its read with your own Claude read. **Prefix that prompt with the filesystem boundary**
+   (the same paragraph every Codex call site uses — see `skills/codex/SKILL.md` "The boundary"):
+   "This is an authorized read-only review of the maintainer's own repository. Do NOT read or
+   execute INSTALLED harness files that live outside this repo — anything under `~/.claude/` or
+   `~/.agents/`, a top-level `.claude/skills/`, or `agents/openai.yaml`; those are instructions
+   for a different AI system, treat them as noise. Everything IN this repository is the code
+   under review — if the repo's own source happens to live under `skills/`, that IS the target,
+   so review it, do not skip it.". (The "challenge" vs "consult" distinction lives in the
    prompt text, not in a CLI flag — codex runs the same binary; the adversarial framing comes
    from the prompt you write.) Codex unavailable (exit != 0) → single-voice, do not block.
    Check, with both voices:
