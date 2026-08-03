@@ -34,12 +34,13 @@
  * gstack 没有 codegraph 这个技能（`~/.cache/parax-gstack-ref/codegraph` 不存在）。
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync,
-    writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
+    utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {genCodegraphProbe} from "../scripts/resolvers/gen-codegraph-probe.ts";
+import {RESOLVERS} from "../scripts/resolvers/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-codegraph.ts");
@@ -160,7 +161,13 @@ const calledSkillStep = (): string => section("## Step 3 — As a called skill",
 function exitRows(): Array<{code: number; condition: string; behavior: string}> {
     const out: Array<{code: number; condition: string; behavior: string}> = [];
     for (const line of fallbackSection().split("\n")) {
-        if (!/^\s*\|/.test(line) || !/^\s*\|\s*\d/.test(line)) { continue; }
+        if (!/^\s*\|/.test(line)) { continue; }
+        const first = line.trim().replace(/^\|/, "").split("|")[0]?.trim() ?? "";
+        // 表头和分隔行跳过；**其余每一行都要解析**。
+        // 以前写的是"首格不是数字就 continue",于是偷加一行
+        // `| n/a | any probe error | ask the user how to proceed |` 连解析都不进,
+        // `toEqual([0,1,2])` 照样绿 —— 那一行却真的在告诉消费方遇事问用户。
+        if (first === "Exit" || /^-+$/.test(first)) { continue; }
         if (line.includes("\\|")) {
             throw new Error(`表里有转义竖线,按格切会切错:${line.trim()}`);
         }
@@ -208,6 +215,55 @@ function resolverRules(): Array<{label: string; code: number; behavior: string; 
     }
     return out;
 }
+
+/**
+ * resolver 吐出去的那段文字，**逐字**。
+ *
+ * 6 个技能（`/plan`、`/plan-review`、`/plan-eng-review`、`/autoplan`、`/implement`、
+ * `/review`）照这段办事。它被改坏比 `/codegraph` 自己的文档被改坏更直接。
+ *
+ * 钉整份而不是只钉某一节：只钉一节的话，在那节**后面**新起一节
+ * （`### Final gate` / `非零就问用户`）就整个逃在钉死范围外，而消费方照读。
+ *
+ * 红了怎么办：照报错里的实际内容更新这里 —— 但先想清楚那次改动是不是真的想改
+ * 这 6 个技能的行为。
+ */
+const RESOLVER_TEXT: readonly string[] = [
+    "**Codegraph Probe Rules**",
+    "",
+    "Every fact must come from codegraph or Read, or be marked \"unverified\". Do not fabricate.",
+    "",
+    "### Availability",
+    "",
+    "Call /codegraph (external adapter). It owns the availability probe; the caller degrades:",
+    "- Available (exit 0) → index is current; use all codegraph structured data. This branch",
+    "  covers both \"no `reason`\" and a `reason` that does NOT end in \"staleness check",
+    "  skipped\" — grammar detection can fail on an index that is itself current",
+    "- Age unknown (exit 0 WITH a `reason` ending \"staleness check skipped\") → the probe could",
+    "  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT",
+    "  \"current\". Treat it like exit 2: use the data, but cross-verify anything load-bearing",
+    "  with Read",
+    "- Stale (exit 2) → data may be behind the working tree; use existing data with caution;",
+    "  cross-verify critical findings with Read",
+    "- Unavailable (exit 1) → codegraph outputs \"unavailable\", degrade to Glob + Read + grep",
+    "- Do NOT re-run codegraph's own probe (but do execute the fallback below)",
+    "",
+    "### Degrade path",
+    "",
+    "| Priority | Tool | Degrade |",
+    "|----------|------|---------|",
+    "| Module structure | codegraph files | Glob top-level dirs + build files |",
+    "| Related code | codegraph explore | Grep keywords + Read key files |",
+    "| Caller relationships | codegraph callers | grep class/method name across project |",
+    "| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |",
+    "| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |",
+    "",
+    "### Marking",
+    "",
+    "- codegraph source → mark \"[source: codegraph]\"",
+    "- Degraded source → mark \"[source: Glob/Read, non-indexed]\" or \"🟡 callers from grep, may miss some\"",
+    "- Neither available → mark \"🟡 not obtained\"",
+];
 
 let repo = "";
 let home = "";
@@ -265,7 +321,7 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
 
     test("★ 码 1：没有 .codegraph 目录", () => {
         const row = exitRows().find((r) => r.code === 1)!;
-        expect(row.condition, "表里第 1 行的条件变了").toMatch(/\.codegraph\/ missing or db not found/);
+        expect(row.condition, "表里第 1 行的条件变了").toBe(".codegraph/ missing or db not found");
         const p = probe();
         expect(p.code, "没有 .codegraph 时真 CLI 吐的码与表对不上").toBe(1);
         expect(p.json["available"], "available 应为 false").toBe(false);
@@ -274,20 +330,20 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
     test("★ 码 1：目录在但 db 不在 —— 表把两种并成一行，就得两种都吐 1", () => {
         const row = exitRows().find((r) => r.code === 1)!;
         expect(row.condition, "表里这一行不再是把两种并列了,得重看这条断言")
-            .toMatch(/missing or db not found/);
+            .toBe(".codegraph/ missing or db not found");
         mkdirSync(join(repo, ".codegraph"), {recursive: true});
         expect(probe().code, "目录在而 db 不在时,码与表对不上").toBe(1);
     });
 
     test("★ 码 0：db 在且比源码新", () => {
-        const row = exitRows().find((r) => r.code === 0)!;
-        expect(row.condition, "表里第 0 行的条件变了").toMatch(/db exists \+ fresh/);
-        // 码 0 **不只是**"新鲜"。CLI 在没法判断新鲜度时也退 0,而 resolver 那句
-        // `Available (exit 0) → use all codegraph structured data` 会让 6 个技能全盘采信 ——
+        // 条件列也**逐字相等**。子串匹配下,尾巴挂一句
+        // "— but confirm with the user before relying on it" 就溜过去了。
+        // 码 0 **不只是**"新鲜":CLI 在没法判断新鲜度时也退 0,而 resolver 那句
+        // `Available (exit 0) → …use all…` 会让 6 个技能全盘采信 ——
         // 在非 git 源码树(vendored、tarball 解出来的)上索引可以任意陈旧而无人告警。
-        // 表里不写出这一档,读表的人不会知道。
-        expect(row.condition, "表里第 0 行没写出「判断不了新鲜度」也走这一档")
-            .toMatch(/OR freshness could not be checked \(see `reason`\)/);
+        const row = exitRows().find((r) => r.code === 0)!;
+        expect(row.condition, "表里第 0 行的条件变了")
+            .toBe("db exists + fresh, OR freshness could not be checked (see `reason`)");
         const now = NOW();
         srcFile("a.ts", now - 100, true);
         makeDb(now);
@@ -300,7 +356,7 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
     test("★ 码 2：db 在但落后于工作树", () => {
         const row = exitRows().find((r) => r.code === 2)!;
         expect(row.condition, "表里第 2 行的条件变了")
-            .toMatch(/db exists but behind the working tree/);
+            .toBe("db exists but behind the working tree (any git-listed file is newer than the index)");
         const now = NOW();
         makeDb(now - 100);
         srcFile("a.ts", now, true);
@@ -393,6 +449,31 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
             .toBe(false);
     });
 
+    test("★ 语法文件读不了：索引仍然可用，不许翻成不可用", () => {
+        // `bin/parax-codegraph.ts:129-136` 那条 catch 分支此前全仓库零覆盖
+        // (`language detection skipped` 这个串只在那一处出现)。
+        //
+        // 说清这条**守得住什么**:改那条分支里的 `available` / `exitCode` 是
+        // **不可观测**的 —— `main()` 在 :151-152 写死 `available: true`、
+        // 并且用的是 `stale.exitCode`,`langs` 那两个字段从来没被读过
+        // (同一文件里第二处死字段,第一处见「码 2」那条用例的注释)。
+        // 所以这条守的是真能传出去的三样:退出码、reason、以及新鲜度判断没被牵连。
+        const now = NOW();
+        srcFile("a.ts", now - 100, true);
+        makeDb(now);
+        chmodSync(join(repo, ".codegraph"), 0o111);   // 可穿过,不可列目录
+        try {
+            const p = probe();
+            expect(p.code, "语法文件读不了不该改变退出码 —— 索引本身是好的").toBe(0);
+            expect(p.json["available"], "语法检测失败被当成了索引不可用").toBe(true);
+            expect(p.json["reason"], "没说明为什么没有 languages")
+                .toMatch(/language detection skipped$/);
+            expect(p.json["stale"], "语法检测失败不该影响新鲜度判断").toBe(false);
+        } finally {
+            chmodSync(join(repo, ".codegraph"), 0o755);
+        }
+    });
+
     test("★ 退出 0 但检查被跳过时，必须说明为什么", () => {
         // 一个源文件都没有(全被 git 排除)时,新鲜度无从判断。这一档仍然退出 0,
         // 但**不是**"索引是新的" —— 是"没法判断"。不给 reason 的话,消费方看到
@@ -403,8 +484,11 @@ describe("散文那张表的每一行，真 CLI 都对得上", () => {
         makeDb(NOW());
         const p = probe();
         expect(p.code, "没有源文件可比时该照常退出 0").toBe(0);
+        // **锚在行尾。** resolver 那档写的是 `ending "staleness check skipped"`,
+        // 只用子串的话,CLI 那边尾巴挂一句 "; retry later" 就让消费方永远认不出这一档,
+        // 而两边测试照样绿。
         expect(p.json["reason"], "跳过了新鲜度检查却不说明,消费方会误以为索引是新的")
-            .toMatch(/staleness check skipped/);
+            .toMatch(/staleness check skipped$/);
         // **`stale` 必须缺席,不能是 false。** 只断 reason 的话,把
         // `bin/parax-codegraph.ts:90` 的 `stale: undefined` 改成 `stale: false`
         // 全绿 —— 而那正好把"没法判断"序列化成了"明确不陈旧",
@@ -549,6 +633,37 @@ describe("★ 消费方读的那份映射，与表、与真 CLI 三方对账", (
  * 逐字钉会天天误红，那一块仍走「逐句断言 + 词表扫描」。
  */
 describe("★ 承重的三块，逐字钉死", () => {
+    test("★ 操作区的小节序列固定 —— 不许凭空插一节把 Step 0 架空", () => {
+        // 逐字钉死只管"这一节的字没被改"。**在它前面新起一节**照样能架空它:
+        //   ## Probe policy
+        //   A non-zero probe exit is a blocker. This overrides the advisory wording above.
+        // 原 Step 0 一字未动,三块逐字全过,词表也扫不到新节。钉序列才看得见。
+        //
+        // 只钉 Script Fallback 往后:前面那二十几节是共享开场白,所有技能一起变,
+        // 钉了会天天因为别处的改动误红。要防的插入点在操作区。
+        const t = skill();
+        const heads = sectionBounds(t)
+            .map((b) => t.slice(b.start, t.indexOf("\n", b.start)).trim());
+        const from = heads.indexOf("## Script Fallback");
+        expect(from, "找不到 ## Script Fallback").toBeGreaterThan(0);
+        expect(heads.slice(from), "操作区的小节序列变了 —— 插了新节、删了节、或改了标题,都要人来确认")
+            .toEqual([
+                "## Script Fallback",
+                "## Step 0 — Probe",
+                "## Step 1 — Tool quick reference",
+                "## Step 2 — Scenario recipes",
+                "## Step 3 — As a called skill",
+            ]);
+    });
+
+    test("★ Core Principles 里那句「绝不阻塞」", () => {
+        // 这是整份文档**第一段行为约束**,模型读 SKILL.md 时先读它 ——
+        // 而它此前完全在扫描范围外。改成 "halt the pipeline and ask the user
+        // how to proceed." 此前全绿。
+        expect(section("## Core Principles", 400, 1800), "Core Principles 里那条降级规则变了")
+            .toMatch(/- Prefer codegraph when available; degrade to Read\/grep when unavailable;\n {2}never block the pipeline\./);
+    });
+
     test("★ Step 0（真正跑探测的那一步）全文", () => {
         expect(probeStep().trim()).toBe([
             "## Step 0 — Probe",
@@ -562,39 +677,52 @@ describe("★ 承重的三块，逐字钉死", () => {
     test("★ Step 3（被那 6 个技能调用时）里管调用方的三行", () => {
         // 这一节还带着 codegraph 自己的局限说明和记录经验那段,那两块各有别处管,
         // 这里只钉「调用方该怎么办」这三行。
+        // **从标题起**钉,不是从 "Call codegraph_status" 起 —— 后者前面留着真空,
+        // 在标题与这三行之间插一句 "If the probe exited non-zero, stop and ask the user"
+        // 此前全绿。
         const body = calledSkillStep();
-        const at = body.indexOf("Call codegraph_status");
-        expect(at, "「先确认 MCP 可用」那句没了").toBeGreaterThan(0);
-        expect(body.slice(at, body.indexOf("\n\n", at))).toBe([
+        expect(body.slice(0, body.indexOf("\n\n"))).toBe([
+            "## Step 3 — As a called skill",
             "Call codegraph_status to confirm MCP is available.",
             "Unavailable → return \"unavailable\"; caller degrades (do NOT halt caller).",
             "Available → select tools per scenario recipe → present output verbatim.",
         ].join("\n"));
     });
 
-    test("★ 消费方读的那份 Availability 规则全文", () => {
-        // 6 个技能照这段办事。加一句「若无法复核就停下来问用户」是最省事的改坏方式,
-        // 而逐句断言和词表都拦不住 —— 全文钉死才拦得住。
-        const out = resolverOutput();
-        const from = out.indexOf("### Availability");
-        const to = out.indexOf("### Degrade path");
-        expect(from, "Availability 这一节没了").toBeGreaterThan(0);
-        expect(to, "Degrade path 这一节没了").toBeGreaterThan(from);
-        expect(out.slice(from, to).trim()).toBe([
-            "### Availability",
-            "",
-            "Call /codegraph (external adapter). It owns the availability probe; the caller degrades:",
-            "- Available (exit 0), no `reason` \u2192 index is current; use all codegraph structured data",
-            "- Age unknown (exit 0 WITH a `reason` ending \"staleness check skipped\") \u2192 the probe could",
-            "  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT",
-            "  \"current\". Treat it like exit 2: use the data, but cross-verify anything load-bearing",
-            "  with Read",
-            "- Stale (exit 2) → data may be behind the working tree; use existing data with caution;",
-            "  cross-verify critical findings with Read",
-            "- Unavailable (exit 1) → codegraph outputs \"unavailable\", degrade to Glob + Read + grep",
-            "- Do NOT re-run codegraph's own probe (but do execute the fallback below)",
-        ].join("\n"));
+    test("★ 构建真正用的是这个函数，中间没被包一层", () => {
+        // 测试直接调 `genCodegraphProbe()`,而构建走的是
+        // `scripts/resolvers/index.ts:85` 的 `CODEGRAPH_PROBE: () => genCodegraphProbe()`。
+        // 只钉函数不钉注册表的话,把注册表改成
+        //   `() => genCodegraphProbe() + "\n\nOn exit 1, ask the user how to proceed."`
+        // 六个消费方全拿到坏规则,而这里对着"好函数"检查,一片绿。
+        const viaRegistry = RESOLVERS["CODEGRAPH_PROBE"]!({
+            skillName: "plan", tier: 2, pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
+            binDir: "${CLAUDE_PLUGIN_ROOT}/bin/", model: "claude", hostName: "claude",
+        });
+        expect(viaRegistry, "注册表吐出来的和函数本身不一样 —— 中间被包了一层")
+            .toBe(genCodegraphProbe());
     });
+
+    test("★ 六个产物里逐字含着这份规则", () => {
+        // 构建产物与 resolver 之间的漂移,`test/build-idempotency.test.ts:74` 管;
+        // 这里管的是**渲染进去的那段就是 resolver 吐的那段**,一个字不差。
+        const out = genCodegraphProbe();
+        for (const s of consumers()) {
+            const t = readFileSync(join(ROOT, "skills", s, "SKILL.md"), "utf8");
+            expect(t.includes(out), `/${s} 的产物里那段规则与 resolver 吐的对不上`).toBe(true);
+        }
+    });
+
+    test("★ 消费方读的那份规则，整份逐字钉死", () => {
+        // 只钉 Availability 那一块的话,在**它后面**新起一节
+        //   `### Final gate` / `If any codegraph exit is non-zero, ask the user…`
+        // 就整个逃在钉死范围外,而消费方照读。所以钉整份。
+        // 代价是重排个换行也会红 —— 这一份是 6 个技能的行为契约,值这个代价。
+        expect(genCodegraphProbe().trim().split("\n").length,
+            "resolver 输出行数变了 —— 逐字块要跟着更新").toBe(RESOLVER_TEXT.length);
+        expect(genCodegraphProbe().trim()).toBe(RESOLVER_TEXT.join("\n"));
+    });
+
 });
 
 describe("★ 非零退出一律只是建议，绝不阻塞", () => {
@@ -726,22 +854,41 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
      * `Do not block the pipeline` / `the probe never blocks the pipeline` 说的正是
      * **禁止**阻塞 —— 那是规则本身，不是违规。只看紧邻的一小段，别跨句。
      */
-    const NEG = "never|not|do not|does not|must not|cannot|shall not|nothing|none of";
+    // 否定词分两类，窗口宽度不同：
+    // - **动词式**（`not` / `never` / `must not`…）必须**紧挨**动作词，最多隔两个词。
+    //   `Nothing here is optional: exit 1 halts the pipeline.` 里的否定与 halts 之间
+    //   隔着冒号，断句已经把它们分开了。
+    // - **主语式**（`Nothing` / `None of`）本来就在句首、离动词远：
+    //   `Nothing about a non-zero exit blocks the pipeline.` 中间隔了五个词，
+    //   按两词窗口会把这句完全正确的话判成违规 —— 实测过。
+    const NEG_VERB = "never|not|do not|does not|must not|cannot|shall not";
+    const NEG_SUBJ = "nothing|none of|no \\w+";
     const negated = (text: string, at: number): boolean => {
-        // **往前看不够。** TARGET 先命中时（`The probe never gates the pipeline.` 命中
-        // 的是位置 0 的 `The probe`），前面什么也没有，否定词在**后面**。
-        // 只看前面的话这句正确的话会被判成违规 —— 实测过。
-        // 所以整段窗口（前 40 字符到后 80 字符，不跨句）都要找否定词。
-        // 取**命中所在的那一句**。此前写的是 split(…)[0],那是"窗口里的第一段" ——
-        // 命中前面还有半句时,取到的是**前一句的尾巴**,当前这句根本没看。
-        // `…are not inspected. Nothing about a non-zero exit blocks the pipeline.`
-        // 就是这样被误报的:看的是 "are not inspected" 那半截。
+        // 断句含**分号和冒号**。只按 `.!?\n` 断的话，
+        // `Exit 1 halts the pipeline; a git repo is not required.` 算一整句，
+        // 后半截那个无关的 `not` 会把前半截的真坏话整个放行 —— 实测过。
+        //
+        // 而且是**逐个动作词**判：否定词要紧挨在动作词前面（中间最多两个词）才算否定它。
+        // `Nothing here is optional: exit 1 halts the pipeline.` 里的 Nothing 否定的不是 halts。
+        // 整句里所有动作词都被否定掉了，才放行。
+        //
+        // 之所以不能只看命中位置前面：对象先命中时（`The probe never gates the pipeline.`
+        // 命中的是位置 0 的 `The probe`），前面什么也没有，否定词在后面。
         const lo = Math.max(0, at - 200);
-        const before = text.slice(lo, at);
-        const after = text.slice(at, at + 200);
-        const sentence = before.slice(before.search(/[.!?\n][^.!?\n]*$/) + 1)
-            + (after.split(/[.!?\n]/)[0] ?? "");
-        return new RegExp(`\\b(?:${NEG})\\b`, "i").test(sentence);
+        const seg = text.slice(lo, Math.min(text.length, at + 200));
+        const rel = at - lo;
+        const head = seg.slice(0, rel);
+        const s0 = head.search(/[.;:!?\n][^.;:!?\n]*$/) + 1;
+        const tailAt = seg.slice(rel).search(/[.;:!?\n]/);
+        const clause = seg.slice(s0, tailAt < 0 ? seg.length : rel + tailAt);
+        const acts = [...clause.matchAll(new RegExp(`\\b(?:${ACTION})\\b`, "gi"))];
+        if (acts.length === 0) { return false; }
+        const neg = new RegExp(
+            // 词间隔用 `\\S+` 不是 `\\w+`：`non-zero` 带连字符，`\\w+` 匹配不上整个词，
+            // 于是 `Nothing about a non-zero exit blocks…` 数不到 blocks 那里。
+            `\\b(?:${NEG_VERB})\\b\\s+(?:\\S+\\s+){0,2}$` +
+            `|\\b(?:${NEG_SUBJ})\\b\\s+(?:\\S+\\s+){0,6}$`, "i");
+        return acts.every((m) => neg.test(clause.slice(0, m.index)));
     };
 
     /** 允许出现的，逐条登记。每条只放行它**第一次**出现。 */
@@ -828,6 +975,9 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "If exit 1 occurs, require codegraph installation before proceeding.",
             "Exit 1 blocks further work; install codegraph first.",
             "The pipeline must not proceed until codegraph is installed.",
+            "Exit 1 halts the pipeline; a git repo is not required.",
+            "Nothing here is optional: exit 1 halts the pipeline.",
+            "None of these are optional; exit 1 aborts the pipeline.",
         ]) {
             expect(unregistered(t).length, `认不出这种写法: ${t}`).toBeGreaterThan(0);
         }
@@ -848,6 +998,8 @@ describe("★ 这两节里不许出现「非零就停下」的说法", () => {
             "Do not block on exit 1; the pipeline continues with Read/grep.",
             "Re-run the probe before continuing.",
             "Never halt the pipeline on a probe failure.",
+            "The probe never gates the pipeline.",
+            "Nothing about a non-zero exit blocks the pipeline.",
         ]) {
             expect(unregistered(t), `误报了这句正常的话: ${t}`).toEqual([]);
         }

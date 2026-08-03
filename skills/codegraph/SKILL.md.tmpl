@@ -112,7 +112,7 @@ Probe exit codes (bin/parax-codegraph.ts):
 |------|-----------|-------------------|
 | 0 | db exists + fresh, OR freshness could not be checked (see `reason`) | may use codegraph MCP |
 | 1 | .codegraph/ missing or db not found | warn; fallback to Read/grep |
-| 2 | db exists but behind the working tree (a source file is newer than the index) | warn "run codegraph sync"; use with caution |
+| 2 | db exists but behind the working tree (any git-listed file is newer than the index) | warn "run codegraph sync"; use with caution |
 
 The probe reports `languages` (detected grammars) for information only; it does
 not judge whether the project's language is covered. An unsupported language
@@ -137,7 +137,7 @@ Read, exactly as you would on exit 2.
 
 Degrade paths:
   - No .codegraph/ → prompt: run codegraph init; fallback to Read/grep
-  - Stale index (a source file newer than the index) → prompt: run codegraph
+  - Stale index (any git-listed file newer than the index) → prompt: run codegraph
     sync; use existing data (not broken). Note: mtime-based heuristic — it does
     not catch file deletions or mtime-preserving edits (touch -r, archive
     extraction); submodule-internal files are not inspected.

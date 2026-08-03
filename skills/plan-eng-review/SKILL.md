@@ -608,7 +608,9 @@ Every fact must come from codegraph or Read, or be marked "unverified". Do not f
 ### Availability
 
 Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
-- Available (exit 0), no `reason` → index is current; use all codegraph structured data
+- Available (exit 0) → index is current; use all codegraph structured data. This branch
+  covers both "no `reason`" and a `reason` that does NOT end in "staleness check
+  skipped" — grammar detection can fail on an index that is itself current
 - Age unknown (exit 0 WITH a `reason` ending "staleness check skipped") → the probe could
   not judge the index age (no git repo, no source files, or no readable mtime). This is NOT
   "current". Treat it like exit 2: use the data, but cross-verify anything load-bearing
