@@ -669,16 +669,12 @@ echo "BRANCH: $branch"
    carry several plans or the file may sit outside the default location. Otherwise scan:
    plans are flat files keyed by the git branch.
 ```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-# Re-read the branch here — each fenced block runs as its own process, so the
-# $branch assigned in the block above does not reach this one. Without this line
-# branch_safe is empty, the glob degrades to *--plan-*.md, nothing matches, and
-# the miss is silent: it reads as "no plan on this branch".
-branch=$(git branch --show-current)
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
-PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
-[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
+# The locator asks git for the real branch list and disambiguates: a raw glob on
+# `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b`
+# it would ALSO match branch `a-b`'s plan — and `ls -t | head -1` would then hand this
+# review another branch's plan as its acceptance bar, silently. Same call as
+# /implement Step 0.2; do not replace it with a glob.
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently reviewing
@@ -689,10 +685,13 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 - No plan found → **standalone review mode**: "No plan on branch <branch> —
   standalone review: diff-first; no acceptance bar, audit only."
   Proceed.
-- 1 plan → use it.
-- 2+ plans → use the latest (first line of `$PLANS`, i.e. `ls -t … | head -1`) — the
-  same current-plan rule every other locator uses. One branch tracks one current
-  plan; older plan files are superseded history, not alternatives to pick between.
+- 1 `PLAN:` line → use it.
+- 2+ `PLAN:` lines → use the first (newest). One branch tracks one current plan; older
+  plan files are superseded history, not alternatives to pick between.
+- Any `AMBIGUOUS:` line → **STOP and ask the user which file to review against.** That
+  filename is equally explainable by another branch (the locator prints which one).
+  Reviewing against a sibling branch's plan means judging this diff by the wrong
+  acceptance bar — and nothing downstream would notice.
 3. **Gate: is there an implementation to review?**
    `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
    Three outcomes — do NOT conflate the first two:
