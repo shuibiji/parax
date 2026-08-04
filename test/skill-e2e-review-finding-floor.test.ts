@@ -74,7 +74,11 @@ function countFindings(text: string): number {
  */
 function reportShapeErrors(report: string): string[] {
     const errs: string[] = [];
-    if (!/\|\s*Runs\s*\|/i.test(report)) { errs.push("报告缺 Runs 列的表格"); }
+    // `Runs?` —— 契约那句是**描述性的**（"a Runs / Status / Findings table"，
+    // plan-review/SKILL.md:728），不是逐字模板。实测模型写的表头是
+    // `| Run | Status | Findings |`（单数），语义完全对上，只差一个字母。
+    // 逐字要求复数会把合规的报告判成不合契约 —— 判据要认列名，不认单复数。
+    if (!/\|\s*Runs?\s*\|/i.test(report)) { errs.push("报告缺 Run/Runs 列的表格"); }
     if (!/\|\s*Status\s*\|/i.test(report)) { errs.push("报告缺 Status 列"); }
     if (!/\|\s*Findings\s*\|/i.test(report)) { errs.push("报告缺 Findings 列"); }
     if (!/VERDICT/i.test(report)) { errs.push("报告缺 VERDICT 行"); }
