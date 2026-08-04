@@ -206,19 +206,54 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
-  test("registry failures and malformed versions remain silent and cache up-to-date", () => {
+  test("★ 检查失败保持沉默，但不许被记成「已是最新」", () => {
+    // 旧契约把一次**失败的**检查按 UP_TO_DATE 缓存 60 分钟:网络抖一下,升级检查
+    // 就哑一小时,而缓存上白纸黑字写着"已最新" —— 事后连"发生过失败"都查不出来,
+    // 散文那边也就顺理成章地把无输出报成"你已是最新"(那条已在 890b860 改掉)。
+    // 现在拆成两个 token,输出仍然是沉默(网络问题不该打扰用户)。
     const failed = run([], {FAKE_NPM_FAIL: "1"});
     expect(failed.exitCode).toBe(0);
     expect(failed.stdout).toBe("");
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8"))).toMatchObject({
-      token: "UP_TO_DATE",
+      token: "CHECK_FAILED",
       local: "1.2.3",
     });
 
     rmSync(homeState("last-update-check"), {force: true});
     const malformed = run([], {FAKE_NPM_VERSION: "latest"});
     expect(malformed.stdout).toBe("");
-    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("UP_TO_DATE");
+    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
+  });
+
+  test("★ 身份不符记成 IDENTITY_MISMATCH，与「已是最新」分开", () => {
+    // 这一档是稳定状态(npm 上的 parax 是别人的包),不是暂时故障 —— 所以它
+    // 保持 60 分钟的缓存节奏,不多打 registry;但它同样不是"已是最新"。
+    const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
+    expect(r.stdout).toBe("");
+    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token)
+      .toBe("IDENTITY_MISMATCH");
+  });
+
+  test("★ 失败缓存 10 分钟就过期，不像「已最新」压满 60 分钟", () => {
+    writeHomeState("last-update-check", JSON.stringify({
+      token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 11 * 60_000,
+    }));
+    const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
+    expect(r.stdout, "失败缓存过期后没有重试 —— 网络恢复了也发现不了新版")
+      .toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
+    // 只看 stdout 是间接的:直接确认它真去打了 registry(身份先问 description,再问 version)。
+    expect(invocations(npmLog), "输出对了但没真去查 —— 那是从别处拿到的数")
+      .toEqual(["view parax description", "view parax version"]);
+  });
+
+  test("★ 失败缓存 10 分钟内保持沉默，不反复打 registry", () => {
+    // 另一头:网络断着的时候不该每跑一个技能就重试一次。
+    writeHomeState("last-update-check", JSON.stringify({
+      token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 60_000,
+    }));
+    const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
+    expect(r.stdout).toBe("");
+    expect(invocations(npmLog), "失败缓存还新鲜时仍然去打了 registry").toEqual([]);
   });
 
   test("远端是同名的别人的包(description 不同) → 不报升级,也不去问版本", () => {

@@ -186,9 +186,14 @@ describe("升级检测不许拿别人的同名包当新版本", () => {
 
     test("身份校验在:远端 description 不等于本地就不报升级", () => {
         const src = readFileSync(join(ROOT, "bin/parax-upgrade-check.ts"), "utf8");
-        expect(src).toMatch(/view\("description"\) !== wantDesc/);
-        expect(src, "校验失败时必须返回空串,不能继续拿版本号").toMatch(
-            /view\("description"\) !== wantDesc\) \{return "";\}/,
+        expect(src).toMatch(/gotDesc !== wantDesc/);
+        // 身份不对时必须**当场返回**,不能继续去问版本号。
+        // 行为判据在 `test/upgrade-check.test.ts` 的「远端是同名的别人的包」那条 ——
+        // 它跑真二进制,断言 npm 只被调了一次 `view parax description`。
+        // 这里守的是源码里那一步没被绕过(返回值也不再是空串:空串把"问不到"和
+        // "不是同一个包"混成一档,现在分成 failed / identity-mismatch 两种)。
+        expect(src, "身份不符时没有当场返回,还会继续拿版本号").toMatch(
+            /gotDesc !== wantDesc\) \{return \{kind: "identity-mismatch"\};\}/,
         );
     });
 

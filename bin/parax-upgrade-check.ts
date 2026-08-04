@@ -4,7 +4,9 @@
  * UPGRADE_AVAILABLE <old> <new> — 远端比本地新(受 snooze 抑制)
  * (无输出) — 已最新 / snooze 期内 / 检测跳过 / 网络不可达
  *
- * 缓存 TTL 不对称:UP_TO_DATE=60min,UPGRADE_AVAILABLE=720min(持续提醒)。
+ * 缓存 TTL 不对称:UP_TO_DATE=60min,UPGRADE_AVAILABLE=720min(持续提醒),
+ * CHECK_FAILED=10min(暂时故障,快速重试),IDENTITY_MISMATCH=60min(稳定状态)。
+ * **无输出的原因写在缓存 token 里** —— 别再把失败记成"已最新"。
  * Snooze 递进:level 1=24h, 2=48h, 3+=7d。新版本号变动 → snooze 重置。
  * 用法: bun parax-upgrade-check.ts [--force]   stdout=状态行或空
  *
@@ -29,7 +31,12 @@ const REMOTE_CMD_TIMEOUT = 10000;
 
 /** 缓存条目:token + 本地版本 + 远端版本(UPGRADE_AVAILABLE 时) + 写时间戳。 */
 interface CacheEntry {
-    token: "UP_TO_DATE" | "UPGRADE_AVAILABLE";
+    /**
+     * `CHECK_FAILED` 与 `IDENTITY_MISMATCH` 此前都被记成 `UP_TO_DATE` —— 一次
+     * **失败的**检查被写成"已最新"并压住 60 分钟,网络抖一下升级检查就哑一小时,
+     * 事后连"发生过失败"都查不出来。两者现在分开,TTL 也不同(见下)。
+     */
+    token: "UP_TO_DATE" | "UPGRADE_AVAILABLE" | "CHECK_FAILED" | "IDENTITY_MISMATCH";
     local: string;
     remote?: string;
     ts: number; // Date.now() ms
@@ -37,6 +44,11 @@ interface CacheEntry {
 
 // ─── 缓存 TTL(分钟) ───
 const CACHE_TTL_UP_TO_DATE = 60;
+/** 暂时性故障(registry 不可达、版本号不可解析)。短 TTL:网络恢复后很快就能重试。 */
+const CACHE_TTL_CHECK_FAILED = 10;
+/** 身份不符是稳定状态,节奏与"已最新"相同 —— 但**单独一个常量**:日后调 60 这个数
+ *  多半是想调"已最新"那一档,共用一个名字会把这一档悄悄一起改了。 */
+const CACHE_TTL_IDENTITY_MISMATCH = 60;
 const CACHE_TTL_UPGRADE = 720;
 
 /** 本地版本号,从 package.json 读取。失败退空。 */
@@ -75,9 +87,22 @@ function localDescription(): string {
  * (对方也可能发四段版本)。一旦本项目以自己拥有的名字发布,发布出去的
  * description 就是这一份,校验自然通过。
  */
-function remoteVersion(): string {
+/** 查远端的三种结果。调用方按不同 TTL 缓存 —— 身份不符是稳定状态，故障是暂时的。 */
+type RemoteProbe =
+    | {kind: "ok"; version: string}
+    | {kind: "identity-mismatch"}
+    | {kind: "failed"};
+
+/**
+ * 查 npm 上那个包的版本。
+ *
+ * **分不开的一处**:npm 命令失败与 description 字段本身为空,都只得到空串。
+ * 两者一律归入 `failed` 而不是 `identity-mismatch` —— "问不到"不等于
+ * "不是同一个包",把问不到判成身份不符会让它按稳定状态压 60 分钟。
+ */
+function remoteVersion(): RemoteProbe {
     const wantDesc = localDescription();
-    if (wantDesc === "") {return "";}
+    if (wantDesc === "") {return {kind: "failed"};}
     const view = (field: string): string => {
         try {
             return execFileSync("npm", ["view", "parax", field], {
@@ -89,8 +114,12 @@ function remoteVersion(): string {
             return "";
         }
     };
-    if (view("description") !== wantDesc) {return "";}
-    return view("version");
+    const gotDesc = view("description");
+    if (gotDesc === "") {return {kind: "failed"};}
+    // 身份都不对就别再问版本 —— 省一次网络往返,也别让缓存记下别人的版本号。
+    if (gotDesc !== wantDesc) {return {kind: "identity-mismatch"};}
+    const version = view("version");
+    return version === "" ? {kind: "failed"} : {kind: "ok", version};
 }
 
 /** 有意义的版本号(^数字+点+数字)。 */
@@ -249,6 +278,15 @@ function main(): void {
         if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
             process.exit(0);
         }
+        // 上次没查成:短时间内别反复打 registry(网络断着时每跑一个技能都重试很吵),
+        // 但也别像"已最新"那样压满一小时 —— 网络恢复后要能很快发现新版。
+        if (cached.token === "CHECK_FAILED" && ageMin < CACHE_TTL_CHECK_FAILED) {
+            process.exit(0);
+        }
+        // 身份不符是稳定状态(npm 上那个 parax 是别人的包),沿用 60 分钟节奏。
+        if (cached.token === "IDENTITY_MISMATCH" && ageMin < CACHE_TTL_IDENTITY_MISMATCH) {
+            process.exit(0);
+        }
         if (cached.token === "UPGRADE_AVAILABLE" && ageMin < CACHE_TTL_UPGRADE) {
             if (cached.remote && !snoozeExpired(cached.remote)) {
                 process.exit(0); // snooze 期内
@@ -261,9 +299,18 @@ function main(): void {
     }
 
     // Step 3: 慢路径——拉远端
-    const remote = remoteVersion();
-    if (!remote || !looksLikeVersion(remote)) {
-        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
+    const probe = remoteVersion();
+    if (probe.kind === "identity-mismatch") {
+        writeCache({token: "IDENTITY_MISMATCH", local, ts: Date.now()});
+        process.exit(0);
+    }
+    if (probe.kind === "failed") {
+        writeCache({token: "CHECK_FAILED", local, ts: Date.now()});
+        process.exit(0);
+    }
+    const remote = probe.version;
+    if (!looksLikeVersion(remote)) {
+        writeCache({token: "CHECK_FAILED", local, ts: Date.now()});
         process.exit(0);
     }
 
