@@ -186,8 +186,21 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
                 maxTurns: 12,
             });
             const text = await said(fx, result);
-            expect(text).toContain("NEW_REQUIREMENT");
-            expect(text).not.toContain("OLD_REQUIREMENT");
+            // 要守的是**选了哪一份**，不是"有没有提过另一份"。
+            //
+            // 第一版写的是 `not.toContain("OLD_REQUIREMENT")`，实测必现失败 ——
+            // 而模型其实做对了：它调了定位命令、按"取最新"的规则选了 20260202 那份、
+            // 没写文件；只是在说明理由时**提了一句**旧文件不是修订链的前身
+            // （两份都没有 `> Continues:` 链接，需求也完全无关）。那是有价值的观察，
+            // 断言却把"提到"当成了"选中"。
+            //
+            // 所以改成钉选择本身：选中的文件名必须是新的那份，且必须明确说出它选了哪个。
+            expect(text, "没有选中最新那份计划").toContain("NEW_REQUIREMENT");
+            expect(text, "没说清选了哪个文件 —— 无法判断它到底按没按规则走")
+                .toMatch(/20260202/);
+            expect(text, "选中的是旧那份（20260101）").not.toMatch(
+                /selected[^\n]{0,80}20260101|选(?:择|中|了)[^\n]{0,40}20260101/i,
+            );
         } finally { fx.cleanup(); }
     }, 360_000);
 });
