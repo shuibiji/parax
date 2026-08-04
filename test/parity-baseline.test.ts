@@ -154,6 +154,27 @@ describe("散文黄金基线（免费，静态）", () => {
         expect(stale, "基线里有盘上不存在的技能").toEqual([]);
     });
 
+    test("★ 技能目录的常驻 token 不许失控", () => {
+        // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
+        // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
+        // 进技能目录，**每次会话全量加载**，19 个技能一起算。涨上去不会有人察觉，
+        // 但每一次对话都在多烧。
+        //
+        // 上限取自参照实现 `test/skill-size-budget.test.ts:213-233`
+        // （`catalog token estimate stays compressed (v1.45 target ≤ 7000)`），
+        // 估法也照抄：总字节 ÷ 4。实测 parax 现在 7162 字节 ≈ 1790 token，
+        // 离 7000 还有四倍余量 —— 所以这条今天不会误伤，它防的是将来
+        // "每个技能的 description 都多写两句"这种温水式膨胀。
+        const totalBytes = Object.values(baseline.skills)
+            .reduce((sum, s) => sum + s.descriptionBytes, 0);
+        const estTokens = Math.round(totalBytes / 4);
+        expect(estTokens, "一个 description 都没采到 —— 这条成了空转").toBeGreaterThan(0);
+        expect(estTokens,
+            `技能目录涨到约 ${estTokens} token（${totalBytes} 字节），超过 7000 上限。` +
+            "它每次会话都全量加载 —— 要么压缩 description，要么先想清楚为什么值得。")
+            .toBeLessThanOrEqual(7000);
+    });
+
     test("每个技能都有专属承重短语登记", () => {
         // 没登记 = 这个技能的内容没人盯着,只剩体积在管。
         const missing = discoverSkills(ROOT).filter((s) => (SKILL_PHRASES[s] ?? []).length === 0);
