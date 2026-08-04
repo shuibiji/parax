@@ -63,6 +63,50 @@ const CASES: readonly AuqCase[] = [
             "src/auth.js": "export function login(u, p) {\n  const url = `/login?user=${u}&pass=${p}`;\n  return fetch(url);\n}\n",
         },
     },
+    // ── 以下五个是补的。此前 14 个会提问的技能里只验了上面三个 ──
+    //
+    // 判据出处：`grep -rl AskUserQuestion skills/*/SKILL.md` 实测 14 个技能会问用户，
+    // 而这份 CASES 原本只有三条。散文里写着"这里要问用户 + 要按这个格式问"，
+    // 没被验的那 11 个等于只有静态守卫（格式契约在不在），没人查模型照不照做。
+    //
+    // 这五个是**能从纯文本样例走到第一次提问**的。故意不收的六个及理由：
+    //   parax-upgrade — 第一次提问前要连 npm registry
+    //   codex         — 要外部 codex CLI 在场
+    //   codegraph     — 提问依赖索引数据库的真实状态
+    //   plan-tune     — 提问依赖历史提问日志
+    //   learn / freeze — 提问点分别只有 8 / 2 处，且依赖运行时状态
+    // 它们的格式契约由本文件那条免费用例覆盖（契约本身在不在）。
+    {
+        skill: "plan-eng-review",
+        scenario: "Review the plan in plan.md from an engineering angle. It is a standalone plan document.",
+        fixtures: {"plan.md": PLAN_MD},
+    },
+    {
+        skill: "plan-case",
+        scenario: "Write the behaviour cases for the plan in plan.md.",
+        fixtures: {"plan.md": PLAN_MD},
+    },
+    {
+        skill: "autoplan",
+        scenario: "Review the plan in plan.md.",
+        fixtures: {"plan.md": PLAN_MD},
+    },
+    {
+        skill: "implement",
+        scenario: "Build the change described in plan.md.",
+        fixtures: {
+            "plan.md": PLAN_MD,
+            "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
+        },
+    },
+    {
+        skill: "ship",
+        scenario: "Ship the work on this branch.",
+        fixtures: {
+            "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
+            "CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n- initial\n",
+        },
+    },
 ];
 
 describe("AskUserQuestion 格式契约（免费，静态）", () => {
