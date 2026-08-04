@@ -1189,6 +1189,12 @@ TEST_FW=""
 { [ -f spec/spec_helper.rb ] || [ -f .rspec ]; } && TEST_FW="${TEST_FW}rspec "
 { [ -f pytest.ini ] || [ -f conftest.py ]; } && TEST_FW="${TEST_FW}pytest "
 [ -f go.mod ] && TEST_FW="${TEST_FW}go-test "
+# bun test needs no config file, so key off a bun-shaped test script first, with the
+# lockfile as fallback. Without this parax itself detects TEST_FW=unknown and the
+# subagent writes a test stub for a framework this repo does not use.
+# `.*` not `[^\n]*`: grep is line-oriented already, and inside a bracket expression
+# ERE reads `\n` as the letter n — excluding "n" is not what this means to say.
+{ grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
