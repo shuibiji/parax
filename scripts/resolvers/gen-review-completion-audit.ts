@@ -99,6 +99,23 @@ For each extracted plan item, run the verification dispatch, then classify:
 **Be generous with CHANGED** — if the goal is met by different means, that counts as addressed.
 **Be honest with UNVERIFIABLE** — better to surface 5 items the user must manually confirm than silently classify them DONE.`;
 
+/** 分组规则。抽条目那一步已经给每条打了 CODE|TEST|MIGRATION|CONFIG|DOCS,
+ *  输出就按它分组——分类打了不用,读的人还是看不出"测试写了没""迁移建了没"。
+ *  两种模式逐字同一份:分组标准不一致会让同一个计划在两边报出不同的结构。 */
+const GROUPING = `Group items by the category assigned during extraction — a flat list buries
+the two categories most often silently skipped:
+
+- \`TEST\` → **Test Items**. A feature shipped without its planned test is not done; merged
+  into Implementation Items it reads as one more line among many.
+- \`MIGRATION\` → **Migration Items**. A migration that was never written fails at deploy,
+  not in the diff, so it needs its own group to be visible before shipping.
+- \`CODE\`, \`CONFIG\`, \`DOCS\` → **Implementation Items**.
+- Anything classified CROSS-REPO or EXTERNAL-STATE → **Cross-Repo / External Items**,
+  regardless of its category. How it is verified matters more than what kind of work it is.
+
+Emit a group only when it has items — an empty \`## Migration Items\` heading reads as a
+finding ("migrations missing") when it actually means the plan named none.`;
+
 /** 输出格式。骨架两边一样;来源标签只有 review 用得上——ship 没有计划文件就整步
  *  跳过了,不存在推断来源的条目,模板里留着那一支会引诱模型凭空造条目。 */
 const output = (mode: CompletionAuditMode): string => mode === "review"
@@ -107,6 +124,8 @@ const output = (mode: CompletionAuditMode): string => mode === "review"
 Header names the source. Every item line carries its source tag: \`(plan)\` for items
 stated in plan.md, \`(fallback)\` for intent inferred from commits / TODOS.md / the PR
 body — a reader must be able to tell a stated commitment from an inferred one at a glance.
+
+${GROUPING}
 
 \`\`\`
 COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
@@ -119,6 +138,14 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
   [CHANGED]   (plan)     "Redis queue" → implemented with the existing job runner
   [NOT DONE]  (fallback) commit says "add rate limiting" — no limiter in the diff
 
+## Test Items
+  [DONE]      (plan)     Test invalid-token rejection — test/auth.test.ts (+38)
+  [NOT DONE]  (plan)     Test the rate-limit path — no test touches the limiter
+
+## Migration Items
+  [DONE]      (plan)     Add \`last_seen_at\` to users — db/migrate/20260204_add_last_seen.rb
+  [PARTIAL]   (plan)     Backfill existing rows — migration adds the column, no backfill step
+
 ## Cross-Repo / External Items
   [DONE]      (plan)     sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
   [UNVERIFIABLE] (plan)  DNS-only on api.example.com — external system, manual check required
@@ -126,6 +153,8 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
   COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
 \`\`\``
     : `### Output
+
+${GROUPING}
 
 \`\`\`
 COMPLETION AUDIT — plan: <path>
@@ -136,6 +165,14 @@ COMPLETION AUDIT — plan: <path>
   [PARTIAL]      Add validation — model validates, controller checks missing
   [NOT DONE]     Add caching layer — no cache changes in diff
   [CHANGED]      "Redis queue" → implemented with the existing job runner
+
+## Test Items
+  [DONE]         Test invalid-token rejection — test/auth.test.ts (+38)
+  [NOT DONE]     Test the rate-limit path — no test touches the limiter
+
+## Migration Items
+  [DONE]         Add \`last_seen_at\` to users — db/migrate/20260204_add_last_seen.rb
+  [PARTIAL]      Backfill existing rows — migration adds the column, no backfill step
 
 ## Cross-Repo / External Items
   [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
@@ -283,6 +320,14 @@ const REVIEW_GATE = `### Gate
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
   carries into the verdict as an open finding.
+  **Which option to recommend** — every question carries a recommendation, so derive it from
+  the item rather than picking one per question:
+  - Item is concrete and easily verified (a named file, a single console setting, one
+    command to run) → recommend **Y**. The check is cheap; the cost of a wrong Y is one
+    re-review.
+  - Item is on the critical path — auth, DNS, a cross-repo deliverable, anything that fails
+    in production rather than in the diff — and the user shows any hesitation → recommend
+    **N**. A wrong Y here ships a hole; a wrong N costs one round of re-checking.
 - **More than 5 UNVERIFIABLE items** → present them as a numbered list first and ask whether
   to (1) confirm each individually — recommended default, (2) stop and reduce scope, or
   (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is
@@ -317,6 +362,25 @@ Read the output lines:
   ambiguous, stop the audit and report: "plan file ambiguous between branches <keys> —
   rename one branch's plan, or pass the intended file explicitly." Auditing completion
   against another branch's plan produces a wrong verdict with no visible error.
+
+**Then confirm the file is about this branch's work.** The locate command matches on the
+filename and the branch key — that settles *which branches a name can belong to*, not
+*what is written inside*. A plan renamed by hand, or copied over from another branch,
+still carries a matching name while describing a different requirement. Read the first 20
+lines and check the stated goal against the branch name and its commits:
+
+\`\`\`bash
+head -20 "<plan-path>"
+git log "$(git merge-base origin/<base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
+\`\`\`
+
+- Opening lines describe this branch's work → proceed.
+- Opening lines describe a **different project or feature** → treat it as no plan found:
+  say "plan file <path> describes different work (<1-line summary>) — treating as no plan"
+  and take the standalone path below. Auditing against someone else's requirements marks
+  every real deliverable NOT DONE and every unrelated one missing.
+- Genuinely unclear → proceed with the plan, and say the relevance check was inconclusive.
+  This is a guard against the obviously-wrong file, not a second ambiguity gate.
 
 **DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
 branch cannot run without a branch, and an empty result here would read as "no plan".
@@ -364,6 +428,10 @@ Evaluate in priority order:
    Y) Confirmed done — cite what you verified (free text, embedded in PR body)
    N) Not done — treat as NOT DONE and re-enter gate 1
    D) Intentionally dropped — note in PR body
+   RECOMMENDATION: concrete and easily verified (a named file, one console setting,
+   one command) → Y. Critical-path — auth, DNS, a cross-repo deliverable, anything
+   that fails in production rather than in the diff — and the user hesitates → N.
+   A wrong Y ships a hole; a wrong N costs one round of re-checking.
    Any N → STOP. All Y/D → continue; embed \`## Plan Completion — Manual
    Verifications\` in the PR body with each Y's evidence.
    **Cap:** more than 5 UNVERIFIABLE items → offer (1) confirm each individually

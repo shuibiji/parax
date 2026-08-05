@@ -1045,6 +1045,20 @@ Header names the source. Every item line carries its source tag: `(plan)` for it
 stated in plan.md, `(fallback)` for intent inferred from commits / TODOS.md / the PR
 body — a reader must be able to tell a stated commitment from an inferred one at a glance.
 
+Group items by the category assigned during extraction — a flat list buries
+the two categories most often silently skipped:
+
+- `TEST` → **Test Items**. A feature shipped without its planned test is not done; merged
+  into Implementation Items it reads as one more line among many.
+- `MIGRATION` → **Migration Items**. A migration that was never written fails at deploy,
+  not in the diff, so it needs its own group to be visible before shipping.
+- `CODE`, `CONFIG`, `DOCS` → **Implementation Items**.
+- Anything classified CROSS-REPO or EXTERNAL-STATE → **Cross-Repo / External Items**,
+  regardless of its category. How it is verified matters more than what kind of work it is.
+
+Emit a group only when it has items — an empty `## Migration Items` heading reads as a
+finding ("migrations missing") when it actually means the plan named none.
+
 ```
 COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
 ═══════════════════════════════
@@ -1055,6 +1069,14 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
   [NOT DONE]  (plan)     Add caching layer — no cache changes in diff
   [CHANGED]   (plan)     "Redis queue" → implemented with the existing job runner
   [NOT DONE]  (fallback) commit says "add rate limiting" — no limiter in the diff
+
+## Test Items
+  [DONE]      (plan)     Test invalid-token rejection — test/auth.test.ts (+38)
+  [NOT DONE]  (plan)     Test the rate-limit path — no test touches the limiter
+
+## Migration Items
+  [DONE]      (plan)     Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
+  [PARTIAL]   (plan)     Backfill existing rows — migration adds the column, no backfill step
 
 ## Cross-Repo / External Items
   [DONE]      (plan)     sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
@@ -1072,6 +1094,14 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
 - **UNVERIFIABLE items** → confirm each ONE AT A TIME via AskUserQuestion with its *specific*
   manual check (never one blanket "did you check everything?"). An unconfirmed deliverable
   carries into the verdict as an open finding.
+  **Which option to recommend** — every question carries a recommendation, so derive it from
+  the item rather than picking one per question:
+  - Item is concrete and easily verified (a named file, a single console setting, one
+    command to run) → recommend **Y**. The check is cheap; the cost of a wrong Y is one
+    re-review.
+  - Item is on the critical path — auth, DNS, a cross-repo deliverable, anything that fails
+    in production rather than in the diff — and the user shows any hesitation → recommend
+    **N**. A wrong Y here ships a hole; a wrong N costs one round of re-checking.
 - **More than 5 UNVERIFIABLE items** → present them as a numbered list first and ask whether
   to (1) confirm each individually — recommended default, (2) stop and reduce scope, or
   (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is

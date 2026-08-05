@@ -39,6 +39,25 @@ Read the output lines:
   rename one branch's plan, or pass the intended file explicitly." Auditing completion
   against another branch's plan produces a wrong verdict with no visible error.
 
+**Then confirm the file is about this branch's work.** The locate command matches on the
+filename and the branch key — that settles *which branches a name can belong to*, not
+*what is written inside*. A plan renamed by hand, or copied over from another branch,
+still carries a matching name while describing a different requirement. Read the first 20
+lines and check the stated goal against the branch name and its commits:
+
+```bash
+head -20 "<plan-path>"
+git log "$(git merge-base origin/<base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
+```
+
+- Opening lines describe this branch's work → proceed.
+- Opening lines describe a **different project or feature** → treat it as no plan found:
+  say "plan file <path> describes different work (<1-line summary>) — treating as no plan"
+  and take the standalone path below. Auditing against someone else's requirements marks
+  every real deliverable NOT DONE and every unrelated one missing.
+- Genuinely unclear → proceed with the plan, and say the relevance check was inconclusive.
+  This is a guard against the obviously-wrong file, not a second ambiguity gate.
+
 **DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
 branch cannot run without a branch, and an empty result here would read as "no plan".
 
@@ -132,6 +151,20 @@ For each extracted plan item, run the verification dispatch, then classify:
 
 ### Output
 
+Group items by the category assigned during extraction — a flat list buries
+the two categories most often silently skipped:
+
+- `TEST` → **Test Items**. A feature shipped without its planned test is not done; merged
+  into Implementation Items it reads as one more line among many.
+- `MIGRATION` → **Migration Items**. A migration that was never written fails at deploy,
+  not in the diff, so it needs its own group to be visible before shipping.
+- `CODE`, `CONFIG`, `DOCS` → **Implementation Items**.
+- Anything classified CROSS-REPO or EXTERNAL-STATE → **Cross-Repo / External Items**,
+  regardless of its category. How it is verified matters more than what kind of work it is.
+
+Emit a group only when it has items — an empty `## Migration Items` heading reads as a
+finding ("migrations missing") when it actually means the plan named none.
+
 ```
 COMPLETION AUDIT — plan: <path>
 ═══════════════════════════════
@@ -141,6 +174,14 @@ COMPLETION AUDIT — plan: <path>
   [PARTIAL]      Add validation — model validates, controller checks missing
   [NOT DONE]     Add caching layer — no cache changes in diff
   [CHANGED]      "Redis queue" → implemented with the existing job runner
+
+## Test Items
+  [DONE]         Test invalid-token rejection — test/auth.test.ts (+38)
+  [NOT DONE]     Test the rate-limit path — no test touches the limiter
+
+## Migration Items
+  [DONE]         Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
+  [PARTIAL]      Backfill existing rows — migration adds the column, no backfill step
 
 ## Cross-Repo / External Items
   [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
@@ -167,6 +208,10 @@ Evaluate in priority order:
    Y) Confirmed done — cite what you verified (free text, embedded in PR body)
    N) Not done — treat as NOT DONE and re-enter gate 1
    D) Intentionally dropped — note in PR body
+   RECOMMENDATION: concrete and easily verified (a named file, one console setting,
+   one command) → Y. Critical-path — auth, DNS, a cross-repo deliverable, anything
+   that fails in production rather than in the diff — and the user hesitates → N.
+   A wrong Y ships a hole; a wrong N costs one round of re-checking.
    Any N → STOP. All Y/D → continue; embed `## Plan Completion — Manual
    Verifications` in the PR body with each Y's evidence.
    **Cap:** more than 5 UNVERIFIABLE items → offer (1) confirm each individually
