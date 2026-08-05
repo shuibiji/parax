@@ -276,3 +276,23 @@ describe("★ Context Health：写进度小结绝不许动 git", () => {
         expect(F2).toContain("Progress summaries must NEVER mutate git state");
     });
 });
+
+/*
+ * 与上游 gstack 逐段比对（2026-08-06）查出**同一类缺口三次**：
+ * 规则留着，**校准锚丢了** —— 模型知道要做什么，不知道到什么程度才算。
+ *
+ *  1. 信心分表下三档丢了判分依据（已修，见 gen-confidence-calibration.ts）
+ *  2. Completeness 丢了「什么才算确实无关」的例子（本轮修）
+ *  3. 记经验丢了「省 5 分钟以上」的门槛（本轮修，在 gen-capture-learnings.ts）
+ *
+ * 这三条的共同点：删掉之后散文读起来照样通顺、测试照样全绿，
+ * 只是模型每次自己拍一个标准。
+ */
+describe("★ 校准锚：光有规则不够，得说到什么程度才算", () => {
+    test("★ Completeness 举出什么才算「确实无关的活」", () => {
+        // 只说「genuinely unrelated work」的话，这个词本身没有边界 ——
+        // 模型可以把任何不想做的事说成无关。上游给了两个锚：重写、跨季度迁移。
+        expect(F2, "没给「确实无关」的例子，那个词就没有边界")
+            .toContain("(a rewrite, a multi-quarter migration)");
+    });
+});

@@ -442,7 +442,8 @@ This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is 
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
 coverage (tests, edge cases, error paths). The only thing out of scope is genuinely
-unrelated work; flag that as separate scope, never as an excuse for a shortcut.
+unrelated work (a rewrite, a multi-quarter migration); flag that as separate scope,
+never as an excuse for a shortcut.
 
 When options differ in coverage, include `Completeness: X/10` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
@@ -710,4 +711,5 @@ _Capture learnings_: if you found a durable, non-generic insight this session, l
 printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"codegraph","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. Skip filler — one real insight > ten generic notes.
+**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
+had known it? Below that bar it is filler — one real insight > ten generic notes.

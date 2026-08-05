@@ -166,3 +166,17 @@ describe("消费方名单:读写两端差两处,且差的是哪两处要写明",
         expect([...readers].filter((s) => !writers.has(s)), "只搜不记的应当只有 learn").toEqual(["learn"]);
     });
 });
+
+/*
+ * 与上游 gstack 比对（2026-08-06）：gstack 在两处给了可量的门槛
+ * （`learnings.ts:112` 的「would this insight save time in a future session?」
+ * 与 `preamble/generate-completion-status.ts:60` 的「save 5+ minutes next time」）。
+ * parax 此前只有「Skip filler」这句告诫 —— 有态度，没有能判的标准。
+ */
+describe("★ 记经验要有可量的门槛，不能只说「别记废话」", () => {
+    test("★ 写明「省 5 分钟以上」这条线", () => {
+        expect(genCaptureLearnings("review").replace(/\s+/g, " "),
+            "没有可量的门槛 —— 「别记废话」每个人的尺子都不一样")
+            .toContain("would this have saved 5+ minutes if a future session had known it");
+    });
+});

@@ -438,7 +438,8 @@ This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is 
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
 coverage (tests, edge cases, error paths). The only thing out of scope is genuinely
-unrelated work; flag that as separate scope, never as an excuse for a shortcut.
+unrelated work (a rewrite, a multi-quarter migration); flag that as separate scope,
+never as an excuse for a shortcut.
 
 When options differ in coverage, include `Completeness: X/10` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:

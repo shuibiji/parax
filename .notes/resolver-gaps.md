@@ -421,3 +421,40 @@ browse/gbrain 那些）。机制逐条对完：
 （两个装配函数的 `join` 前都必须有 `.filter(Boolean)`），并在注释里
 **写明它查的是写法不是输出形状**，免得下一个人误以为它守的是行为。
 换完变异验过会咬。
+
+---
+
+## 23-32. 第八批（10 个开场白段，2026-08-06）
+
+九个有直接对应（gstack `scripts/resolvers/preamble/generate-*.ts`），
+`PLAN_MODE` 的对应藏在 gstack 的 `generate-completion-status.ts` 里
+（`generatePlanModeInfo`）。逐个读完两边原文。
+
+| 段 | 结论 |
+|---|---|
+| `CONFUSION_PROTOCOL` | **逐字一致** |
+| `PLAN_MODE` | **逐字一致**（只换 `$B`/`$D`→`Bash`/`Read`、`~/.gstack/`→`~/.parax/`） |
+| `VOICE_DIRECTIVE` | **逐字一致**（只把 "GStack voice: Garry-shaped" 换成中性说法）；AI 词表、Good/Bad 例句、「用户决定」全同 |
+| `CONTEXT_HEALTH` | 只差一个 parax 没有的技能名（`/context-save`） |
+| `COMPLETION_STATUS` | 四档状态、升级条件、脚注全同。gstack 多遥测与「Operational Self-Improvement」——前者 parax 无此业务，后者的能力在 parax 的 `CAPTURE_LEARNINGS` 里（见下） |
+| `SEARCH_BEFORE_BUILDING` | parax 55 行 vs gstack 14 行，**丰富得多**（三层各自的引用要求 + 证据类型表 + 反证边界）。gstack 多一个 eureka 日志流，parax 无此业务 |
+| `UPGRADE_CHECK` | gstack 多 PROACTIVE 开关、技能名前缀、功能公告 —— 都是它自己的业务 |
+| `FIRST_RUN_GUIDANCE` | 结构、标记、分支全同；gstack 多遥测 |
+| `ROUTING_INJECTION` | gstack 多一道 `PROACTIVE_PROMPTED` 闸（它自己的业务）；**parax 反多一道「无人值守会话整段跳过」**，已有守卫 |
+| `COMPLETENESS` | **真缺口 1 条，已修**（见下） |
+
+### 同一类缺口，今天第三次：规则留着，校准锚丢了
+
+三处都是「散文读起来照样通顺、测试照样全绿，只是模型每次自己拍一个标准」：
+
+| # | 丢的是什么 | 上游原文 | 状态 |
+|---|---|---|---|
+| 1 | 信心分下三档的判分依据 | `confidence.ts:22` 的 Meaning 列 | 已修（第三批） |
+| 2 | 「什么才算确实无关的活」的例子 | `generate-completeness-section.ts:7` 的 `(rewrites, multi-quarter migrations)` | **本批修** |
+| 3 | 记经验的可量门槛 | `learnings.ts:112` 与 `generate-completion-status.ts:60` 的「save 5+ minutes next time」 | **本批修** |
+
+parax 此前只有「Skip filler — 一条真见解胜过十条泛泛之谈」这句告诫 ——
+有态度，没有能判的标准。已补成「这条要是上一轮就知道，能省 5 分钟以上吗」。
+
+守卫：`preamble-sections-contract.test.ts` +1、`learnings-wiring.test.ts` +1，
+两个变异都验过会咬（其中一个锚点折了行，靠上一批加的空白弹性诊断当场定位）。
