@@ -319,3 +319,29 @@ describe("一处写、多处用：各消费方拿到的逐字相同", () => {
         expect(calSrc).toMatch(/review \/ plan-review \/ plan-eng-review \/ ship/);
     });
 });
+
+/*
+ * 与上游比对（2026-08-06）：gstack `review/checklist.md:170-180` 有 9 条抑制项，
+ * parax 有 8 条。缺的第 9 条是**有意不要的**，不是抄漏。
+ */
+describe("★ 有意不抄上游第 9 条：不许让评审对「守卫被调松」闭嘴", () => {
+    test("★ 抑制清单里没有「实测调出来的阈值别报」这一条", () => {
+        // gstack 那条针对的是它 eval harness 的经验阈值。parax 的同类数字是
+        // **守卫上限**（maxSizeRatio / 目录 token 7000 / 信心档位 / 覆盖棘轮），
+        // 而本仓明写「禁止的是调高上限让它过」（helpers/parity-baseline.ts:35）。
+        // 抄了那条，等于让评审对「有人偷偷把守卫调松」闭嘴 ——
+        // 那正是这些上限存在的理由。
+        const f = suppressions.replace(/\s+/g, " ");
+        for (const bad of ["tuned empirically", "threshold changes", "max_actionable"]) {
+            expect(f, `抑制清单里出现了「${bad}」—— 上游第 9 条被补进来了，那条不该要`)
+                .not.toContain(bad);
+        }
+    });
+
+    test("★ 但「给阈值加注释」那条要在 —— 那是另一回事", () => {
+        // 别把两条搞混：「解释这个常数为什么选它」该压（注释会烂），
+        // 「有人改了这个上限」不该压（那是要看的）。
+        expect(suppressions.replace(/\s+/g, " "))
+            .toContain("Add a comment explaining why this threshold/constant was chosen");
+    });
+});
