@@ -317,3 +317,57 @@ parax 只有 `**T1 (P1)**`，schema 里也没这两个字段，且**没有任何
 
 **未修的理由**：gstack 那个估计挂在它 CLAUDE.md 的「AI 压缩比表」上，
 parax 没有那张表。补它要先定这张表 —— 是新功能，不是对齐的一行修补。
+
+---
+
+## 18-20. 第五批（3 个，2026-08-05）
+
+| 生成器 | gstack 对应 | 结论 |
+|---|---|---|
+| `OUTSIDE_VOICE` | `review.ts:321` `generateCodexSecondOpinion` | 0 缺口，parax 更严 |
+| `PLAN_FILE_REVIEW_REPORT` | `review.ts:74` | 0 缺口，parax 严两处 |
+| `WRITING_STYLE` | `preamble/generate-writing-style.ts` | 0 缺口，一处有意分歧 |
+
+**本批按新规矩执行**：一次比对只有两种正当产出 —— 上游有我们没有就补上；
+我们有上游没有就写守卫钉住。查了一遍，**4 处更严零守卫，全部补上并变异验过**。
+
+### `OUTSIDE_VOICE`：parax 更严三处
+
+- 探测按 `bin/parax-codex.ts probe` 的 `exitCode` 分支，不按 `command -v codex`
+  —— 后者查不出认证失败和已知坏版本
+- 外层 Bash 超时 360000 高于适配器内部 300000，适配器总能返回自己的 JSON 判决
+- 落 `type:"outside-voice"` 台账记录（gstack 无）
+
+**codex 宿主抹掉整段**：gstack 在生成器里判 `ctx.host === 'codex'` 返回空串；
+parax 声明在 `hosts/codex.ts` 的 `suppressedResolvers`。机制同，位置不同。
+**此前全项目零守卫** —— 从名单里删掉，codex 构建就会指示 Codex 去找 Codex
+要「独立意见」，独立性归零且不报错。已补守卫。
+
+### `PLAN_FILE_REVIEW_REPORT`：parax 严两处
+
+1. **按当前计划 basename 分域**（gstack 无多计划概念）
+2. **点名哪几类记录才带 `unresolved`**：只有 plan-review / plan-eng-review，
+   `review` / `codex-review` / `outside-voice` / `adversarial-review` 都没有。
+   gstack 写的是「对每个技能的最新行求和」—— **那会让模型去加一个不存在的字段**，
+   加出来的数是编的，而遗留决定那一行是报告的最后一行。
+
+两处此前都零守卫，已补。
+
+### `WRITING_STYLE`：有意分歧，有实测依据
+
+gstack 把 80 个名词搬去 `scripts/jargon-list.json` 只留指针（理由：80 词 ×
+48 技能 ≈ 80KB）；parax 内联（实测 1051 字节 × 11 产物 = 11.3KB，占产物 1.7%，
+不值一次运行时读文件）。翻转条件已记在 `test/preamble-assembly.test.ts` 里。
+
+gstack 有个 parax 没有的**构建期 terse 模式**（`ctx.explainLevel === 'terse'`
+时整段换成一行）。parax 的 terse 是运行时跳过，行为等价，只是不缩产物体积；
+parax 的 `BuildContext` 里没有 `explainLevel`，那是个构建变体不是机制缺口。
+
+**顺带补一条真漏的守卫**：gstack `generate-writing-style.ts:29` 的
+「Gloss curated jargon on first use per skill invocation, **even if the user
+pasted the term**」—— parax 有这句（折了行），但**没有任何测试钉住后半句**。
+它是承重的：模型的自然反应是「用户自己用了这个词，那他懂」，
+而用户粘贴报错或文档里带的术语不代表他懂，粘贴恰恰是最常见的情形。已补。
+
+**（我第一次检查时报它「缺失」，是错的 —— 用单空格字面串去匹配折行文本。
+改用折叠空白后重查，7 条规则全在。检查工具也补了自证：编造的句子必须零命中。）**

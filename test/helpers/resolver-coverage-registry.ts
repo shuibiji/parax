@@ -85,7 +85,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-outside-voice.ts", exports: ["genOutsideVoice"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/gen-parax-review-log.ts", exports: ["genParaxReviewLog"],
@@ -95,7 +95,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-plan-file-review-report.ts", exports: ["genPlanFileReviewReport"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/gen-plan-question-format.ts", exports: ["genPlanQuestionFormat"],
@@ -209,6 +209,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         file: "scripts/resolvers/preamble/gen-writing-style.ts", exports: ["genWritingStyle"],
         guards: ["test/preamble-assembly.test.ts", "test/preamble-sections-contract.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "unknown",
+        upstream: "compared",
     },
 ];

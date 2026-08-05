@@ -18,6 +18,7 @@
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers/index.ts";
 import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
+import codexHost from "../hosts/codex.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
@@ -410,5 +411,38 @@ describe("★ Plan sections：模板不是准入校验", () => {
 
     test("★ 报告由独立评审写，autoplan 只落台账", () => {
         expect(f).toContain("NOT by autoplan, which only");
+    });
+});
+
+/*
+ * 与上游 gstack 比对（2026-08-05）查出：下面三处 parax 与 gstack 的机制一致或更严，
+ * **但一条守卫都没有**。它们是最容易在下次改动中悄悄丢掉的那种 ——
+ * 丢了不报错，只是行为静默变错。
+ */
+describe("★ 比对查出的三处无人守机制", () => {
+    test("★ codex 宿主必须抹掉外部意见段 —— 它不该叫自己", () => {
+        // gstack 在生成器里判 `ctx.host === 'codex'` 直接返回空串；
+        // parax 声明在 hosts/codex.ts 的 suppressedResolvers 里。机制同，位置不同。
+        // 从名单里删掉这一项，codex 构建就会指示 Codex 去找 Codex 要「独立意见」——
+        // 独立性归零，而且没有任何报错。
+        expect(
+            codexHost.suppressedResolvers,
+            "hosts/codex.ts 不再抑制 OUTSIDE_VOICE —— Codex 会被指示去调用它自己",
+        ).toContain("OUTSIDE_VOICE");
+    });
+
+    test("★ 报告的历史行按当前计划 basename 分域", () => {
+        // 不分域的话，同一分支上另一份计划的评审会被算进这一份的表里。
+        expect(flat(genPlanFileReviewReport()), "报告没写按当前计划 basename 分域")
+            .toContain("first scope both types to the current plan basename");
+    });
+
+    test("★ 点名哪几类记录才带 unresolved —— 其余不参与求和", () => {
+        // gstack 写的是「对每个技能的最新行求和」，那会让模型去加一个根本不存在的
+        // 字段：review / codex-review / outside-voice / adversarial-review 都没有
+        // unresolved。加出来的数是编的，而遗留决定那一行是报告的最后一行。
+        const f = flat(genPlanFileReviewReport());
+        expect(f, "没点名哪几类带 unresolved").toContain("plan-review and plan-eng-review only");
+        expect(f, "没说清其余几类不参与求和").toContain("carry no `unresolved` field");
     });
 });

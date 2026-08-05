@@ -144,4 +144,13 @@ describe("Writing Style:上游搬去了外部文件,parax 有意内联", () => {
         expect(out).toContain("leader election");
         expect(out).not.toContain("jargon-list.json");
     });
+
+    test("★ 用户自己用过那个词，照样要注解", () => {
+        // 与 gstack generate-writing-style.ts:29 逐字同款的一条豁免否定。
+        // 模型的自然反应是「用户自己用了这个词，那他懂」—— 但用户粘贴一段报错或
+        // 文档里带的术语，不代表他懂那个词，而粘贴恰恰是最常见的情形。
+        // 少了这半句，注解规则在最该生效的时候静默不触发。
+        expect(preamble(2).replace(/\s+/g, " "), "少了「即使用户用过也要注解」这条豁免否定")
+            .toContain("even if the user pasted the term");
+    });
 });
