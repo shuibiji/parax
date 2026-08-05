@@ -280,6 +280,38 @@ evidence, distinct from the test suite.
 
 _Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
+**Cross-project search (ask once, then remember).** Skip this whole paragraph when
+`SESSION_KIND` is `spawned` or `headless` — nobody is there to answer. Otherwise:
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+```
+
+Use `is-set`, NOT `get`: `get` falls back to the default, so it cannot tell
+"never asked" from "asked, and they chose the default" — with `get` this question
+would never fire.
+
+- prints `false` (never asked) → ask once via AskUserQuestion:
+
+  > parax can also search learnings recorded in your OTHER projects on this machine.
+  > Only entries you stated yourself cross over — observations and inferences from
+  > other codebases stay put. Nothing leaves this machine. Useful for solo work;
+  > skip it if you work across client codebases where bleed-through matters.
+
+  Options:
+  - A) Search other projects too (recommended for solo work)
+  - B) Keep learnings scoped to this project
+
+  Run the matching command, then continue:
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true`
+  (A) or `… set cross_project_learnings false` (B).
+
+- prints `true` (already answered) → do not ask again.
+
+Then read the value and search accordingly:
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings` —
+`true` → add `--cross-project` to the search command above; `false` → leave it off.
+
 For this step, narrow the search to release history:
 `--query "release ship version changelog merge pr"`.
 

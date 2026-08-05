@@ -24,6 +24,10 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
   auto_upgrade: { default: "false", values: ["true", "false"] },
   codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
   question_tuning: { default: "false", values: ["true", "false"] },
+  // 跨项目经验搜索:开了之后 /learn 的搜索会带上别的项目里**用户亲口说的**条目
+  // (bin/parax-learning.ts 的 --cross-project 只放行 user-stated,别的项目的
+  // 推断/观察一律不进来)。默认关 —— 让别的项目的东西流进当前项目要用户点头。
+  cross_project_learnings: { default: "false", values: ["true", "false"] },
   // 自由格式路径键:ship 排号器扫兄弟 worktree 的根目录。默认 ~/conductor/workspaces;
   // 字面量 "null" 关闭扫描;空串被拒(见 validateSet)。
   workspace_root: { default: `${homedir()}/conductor/workspaces`, values: "freeform" },
