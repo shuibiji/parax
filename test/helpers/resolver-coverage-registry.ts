@@ -174,7 +174,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         via: "scripts/resolvers/gen-preamble.ts",
         upstream: "compared",
     },
-    {file: "scripts/resolvers/preamble/gen-question-tuning.ts", exports: ["genQuestionTuning"], guards: ["test/resolver-question-tuning.test.ts"], upstream: "unknown"},
+    {file: "scripts/resolvers/preamble/gen-question-tuning.ts", exports: ["genQuestionTuning"], guards: ["test/resolver-question-tuning.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/preamble/gen-routing-injection.ts", exports: ["genRoutingInjection"],
         guards: ["test/preamble-sections-contract.test.ts"],
