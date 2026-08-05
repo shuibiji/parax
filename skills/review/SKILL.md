@@ -1493,6 +1493,12 @@ Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing
 unchanged code repeatedly is noise.
 
+**Scope: the checklist findings merged above.** This step runs before the adversarial
+review, so findings that pass raises later are NOT filtered here — a finding the user
+skipped in an earlier round can still reach Fix-First by that route. Say so when it
+happens ("this was skipped in a prior review; the adversarial pass re-raised it")
+rather than presenting it as new.
+
 1. Read the machine ledger:
    ```bash
    bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read

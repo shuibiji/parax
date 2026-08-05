@@ -98,13 +98,47 @@ parax 把 Codex 调用封进 `bin/parax-codex.ts`，输出 JSON、直接取 `age
 
 ---
 
-## 阶段小结（3 / 28）
+## 4. `REVIEW_CROSS_DEDUP`
+
+parax `scripts/resolvers/gen-review-cross-dedup.ts`（123 行，已通读）
+gstack `scripts/resolvers/review.ts:1185-1225` 的 `generateCrossReviewDedup`
+（独立方提取 26 条机制）
+
+**对齐缺口 0。** 26 条逐条对完：17 条直接对上（字面有出入，机制含义一致），
+5 条是 parax 的设计差异（gstack 按 `ctx.skillName` 分叉步骤号与来源措辞，
+parax 一份无步骤号的文本供两个消费方共用），**3 条 parax 更严**：
+
+| gstack 机制 | parax 怎么做的 | 为什么更严 |
+|---|---|---|
+| #13/#15 拿记录里的 `commit` + `git diff --name-only` 判文件变没变 | 存 `file_sha`（`git hash-object`），比内容 | 散文 L63-70 写明 gstack 那套在**未提交的活**上两个方向都失灵：没碰过的文件看着像变了；改回提交态的文件看着像没变，把用户从没否决过的发现静默埋掉 |
+| #19 压制只要 2 个条件 | 要 4 个，多「同一个文件」「同一份计划上下文」 | 两个不同文件的发现可共用外部给的指纹（`null-check`），gstack 那版会拿 `a.ts` 的跳过压掉 `b.ts` 里用户没见过的真发现 |
+| —（gstack 无此路径） | `file_sha` 缺失时 fail-open，举报而不压制 | 不可验证的跳过上静默压制 = 真缺陷消失 |
+
+### 两边共有的缺陷（已点名，未修）
+
+**去重段排在对抗评审之前，覆盖不到对抗评审的发现。**
+parax：`skills/review/SKILL.md` 去重在 1490 行，对抗评审在 1762 行，
+而对抗评审的发现在 1850 行进的是**同一条 Fix-First 流水线**。
+gstack 同病：`review/SKILL.md.tmpl` 顺序是 `{{REVIEW_ARMY}}`:145 →
+`{{CROSS_REVIEW_DEDUP}}`:153 → `{{ADVERSARIAL_STEP}}`:269。
+
+**所以这不是对齐缺口。** 修它要动段序或加第二遍去重，是范围问题。
+本轮只做一件事：逼散文如实说出边界（此前写「this round's findings」，
+读着像全都管），并要求复现的旧发现出声说明。
+守卫 `test/cross-dedup-contract.test.ts` 新增 4 条，含一条**守卫的守卫** ——
+钉产物里两段的真实先后，哪天有人把洞修了、顺序变了，那句作用域声明就成了错话，
+测试当场红。4 个变异逐个验过会咬。
+
+---
+
+## 阶段小结（4 / 28）
 
 | 生成器 | 机检条数 | 初判缺 | **真缺口** | 状态 |
 |---|---|---|---|---|
-| `REVIEW_COMPLETION_AUDIT` | 30 | 9 | **4** | 已修 + 14 条守卫 + 6 变异验过 |
+| `REVIEW_COMPLETION_AUDIT` | 30 | 9 | **4** | 已修 + 15 条守卫 + 6 变异验过 |
 | `REVIEW_PARALLEL_CHECKLISTS` | 35 | 6 | 0 | — |
 | `REVIEW_ADVERSARIAL_STEP` | 38 | 10 | 0 | — |
+| `REVIEW_CROSS_DEDUP` | 26 | 0 | 0 | parax 更严 3 处；点名 1 处两边共有的缺陷 + 4 条守卫 |
 
 **25 条初判缺失里，20 条是我的正则搜错。** 独立方保证了 gstack 那一侧的清单，
 parax 这一侧的回查仍是我写的正则 —— 这是当前方法最大的噪音源。

@@ -118,6 +118,11 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
+    // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。
+    // 这两个 bin 一改，这条用例的前提就变了，必须被挑中。
+    "test/skill-e2e-ship-standalone.test.ts": [
+        "skills/ship/**", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+    ],
     "test/skill-e2e-ship-subagent-steps.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/parax-diff-scope.ts", "bin/parax-review-log.ts", "bin/parax-learning.ts",

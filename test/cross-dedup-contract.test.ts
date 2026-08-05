@@ -160,3 +160,57 @@ describe("两处产物与生成器同源", () => {
         }
     });
 });
+
+/*
+ * 这一步覆盖不到对抗评审的发现 —— 它排在对抗评审之前，而对抗评审的发现
+ * 进的是同一条 Fix-First 流水线（skills/review/SKILL.md:1850
+ * "FIXABLE ... enters Fix-First pipeline"）。
+ *
+ * 上游同病：gstack `review/SKILL.md.tmpl` 的顺序是 {{REVIEW_ARMY}}:145 →
+ * {{CROSS_REVIEW_DEDUP}}:153 → {{ADVERSARIAL_STEP}}:269，一样的洞。
+ * **所以这不是对齐缺口，是两边共有的缺陷。**
+ *
+ * 修不修是范围问题（要动段序或加第二遍去重）；这里只做一件事：
+ * 逼散文如实说出自己的边界，别写得像覆盖全部发现。
+ */
+describe("作用域要如实交代，不许写得像覆盖全部发现", () => {
+    /**
+     * 匹配前把空白折成单空格。散文换行位置变了不该让判据变红 —— 那不代表
+     * 合同变了。（这一组的第二条本来写成裸字面串，"adversarial" 和 "review"
+     * 之间正好折了行，判据当场假红。）
+     */
+    const flat = out.replace(/\s+/g, " ");
+
+    test("★ 点名只覆盖上面合并的清单发现", () => {
+        expect(flat, "没交代作用域 —— 'this round's findings' 读着像全都管，实际管不到对抗评审那类")
+            .toContain("Scope: the checklist findings merged above.");
+    });
+
+    test("★ 说清为什么管不到：它排在对抗评审之前", () => {
+        expect(flat, "没说清漏的是哪一类、为什么漏")
+            .toContain("runs before the adversarial review");
+    });
+
+    test("★ 漏网的那条要出声，不能当成新发现报", () => {
+        // 只说"我管不到"不够。用户上一轮明确说过不管的东西，
+        // 换个路子又原样端上来且不作说明，比重复问更糟 —— 显得上一次的决定没被记住。
+        expect(flat, "没要求对复现的旧发现出声说明")
+            .toContain("the adversarial pass re-raised it");
+    });
+
+    test("★ 文档结构真的是这个顺序 —— 顺序变了这段话就是错的", () => {
+        // 守卫的守卫：上面三条钉的是"散文这么说"。这条钉"事实真如此"。
+        // 哪天有人把对抗评审挪到去重前面（把这个洞修了），这段作用域声明
+        // 就变成一句错话，必须当场红，而不是留在产物里误导读者。
+        const doc = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
+        const dedup = doc.indexOf("### Cross-review dedup");
+        const adversarial = doc.indexOf("\n## Adversarial Review");
+        expect(dedup, "产物里找不到跨轮去重段").toBeGreaterThan(-1);
+        expect(adversarial, "产物里找不到对抗评审段").toBeGreaterThan(-1);
+        expect(
+            adversarial,
+            "对抗评审已经排到去重之前了 —— 那个洞被修了，" +
+            "生成器里那句「runs before the adversarial review」现在是错的，去改它",
+        ).toBeGreaterThan(dedup);
+    });
+});
