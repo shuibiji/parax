@@ -131,7 +131,40 @@ gstack 同病：`review/SKILL.md.tmpl` 顺序是 `{{REVIEW_ARMY}}`:145 →
 
 ---
 
-## 阶段小结（4 / 28）
+## 5. `REVIEW_SCOPE_DRIFT`
+
+parax `scripts/resolvers/gen-review-scope-drift.ts`（71 行，已通读）
+gstack `scripts/resolvers/review.ts:430-468` 的 `generateScopeDrift`（39 行，已通读，
+列出 28 条机制**后**才看 parax —— 无子代理、codex 无额度，用"先读上游再看本仓"
+代替独立提取。比独立方弱，但顺序不倒过来就不是自证）
+
+28 条对完：**真缺口 1 条（已补）**，parax 更严 3 处。
+
+### 缺口（1 条，已补）
+
+gstack `review.ts:440` 有一句 parax 没有：**没有 PR 是常态，不是要报的问题** ——
+理由是 /review 跑在 /ship 建 PR 之前。parax 拓扑相同（/review 是 /ship 之前的闸，
+PR 由 ship 第 19 步建）却没写这句，模型读不到 PR 时会去翻找或把"没有 PR"当异常报。
+已补进第 1 步的回落分支。
+
+### parax 更严（3 处）
+
+| gstack | parax | 差在哪 |
+|---|---|---|
+| 裸调 `git merge-base origin/<base> HEAD`（`:442`） | 两处都加 `2>/dev/null` + 裸 `<base>` 回落 + 空值兜底 | base 解不出时 gstack 会 `git diff ""`（坏 revision），退成 `git diff HEAD` 更毒 —— 那答的是工作树脏不脏，不是分支改了什么 |
+| 「如果有就并进来」（`:444`） | 写死映射：NOT DONE→需求缺失、diff 里对不上计划条目的→范围蔓延 | 不写映射，两个步骤的结论对不上账 |
+| 只写 **INFORMATIONAL**（`:465`） | 明写不进 findings 表、不进裁决闸计数 | 那个词描述意图不描述行为，挡不住发现被算进闸 |
+
+### 顺带补上的空白
+
+这 71 行散文此前**实质零守卫** —— 全项目只有 `test/host-suppression.test.ts`
+一处提到它，查的是标题在不在。新建 `test/scope-drift-contract.test.ts` 13 条，
+8 个变异逐个验过会咬。守的重点是上面那 3 处 parax 单方面加的约束 ——
+它们最容易在"向上游看齐"时被当成多余而删掉。
+
+---
+
+## 阶段小结（5 / 28）
 
 | 生成器 | 机检条数 | 初判缺 | **真缺口** | 状态 |
 |---|---|---|---|---|
@@ -139,6 +172,7 @@ gstack 同病：`review/SKILL.md.tmpl` 顺序是 `{{REVIEW_ARMY}}`:145 →
 | `REVIEW_PARALLEL_CHECKLISTS` | 35 | 6 | 0 | — |
 | `REVIEW_ADVERSARIAL_STEP` | 38 | 10 | 0 | — |
 | `REVIEW_CROSS_DEDUP` | 26 | 0 | 0 | parax 更严 3 处；点名 1 处两边共有的缺陷 + 4 条守卫 |
+| `REVIEW_SCOPE_DRIFT` | 28 | 1 | **1** | 已补 + 新建 13 条守卫（此前实质零覆盖）+ 8 变异验过 |
 
 **25 条初判缺失里，20 条是我的正则搜错。** 独立方保证了 gstack 那一侧的清单，
 parax 这一侧的回查仍是我写的正则 —— 这是当前方法最大的噪音源。
