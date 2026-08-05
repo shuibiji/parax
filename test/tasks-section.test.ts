@@ -54,6 +54,19 @@ describe("TASKS_SECTION_EMIT 生成器", () => {
 describe("TASKS_SECTION_AGGREGATE 生成器", () => {
   const out = genTasksSectionAggregate();
 
+  /*
+   * fixture 于 2026-08-06 重新捕获。原来那份守的是"从手抄段抽取时没改行为";
+   * 这次是**有意改了行为** —— 渲染结果前面加了一行规模汇总
+   * (`**Scope:** N tasks · X P1 / … · W files touched`)。
+   *
+   * 为什么加:任务清单此前给不出规模感,一份 12 条 P2 的单子看不出这堆活多大。
+   * 参照实现是给时间估计(~2h / ~15min),但那些数字是**它对自己工作流的实测**,
+   * 本仓没测过 —— 抄过来产出的是"自信但错"的估计,比没有更糟。
+   * 所以改成从**已有字段**算:条数、各优先级条数、去重后的文件数,一个数都不编。
+   *
+   * 同时改了下游的 OVERWRITE 闸 —— 它原本判首行是不是 `- [ ]`,
+   * 加了汇总行之后真列表会被判成降级提示,整个覆盖动作停掉。见下面同名断言。
+   */
   test("完整输出逐字等于 ground-truth fixture(原手抄段,守字节等价)", () => {
     const fixture = readFileSync(join(FIXTURES, "tasks-aggregate.txt"), "utf8");
     expect(out).toBe(fixture);

@@ -91,7 +91,23 @@ the aggregator sees that the phase produced output this run (an empty file means
 needs jq); never hand-roll JSONL.`;
 }
 
-/** {{TASKS_SECTION_AGGREGATE}} — autoplan 跨阶段汇总各评审的 JSONL,写回 plan.md(无参)。 */
+/**
+ * {{TASKS_SECTION_AGGREGATE}} — autoplan 跨阶段汇总各评审的 JSONL,写回 plan.md(无参)。
+ *
+ * ## 渲染结果第一行是规模汇总
+ *
+ * `**Scope:** N tasks · 各优先级各几条 · W files touched` ——
+ * **全部从已有字段算出来,一个数都不是估的**。它回答"这堆活多大",不回答"要多久":
+ * 后者要本仓自己的实测数据,没有之前不编(参照实现给的是时间估计,但那些数字是
+ * 它对自己工作流的实测,照搬等于替本仓编一个)。
+ *
+ * ## 加汇总行必须同时改 OVERWRITE 闸
+ *
+ * 那道闸原本判「首行是不是 `- [ ]`」。加了汇总行不一起改,真任务列表会被判成
+ * 降级提示 —— plan.md 里的任务清单再也不更新,**而且不报错**。
+ * 这类「改了 A 忘了 B」纯散文断言看不出来(两处的字都还在,只是合起来不成立),
+ * 所以 `test/tasks-aggregate-run.test.ts` 把这段 bash 抽出来真跑。
+ */
 export function genTasksSectionAggregate(): string {
   return `1. **Read plan.md** in full. Do NOT touch any existing \`## PARAX REVIEW REPORT\` —
    autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
@@ -156,7 +172,16 @@ else
     | if length == 0 then "_No tasks emitted from any review phase for this branch._"
       elif any(.[]; (.id|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
         then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
-      else map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(oneline) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")
+      else
+        # Scope summary: counts derived from the records themselves — no estimates.
+        ((length|tostring) + " tasks · "
+         + ([.[]|select((.priority|tostring)=="P1")]|length|tostring) + " P1 / "
+         + ([.[]|select((.priority|tostring)=="P2")]|length|tostring) + " P2 / "
+         + ([.[]|select((.priority|tostring)=="P3")]|length|tostring) + " P3 · "
+         + ([.[]|files_of[]]|map(tostring)|unique|length|tostring) + " files touched"
+        ) as $scope
+        | (map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(oneline) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")) as $body
+        | "**Scope:** " + $scope + "\\n\\n" + $body
       end')
   # Nothing survived parsing, yet the files hold non-blank lines: the list is not
   # absent, it is unreadable. Say which — the two need opposite next steps (run the
@@ -167,7 +192,8 @@ else
   fi
 fi
 
-# Guard: overwrite only when $AGG is a real task list (first line \`- [ ]\`). Any
+# Guard: overwrite only when $AGG is a real task list (first line \`**Scope:**\` or,
+# if the renderer ever drops the summary, \`- [ ]\`). Any
 # degradation/empty note (\`_..._\`) leaves the existing ## Implementation Tasks
 # section untouched — it was written by plan-eng-review Step 5.3 and is the most
 # trustworthy content; autoplan has no better info here (same "do not touch" stance
@@ -175,8 +201,9 @@ fi
 # glob character class. Unexpected/empty AGG falls to OVERWRITE=0 — fail toward
 # keeping data, never toward silently overwriting it.
 case "$AGG" in
-  "- [ ]"*) OVERWRITE=1 ;;
-  *)        OVERWRITE=0 ;;
+  "**Scope:**"*) OVERWRITE=1 ;;
+  "- [ ]"*)      OVERWRITE=1 ;;
+  *)             OVERWRITE=0 ;;
 esac
 \`\`\`
 

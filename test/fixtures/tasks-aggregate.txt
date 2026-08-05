@@ -61,7 +61,16 @@ else
     | if length == 0 then "_No tasks emitted from any review phase for this branch._"
       elif any(.[]; (.id|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
         then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
-      else map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(oneline) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")
+      else
+        # Scope summary: counts derived from the records themselves — no estimates.
+        ((length|tostring) + " tasks · "
+         + ([.[]|select((.priority|tostring)=="P1")]|length|tostring) + " P1 / "
+         + ([.[]|select((.priority|tostring)=="P2")]|length|tostring) + " P2 / "
+         + ([.[]|select((.priority|tostring)=="P3")]|length|tostring) + " P3 · "
+         + ([.[]|files_of[]]|map(tostring)|unique|length|tostring) + " files touched"
+        ) as $scope
+        | (map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(oneline) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")) as $body
+        | "**Scope:** " + $scope + "\n\n" + $body
       end')
   # Nothing survived parsing, yet the files hold non-blank lines: the list is not
   # absent, it is unreadable. Say which — the two need opposite next steps (run the
@@ -72,7 +81,8 @@ else
   fi
 fi
 
-# Guard: overwrite only when $AGG is a real task list (first line `- [ ]`). Any
+# Guard: overwrite only when $AGG is a real task list (first line `**Scope:**` or,
+# if the renderer ever drops the summary, `- [ ]`). Any
 # degradation/empty note (`_..._`) leaves the existing ## Implementation Tasks
 # section untouched — it was written by plan-eng-review Step 5.3 and is the most
 # trustworthy content; autoplan has no better info here (same "do not touch" stance
@@ -80,8 +90,9 @@ fi
 # glob character class. Unexpected/empty AGG falls to OVERWRITE=0 — fail toward
 # keeping data, never toward silently overwriting it.
 case "$AGG" in
-  "- [ ]"*) OVERWRITE=1 ;;
-  *)        OVERWRITE=0 ;;
+  "**Scope:**"*) OVERWRITE=1 ;;
+  "- [ ]"*)      OVERWRITE=1 ;;
+  *)             OVERWRITE=0 ;;
 esac
 ```
 
