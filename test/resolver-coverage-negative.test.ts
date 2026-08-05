@@ -107,9 +107,12 @@ describe("对账函数的反面用例", () => {
     });
 
     test("★ 零守卫却不写 todo → 报出来", () => {
+        // 自造一条零守卫条目，不从真表里 find —— 真表已经没有零守卫条目了
+        // （2026-08-05 补完最后 10 个后归零），依赖它恰好存在，判据会随进度而碎。
         const rows = mutate((r) => {
-            const zero = r.find((x) => x.guards.length === 0)!;
-            zero.todo = "   ";
+            const real = r.find((x) => x.guards.length > 0)!;
+            real.guards = [];
+            real.todo = "   ";
         });
         const f = checkResolverRegistry(ROOT, rows);
         expect(f.some((m) => m.includes("没有守卫却也没写 todo")), f.join("\n")).toBe(true);

@@ -37,7 +37,7 @@ const ROOT = join(import.meta.dir, "..");
  * 补一个守卫 → 把这个数减一。想加生成器又不写测试 → 下面第一条就红了,
  * 加不进来。
  */
-const MAX_UNGUARDED = 10;
+const MAX_UNGUARDED = 0;
 
 describe("生成器覆盖登记表", () => {
     test("★ 登记表与盘上双向对账，且登记不是装饰性的", () => {
