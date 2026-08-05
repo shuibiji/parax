@@ -1,0 +1,154 @@
+/**
+ * @fileoverview 生成器覆盖登记表——只有数据,没有逻辑。
+ *
+ * 每个 `scripts/resolvers/gen-*.ts` 一条,声明"这个生成器由谁盯着"。
+ * 配套对账在 `resolver-coverage-checks.ts`:盘上有生成器却没登记 → 失败;
+ * 登记了盘上却没有 → 失败;登记的守卫文件不存在、或压根没提到这个生成器 → 失败。
+ * 于是新加一个生成器而忘了写测试,构建当场红,不是等谁想起来。
+ *
+ * 形状照搬 `skill-coverage-registry.ts`(技能层已有的同一套),不另起一套。
+ *
+ * ## guards 为空的条目
+ *
+ * 这些是**显性欠账**,不是"已豁免"。对账强制它们必须写 `todo` ——
+ * 不写就红。豁免名单一旦能空着理由存在,它就会变成垃圾桶。
+ *
+ * ## 这张表不承诺什么
+ *
+ * `guards` 非空只说明"有测试提到了这个生成器的导出名或 token",
+ * **不说明那些断言够不够**。够不够要逐个读断言,那是另一层工作。
+ * 这张表能可靠断言的只有一件事:**哪些生成器一个人都没盯**。
+ */
+
+/** 一个生成器的覆盖声明。 */
+export interface ResolverCoverage {
+    /** 仓库相对路径,必须等于盘上的文件 */
+    file: string;
+    /** 它导出的生成器函数名。对账用:guards 里的文件必须提到其中之一(或对应 token)。 */
+    exports: string[];
+    /** 盯着它的测试文件,仓库相对路径。空数组表示还没人盯。 */
+    guards: string[];
+    /** guards 为空时**必填**:要补什么守卫。写给下一个人看,不是占位。 */
+    todo?: string;
+}
+
+export const RESOLVER_COVERAGE: ResolverCoverage[] = [
+    {
+        file: "scripts/resolvers/gen-anti-shortcut.ts", exports: ["genAntiShortcut"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-base-branch-detect.ts", exports: ["genBaseBranchDetect"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-benefits-from.ts", exports: ["genBenefitsFrom"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {file: "scripts/resolvers/gen-capture-learnings.ts", exports: ["genCaptureLearnings"], guards: ["test/learnings-wiring.test.ts"]},
+    {
+        file: "scripts/resolvers/gen-co-author-trailer.ts", exports: ["genCoAuthorTrailer"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {file: "scripts/resolvers/gen-codegraph-probe.ts", exports: ["genCodegraphProbe"], guards: ["test/codegraph-advisory-contract.test.ts"]},
+    {file: "scripts/resolvers/gen-confidence-calibration.ts", exports: ["genConfidenceCalibration"], guards: ["test/review-noise-floor.test.ts"]},
+    {
+        file: "scripts/resolvers/gen-counter-evidence.ts", exports: ["genCounterEvidence"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {file: "scripts/resolvers/gen-exit-plan-mode-gate.ts", exports: ["genExitPlanModeGate"], guards: ["test/exit-plan-mode-gate.test.ts"]},
+    {
+        file: "scripts/resolvers/gen-outside-voice.ts", exports: ["genOutsideVoice"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-parax-review-log.ts", exports: ["genParaxReviewLog"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-plan-file-review-report.ts", exports: ["genPlanFileReviewReport"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-plan-question-format.ts", exports: ["genPlanQuestionFormat"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {
+        file: "scripts/resolvers/gen-plan-sections.ts", exports: ["genPlanSections"], guards: [],
+        todo: "断言它的输出进了消费方产物,并把它承诺的承重规则用字面串钉住",
+    },
+    {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"]},
+    {file: "scripts/resolvers/gen-prior-learnings.ts", exports: ["genPriorLearnings"], guards: ["test/learnings-wiring.test.ts"]},
+    {file: "scripts/resolvers/gen-review-adversarial-step.ts", exports: ["genReviewAdversarialStep"], guards: ["test/adversarial-step-resolver.test.ts"]},
+    {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts"]},
+    {file: "scripts/resolvers/gen-review-cross-dedup.ts", exports: ["genReviewCrossDedup"], guards: ["test/cross-dedup-contract.test.ts", "test/prose-guards-negative.test.ts"]},
+    {file: "scripts/resolvers/gen-review-dashboard.ts", exports: ["genReviewDashboard"], guards: ["test/clearance-cases-gate.test.ts"]},
+    {file: "scripts/resolvers/gen-review-parallel-checklists.ts", exports: ["genChecklistSelection", "genReviewParallelChecklists"], guards: ["test/quality-score-formula.test.ts", "test/ship-version-step.test.ts"]},
+    {file: "scripts/resolvers/gen-review-scope-drift.ts", exports: ["genReviewScopeDrift"], guards: ["test/scope-drift-contract.test.ts"]},
+    {file: "scripts/resolvers/gen-review-suppressions.ts", exports: ["genReviewSuppressions"], guards: ["test/review-noise-floor.test.ts"]},
+    {file: "scripts/resolvers/gen-sections.ts", exports: ["genSection", "genSectionIndex"], guards: ["test/sections-resolver.test.ts"]},
+    {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"]},
+    {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"]},
+    {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/skill-e2e-auq-format.test.ts"]},
+    {
+        file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-completion-status.ts", exports: ["genCompletionStatus"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-confusion-protocol.ts", exports: ["genConfusionProtocol"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-context-health.ts", exports: ["genContextHealth"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-explain-prompt.ts", exports: ["genExplainPrompt"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-first-run-guidance.ts", exports: ["genFirstRunGuidance"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-model-overlay.ts", exports: ["genModelOverlay"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-plan-mode.ts", exports: ["genPlanMode"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-preamble-bash.ts", exports: ["genPreambleBash"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {file: "scripts/resolvers/preamble/gen-question-tuning.ts", exports: ["genQuestionTuning"], guards: ["test/resolver-question-tuning.test.ts"]},
+    {
+        file: "scripts/resolvers/preamble/gen-routing-injection.ts", exports: ["genRoutingInjection"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-search-before-building.ts", exports: ["genSearchBeforeBuilding"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-slug-setup.ts", exports: ["genSlugSetup"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-upgrade-check.ts", exports: ["genUpgradeCheck"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-voice-directive.ts", exports: ["genVoiceDirective"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-writing-style.ts", exports: ["genWritingStyle"], guards: [],
+        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+    },
+];
