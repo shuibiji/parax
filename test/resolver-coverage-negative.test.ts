@@ -37,7 +37,10 @@ describe("对账函数的反面用例", () => {
 
     test("★ 表里留了盘上没有的僵尸条目 → 报出来", () => {
         const rows = mutate((r) => {
-            r.push({file: "scripts/resolvers/gen-does-not-exist.ts", exports: [], guards: [], todo: "x".repeat(20)});
+            r.push({
+                file: "scripts/resolvers/gen-does-not-exist.ts", exports: [], guards: [],
+                todo: "x".repeat(20), upstream: "unknown",
+            });
         });
         const f = checkResolverRegistry(ROOT, rows);
         expect(f.some((m) => m.includes("僵尸条目")), f.join("\n")).toBe(true);
