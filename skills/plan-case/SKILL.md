@@ -161,6 +161,12 @@ it turns up comes back HERE to be graded as Layer 1/2/3.)
 3. **Layer 3 (First principles)** — docs absent: reason from first principles, mark as
    "first-principles inference".
 
+**Layer 3 is the weakest EVIDENCE, not the weakest THINKING.** The grading measures how
+much you may claim, not whether the reasoning was worth doing — when the docs are absent,
+or present but do not actually settle the question, reasoning from first principles IS the
+work. Do it, label it Layer 3, and say so. What the grading forbids is the opposite move:
+citing a document that does not settle the question in order to reach for a higher layer.
+
 **Valid evidence:**
 
 | Type | Required content |

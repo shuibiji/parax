@@ -40,7 +40,26 @@ import {
 } from "./helpers/parity-baseline.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const BASELINE_TAG = "v0.1.0.0";
+/*
+ * 基线重拍 v0.1.0.0 → v0.1.0.0-r2（2026-08-06）。
+ *
+ * 触发：`parax-upgrade` 涨到基线的 1.123 倍，越过 maxSizeRatio 1.10。
+ * **不是膨胀，是正当积累** —— 那个技能自己挨过两次修（0f9baae、890b860），
+ * 又摊上了共用开场白的增长；它是带开场白的技能里最小的一个（17KB），
+ * 同样的绝对增量在它身上占比最大。
+ *
+ * 实测全部 19 个技能相对旧基线的涨幅：parax-upgrade +12.3% 是唯一越线的，
+ * 次高 plan-tune +8.5%、implement +6.9%，其余都在 6% 以内，
+ * 四个不带开场白的（checklists/freeze/tdd/unfreeze）0%。
+ *
+ * 按本仓既定政策处理（helpers/parity-baseline.ts:32-35）：
+ * 散文合理增长时**主动 rebase**，不是调高上限让它过。旧基线
+ * `parity-baseline-v0.1.0.0.json` 留在 fixtures 里做审计轨迹。
+ *
+ * 上游同款：gstack 基线换过三次（v1.44.1 → v1.47.0.0 → …），
+ * 旧文件同样保留（`test/skill-size-budget.test.ts:8-11`）。
+ */
+const BASELINE_TAG = "v0.1.0.0-r2";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
 /** 声明了 preamble-tier 的技能,产物里必须有这些前言标题。实测 13/13 成立。 */
@@ -117,7 +136,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "ad1074bbd142a9959f45a21ade092cd56a75f377412231d1bb62258a6c94be62";
+        const EXPECTED_HASH = "146b5894081ec56f0d5a692ac9006a4c7ab1929d1764094d7e5cd16d20bef4e0";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +

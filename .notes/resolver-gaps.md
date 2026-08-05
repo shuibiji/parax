@@ -458,3 +458,49 @@ parax 此前只有「Skip filler — 一条真见解胜过十条泛泛之谈」�
 
 守卫：`preamble-sections-contract.test.ts` +1、`learnings-wiring.test.ts` +1，
 两个变异都验过会咬（其中一个锚点折了行，靠上一批加的空白弹性诊断当场定位）。
+
+### 补：`SEARCH_BEFORE_BUILDING` 漏记的一条（2026-08-06 回补）
+
+第八批写台账时**只写了「parax 丰富得多」，把这条漏了**：两边对第三层的**评价相反**。
+
+- gstack `preamble/generate-search-before-building.ts:7`：
+  `Layer 3 (first principles) — **prize above all**`
+- parax（修前）：只从证据强弱一个轴讲 —— 「文档没有 → 从原理推 → 标成推断」，
+  **一句都没说它值不值得做**
+
+后果是有行为的：模型读下来学到「Layer 3 是差档，躲着走」，
+于是宁可去引一篇**其实没解决问题的文档**，也不肯说「文档没覆盖，我从原理推的」。
+信心分表还会把 Layer 3 判低分、压进附录 —— 这个激励是叠加的。
+
+已补，并把两个轴分清（免得跟信心分表打架）：
+「Layer 3 是**证据**最弱，不是**思考**最差。分级量的是你能主张多少，
+不是这份推理值不值得做。」同时挡住反向动作：为了够到高一层而引一篇不解决问题的文档。
+
+### 体积基线重拍 v0.1.0.0 → v0.1.0.0-r2
+
+上面那段 452 字节把 `parax-upgrade` 顶过了 `maxSizeRatio` 1.10（涨到 1.123 倍）。
+
+**这是 `CLAUDE.md` §5.5 预言过、标着「未实测」的那件事**，今天实测到了：
+per-skill 上限取 ×1.10 会在正当增长时触发。
+
+处理**照本仓既定政策**（`test/helpers/parity-baseline.ts:32-35`）：
+散文合理增长时**主动 rebase**，不是调高上限让它过。
+四步齐全：重跑捕获 → 换 tag → 更新 EXPECTED_HASH → 提交信息写明为什么涨。
+旧基线 `parity-baseline-v0.1.0.0.json` 留在 fixtures 里做审计轨迹。
+
+上游同款：gstack 基线换过三次，旧文件同样保留（`skill-size-budget.test.ts:8-11`）。
+
+**实测全部 19 个技能相对旧基线的涨幅**：`parax-upgrade` +12.3% 是唯一越线的；
+次高 `plan-tune` +8.5%、`implement` +6.9%，其余 ≤6%，四个不带开场白的 0%。
+`parax-upgrade` 之所以最高：它是带开场白的技能里最小的（17KB），
+共用开场白的绝对增量在它身上占比最大，它自己还挨过两次修。
+
+### 提案（未做，等拍板）
+
+gstack 有一条 parax 没有的：**超标覆盖 + 审计落账** ——
+`GSTACK_SIZE_BUDGET_OVERRIDE_REASON="理由"` 可放行一次超标，
+但理由会写进 `~/.gstack/analytics/spend-overrides.jsonl`（`skill-size-budget.test.ts:25-28`）。
+`CLAUDE.md` §5.5 已经把这条记为缺口。
+
+**没做，因为它不在看板的四个维度里** —— 按「不在看板上的事不做，记成提案」的规矩，
+交给你决定要不要开。

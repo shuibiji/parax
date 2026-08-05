@@ -177,6 +177,23 @@ describe("★ Search Before Building：三层分级，且不越界去找反例",
         expect(F1).toContain("URL + direct quote");
     });
 
+    test("★ 分清两个轴：Layer 3 是证据最弱，不是思考最差", () => {
+        /*
+         * 只讲「Layer 3 = 文档没有 → 标成推断」的话，模型学到的是「Layer 3 是差档，
+         * 躲着走」—— 于是宁可去引一篇**其实没解决问题的文档**，也不肯说
+         * 「文档没覆盖，我从原理推的」。信心分表还会把 Layer 3 判低分、压进附录，
+         * 这个激励是叠加的。
+         *
+         * 上游 gstack `preamble/generate-search-before-building.ts:7` 写的是
+         * 「Layer 3 (first principles) — prize above all」，两个轴都讲了。
+         * parax 此前只讲了证据强弱那一个。
+         */
+        expect(F1, "没分清「证据最弱」与「思考最差」是两回事")
+            .toContain("Layer 3 is the weakest EVIDENCE, not the weakest THINKING");
+        expect(F1, "没挡住「为了够到高一层而引一篇不解决问题的文档」")
+            .toContain("citing a document that does not settle the question in order to reach for a higher layer");
+    });
+
     test("★ 找反例是另一步，且反例回来仍要按三层分级", () => {
         // 两半别混：这一段只管评估证据成色。少了这句边界，
         // 找反例那步的产出会绕过分级直接当结论用。
