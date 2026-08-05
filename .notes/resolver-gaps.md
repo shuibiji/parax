@@ -164,7 +164,7 @@ PR 由 ship 第 19 步建）却没写这句，模型读不到 PR 时会去翻找
 
 ---
 
-## 阶段小结（5 / 28）
+## 阶段小结（旧口径 5 / 28；新口径见文末看板）
 
 | 生成器 | 机检条数 | 初判缺 | **真缺口** | 状态 |
 |---|---|---|---|---|
@@ -181,7 +181,42 @@ parax 这一侧的回查仍是我写的正则 —— 这是当前方法最大的
 
 ## 待办
 
-- 25 个生成器还没比对
+**分母换过口径**：先前按占位符算（31 个），现按生成器文件算（43 个）——
+登记表 `test/helpers/resolver-coverage-registry.ts` 是按文件的，用文件更实。
+实时读数跑 `bun run status`，不看这里的手写数。
+
+- 生成器比对：43 个里已比 11 个，剩 27 个
 - 第 1 个的 3 条替代方案待判（10/11/12，内容搜索三级回落）
 - 全程单声：codex 认证挂了（`Your access token could not be refreshed`，
   2026-08-05 实测），Claude 子代理周额度 8 月 8 日回。**对抗审查一次都没做成。**
+
+---
+
+## 6-11. 第二批（6 个，2026-08-05）
+
+方法同第 5 个：先通读 gstack 那一侧列机制，再看 parax。无子代理、codex 无额度。
+
+| 生成器 | gstack 对应 | 结论 |
+|---|---|---|
+| `ANTI_SHORTCUT` | `review.ts:204` `generateAntiShortcutClause` | **parax 更严**：gstack 一个变体（绑 ExitPlanMode），parax 三个（review/plan-review/implement），并多禁三条同类偷懒（删测试凑绿、把检查改窄、没干活就打勾）。implement 那个变体 gstack 没有 |
+| `BASE_BRANCH_DETECT` | `utility.ts:11` | 0 缺口。gstack 把整条探测链写进散文，parax 收进 `bin/parax-base-branch.ts`，散文指过去。同一条链 |
+| `BENEFITS_FROM` | `review.ts:272` | 0 缺口，**parax 更严**。行为有意不同：gstack 的消费方是评审，没文档能退回"标准评审"；parax 四个消费方没计划就没活干，所以选 B 是**停**。parax 另有 gstack 没有的一条：`spawned` 会话压过开场白的提问兜底（那条兜底会自动选推荐项，把没人看着的子会话推进 /plan 的交互提问） |
+| `CO_AUTHOR_TRAILER` | `utility.ts:369` | **真缺口 1 条，已修**（见下） |
+| `EXIT_PLAN_MODE_GATE` | `review.ts:172` | 0 缺口。逐字移植，五条自检一条不差，只换品牌串 |
+| `SLUG_SETUP` | `utility.ts:7` | 0 缺口。gstack 一行 `eval $(gstack-slug) && mkdir -p`；parax 在 `gen-preamble-bash.ts:45` 建目录，本段只声明 `$SLUG` 可用。机制在，位置不同 |
+
+### 真缺口：署名有两个真相源（已修）
+
+`scripts/host-config.ts:103` 声明了 `coAuthorTrailer?: string`，
+`hosts/claude.ts:48` 与 `hosts/codex.ts:65` 都填了 —— **没有任何一处消费它**。
+而 `gen-co-author-trailer.ts` 自己硬写了同样的两个字符串。
+
+两处今天恰好一致，所以看不出问题。改了宿主配置，产物里的署名不会跟着变，
+**而且没有任何报错**：配置改了等于没改。gstack 那边是 `hostConfig.coAuthorTrailer`
+直接取的，这是真的对齐缺口。
+
+已改成从宿主配置取；配置漏填时**报错**而不是回退到 Claude 署名 ——
+把 codex 构建静默署成 Claude，会让那个宿主产出的每一笔提交都归错人
+（理由同 `hosts/index.ts:28` 对未知宿主抛错）。
+守卫：每个已登记宿主的输出必须等于它配置里那一行 + 漏填报错 + 未知宿主报错。
+变异验过：改 `hosts/codex.ts:65` 后生成器输出跟着变了。

@@ -17,6 +17,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
@@ -143,6 +144,45 @@ describe("★ Co-author trailer：署名跟着构建宿主走", () => {
             .toBe("Co-Authored-By: Claude <noreply@anthropic.com>");
         expect(genCoAuthorTrailer(ctx()), "未声明宿主时按 claude 处理")
             .toBe("Co-Authored-By: Claude <noreply@anthropic.com>");
+    });
+
+    /*
+     * 这一组守的是「只有一个真相源」。
+     *
+     * 此前生成器硬写 if/else，而 hosts/claude.ts:48 与 hosts/codex.ts:65 各自也填了
+     * coAuthorTrailer —— 两处恰好写得一样，那个字段谁都没消费。改了宿主配置，
+     * 产物里的署名不会跟着变，而且没有任何报错。
+     */
+    test("★ 每个已登记宿主的输出都等于它配置里的那一行", () => {
+        for (const host of ALL_HOST_CONFIGS) {
+            // 先钉「配置里真有这一行」—— 字段是可选的，漏填时下面那句会拿
+            // undefined 去比，两边都 undefined 就假绿了。
+            expect(host.coAuthorTrailer, `hosts/${host.name}.ts 没填 coAuthorTrailer`)
+                .toBeTruthy();
+            expect(
+                genCoAuthorTrailer(ctx({hostName: host.name})),
+                `${host.name}: 生成器输出与 hosts/${host.name}.ts 的 coAuthorTrailer 不一致 —— ` +
+                "两个真相源已经漂了",
+            ).toBe(host.coAuthorTrailer!);
+        }
+    });
+
+    test("★ 宿主配置漏填时报错，不静默署成别人", () => {
+        // 把 codex 构建静默署成 Claude，会让那个宿主产出的每一笔提交都归错人。
+        const bogus = {...ctx({hostName: "claude"})};
+        const saved = ALL_HOST_CONFIGS.find((h) => h.name === "claude")!.coAuthorTrailer;
+        try {
+            (ALL_HOST_CONFIGS.find((h) => h.name === "claude") as {coAuthorTrailer?: string})
+                .coAuthorTrailer = undefined;
+            expect(() => genCoAuthorTrailer(bogus)).toThrow(/no coAuthorTrailer/);
+        } finally {
+            (ALL_HOST_CONFIGS.find((h) => h.name === "claude") as {coAuthorTrailer?: string})
+                .coAuthorTrailer = saved;
+        }
+    });
+
+    test("★ 未知宿主直接报错，不构建成默认产物", () => {
+        expect(() => genCoAuthorTrailer(ctx({hostName: "nope"}))).toThrow(/Unknown host/);
     });
 });
 

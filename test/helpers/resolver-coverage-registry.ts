@@ -56,23 +56,23 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-anti-shortcut.ts", exports: ["genAntiShortcut"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/gen-base-branch-detect.ts", exports: ["genBaseBranchDetect"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/gen-benefits-from.ts", exports: ["genBenefitsFrom"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {file: "scripts/resolvers/gen-capture-learnings.ts", exports: ["genCaptureLearnings"], guards: ["test/learnings-wiring.test.ts"], upstream: "unknown"},
     {
         file: "scripts/resolvers/gen-co-author-trailer.ts", exports: ["genCoAuthorTrailer"],
         guards: ["test/resolver-sections-contract.test.ts"],
-        upstream: "unknown",
+        upstream: "compared",
     },
     {file: "scripts/resolvers/gen-codegraph-probe.ts", exports: ["genCodegraphProbe"], guards: ["test/codegraph-advisory-contract.test.ts"], upstream: "parax-unique"},
     {file: "scripts/resolvers/gen-confidence-calibration.ts", exports: ["genConfidenceCalibration"], guards: ["test/review-noise-floor.test.ts"], upstream: "unknown"},
@@ -81,7 +81,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "parax-unique",
     },
-    {file: "scripts/resolvers/gen-exit-plan-mode-gate.ts", exports: ["genExitPlanModeGate"], guards: ["test/exit-plan-mode-gate.test.ts"], upstream: "unknown"},
+    {file: "scripts/resolvers/gen-exit-plan-mode-gate.ts", exports: ["genExitPlanModeGate"], guards: ["test/exit-plan-mode-gate.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-outside-voice.ts", exports: ["genOutsideVoice"],
         guards: ["test/resolver-sections-contract.test.ts"],
@@ -191,7 +191,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         file: "scripts/resolvers/preamble/gen-slug-setup.ts", exports: ["genSlugSetup"],
         guards: ["test/preamble-sections-contract.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/preamble/gen-upgrade-check.ts", exports: ["genUpgradeCheck"],
