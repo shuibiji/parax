@@ -113,10 +113,43 @@ export function checkResolverRegistry(
                 failures.push(`${r.file}: 守卫文件读不到 ${g}: ${(err as Error).message}`);
                 continue;
             }
-            if (!names.some((n) => src.includes(n))) {
+            if (names.some((n) => src.includes(n))) { continue; }
+
+            // 直接引用找不到 —— 看是不是经装配器间接守的。
+            // 这条路径不是放行通道:两头都要真的接得上,少一头就还是装饰性登记。
+            if (!r.via) {
                 failures.push(
                     `${r.file}: 守卫 ${g} 里找不到 [${names.join(", ")}] 中的任何一个 —— ` +
-                    "登记是装饰性的,它并没有在守这个生成器",
+                    "登记是装饰性的,它并没有在守这个生成器。" +
+                    "若是经装配器间接守的,填 via 字段指向那个装配器",
+                );
+                continue;
+            }
+            const viaPath = join(root, r.via);
+            if (!existsSync(viaPath)) {
+                failures.push(`${r.file}: via 指向的装配器不在盘上: ${r.via}`);
+                continue;
+            }
+            let viaSrc: string;
+            try { viaSrc = readFileSync(viaPath, "utf8"); }
+            catch (err) {
+                failures.push(`${r.file}: 装配器读不到 ${r.via}: ${(err as Error).message}`);
+                continue;
+            }
+            // ① 装配器真的用了本生成器的导出 —— 否则这条路径根本不通
+            if (!real.some((n) => viaSrc.includes(n))) {
+                failures.push(
+                    `${r.file}: 装配器 ${r.via} 里找不到 [${real.join(", ")}] —— ` +
+                    "这条间接路径不通,登记仍是装饰性的",
+                );
+                continue;
+            }
+            // ② 守卫真的在走装配器 —— 否则它守的是别的东西
+            const viaExports = exportsOf(root, r.via);
+            if (!viaExports.some((n) => src.includes(n))) {
+                failures.push(
+                    `${r.file}: 守卫 ${g} 里找不到装配器的导出 [${viaExports.join(", ")}] —— ` +
+                    "它并没有在走 via 声明的那条路径",
                 );
             }
         }

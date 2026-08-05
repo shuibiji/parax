@@ -73,6 +73,39 @@ describe("对账函数的反面用例", () => {
         expect(f.some((m) => m.includes("登记是装饰性的")), f.join("\n")).toBe(true);
     });
 
+    /*
+     * via（经装配器间接守住）不是放行通道。两头都要真的接得上：
+     * 装配器要真的用了这个生成器，守卫要真的在走装配器。少一头就还是装饰性登记。
+     */
+    test("★ via 指向的装配器压根没用这个生成器 → 报出来", () => {
+        const rows = mutate((r) => {
+            const withVia = r.find((x) => x.via)!;
+            // 这个装配器真实存在，但它不 import gen-completeness 之类的开场白段。
+            withVia.via = "scripts/resolvers/gen-review-cross-dedup.ts";
+        });
+        const f = checkResolverRegistry(ROOT, rows);
+        expect(f.some((m) => m.includes("这条间接路径不通")), f.join("\n")).toBe(true);
+    });
+
+    test("★ 守卫文件根本没走 via 那条路径 → 报出来", () => {
+        const rows = mutate((r) => {
+            const withVia = r.find((x) => x.via)!;
+            // 这个测试文件真实存在，但它不调 genPreamble。
+            withVia.guards = ["test/scope-drift-contract.test.ts"];
+        });
+        const f = checkResolverRegistry(ROOT, rows);
+        expect(f.some((m) => m.includes("并没有在走 via 声明的那条路径")), f.join("\n")).toBe(true);
+    });
+
+    test("★ via 指向盘上不存在的文件 → 报出来", () => {
+        const rows = mutate((r) => {
+            const withVia = r.find((x) => x.via)!;
+            withVia.via = "scripts/resolvers/gen-nope.ts";
+        });
+        const f = checkResolverRegistry(ROOT, rows);
+        expect(f.some((m) => m.includes("via 指向的装配器不在盘上")), f.join("\n")).toBe(true);
+    });
+
     test("★ 零守卫却不写 todo → 报出来", () => {
         const rows = mutate((r) => {
             const zero = r.find((x) => x.guards.length === 0)!;

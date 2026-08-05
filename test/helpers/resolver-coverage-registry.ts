@@ -38,6 +38,18 @@ export interface ResolverCoverage {
      *  - `unknown`      还没查过。**不许凭名字猜**(CLAUDE.md 5.2 ③)
      */
     upstream: "compared" | "parax-unique" | "unknown";
+    /**
+     * 经装配器间接守住时,填装配器的仓库相对路径。
+     *
+     * 有些生成器**没有任何测试直接调它** —— 开场白那 15 段就是:测试调的是装配器
+     * `gen-preamble.ts` 的 `genPreamble()`,断言整串输出里含某句话,从不提
+     * `genPlanMode` 这个名字。这不是装饰性登记,是真守卫,只是隔了一层。
+     *
+     * 对账不会因为填了这个字段就放行,它改查两件事(见 resolver-coverage-checks.ts):
+     *   1. 装配器真的 import 了本生成器的导出 —— 否则这条路径根本不通
+     *   2. 守卫文件真的提到了装配器的导出名 —— 否则它没在走这条路径
+     */
+    via?: string;
 }
 
 export const RESOLVER_COVERAGE: ResolverCoverage[] = [
@@ -109,79 +121,94 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/skill-e2e-auq-format.test.ts"], upstream: "compared"},
     {
-        file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-completion-status.ts", exports: ["genCompletionStatus"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-completion-status.ts", exports: ["genCompletionStatus"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-confusion-protocol.ts", exports: ["genConfusionProtocol"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-confusion-protocol.ts", exports: ["genConfusionProtocol"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-context-health.ts", exports: ["genContextHealth"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-context-health.ts", exports: ["genContextHealth"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-explain-prompt.ts", exports: ["genExplainPrompt"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-explain-prompt.ts", exports: ["genExplainPrompt"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-first-run-guidance.ts", exports: ["genFirstRunGuidance"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-first-run-guidance.ts", exports: ["genFirstRunGuidance"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-model-overlay.ts", exports: ["genModelOverlay"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-model-overlay.ts", exports: ["genModelOverlay"],
+        guards: ["test/preamble-assembly.test.ts", "test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-plan-mode.ts", exports: ["genPlanMode"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-plan-mode.ts", exports: ["genPlanMode"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-preamble-bash.ts", exports: ["genPreambleBash"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-preamble-bash.ts", exports: ["genPreambleBash"],
+        guards: ["test/preamble-assembly.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "compared",
     },
     {file: "scripts/resolvers/preamble/gen-question-tuning.ts", exports: ["genQuestionTuning"], guards: ["test/resolver-question-tuning.test.ts"], upstream: "unknown"},
     {
-        file: "scripts/resolvers/preamble/gen-routing-injection.ts", exports: ["genRoutingInjection"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-routing-injection.ts", exports: ["genRoutingInjection"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-search-before-building.ts", exports: ["genSearchBeforeBuilding"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-search-before-building.ts", exports: ["genSearchBeforeBuilding"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-slug-setup.ts", exports: ["genSlugSetup"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-slug-setup.ts", exports: ["genSlugSetup"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-upgrade-check.ts", exports: ["genUpgradeCheck"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-upgrade-check.ts", exports: ["genUpgradeCheck"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-voice-directive.ts", exports: ["genVoiceDirective"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-voice-directive.ts", exports: ["genVoiceDirective"],
+        guards: ["test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
     {
-        file: "scripts/resolvers/preamble/gen-writing-style.ts", exports: ["genWritingStyle"], guards: [],
-        todo: "前言段,19 个技能共用——一处改坏全线坏。至少要:①这段真的进了所有技能的产物 ②它承诺的那条规则用字面串钉住(不用正则赌措辞)",
+        file: "scripts/resolvers/preamble/gen-writing-style.ts", exports: ["genWritingStyle"],
+        guards: ["test/preamble-assembly.test.ts", "test/preamble-sections-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
         upstream: "unknown",
     },
 ];
