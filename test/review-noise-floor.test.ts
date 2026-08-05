@@ -51,15 +51,31 @@ const calibration = genConfidenceCalibration();
 interface Band {
     lo: number;
     hi: number;
+    /** 显示规则 = 表格最后一列：给了这个分会怎样。 */
     rule: string;
+    /** 判分依据 = 中间列：什么时候给这个分。两列表时为空串。 */
+    meaning: string;
 }
 
+/**
+ * 解析档位表。表是三列：分数 | 判分依据 | 显示规则。
+ *
+ * `rule` 只取**最后一列**。此前是两列，正则把「分数之后到行尾」整段当规则；
+ * 加上判分依据那一列后若照旧，`rule` 会把两列并在一起 ——
+ * 于是「存在一个压制档」那条判据会在**依据列**碰巧出现该措辞时误判为通过。
+ */
 function parseBands(text: string): Band[] {
-    return [...text.matchAll(/^\|\s*(\d+)-(\d+)\s*\|\s*(.+?)\s*\|$/gm)].map((m) => ({
-        lo: Number(m[1]),
-        hi: Number(m[2]),
-        rule: m[3]!,
-    }));
+    return [...text.matchAll(/^\|\s*(\d+)-(\d+)\s*\|(.+)\|\s*$/gm)].map((m) => {
+        const cols = m[3]!.split("|").map((c) => c.trim());
+        return {
+            lo: Number(m[1]),
+            hi: Number(m[2]),
+            /** 最后一列 = 显示规则；只有一列时它自己就是规则。 */
+            rule: cols[cols.length - 1]!,
+            /** 中间那些列 = 判分依据（两列表时为空）。 */
+            meaning: cols.slice(0, -1).join(" ").trim(),
+        };
+    });
 }
 
 /** 闸里「强制压到 N」的分数，支持 `to 4` 和 `to 4-5` 两种写法。 */
@@ -99,6 +115,17 @@ describe("数值闸：档位表本身要能覆盖 1-10，不重叠、不留洞",
     test("确实存在一个「压进附录、不进主报告」的档", () => {
         expect(parseBands(calibration).some((b) => /Suppress from main report/i.test(b.rule)),
             "没有任何一档说压制 —— 闸把分数压到哪儿都没用").toBe(true);
+    });
+
+    test("★ 每一档都写了判分依据，不只是后果", () => {
+        // 只有显示规则的话，模型知道「给了这个分会怎样」，却不知道「什么时候给这个分」。
+        // 上游 gstack confidence.ts:22 是两列，parax 一度只留了后果那列，
+        // 下三档（压制真正发生的地方）的依据全丢了 —— 分不清 3-4 与 5-6，
+        // 要么把真发现压进附录，要么把噪音放进主报告。
+        for (const b of parseBands(calibration)) {
+            expect(b.meaning.length, `档位 ${b.lo}-${b.hi} 只有显示规则，没写什么时候该给这个分`)
+                .toBeGreaterThan(8);
+        }
     });
 });
 

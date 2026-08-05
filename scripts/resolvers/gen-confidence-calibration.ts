@@ -23,13 +23,16 @@ export function genConfidenceCalibration(): string {
         "",
         "Every finding MUST include a confidence score (1-10):",
         "",
-        "| Score | Display rule |",
-        "|-------|-------------|",
-        "| 9-10  | Show normally — verified by reading specific code |",
-        "| 7-8   | Show normally — high confidence pattern match |",
-        '| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |',
-        "| 3-4   | Suppress from main report. Include in appendix only. |",
-        "| 1-2   | Only report if severity would be P0. |",
+        // 两列缺一不可:Meaning 说**什么时候给这个分**,Display rule 说**给了会怎样**。
+        // 只留后果那一列的话,下三档(压制真正发生的地方)就没有判分依据了 ——
+        // 分不清 3-4 与 5-6,要么把真发现压进附录,要么把噪音放进主报告。
+        "| Score | Meaning (when to assign it) | Display rule |",
+        "|-------|---------------------------|-------------|",
+        "| 9-10  | Verified by reading the specific code. Concrete bug demonstrated. | Show normally |",
+        "| 7-8   | High confidence pattern match. Very likely correct. | Show normally |",
+        '| 5-6   | Moderate. Could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |',
+        "| 3-4   | Low confidence. The pattern is suspicious but may well be fine. | Suppress from main report. Include in appendix only. |",
+        "| 1-2   | Speculation. | Only report if severity would be P0. |",
         "",
         "### Pre-emit verification gate",
         "",

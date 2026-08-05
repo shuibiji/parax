@@ -220,3 +220,55 @@ parax 这一侧的回查仍是我写的正则 —— 这是当前方法最大的
 （理由同 `hosts/index.ts:28` 对未知宿主抛错）。
 守卫：每个已登记宿主的输出必须等于它配置里那一行 + 漏填报错 + 未知宿主报错。
 变异验过：改 `hosts/codex.ts:65` 后生成器输出跟着变了。
+
+---
+
+## 12-14. 第三批（3 个，2026-08-05）
+
+| 生成器 | gstack 对应 | 结论 |
+|---|---|---|
+| `CONFIDENCE_CALIBRATION` | `confidence.ts:19` | **真缺口 1 条，已修**：档位表少了「判分依据」那一列 |
+| `PRIOR_LEARNINGS` | `learnings.ts:23` `generateLearningsSearch` | **点名 1 条，未修**：跨项目搜索实现了但接不通 |
+| `CAPTURE_LEARNINGS` | `learnings.ts:90` `generateLearningsLog` | 0 缺口，**parax 更广** |
+
+### 真缺口：信心分表只说后果，不说判据（已修）
+
+gstack `confidence.ts:22` 的表是 **Meaning + Display rule 两列**：
+Meaning 说「什么时候给这个分」，Display rule 说「给了会怎样」。
+parax 合并成一列后，9-10 与 7-8 保住了依据，**下三档只剩后果**：
+
+| 档 | gstack 的判分依据 | parax（修前） |
+|---|---|---|
+| 5-6 | Moderate. Could be a false positive. | 无 |
+| 3-4 | Low confidence. Pattern is suspicious but may be fine. | 无 |
+| 1-2 | Speculation. | 无 |
+
+**下三档恰恰是压制真正发生的地方。** 分不清 3-4 与 5-6，
+要么把真发现压进附录，要么把噪音放进主报告。已补回两列。
+
+顺带修钝了一处判据：加第三列后 `test/review-noise-floor.test.ts` 的
+`parseBands` 会把两列并进 `rule`，于是「存在一个压制档」那条会在**依据列**
+碰巧出现该措辞时误判为通过。已改成只取最后一列，并新增一条
+「每一档都写了判分依据」。
+
+### 点名：跨项目经验搜索实现了，但永远触发不到（未修）
+
+`bin/parax-learning.ts:330` 实现了 `--cross-project`，有测试
+（`test/learning-search.test.ts:133-145`），而且 **parax 的版本比 gstack 严** ——
+只放行别的项目里 `user-stated` 的条目（信任过滤，gstack 无此限制）。
+
+但：**没有任何技能散文提到它**，也没有 `cross_project_learnings` 配置键。
+唯一调用方是 CLI 自己和它的测试。**真实会话里这个功能永远不会被触发。**
+
+gstack `learnings.ts:56-77` 有完整接线：读配置 → 未设过就用 AskUserQuestion
+问一次（A/B）→ 落配置 → 带旗标重跑。
+
+**未修，因为要用户拍板**：接上它等于让别的项目的经验流进当前项目，
+这个同意不该替用户做。要接的话需要：配置键 + 一次性询问 + 散文提及。
+
+### `CAPTURE_LEARNINGS`：parax 更广
+
+7 种 type（多一个 `investigation`）、key 的格式规矩（小写+字符集，
+大小写歪一个字母去重就失效）、confidence 必须整数（7.5 拒收）、
+`user-stated`/`cross-model` 不衰减、prune 检查上限 100 条 ——
+这些 gstack 都没有。

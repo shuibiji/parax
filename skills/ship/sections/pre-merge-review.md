@@ -45,13 +45,13 @@ instance different.
 
 Every finding MUST include a confidence score (1-10):
 
-| Score | Display rule |
-|-------|-------------|
-| 9-10  | Show normally — verified by reading specific code |
-| 7-8   | Show normally — high confidence pattern match |
-| 5-6   | Show with caveat: "Medium confidence, verify this is actually an issue" |
-| 3-4   | Suppress from main report. Include in appendix only. |
-| 1-2   | Only report if severity would be P0. |
+| Score | Meaning (when to assign it) | Display rule |
+|-------|---------------------------|-------------|
+| 9-10  | Verified by reading the specific code. Concrete bug demonstrated. | Show normally |
+| 7-8   | High confidence pattern match. Very likely correct. | Show normally |
+| 5-6   | Moderate. Could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |
+| 3-4   | Low confidence. The pattern is suspicious but may well be fine. | Suppress from main report. Include in appendix only. |
+| 1-2   | Speculation. | Only report if severity would be P0. |
 
 ### Pre-emit verification gate
 
