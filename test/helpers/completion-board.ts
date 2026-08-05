@@ -47,6 +47,9 @@ export const SCRIPT_GUARD_TODO = [
     "lib/registry-load.ts",
     "scripts/test-select.ts",
 ] as const;
+// 2026-08-06 两个都补上了守卫（test/registry-load.test.ts、test/test-select-cli.test.ts）。
+// 名单留着不删 —— 它是"这几个我们认为该有守卫"的声明；读数由 scriptsWithoutGuards
+// 现场查，补上了就自动从读数里掉出去，删了名单反而少了一道回归防线。
 
 /** 上游 gstack 的付费用例密度（每技能）。2026-08-05 实测：149 条 / 54 技能。 */
 export const UPSTREAM_PAID_DENSITY = 149 / 54;

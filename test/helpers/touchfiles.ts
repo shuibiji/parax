@@ -160,12 +160,19 @@ export function detectBaseBranch(cwd: string): string | null {
     return null;
 }
 
-/** 基线到 HEAD 之间改了哪些文件。 */
-export function getChangedFiles(baseBranch: string, cwd: string): string[] {
+/**
+ * 基线到 HEAD 之间改了哪些文件。
+ *
+ * **git 失败返回 `null`,不是空数组。** 空数组的意思是「真的没改动」,
+ * 那两件事的结论相反:前者是「算不出该跑哪些」,后者是「不用跑」。
+ * 压成同一个值的话,一个打错的 ref 会让调用方打印「没有需要跑的」并退 0,
+ * 而真相是它压根没算出来 —— 该跑的付费用例被静默跳过。
+ */
+export function getChangedFiles(baseBranch: string, cwd: string): string[] | null {
     const r = spawnSync("git", ["diff", "--name-only", `${baseBranch}...HEAD`], {
         cwd, stdio: "pipe", timeout: 5000, encoding: "utf8",
     });
-    if (r.status !== 0) { return []; }
+    if (r.status !== 0) { return null; }
     return (r.stdout ?? "").trim().split("\n").filter(Boolean);
 }
 

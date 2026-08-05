@@ -102,7 +102,18 @@ describe("基线与改动清单（真跑 git）", () => {
         expect(detectBaseBranch(ROOT)).toBeTruthy();
     });
 
-    test("不存在的 ref 拿到空清单，而不是抛异常", () => {
-        expect(getChangedFiles("definitely-not-a-ref-xyz", ROOT)).toEqual([]);
+    test("★ 不存在的 ref 返回 null，不是空清单", () => {
+        // 这条原先断的是 `toEqual([])` —— **把缺陷一起钉死了**。
+        // 空清单的意思是「真的没改动」，而 git 失败的意思是「算不出该跑哪些」，
+        // 两者结论相反。压成同一个值时，一个打错的 --base 会让
+        // scripts/test-select.ts 打印「没有需要跑的」并退 0，
+        // 该跑的付费用例被静默跳过。
+        expect(getChangedFiles("definitely-not-a-ref-xyz", ROOT)).toBeNull();
+    });
+
+    test("★ 真的没改动时返回空数组，不是 null", () => {
+        // 反向也要钉住：拿 HEAD 跟自己比，git 成功且没有改动。
+        // 少了这条，把 null 和 [] 反过来实现也能过上面那条。
+        expect(getChangedFiles("HEAD", ROOT)).toEqual([]);
     });
 });

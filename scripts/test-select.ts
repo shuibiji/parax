@@ -57,6 +57,15 @@ function main(): number {
             return 1;
         }
         const changed = getChangedFiles(base, ROOT);
+        if (changed === null) {
+            // git 算不出这个 ref。**不能当成「没有改动」** —— 那会打印
+            // 「没有需要跑的」并退 0，而真相是该跑哪些还没算出来。
+            process.stderr.write(
+                `test-select: 取不到 ${base}...HEAD 的改动清单（ref 不存在，或不是 git 仓库）。\n` +
+                "这不是「没有改动」——是算不出该跑哪些。检查 --base 的值。\n",
+            );
+            return 1;
+        }
         const r = selectTests(changed);
         selected = r.selected;
         reason = `${r.reason}（基线 ${base}，改动 ${changed.length} 个文件）`;
