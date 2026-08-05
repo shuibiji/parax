@@ -79,3 +79,56 @@ describe("TASKS_SECTION_AGGREGATE 生成器", () => {
     expect(out).toContain("${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts");
   });
 });
+
+/*
+ * 与上游 gstack 比对（2026-08-05）查出：parax 的聚合比 gstack `tasks-section.ts`
+ * 多四条防守机制。上面那条整段字节等价的 fixture 判据守的是「没变过」，
+ * **不是「这几条必须在」** —— 把 OVERWRITE 删掉再更新一次 fixture，它照样绿。
+ *
+ * 所以这几条单独钉。它们最容易在下一次「向上游看齐」时被当成多余删掉：
+ * gstack 那边一条都没有。
+ */
+describe("★ 比 gstack 多出来的四条防守，不许被「对齐上游」删掉", () => {
+  const agg = genTasksSectionAggregate();
+  const emit = genTasksSectionEmit("plan-eng-review");
+  const flatAgg = agg.replace(/\s+/g, " ");
+
+  test("★ 「没有任务」与「任务读不出来」要分开报", () => {
+    // 两者的下一步完全相反：前者去跑评审，后者去查文件。
+    // 混作一谈的话，用户会去跑评审，而真列表正躺在盘上读不出来。
+    expect(flatAgg, "没有 CORRUPT 那条分支").toContain("CORRUPT task list");
+    expect(flatAgg, "没说清它不是「没有任务」")
+      .toContain("This is NOT 'no tasks emitted'");
+  });
+
+  test("★ MALFORMED 记录拒绝覆盖已有小节", () => {
+    // 缺 id/component/title/priority 的记录渲染出来是残行。
+    // 拿残行覆盖 plan-eng-review 写好的小节，是拿坏数据换好数据。
+    expect(flatAgg, "没有 MALFORMED 分支").toContain("MALFORMED task record");
+    expect(flatAgg, "没写明拒绝覆盖")
+      .toContain("refusing to overwrite ## Implementation Tasks");
+  });
+
+  test("★ OVERWRITE 闸：只有真任务列表才覆盖", () => {
+    // 少了这道闸，任何降级提示（jq 没装、没找到文件、记录损坏）都会把
+    // plan-eng-review 写好的任务清单冲掉 —— 朝「静默丢数据」失败。
+    expect(agg, "没有 OVERWRITE 判定").toMatch(/OVERWRITE=1/);
+    expect(agg, "没有不覆盖那一支").toMatch(/OVERWRITE=0/);
+    expect(flatAgg, "没写明降级时保留原内容")
+      .toContain("leave any existing `## Implementation Tasks` section exactly as-is");
+  });
+
+  test("★ 意外/空的 AGG 落到不覆盖，不是落到覆盖", () => {
+    // case 语句的 fallback 决定失败朝哪边倒。朝覆盖倒的话，
+    // 一个没预料到的 AGG 取值就会清空任务清单。
+    expect(agg.replace(/\s+/g, " "), "case 的兜底分支不是 OVERWRITE=0")
+      .toMatch(/\*\)\s*OVERWRITE=0/);
+  });
+
+  test("★ JSONL 带 verify 字段 —— gstack 的没有，聚合后 Verify 就丢了", () => {
+    // implement 读 Files、plan-case 读 Verify，是下游契约。
+    // 发射端不写这个字段，聚合端再怎么渲染也渲染不出来。
+    expect(emit, "发射端的 JSONL 没有 verify 字段").toContain("verify:$verify");
+    expect(flatAgg, "聚合端没有渲染 Verify").toContain("Verify: ");
+  });
+});

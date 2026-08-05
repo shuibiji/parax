@@ -165,3 +165,39 @@ describe("★ 写入端与读取端说的是同一件事", () => {
             .toMatch(/[Nn]ever emit `\[\]`|never emit an empty/);
     });
 });
+
+/*
+ * 与上游 gstack 比对（2026-08-05）查出：parax 的放行判定比 gstack 多三条机制，
+ * 其中两条此前**一条守卫都没有**（`cases` 那条已被上面几组钉住）。
+ *
+ * 这两条恰恰是最容易在下一次「向上游看齐」时被当成多余删掉的 ——
+ * gstack `review.ts:21` 的看板里根本没有它们，因为它没有对应业务。
+ */
+describe("★ 比 gstack 多出来的两条，不许被「对齐上游」删掉", () => {
+    const dash = genReviewDashboard("review");
+    const flat = dash.replace(/\s+/g, " ");
+
+    test("★ 带 plan 字段的记录按当前计划 basename 分域", () => {
+        // 本仓一个分支可挂多份计划。不按 basename 过滤，另一份计划的 clean 评审
+        // 就会把这一份判成已放行 —— 跨计划误配，且没有任何报错。
+        expect(flat, "没写按当前计划 basename 过滤")
+            .toContain("keep only records whose `plan` matches the current plan's basename");
+    });
+
+    test("★ 不带 plan 字段的记录保持全分支取，不跟着一起过滤", () => {
+        // adversarial-review / outside-voice 记录里本来就没有 plan 字段。
+        // 拿同一套过滤去套，这两行的数据会被静默丢光 —— 表上显示「没跑过」，
+        // 而它们其实跑过。
+        expect(flat, "没区分两类记录的取数范围")
+            .toContain("these carry NO `plan` field; they are branch-scoped by nature");
+    });
+
+    test("★ 独立评审不授予计划级准入", () => {
+        // plan:"none" 的记录只是审计痕迹。少了这条，一次独立评审就能把
+        // 一个从没做过计划级评审的分支放行进 /ship。
+        expect(flat, "没写独立评审不授予准入")
+            .toContain("Standalone reviews grant no plan-scoped clearance");
+        expect(flat, "没写全是独立评审时该渲染什么")
+            .toContain("NOT CLEARED — no plan-scoped review on this branch");
+    });
+});
