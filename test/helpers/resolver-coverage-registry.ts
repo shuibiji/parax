@@ -112,12 +112,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {file: "scripts/resolvers/gen-review-adversarial-step.ts", exports: ["genReviewAdversarialStep"], guards: ["test/adversarial-step-resolver.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-cross-dedup.ts", exports: ["genReviewCrossDedup"], guards: ["test/cross-dedup-contract.test.ts", "test/prose-guards-negative.test.ts"], upstream: "compared"},
-    {file: "scripts/resolvers/gen-review-dashboard.ts", exports: ["genReviewDashboard"], guards: ["test/clearance-cases-gate.test.ts"], upstream: "unknown"},
+    {file: "scripts/resolvers/gen-review-dashboard.ts", exports: ["genReviewDashboard"], guards: ["test/clearance-cases-gate.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-parallel-checklists.ts", exports: ["genChecklistSelection", "genReviewParallelChecklists"], guards: ["test/quality-score-formula.test.ts", "test/ship-version-step.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-scope-drift.ts", exports: ["genReviewScopeDrift"], guards: ["test/scope-drift-contract.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-suppressions.ts", exports: ["genReviewSuppressions"], guards: ["test/review-noise-floor.test.ts"], upstream: "unknown"},
     {file: "scripts/resolvers/gen-sections.ts", exports: ["genSection", "genSectionIndex"], guards: ["test/sections-resolver.test.ts"], upstream: "unknown"},
-    {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "unknown"},
+    {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/skill-e2e-auq-format.test.ts"], upstream: "compared"},
     {
@@ -160,7 +160,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         file: "scripts/resolvers/preamble/gen-model-overlay.ts", exports: ["genModelOverlay"],
         guards: ["test/preamble-assembly.test.ts", "test/preamble-sections-contract.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "unknown",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/preamble/gen-plan-mode.ts", exports: ["genPlanMode"],

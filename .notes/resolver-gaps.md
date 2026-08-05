@@ -272,3 +272,48 @@ gstack `learnings.ts:56-77` 有完整接线：读配置 → 未设过就用 AskU
 大小写歪一个字母去重就失效）、confidence 必须整数（7.5 拒收）、
 `user-stated`/`cross-model` 不衰减、prune 检查上限 100 条 ——
 这些 gstack 都没有。
+
+---
+
+## 15-17. 第四批（3 个，2026-08-05）
+
+| 生成器 | gstack 对应 | 结论 |
+|---|---|---|
+| `MODEL_OVERLAY` | `model-overlay.ts:46` | 0 缺口。逐字移植：同一个 INHERIT 正则、同样的环路防护、同样的优先级，包装文案只差 `/ship review gates`→`review gates` |
+| `REVIEW_DASHBOARD` | `review.ts:21` | 0 缺口，**parax 明显更严** |
+| `TASKS_SECTION_EMIT/AGGREGATE` | `tasks-section.ts` | 0 阻断缺口，**点名 1 条省略**；parax 明显更防守 |
+
+### `REVIEW_DASHBOARD`：parax 多三条 gstack 完全没有的
+
+1. **按计划名分域取数** —— 本仓一个分支可挂多份计划。带 `plan` 字段的记录
+   （review / plan-review / plan-eng-review）按当前计划 basename 过滤；
+   不带的（adversarial-review / outside-voice，分支级）保持全分支取。
+   两者混用同一套过滤会把后两行数据静默丢光。gstack 无多计划业务，没这条。
+2. **`cases` 验收闸** —— 记录里每个场景必须 `implemented: true` 且 `asserted: true`
+   才 CLEARED。`status:"clean"` 覆盖不了这个：那个字段报的是**已存在的代码**有没有
+   发现，没人写的场景压根不产生发现。
+3. **独立评审不授予计划级准入** —— `plan:"none"` 的记录只是审计痕迹。
+
+gstack 反有一个 parax 没有的 `skip_eng_review` 全局开关（"别烦我"设置，
+开了就直接 CLEARED）。**那是逃生口，没有它是更严，不是缺口。**
+
+### `TASKS_SECTION`：parax 更防守的四处
+
+- 损坏文件处置：数清 `fromjson` 丢了几行，把「没有任务」与「任务读不出来」
+  分开报 —— 两者的下一步相反（去跑评审 vs 去查文件）
+- MALFORMED 记录（缺 id/component/title/priority）→ 拒绝覆盖已有小节
+- `OVERWRITE` 闸：只有 AGG 是真任务列表（首行 `- [ ]`）才覆盖；
+  任何降级提示都保留 plan-eng-review 写的原内容 —— 朝"保数据"失败，不朝"静默覆盖"
+- JSONL 带 `verify` 字段。**gstack 的 JSONL 没有**，所以它聚合之后 Verify 就丢了；
+  parax 的聚合渲染得出 Verify（implement 读 Files、plan-case 读 Verify，是下游契约）
+
+### 点名：任务清单没有工作量估计（未修）
+
+gstack 的任务语法是 `**T1 (P1, human: ~2h / CC: ~15min)**`，JSONL 也带
+`effort_human` / `effort_cc`（`tasks-section.ts:31,60-61`）。
+parax 只有 `**T1 (P1)**`，schema 里也没这两个字段，且**没有任何注释说明为什么去掉**。
+
+后果：一份 12 条 P2 的清单给不出规模感，用户判断不了"现在发还是先修"。
+
+**未修的理由**：gstack 那个估计挂在它 CLAUDE.md 的「AI 压缩比表」上，
+parax 没有那张表。补它要先定这张表 —— 是新功能，不是对齐的一行修补。
