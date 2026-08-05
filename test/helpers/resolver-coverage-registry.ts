@@ -107,7 +107,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "unknown",
     },
-    {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"], upstream: "unknown"},
+    {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-prior-learnings.ts", exports: ["genPriorLearnings"], guards: ["test/learnings-wiring.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-adversarial-step.ts", exports: ["genReviewAdversarialStep"], guards: ["test/adversarial-step-resolver.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts"], upstream: "compared"},

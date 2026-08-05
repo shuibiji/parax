@@ -68,7 +68,10 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
     genFirstRunGuidance(),
     genUpgradeCheck(pluginRootVar),
     genExplainPrompt(binDir),
-  ].join("\n");
+    // 跟 tier2 同样过滤空段。今天只有模型补丁会返回空串(未传 --model 时),
+    // 实测不产生空洞;但两档写法不一致本身是个坑 —— 将来哪段返回空串,
+    // tier1 会留个多余换行而 tier2 不会。上游 preamble.ts:122 两档都过滤。
+  ].filter(Boolean).join("\n");
 }
 
 /**

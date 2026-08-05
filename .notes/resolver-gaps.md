@@ -393,3 +393,31 @@ pasted the term**」—— parax 有这句（折了行），但**没有任何测
 在源码里折了行（`log the\nauto-decision`）。**今天第五次踩换行。**
 这次给变异脚本加了诊断：0 命中时按空白弹性再找一次，找到就直接报
 「锚点折了行，真实写法是 …」，把一次静默的「跳过」变成一句能照着改的话。
+
+---
+
+## 22. 第七批（1 个，2026-08-06）
+
+`PREAMBLE` ↔ gstack `preamble.ts:79` `generatePreamble`。**0 缺口，parax 更严 1 处。**
+
+gstack 4 档 24 段，parax 2 档 18 段 —— 段数差异是业务差异（它有 iOS/design/
+browse/gbrain 那些）。机制逐条对完：
+
+| 机制 | 两边 |
+|---|---|
+| tier 校验 | gstack 在装配器里 `tier < 1 \|\| tier > 4` 抛错；parax 在解析入口 `scripts/resolvers/index.ts:138`。位置不同，机制同 |
+| **未声明 tier 的处置** | gstack `ctx.preambleTier ?? 4` —— **静默按最高档构建**；parax 对 `null` 直接抛错，还多查 `Number.isInteger`。**parax 更严** |
+| AUQ 格式排在模型补丁之前 | 两边都有，两边都写了理由（上游 v1.6.4.0 为此出过 bug）。parax 已有守卫 |
+| 计划模式段紧跟 bash、排在所有引导闸之前 | 两边同款（gstack `preamble.ts:88-92` 专门写了长注释）。**parax 此前无守卫**，已补 |
+| 空段过滤 | gstack 两档统一 `filter(s => s && s.trim())`；**parax 只有 tier2 过滤**。已补 tier1 |
+
+### 一条死守卫，当场换掉
+
+「两档都过滤空段」第一版写成 `not.toMatch(/\n{4,}/)`。**实测拆掉 tier1 的过滤后
+产物只差 1 个字符**（10321 → 10322，多一个 `\n\n`，没有连续空行块）——
+那条判据拆了也不红，是**永远不会红的死守卫**。
+
+死守卫比没守卫更糟：它读起来像有覆盖。换成查源码写法
+（两个装配函数的 `join` 前都必须有 `.filter(Boolean)`），并在注释里
+**写明它查的是写法不是输出形状**，免得下一个人误以为它守的是行为。
+换完变异验过会咬。

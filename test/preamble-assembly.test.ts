@@ -14,11 +14,21 @@
  * 位置对、该分层的分了层。上游同一份测试的 :5-7 也是这么划界的。
  */
 import {describe, test, expect} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {RESOLVERS} from "../scripts/resolvers/index.ts";
 
 /** 真实构建传的形状(见 BuildContext:scripts/resolvers/index.ts:48-60)。 */
+const ROOT = join(import.meta.dir, "..");
 const PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}";
 const BIN = "${CLAUDE_PLUGIN_ROOT}/bin/";
+
+/** 走真实解析入口，才验得到 tier 合法性那道闸（它不在装配器里，在 RESOLVERS.PREAMBLE）。 */
+const renderPreambleTier = (tier: number | null): string =>
+    RESOLVERS["PREAMBLE"]!({
+        skillName: "review", tier, pluginRootVar: PLUGIN_ROOT, binDir: BIN, model: "claude",
+    });
 
 const preamble = (tier: 1 | 2, opts: {model?: string; host?: string} = {}): string =>
     genPreamble(tier, PLUGIN_ROOT, BIN, "review", opts.model ?? "claude", opts.host);
@@ -152,5 +162,66 @@ describe("Writing Style:上游搬去了外部文件,parax 有意内联", () => {
         // 少了这半句，注解规则在最该生效的时候静默不触发。
         expect(preamble(2).replace(/\s+/g, " "), "少了「即使用户用过也要注解」这条豁免否定")
             .toContain("even if the user pasted the term");
+    });
+});
+
+/*
+ * 与上游 gstack `preamble.ts` 比对（2026-08-06）：机制一致，但下面三条
+ * parax 侧**没有守卫**。
+ *
+ * 其中「计划模式那段的位置」是上游写了长注释专门交代的（preamble.ts:88-92）：
+ * 它必须排在 bash 之后、所有引导闸之前，好让模型在读到任何其他指令之前先读到
+ * 「技能优先于计划模式」这条权威规则。位置漂了不报错，只是行为静默变错。
+ */
+describe("★ 比对查出的三条无人守机制", () => {
+    test("★ 非法 tier 直接抛错，不静默按某一档构建", () => {
+        // 上游是 `ctx.preambleTier ?? 4` —— **没声明就默认按最高档构建**。
+        // 一个忘了写 preamble-tier 的技能在那边被静默塞进最全的开场白，
+        // 产物看着正常，实际多了整片它不该有的段落。parax 一律抛错。
+        for (const bad of [3, 0, -1, 1.5, null]) {
+            expect(() => renderPreambleTier(bad), `tier=${bad} 没有抛错`)
+                .toThrow(/preamble-tier/);
+        }
+        // 合法值不许误伤
+        for (const ok of [1, 2]) {
+            expect(() => renderPreambleTier(ok), `tier=${ok} 被误判成非法`).not.toThrow();
+        }
+    });
+
+    test("★ 计划模式段紧跟 bash 块，排在所有引导闸之前", () => {
+        // 上游 preamble.ts:88-92 专门写了理由：模型要在读到任何其他指令之前
+        // 先读到「技能优先于计划模式、AskUserQuestion 满足计划模式的回合结束要求」。
+        // 排到引导闸后面的话，模型可能先按引导去做别的，再才读到这条。
+        const out = preamble(1);
+        const bash = out.indexOf("## Preamble (run first)");
+        const planMode = out.indexOf("## Plan Mode Safe Operations");
+        const firstGate = out.indexOf("## First-run guidance");
+        const upgrade = out.indexOf("## Upgrade check");
+        expect(bash, "找不到 bash 段").toBeGreaterThanOrEqual(0);
+        expect(planMode, "计划模式段没排在 bash 之后").toBeGreaterThan(bash);
+        expect(firstGate, "找不到首跑引导段").toBeGreaterThan(-1);
+        expect(planMode, "计划模式段排到了首跑引导之后").toBeLessThan(firstGate);
+        expect(planMode, "计划模式段排到了升级提示之后").toBeLessThan(upgrade);
+    });
+
+    test("★ 两档的装配写法一致：都过滤空段", () => {
+        /*
+         * **这条查的是源码写法，不是输出形状** —— 说明白，免得读的人以为它守的是行为。
+         *
+         * 为什么不查输出：实测拆掉 tier1 的过滤后，产物只差 1 个字符
+         * （10321 → 10322，多一个 `\n\n`），没有连续空行块。第一版判据写成
+         * `not.toMatch(/\n{4,}/)`，拆掉过滤也不红 —— 一条永远不会红的死守卫。
+         * 死守卫比没守卫更糟：它读起来像有覆盖。
+         *
+         * 今天两档都只有模型补丁段可能返回空串，影响是一个多余换行，不是缺陷。
+         * 但两档写法不一致本身是坑：将来哪段返回空串，一档留空行另一档不留。
+         * 上游 preamble.ts:122 两档都过滤。
+         */
+        const src = readFileSync(join(ROOT, "scripts/resolvers/gen-preamble.ts"), "utf8");
+        const joins = [...src.matchAll(/\]\s*(\.filter\(Boolean\))?\s*\.join\(/g)];
+        expect(joins.length, "装配函数的 join 位置没解析出来 —— 判据锚点变了").toBe(2);
+        for (const [i, m] of joins.entries()) {
+            expect(m[1], `第 ${i + 1} 个装配函数没有 .filter(Boolean)`).toBe(".filter(Boolean)");
+        }
     });
 });
