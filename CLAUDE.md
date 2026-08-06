@@ -111,7 +111,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 | ③ 完整性元守卫（新增的自动被覆盖，清单不过期） | 免费 | 有 |
 | ④ 把散文里的 bash / `bun -e` 抽出来真跑 | 免费 | 有，16 个文件 |
 | ⑤ 合成记录喂真逻辑（假 transcript / 假钩子载荷 / 桩 SDK） | 免费 | 有，含 required-reads |
-| ⑥ 尺寸/预算回归 | 免费 | 有（`parity-baseline`），**缺三条** |
+| ⑥ 尺寸/预算回归 | 免费 | 有（`parity-baseline`），四条齐 |
 | ⑦ LLM 判官 | 花钱 | 有（`test/helpers/llm-judge.ts` + 4 处用它） |
 
 每个测试要标 **tier + 成本 + 手段**（gate/periodic × free/paid）。
@@ -125,9 +125,18 @@ parax 的对应机制：`test/helpers/e2e-fixture.ts` 的 `evalsEnabled(tier)`�
   喂 `missingRequiredReads`（`test/helpers/transcript-analysis.ts`），并把付费用例
   各自硬写的名单收归 `CARVE_GUARDS[*].requiredReads` 一份。
   注意 `carve-guard-checks.ts:231-238` 验的是**登记表自洽**，不是「跑的时候读了没有」。
-- ⑥ 缺总语料回归门、超标覆盖+审计落账、目录 token 上限；
-  另：parax 的每技能上限取 ×1.10，上游取 ×1.50 并写明理由（×1.05 会在正当功能增加时
-  误报，真正的膨胀是 2-3 倍）—— parax 是否已误报过**未实测**。
+- ~~⑥ 缺三条~~ **说法有误 + 已补**。逐条核准（自证过的搜法：已知存在的串要命中、
+  编造的串要零命中）：
+  - 目录 token 上限：**本来就有**，`test/parity-baseline.test.ts` 那条
+    「技能目录的常驻 token 不许失控」。当初报「缺」是因为 `grep -E` 里写了 `\|`
+    当或号 —— `-E` 下或号是 `|`，`\|` 匹配不到任何东西（6.1 点名过的错法）。
+  - 总语料回归门：**真缺，已补**。原先 `totalCorpusBytes` 只被用于验基线自洽
+    和两次采集一致，**没有一处拿当前跟基线比**。上限取 ×1.25 并写明推导
+    （19 个技能均 48.7KB，新增一个即 ×1.053；1.10 容不下正当扩张，1.50 放过一半真膨胀）。
+  - 超标覆盖 + 审计落账：**真缺，已补**。`test/helpers/budget-override.ts`，
+    `PARAX_SIZE_BUDGET_OVERRIDE_REASON="理由"` 放行一次并追加到
+    `~/.parax/analytics/spend-overrides.jsonl`。总语料门与目录门都接上了。
+  - 每技能上限 parax 取 ×1.10、上游取 ×1.50 —— **仍未实测 parax 是否已误报过**。
 - ~~⑦ LLM 判官~~ **已补**：`test/helpers/llm-judge.ts`，4 个测试文件在用。
 
 ---

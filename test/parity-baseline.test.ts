@@ -38,8 +38,11 @@ import {
     captureBaseline, checkSkillParity, discoverSkills, readSkillForParity,
     type ParityBaseline, type ParityInvariant,
 } from "./helpers/parity-baseline.ts";
+import {OVERRIDE_ENV, allowWithAudit} from "./helpers/budget-override.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// 放行阀 + 审计:硬上限没有出口会被人直接调高,有出口没有账等于没有门。
+
 /*
  * 基线重拍 v0.1.0.0 → v0.1.0.0-r2（2026-08-06）。
  *
@@ -59,6 +62,19 @@ const ROOT = join(import.meta.dir, "..");
  * 上游同款：gstack 基线换过三次（v1.44.1 → v1.47.0.0 → …），
  * 旧文件同样保留（`test/skill-size-budget.test.ts:8-11`）。
  */
+/**
+ * 总语料上限比。**取 1.25,不抄上游的 1.50,也不用 parax 每技能那个 1.10。**
+ *
+ * 实测（2026-08-06）:基线 911125 字节 → 现在 925628,×1.016;19 个技能平均
+ * 每个 48.7KB,新增一个技能单这一项就是 ×1.053。1.10 只容得下两个新技能,
+ * 会在正当扩张时误报;1.50 又太松,真膨胀（上游注释写的 2-3 倍）之前就先放过了
+ * 一半。1.25 容得下约四个新技能或整体 25% 的正当增长,2 倍膨胀照样拦。
+ *
+ * 顶到了不该调高这个数 —— 调高一次它就再也拦不住任何东西。走放行阀
+ * `PARAX_SIZE_BUDGET_OVERRIDE_REASON`,那条路会把理由记进审计账。
+ */
+const CORPUS_RATIO = 1.25;
+
 const BASELINE_TAG = "v0.1.0.0-r2";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
@@ -173,6 +189,34 @@ describe("散文黄金基线（免费，静态）", () => {
         expect(stale, "基线里有盘上不存在的技能").toEqual([]);
     });
 
+    test("★ 总语料不许整体膨胀（此前无人比对当前与基线）", () => {
+        /*
+         * `totalCorpusBytes` 一直在采集,但此前**没有一处拿当前跟基线比**:
+         * `:157` 验的是基线文件内部自洽（逐条之和 == 记录的总数）,
+         * `:214` 验的是同一盘面连拍两次一致 —— 两条都不涉及"涨了没有"。
+         *
+         * 每技能上限（×1.10）拦不住这个:19 个技能各涨 9% 全部合规,
+         * 加起来就是整体 ×1.09,而常驻成本是按总量烧的。
+         */
+        const current = captureBaseline(ROOT, "current");
+        const ratio = current.totalCorpusBytes / baseline.totalCorpusBytes;
+        if (ratio <= CORPUS_RATIO) { return; }
+        const allowed = allowWithAudit({
+            scope: "parity-corpus",
+            reason: "",
+            details: {
+                limit: CORPUS_RATIO, observed: Number(ratio.toFixed(3)),
+                before: baseline.totalCorpusBytes, after: current.totalCorpusBytes,
+            },
+        });
+        expect(allowed,
+            `总语料 ${baseline.totalCorpusBytes} → ${current.totalCorpusBytes} 字节 ` +
+            `（×${ratio.toFixed(3)}）,超过上限 ×${CORPUS_RATIO}。` +
+            `正当扩张请设 ${OVERRIDE_ENV}="理由" 放行 —— 它会记进审计账,` +
+            "不要去调高 CORPUS_RATIO。")
+            .toBe(true);
+    });
+
     test("★ 技能目录的常驻 token 不许失控", () => {
         // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
         // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
@@ -188,10 +232,20 @@ describe("散文黄金基线（免费，静态）", () => {
             .reduce((sum, s) => sum + s.descriptionBytes, 0);
         const estTokens = Math.round(totalBytes / 4);
         expect(estTokens, "一个 description 都没采到 —— 这条成了空转").toBeGreaterThan(0);
-        expect(estTokens,
-            `技能目录涨到约 ${estTokens} token（${totalBytes} 字节），超过 7000 上限。` +
-            "它每次会话都全量加载 —— 要么压缩 description，要么先想清楚为什么值得。")
-            .toBeLessThanOrEqual(7000);
+        if (estTokens > 7000) {
+            // 接上放行阀:此前超标只有"改代码把 7000 调高"一条路,
+            // 那等于把门拆了还不留痕。
+            const allowed = allowWithAudit({
+                scope: "parity-catalog",
+                reason: "",
+                details: {limit: 7000, observed: estTokens, bytes: totalBytes},
+            });
+            expect(allowed,
+                `技能目录涨到约 ${estTokens} token（${totalBytes} 字节），超过 7000 上限。` +
+                "它每次会话都全量加载 —— 要么压缩 description，" +
+                `要么设 ${OVERRIDE_ENV}="理由" 放行并落账。`)
+                .toBe(true);
+        }
     });
 
     test("每个技能都有专属承重短语登记", () => {
