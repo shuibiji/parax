@@ -1161,19 +1161,25 @@ echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"
 under its own name — these sub-review entries are what downstream reads.
 On **C / D / E**, log nothing.
 
-**`status` is the state at the END of this run, not a tally of what came up during it.**
-autoplan's whole job is to fix findings inline, so the normal outcome is "N raised,
-N fixed" — that is `"status":"clean"` together with `"issues_found":N`. Those two
-disagreeing is correct: the count is history, the status is where the plan stands now.
-Write `"issues_found"` only when a blocking finding is **still open** when this run ends.
-A finding the user accepted without fixing also goes out as `"issues_found"`, plus the
-`risk_accepted` block documented below.
+**`status` uses the same rule the standalone reviews use** — one field, one meaning,
+whoever writes it:
 
-Getting this backwards dead-ends the pipeline. `/implement` gates literally on
-`status: "clean"` (or `issues_found` **plus** `risk_accepted`) and otherwise refuses to
-build, telling the user "Plan has not passed plan-eng-review. Run /plan-eng-review first."
-— which is exactly what autoplan just did. The user is then stuck with a plan whose every
-finding is fixed and a ledger that says otherwise, and no step in the pipeline can clear it.
+- `plan-review` → `"clean"` when 0 unresolved decisions and no blocking findings remain.
+- `plan-eng-review` → `"clean"` when **0 unresolved decisions AND `critical_gaps` is 0**.
+
+`issues_found` is a **count of everything raised this round, fixed ones included** — it is
+history, not state. So `"status":"clean"` alongside `"issues_found":3` is normal and correct
+for a round where three findings were raised and all three were fixed.
+
+**`critical_gaps` is different: it does NOT clear by fixing it in this run.** A round that
+flags one keeps `"status":"issues_found"` even after the plan is edited to address it. That
+is deliberate — a critical gap earns a fresh pass, not a self-certification by the same run
+that raised it. Say so when you finish, because the user needs to know what comes next:
+`/implement` will refuse to build (it requires `clean`, or `issues_found` **plus** a
+`risk_accepted` block) and will tell them to run `/plan-eng-review`. That is the real path
+forward — re-run it, and when the gap is genuinely closed that pass writes `critical_gaps: 0`
+and `status: "clean"`. The alternative is the user knowingly accepting the risk, which is the
+`risk_accepted` block below.
 
 **Accepted risk — required on option B when the user waived a blocking finding.**
 Same field the standalone reviews document (they get it from the shared ledger-write

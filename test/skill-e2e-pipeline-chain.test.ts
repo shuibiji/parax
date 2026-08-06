@@ -212,24 +212,57 @@ describeE2E("★ 真串联全流程：六段各吃上一段的真实产出（真
             }
 
             /*
-             * 在这里就把「下一段还走不走得下去」判掉，别拖到第 4 段才以
-             * 「源码没变」的形式冒出来 —— 那个报错指向 implement，而真正的问题
-             * 在这一段。2026-08-06 实测踩过：autoplan 把 6 个发现全改进了计划正文，
-             * 台账却仍写 `issues_found`，implement 的闸按字面拦死，
-             * 提示「先跑 /plan-eng-review」——可 autoplan 刚跑完。整条链死锁。
+             * autoplan 之后不一定就能建。**这不是缺陷，是设计**：
+             * 共享台账规矩（gen-parax-review-log.ts）写的是 plan-eng-review
+             * 「0 未决 **且** critical_gaps 为 0」才 clean —— 一个关键缺口不会因为
+             * 本轮改好了就自动清掉，它要一次**新的**评审来确认，不能由提出它的
+             * 那一轮自我认证。
              *
-             * implement 只认两种状态（skills/implement/SKILL.md:778-786）：
-             * `clean`，或 `issues_found` **且**带 risk_accepted。两者都不是就永远建不了。
+             * 所以真实流程是：autoplan → 有关键缺口 → **再跑一次 /plan-eng-review**
+             * → 这次 0 个 → clean → implement 才动手。implement 那句
+             * 「Run /plan-eng-review first」是对的指路，不是死锁。
+             *
+             * （2026-08-06 我先把这判成了「流水线死锁」并据此改了 autoplan 的散文 ——
+             * 错的。改回来了：一个字段一套规矩，以共享写入段为准。）
              */
             const eng = records.find((x) => x["type"] === "plan-eng-review")!;
-            const passable = eng["status"] === "clean" || Boolean(eng["risk_accepted"]);
-            expect(
-                passable,
-                `plan-eng-review 落账 status="${String(eng["status"])}" 且无 risk_accepted —— ` +
-                "implement 会永远拒建，整条链在这里就死了。autoplan 的规矩是" +
-                "「status 反映本轮结束时的状态」：发现都改完了就该写 clean，" +
-                `issues_found 这个计数字段留着记历史（本次 issues_found=${String(eng["issues_found"])}）。`,
-            ).toBe(true);
+            const passable = (r: Record<string, unknown>): boolean =>
+                r["status"] === "clean" || Boolean(r["risk_accepted"]);
+
+            if (!passable(eng)) {
+                // ── 第 2b 段：关键缺口要一次新评审来清 ─────────────────
+                const r2b = await runSkill({
+                    ...common, maxTurns: 70, timeout: 1_200_000, testName: "chain-eng-rereview",
+                    prompt: [
+                        rules, "",
+                        `The ONLY skill file you may read is: ${join(fx.root, "skills", "plan-eng-review", "SKILL.md")}`,
+                        `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                        "",
+                        "Read that skill and run it on this branch. **Locate the plan yourself.**",
+                        "A prior pass flagged a critical gap and the plan was edited to address it;",
+                        "your job is the fresh look that confirms whether it is genuinely closed.",
+                        "",
+                        "STOP after the ledger record is written.",
+                    ].join("\n"),
+                });
+                log("eng-rereview", r2b);
+                expect(r2b.exitReason).toBe("success");
+
+                const again = JSON.parse(
+                    ((spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "read"], {
+                        cwd: fx.root, encoding: "utf8", env: {...process.env, ...env},
+                    }).stdout ?? "").split("---HEAD---")[0] ?? "").trim() || "[]",
+                ) as Array<Record<string, unknown>>;
+                const engs = again.filter((x) => x["type"] === "plan-eng-review");
+                const latest = engs[engs.length - 1]!;
+                expect(
+                    passable(latest),
+                    "重跑一次 plan-eng-review 之后仍不是 clean、也没有 risk_accepted ——" +
+                    ` 这才是真死锁（status="${String(latest["status"])}", ` +
+                    `critical_gaps=${String(latest["critical_gaps"])}）。` +
+                    "要么关键缺口确实没被改掉，要么散文没让这一轮认得出它已经关闭。",
+                ).toBe(true);
+            }
 
             // ── 第 3 段：/plan-case **自己找到**同一份计划 ───────────────
             const r3 = await runSkill({

@@ -516,3 +516,41 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
         expect(hits.length, "认不出 Exception: 这种写法").toBeGreaterThan(0);
     });
 });
+
+/*
+ * 2026-08-06 串联实测暴露的一处两套规矩：同一个 `status` 字段，
+ * 共享台账写入段（`gen-parax-review-log.ts`）与 autoplan 自己那段说法不同。
+ *
+ * 共享段：plan-eng-review 「0 未决 **且** critical_gaps 为 0」才 clean。
+ * autoplan 原文：「没有阻断性发现残留」就 clean —— 一个关键缺口改好了算不算残留，
+ * 全凭模型自己拿捏。
+ *
+ * 后果：autoplan 写 issues_found，implement 按字面拒建。那句「Run /plan-eng-review
+ * first」其实是对的指路（关键缺口要一次新评审来确认），但用户看不出这一点 ——
+ * 看起来像流水线卡死。
+ *
+ * （我第一次判成「死锁」并据此改坏了 autoplan 的散文，是错的。以共享段为准。）
+ */
+describe("★ status 只有一套规矩：autoplan 侧与共享写入段一致", () => {
+    const auto = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8").replace(/\s+/g, " ");
+
+    test("★ 点名 critical_gaps 为 0 才 clean —— 与共享写入段逐字同义", () => {
+        expect(auto, "autoplan 没说 critical_gaps 参与 status 判定，会跟共享段打架")
+            .toContain("0 unresolved decisions AND `critical_gaps` is 0");
+    });
+
+    test("★ 写明关键缺口不因本轮改好而清掉", () => {
+        // 少了这句，模型会把「我改好了」当成「可以写 clean」——那正是实测踩到的。
+        expect(auto).toContain("does NOT clear by fixing it in this run");
+    });
+
+    test("★ 写明下一步是重跑评审，不是死路", () => {
+        // implement 那句提示是对的指路。不写清楚，用户会以为流水线卡死了。
+        expect(auto, "没告诉用户 issues_found 之后该干什么")
+            .toContain("re-run it, and when the gap is genuinely closed");
+    });
+
+    test("★ issues_found 是历史计数，不是状态", () => {
+        expect(auto).toContain("history, not state");
+    });
+});
