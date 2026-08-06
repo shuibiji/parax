@@ -55,6 +55,24 @@ export function extractSectionReads(result: TranscriptLike): string[] {
 }
 
 /**
+ * 登记表说必须读的分段里,这次跑**没有成功读到**的那些。空数组 = 全读了。
+ *
+ * 拆成纯函数才验得了它自己:「该读的读了没有」此前只有付费用例在验,而且
+ * 每个付费用例各自硬写一份名单——`skill-e2e-ship-section-loading.test.ts`
+ * 曾有自己的 `REQUIRED_SECTIONS`,与 `CARVE_GUARDS.ship.requiredReads`
+ * 逐字重复、互不对账。名单一有两份,漂移就无人知晓。
+ *
+ * 判据继承 `extractSectionReads`:只认 `/sections/<名>.md`,且只认 Read 成功的那次。
+ */
+export function missingRequiredReads(
+    result: TranscriptLike,
+    required: readonly string[],
+): string[] {
+    const read = new Set(extractSectionReads(result));
+    return required.filter((s) => !read.has(s));
+}
+
+/**
  * 这次跑读过的 parax 命令(以 `bun …bin/parax-X.ts` 形态出现在 Bash 里)。
  * 用来验"流程真的调了它该调的命令",而不只是散文里写着。
  */

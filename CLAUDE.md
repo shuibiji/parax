@@ -109,22 +109,26 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 | ① 静态守卫（有/没有某串、顺序对不对） | 免费 | 有 |
 | ② 守卫的守卫（证明守卫真会咬） | 免费 | 有 |
 | ③ 完整性元守卫（新增的自动被覆盖，清单不过期） | 免费 | 有 |
-| ④ 把散文里的 bash / `bun -e` 抽出来真跑 | 免费 | **只有一处，可扩张** |
-| ⑤ 合成记录喂真逻辑（假 transcript / 假钩子载荷 / 桩 SDK） | 免费 | 有，**缺 required-reads** |
+| ④ 把散文里的 bash / `bun -e` 抽出来真跑 | 免费 | 有，16 个文件 |
+| ⑤ 合成记录喂真逻辑（假 transcript / 假钩子载荷 / 桩 SDK） | 免费 | 有，含 required-reads |
 | ⑥ 尺寸/预算回归 | 免费 | 有（`parity-baseline`），**缺三条** |
-| ⑦ LLM 判官 | 花钱 | **一处都没有** |
+| ⑦ LLM 判官 | 花钱 | 有（`test/helpers/llm-judge.ts` + 4 处用它） |
 
 每个测试要标 **tier + 成本 + 手段**（gate/periodic × free/paid）。
 parax 的对应机制：`test/helpers/e2e-fixture.ts` 的 `evalsEnabled(tier)`。
 
 ### 5.5 按上面方法已查出、尚未补的缺口
 
-- ④ 散文 bash 抽出来真跑：只有 `test/skill-behavior-coverage.test.ts` 一处。
-- ⑤ 缺 `required-reads`（用合成工具调用记录验「该读的文件读了没有」）。
+- ~~④ 散文 bash 抽出来真跑~~ **已补**：16 个测试文件（判据 = 既读 `SKILL.md`/`.tmpl`、
+  又起子进程、又走 bash），不再是「只有一处」。
+- ~~⑤ `required-reads`~~ **已补**：`test/required-reads.test.ts` 用手造的工具调用记录
+  喂 `missingRequiredReads`（`test/helpers/transcript-analysis.ts`），并把付费用例
+  各自硬写的名单收归 `CARVE_GUARDS[*].requiredReads` 一份。
+  注意 `carve-guard-checks.ts:231-238` 验的是**登记表自洽**，不是「跑的时候读了没有」。
 - ⑥ 缺总语料回归门、超标覆盖+审计落账、目录 token 上限；
   另：parax 的每技能上限取 ×1.10，上游取 ×1.50 并写明理由（×1.05 会在正当功能增加时
   误报，真正的膨胀是 2-3 倍）—— parax 是否已误报过**未实测**。
-- ⑦ LLM 判官：一处都没有。
+- ~~⑦ LLM 判官~~ **已补**：`test/helpers/llm-judge.ts`，4 个测试文件在用。
 
 ---
 

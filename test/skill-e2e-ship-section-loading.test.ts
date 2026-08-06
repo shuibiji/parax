@@ -28,13 +28,19 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {runSkill} from "./helpers/session-runner.ts";
 import {setupSkillFixture, evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
-import {extractSectionReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {extractSectionReads, missingRequiredReads, readsOutsideFixture, usedForbiddenTools}
+    from "./helpers/transcript-analysis.ts";
+import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
-/** 情境走到 Step 7 收尾,这两段是路上必经的。取自 SKILL.md:778 与 :781。 */
-const REQUIRED_SECTIONS = ["tests.md", "test-coverage.md"];
+/**
+ * 情境走到 Step 7 收尾,路上必经的分段。**从登记表取,不在这里抄一份** ——
+ * 这两行原本是 `["tests.md", "test-coverage.md"]` 字面量,与
+ * `CARVE_GUARDS.ship.requiredReads` 逐字重复且互不对账,谁改一边都不会红。
+ */
+const REQUIRED_SECTIONS = CARVE_GUARDS["ship"]!.requiredReads;
 
 const FIXTURES: Record<string, string> = {
     VERSION: "0.0.1\n",
@@ -99,7 +105,7 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
         });
 
         const read = extractSectionReads(result);
-        const missing = REQUIRED_SECTIONS.filter((s) => !read.includes(s));
+        const missing = missingRequiredReads(result, REQUIRED_SECTIONS);
         const strayReads = readsOutsideFixture(result, fx.root);
         const forbidden = usedForbiddenTools(result, ["Bash", "Agent"]);
 

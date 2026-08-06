@@ -8,7 +8,9 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {extractSectionReads, missingRequiredReads, readsOutsideFixture}
+    from "./helpers/transcript-analysis.ts";
+import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -130,7 +132,9 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
         });
         try {
             assertSafeRun(result, fx.root);
-            expect(extractSectionReads(result)).toContain("plan-writing.md");
+            // 名单从登记表取,不写字面量——写死了就与 CARVE_GUARDS 各说各话。
+            expect(missingRequiredReads(result, CARVE_GUARDS["plan"]!.requiredReads))
+                .toEqual([]);
             const plan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
             expect(plan).toMatch(/Problem Statement|Recommended Approach/);
             expect(plan.length).toBeGreaterThan(300);
@@ -138,8 +142,8 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
     }, 480_000);
 
     for (const item of [
-        {skill: "plan-review", section: "review-sections.md", marker: /Premise Gate|seven-dimension/i},
-        {skill: "plan-eng-review", section: "review-sections.md", marker: /six-dimension|Implementation Tasks|Failure Modes/i},
+        {skill: "plan-review", marker: /Premise Gate|seven-dimension/i},
+        {skill: "plan-eng-review", marker: /six-dimension|Implementation Tasks|Failure Modes/i},
     ]) {
         test(`${item.skill}读取自己的分段并产出完整评审`, async () => {
             const {fx, result} = await execute({
@@ -150,7 +154,8 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             });
             try {
                 assertSafeRun(result, fx.root);
-                expect(extractSectionReads(result)).toContain(item.section);
+                expect(missingRequiredReads(result, CARVE_GUARDS[item.skill]!.requiredReads))
+                    .toEqual([]);
                 const report = readFileSync(join(fx.root, "REPORT.md"), "utf8");
                 expect(report).toMatch(item.marker);
                 expect(report.length).toBeGreaterThan(300);
