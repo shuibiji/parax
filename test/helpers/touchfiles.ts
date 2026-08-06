@@ -118,15 +118,18 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
-    // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。
-    // 这两个 bin 一改，这条用例的前提就变了，必须被挑中。
-    // 真串联：三段各吃上一段的真实产出。链上任何一环的定位/产出形状变了，
+    // 真串联全流程：六段各吃上一段的真实产出。链上任何一环的定位/产出形状变了，
     // 这条都必须被挑中 —— 它是唯一能发现"契约都对但接不上"的那条。
     "test/skill-e2e-pipeline-chain.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-case/**",
         "skills/plan-review/**", "skills/plan-eng-review/**", "skills/bdd/**",
+        "skills/implement/**", "skills/review/**", "skills/ship/**",
+        "skills/checklists/**", "skills/tdd/**",
         "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-base-branch.ts", "bin/parax-version-bump.ts",
     ],
+    // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。
+    // 这两个 bin 一改，这条用例的前提就变了，必须被挑中。
     "test/skill-e2e-ship-standalone.test.ts": [
         "skills/ship/**", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
     ],

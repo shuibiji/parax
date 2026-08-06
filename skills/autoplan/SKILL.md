@@ -1157,9 +1157,23 @@ echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clea
 echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
-(plan-eng-review line always written — Phase 2 always runs.) `status` is `clean` when no blocking findings
-remain, else `issues_found`. autoplan writes NO record under its own name — these
-sub-review entries are what downstream reads. On **C / D / E**, log nothing.
+(plan-eng-review line always written — Phase 2 always runs.) autoplan writes NO record
+under its own name — these sub-review entries are what downstream reads.
+On **C / D / E**, log nothing.
+
+**`status` is the state at the END of this run, not a tally of what came up during it.**
+autoplan's whole job is to fix findings inline, so the normal outcome is "N raised,
+N fixed" — that is `"status":"clean"` together with `"issues_found":N`. Those two
+disagreeing is correct: the count is history, the status is where the plan stands now.
+Write `"issues_found"` only when a blocking finding is **still open** when this run ends.
+A finding the user accepted without fixing also goes out as `"issues_found"`, plus the
+`risk_accepted` block documented below.
+
+Getting this backwards dead-ends the pipeline. `/implement` gates literally on
+`status: "clean"` (or `issues_found` **plus** `risk_accepted`) and otherwise refuses to
+build, telling the user "Plan has not passed plan-eng-review. Run /plan-eng-review first."
+— which is exactly what autoplan just did. The user is then stuck with a plan whose every
+finding is fixed and a ledger that says otherwise, and no step in the pipeline can clear it.
 
 **Accepted risk — required on option B when the user waived a blocking finding.**
 Same field the standalone reviews document (they get it from the shared ledger-write

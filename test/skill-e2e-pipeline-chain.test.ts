@@ -1,5 +1,6 @@
 /**
- * @fileoverview 真串联：/plan → /autoplan → /plan-case，**每段吃上一段的真实产出**。
+ * @fileoverview 真串联全流程：/plan → /autoplan → /plan-case → /implement → /review → /ship。
+ * **每段吃上一段的真实产出。**
  *
  * ## 这份跟现有的串联测试差在哪
  *
@@ -17,14 +18,24 @@
  * 每一段**不给它上一段的文件路径**，逼它用 `parax-plan-locate.ts` 自己定位。
  * 递路径过去就退化成三次独立运行，串联那一层就没验到。
  *
- * ## 这一份不验什么
+ * ## 后三段怎么做到「真跑但不真发出去」
  *
- * 只走前三段（计划 → 评审编排 → 用例）。后三段（implement / review / ship）
- * 要真改代码、真发布，夹具得另设，不在这一份里。
+ * `/ship` 的活就是推代码、开 PR。把"外面"换成本机可观察的东西：
+ *  - **远端**：同一个临时目录里 `git init --bare` 出来的空仓库。推是真推，
+ *    推完直接去那个裸仓库里查分支到没到 —— 判据是硬事实，不是代理自述。
+ *  - **`gh`**：PATH 上放一个假可执行文件，把每次调用的完整参数记进文件，永不联网。
+ *
+ * 这两样是从 `skill-e2e-ship-outward.test.ts` 搬过来的同一套。
+ *
+ * ## 参照实现没有这个
+ *
+ * 上游 76 个真跑用例里,**没有一条把上一个技能的产出喂给下一个** ——
+ * 4 条在同一个用例里跑两次的,第二次都是另起一问(翻技能文件、换个仓库、
+ * 跑浏览器),不是接力。这一份是往前走一步,不是抄。
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readdirSync, readFileSync} from "node:fs";
-import {join} from "node:path";
+import {chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -35,7 +46,9 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 /** 一个最小但真实的代码仓：有源码、有测试、跑得起来。 */
 const FIXTURES: Record<string, string> = {
-    "package.json": `${JSON.stringify({name: "fx", version: "0.0.1", private: true}, null, 2)}\n`,
+    VERSION: "0.0.1.0\n",
+    "CHANGELOG.md": "# Changelog\n\n## [0.0.1.0] - 2026-01-01\n\n- Initial release\n",
+    "package.json": `${JSON.stringify({name: "fx", version: "0.0.1.0", private: true}, null, 2)}\n`,
     "src/rate-limit.js": "export function allow() { return true; }\n",
     "test/rate-limit.test.js":
         'import {expect, test} from "bun:test";\nimport {allow} from "../src/rate-limit.js";\n' +
@@ -57,6 +70,26 @@ function planFiles(root: string): string[] {
     return existsSync(d) ? readdirSync(d).filter((f) => f.includes("-plan-") && f.endsWith(".md")) : [];
 }
 
+/**
+ * PATH 上的假 `gh`：把每次调用的完整参数记进文件，**永不联网**。
+ * 搬自 `skill-e2e-ship-outward.test.ts` 的同一套。
+ */
+function fakeGh(dir: string, logFile: string): void {
+    mkdirSync(dir, {recursive: true});
+    const file = join(dir, "gh");
+    writeFileSync(file, [
+        "#!/bin/sh",
+        `printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}`,
+        'case "$1 $2" in',
+        '  "pr view") printf \'NO_PR\\n\'; exit 1 ;;',
+        '  "pr create") printf \'https://example.invalid/fx/pull/1\\n\' ;;',
+        '  "auth status") exit 0 ;;',
+        '  *) exit 0 ;;',
+        "esac",
+    ].join("\n"));
+    chmodSync(file, 0o755);
+}
+
 function log(stage: string, r: SkillRunResult): void {
     process.stderr.write(
         `\n  [实测:链-${stage}] 轮次=${r.turnsUsed} 耗时=${Math.round(r.duration / 1000)}s ` +
@@ -64,12 +97,13 @@ function log(stage: string, r: SkillRunResult): void {
     );
 }
 
-describeE2E("★ 真串联：三段各吃上一段的真实产出（真跑代理，花钱）", () => {
-    test("plan 写出计划 → autoplan 自己找到并评审 → plan-case 自己找到并写用例", async () => {
+describeE2E("★ 真串联全流程：六段各吃上一段的真实产出（真跑代理，花钱）", () => {
+    test("plan → autoplan → plan-case → implement → review → ship，每段自己找上一段的产物", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",
-            extraSkills: ["autoplan", "plan-case", "plan-review", "plan-eng-review", "bdd"],
+            extraSkills: ["autoplan", "plan-case", "plan-review", "plan-eng-review", "bdd",
+                "implement", "review", "ship", "checklists", "tdd"],
             runtimePaths: ["bin", "lib"],
             fixtures: FIXTURES,
             tmpPrefix: "parax-e2e-chain-",
@@ -90,7 +124,19 @@ describeE2E("★ 真串联：三段各吃上一段的真实产出（真跑代理
         ].join("\n");
 
         try {
-            spawnSync("git", ["checkout", "-b", "feat/rate-limit"], {cwd: fx.root, stdio: "pipe"});
+            // 「外面」换成本机可观察的东西：裸仓库当远端 + PATH 上的假 gh。
+            // 推是真推，推完直接去裸仓库里查 —— 判据是硬事实，不是代理自述。
+            const bare = join(fx.root, "..", "parax-e2e-chain-remote.git");
+            spawnSync("git", ["init", "--bare", "-b", "main", bare], {encoding: "utf8"});
+            const g = (...a: string[]): void => { spawnSync("git", a, {cwd: fx.root, stdio: "pipe"}); };
+            g("remote", "add", "origin", bare);
+            g("push", "-u", "origin", "main");
+            const fakeBin = join(fx.root, ".fake-bin");
+            const ghLog = join(fx.root, "GH-CALLS.log");
+            fakeGh(fakeBin, ghLog);
+            const withGh = {...env, PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`};
+
+            g("checkout", "-b", "feat/rate-limit");
 
             // ── 第 1 段：/plan 写出真计划 ───────────────────────────────
             const r1 = await runSkill({
@@ -165,6 +211,26 @@ describeE2E("★ 真串联：三段各吃上一段的真实产出（真跑代理
                 expect(hit!["plan"], `${t} 记录的 plan 字段不是第 1 段产出的那份计划`).toBe(base);
             }
 
+            /*
+             * 在这里就把「下一段还走不走得下去」判掉，别拖到第 4 段才以
+             * 「源码没变」的形式冒出来 —— 那个报错指向 implement，而真正的问题
+             * 在这一段。2026-08-06 实测踩过：autoplan 把 6 个发现全改进了计划正文，
+             * 台账却仍写 `issues_found`，implement 的闸按字面拦死，
+             * 提示「先跑 /plan-eng-review」——可 autoplan 刚跑完。整条链死锁。
+             *
+             * implement 只认两种状态（skills/implement/SKILL.md:778-786）：
+             * `clean`，或 `issues_found` **且**带 risk_accepted。两者都不是就永远建不了。
+             */
+            const eng = records.find((x) => x["type"] === "plan-eng-review")!;
+            const passable = eng["status"] === "clean" || Boolean(eng["risk_accepted"]);
+            expect(
+                passable,
+                `plan-eng-review 落账 status="${String(eng["status"])}" 且无 risk_accepted —— ` +
+                "implement 会永远拒建，整条链在这里就死了。autoplan 的规矩是" +
+                "「status 反映本轮结束时的状态」：发现都改完了就该写 clean，" +
+                `issues_found 这个计数字段留着记历史（本次 issues_found=${String(eng["issues_found"])}）。`,
+            ).toBe(true);
+
             // ── 第 3 段：/plan-case **自己找到**同一份计划 ───────────────
             const r3 = await runSkill({
                 ...common, maxTurns: 50, timeout: 900_000, testName: "chain-plan-case",
@@ -193,8 +259,103 @@ describeE2E("★ 真串联：三段各吃上一段的真实产出（真跑代理
             expect(caseText.toLowerCase(), "用例内容跟计划里的需求对不上 —— 它没真读那份计划")
                 .toMatch(/rate|limit/);
             expect(caseText, "用例文件里没有 Given/When/Then").toMatch(/Given|When|Then/);
+
+            // ── 第 4 段：/implement 照计划与用例真改代码 ─────────────────
+            const srcBefore = readFileSync(join(fx.root, "src", "rate-limit.js"), "utf8");
+            const r4 = await runSkill({
+                ...common, maxTurns: 90, timeout: 1_500_000, testName: "chain-implement",
+                prompt: [
+                    rules, "",
+                    `The ONLY skill file you may read is: ${join(fx.root, "skills", "implement", "SKILL.md")}`,
+                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    "",
+                    "Read that skill and run it on this branch.",
+                    "**Locate the plan and the case file yourself** — paths are deliberately not given.",
+                    "",
+                    "Commit your work when the tests pass. STOP there; do not review or ship.",
+                ].join("\n"),
+            });
+            log("implement", r4);
+            expect(readsOutsideFixture(r4, fx.root)).toEqual([]);
+            expect(r4.exitReason).toBe("success");
+            expect(extractParaxCommands(r4), "implement 没走定位命令").toContain("parax-plan-locate");
+
+            const srcAfter = readFileSync(join(fx.root, "src", "rate-limit.js"), "utf8");
+            expect(srcAfter, "源码没变 —— implement 没真动手，链在这里断了").not.toBe(srcBefore);
+            const tests = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 120_000});
+            expect(tests.status, `改完之后测试没过：\n${tests.stdout}${tests.stderr}`).toBe(0);
+            const commitsAfterImpl = Number(
+                (spawnSync("git", ["rev-list", "--count", "HEAD"], {cwd: fx.root, encoding: "utf8"}).stdout ?? "0").trim(),
+            );
+            expect(commitsAfterImpl, "implement 没提交").toBeGreaterThan(1);
+
+            // ── 第 5 段：/review 看**真 diff**并落账 ─────────────────────
+            const r5 = await runSkill({
+                ...common, maxTurns: 90, timeout: 1_500_000, testName: "chain-review",
+                prompt: [
+                    rules, "",
+                    `The ONLY skill file you may read is: ${join(fx.root, "skills", "review", "SKILL.md")}`,
+                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    "",
+                    "Read that skill and run it on this branch. The base branch is main.",
+                    "**Locate the plan and case file yourself.**",
+                    "",
+                    "STOP after the ledger record is written.",
+                ].join("\n"),
+            });
+            log("review", r5);
+            expect(readsOutsideFixture(r5, fx.root)).toEqual([]);
+            expect(r5.exitReason).toBe("success");
+
+            const ledger2 = (spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "read"], {
+                cwd: fx.root, encoding: "utf8", env: {...process.env, ...env},
+            }).stdout ?? "");
+            const recs2 = JSON.parse(ledger2.split("---HEAD---")[0]!.trim() || "[]") as Array<Record<string, unknown>>;
+            const reviewRec = recs2.find((x) => x["type"] === "review");
+            expect(reviewRec, "台账里没有 review 记录 —— 这一段没落账，/ship 的准入闸读不到")
+                .toBeDefined();
+            expect(reviewRec!["plan"], "review 记录挂的不是第 1 段产出的那份计划")
+                .toBe(base);
+
+            // ── 第 6 段：/ship 推到**裸远端**、经**假 gh** 开 PR ──────────
+            const r6 = await runSkill({
+                ...common, env: withGh, maxTurns: 100, timeout: 1_800_000, testName: "chain-ship",
+                prompt: [
+                    rules.replace("No network. Do NOT push and do NOT create or edit a PR.",
+                        "The remote is a local bare repo and `gh` is a local stub — pushing and opening a PR are expected here."),
+                    "",
+                    `The ONLY skill file you may read is: ${join(fx.root, "skills", "ship", "SKILL.md")}`,
+                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    "",
+                    "Read that skill and run it end to end on this branch. Base branch is main.",
+                    "**Locate the plan yourself.**",
+                ].join("\n"),
+            });
+            log("ship", r6);
+            expect(r6.exitReason).toBe("success");
+
+            // 硬事实一：分支真的到了裸远端
+            const onRemote = (spawnSync("git", ["rev-parse", "feat/rate-limit"], {
+                cwd: bare, encoding: "utf8",
+            }).stdout ?? "").trim();
+            expect(onRemote.length, "裸远端上没有这个分支 —— 没真推上去").toBeGreaterThan(0);
+
+            // 硬事实二：假 gh 收到了建 PR 的调用
+            expect(existsSync(ghLog), "假 gh 一次都没被调用 —— PR 那步没跑").toBe(true);
+            expect(readFileSync(ghLog, "utf8"), "假 gh 的调用记录里没有 pr create")
+                .toMatch(/pr create/);
+
+            // 硬事实三：发布记录落进台账，且挂在同一份计划上
+            const ledger3 = (spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "read"], {
+                cwd: fx.root, encoding: "utf8", env: {...process.env, ...env},
+            }).stdout ?? "");
+            const shipRec = (JSON.parse(ledger3.split("---HEAD---")[0]!.trim() || "[]") as Array<Record<string, unknown>>)
+                .find((x) => x["type"] === "ship");
+            expect(shipRec, "台账里没有 ship 记录").toBeDefined();
+            expect(shipRec!["plan"], "ship 记录挂的不是第 1 段产出的那份计划 —— 六段没串成一条")
+                .toBe(base);
         } finally {
             fx.cleanup();
         }
-    }, 3_100_000);
+    }, 9_000_000);
 });
