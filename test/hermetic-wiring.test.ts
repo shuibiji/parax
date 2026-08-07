@@ -22,8 +22,18 @@
  *    其余宿主没移植,不凭空列进来。
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync, readdirSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {
+    buildClaudeCliArgs,
+    buildClaudeSandboxSettings,
+    runSkill,
+} from "./helpers/session-runner.ts";
+import {
+    buildHermeticEnv,
+    getHermeticDirs,
+} from "./helpers/hermetic-env.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -80,6 +90,27 @@ describe("隔离接线绊线（免费，静态）", () => {
         }
     });
 
+    test("credential-free 模式不建 operator 软链，也不继承环境凭据", () => {
+        const dirs = getHermeticDirs("none");
+        expect(existsSync(join(dirs.configDir, ".credentials.json"))).toBe(false);
+        const env = buildHermeticEnv({
+            ANTHROPIC_API_KEY: "operator-key",
+            ANTHROPIC_AUTH_TOKEN: "operator-token",
+            ANTHROPIC_BASE_URL: "http://operator.invalid",
+            PATH: "/usr/bin",
+        }, {}, {
+            ANTHROPIC_API_KEY: "fake-probe-key",
+            ANTHROPIC_BASE_URL: "http://127.0.0.1:12345",
+        }, {credentials: "none"});
+        expect(env.ANTHROPIC_API_KEY).toBe("fake-probe-key");
+        expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+        expect(env.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:12345");
+    });
+
+    test("operator 与 credential-free 模式不复用同一个配置根", () => {
+        expect(getHermeticDirs("operator").configDir).not.toBe(getHermeticDirs("none").configDir);
+    });
+
     test("没有用例把操作者环境当作运行器的 override 塞进去", () => {
         // overrides 是最后合并的,那是有意留的口子(单个用例钉 PARAX_SESSION_KIND 之类)。
         // 把 process.env 本身从这个口子塞进去,整套过滤就白做了。
@@ -101,5 +132,89 @@ describe("隔离接线绊线（免费，静态）", () => {
             }
         }
         expect(offenders, `这些调用把操作者环境送进了评测子进程:${offenders.join(", ")}`).toEqual([]);
+    });
+});
+
+describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
+    test("只开放明确写目录，网络全拒绝，sandbox 缺依赖就拒绝启动", () => {
+        const fixture = join(tmpdir(), "fixture");
+        const bare = join(tmpdir(), "fixture-remote.git");
+        const fakeGh = join(tmpdir(), "fixture-harness", "bin", "gh");
+        expect(buildClaudeSandboxSettings({
+            allowWrite: [fixture, bare],
+            denyWrite: [fakeGh],
+        })).toEqual({
+            sandbox: {
+                enabled: true,
+                autoAllowBashIfSandboxed: false,
+                allowUnsandboxedCommands: false,
+                failIfUnavailable: true,
+                filesystem: {
+                    allowWrite: [fixture, bare],
+                    denyWrite: [fakeGh],
+                },
+                network: {
+                    allowedDomains: [],
+                    deniedDomains: ["*"],
+                    strictAllowlist: true,
+                    allowUnixSockets: [],
+                    allowAllUnixSockets: false,
+                    allowLocalBinding: false,
+                },
+            },
+        });
+    });
+
+    test("相对路径当场拒绝，不能随 cwd 漂成另一个写边界", () => {
+        expect(() => buildClaudeSandboxSettings({allowWrite: ["../outside"]}))
+            .toThrow("sandbox paths must be absolute: ../outside");
+        expect(() => buildClaudeSandboxSettings({allowWrite: [tmpdir()], denyWrite: ["bin/gh"]}))
+            .toThrow("sandbox paths must be absolute: bin/gh");
+    });
+
+    test("--tools 真正收窄可用工具；--disallowedTools 保持绝对末尾", () => {
+        const args = buildClaudeCliArgs(
+            "claude-sonnet-5",
+            7,
+            ["Read", "Bash", "Agent"],
+            ["WebSearch", "WebFetch"],
+            "/tmp/settings.json",
+            ["Read", "Bash", "Agent"],
+        );
+        expect(args.slice(args.indexOf("--settings"), args.indexOf("--allowed-tools")))
+            .toEqual([
+                "--settings", "/tmp/settings.json",
+                "--tools", "Read,Bash,Agent",
+            ]);
+        expect(args).not.toContain("Write");
+        expect(args).not.toContain("Edit");
+        expect(args.slice(-3)).toEqual(["--disallowedTools", "WebSearch", "WebFetch"]);
+    });
+
+    test("不启用 sandbox 的既有调用不产生 --settings", () => {
+        expect(buildClaudeCliArgs("claude-sonnet-5", 7, ["Read"], [], undefined))
+            .not.toContain("--settings");
+    });
+
+    test("临时 prompt 与 settings 按一次运行共目录创建，并整棵清理", () => {
+        const src = read("test/helpers/session-runner.ts");
+        expect(src).toContain("mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`))");
+        expect(src).toContain('const promptFile = join(runDir, "prompt.txt")');
+        expect(src).toContain('join(runDir, "settings.json")');
+        expect(src).toContain("rmSync(runDir, {recursive: true, force: true})");
+    });
+
+    test("settings 构造同步失败也清掉本次随机 runDir，不启动 claude", async () => {
+        const prefix = `.parax-run-${process.pid}-`;
+        const before = readdirSync(tmpdir()).filter((name) => name.startsWith(prefix)).sort();
+        await expect(runSkill({
+            prompt: "must not reach claude",
+            workingDirectory: ROOT,
+            pluginRoot: ROOT,
+            model: "claude-sonnet-5",
+            sandbox: {allowWrite: ["relative-path-must-fail"]},
+        })).rejects.toThrow("sandbox paths must be absolute: relative-path-must-fail");
+        const after = readdirSync(tmpdir()).filter((name) => name.startsWith(prefix)).sort();
+        expect(after).toEqual(before);
     });
 });

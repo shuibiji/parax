@@ -2,7 +2,8 @@
  * @fileoverview 宿主机器契约:配置表校验、frontmatter 变换、openai.yaml、
  * 路径改写、外宿主端到端构建(产物路由/跳过/安全提示/正式产物零污染)。
  * 端到端用子进程真跑 PARAX_HOST=codex 构建,断言 .agents/ 产物形状;
- * .agents/ 已 gitignore,写它不脏工作树。
+ * .agents/ 已 gitignore,写它不脏工作树。生成新鲜度的破坏性夹具统一放在
+ * skill-check-freshness.test.ts 的临时仓库里,本文件不手改真实 .agents/。
  */
 import {describe, test, expect} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";

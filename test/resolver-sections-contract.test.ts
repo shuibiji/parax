@@ -116,7 +116,10 @@ describe("★ Prerequisite offer：无人看管的子会话不许被推进交互
     });
 
     test("★ headless 不另立规矩，照开场白的 BLOCKED 走", () => {
-        expect(f).toContain("`headless` follows the preamble's BLOCKED rule unchanged");
+        expect(f).toContain("`headless` follows the preamble's BLOCKED rule");
+        expect(f).toContain(
+            'must end its final response with: "No plan on branch <branch> — run /plan first, then re-run this skill."',
+        );
     });
 
     test("★ 拒绝过就不再提第二次", () => {

@@ -1,81 +1,42 @@
 <!-- AUTO-GENERATED from ship/sections/plan-completion.md.tmpl — do not edit directly -->
 ## Step 8: Plan Completion Audit
 
-**Dispatch this step as a subagent** using the Agent tool with `subagent_type: "general-purpose"`.
-The subagent reads the plan file and every referenced code file in its own fresh context; the
-parent gets only the conclusion. Do NOT run it inline — the plan plus the files it names would
-crowd the parent context for the ten steps that follow.
+**Branch on the frozen `SHIP_MODE` before dispatching anything:**
+
+- `SHIP_MODE=standalone` → do **not** call an Agent for Step 8 and do not run or invent
+  plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
+  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No plan on this branch —
+  standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
+  directly to Step 9.
+- `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
+  Do not rerun the locator or select another plan.
+
+**Dispatch the pipeline audit as a subagent** using the Agent tool with
+`subagent_type: "general-purpose"`. The subagent reads the plan file and every referenced
+code file in its own fresh context; the parent gets only the conclusion. Do NOT run it inline —
+the plan plus the files it names would crowd the parent context for the ten steps that follow.
 
 **Subagent prompt:** pass these instructions to the subagent:
 
 > You are running a ship-workflow plan completion audit. The base branch is `<base>`.
+> The parent workflow selected this exact plan before Step 1: `<PLAN_PATH>`
+> Read that plan; do not locate or substitute another one.
 > Do not commit, push, or edit anything — report only.
 >
-> **Locate the plan.** If the user named a plan file in this conversation,
-use that path — it is the most reliable signal, and it beats scanning because the branch
-may carry several plans or the file may sit outside the default location. Otherwise scan
-the standard way — plans are flat files keyed by the git branch:
+> **Use the frozen plan from the parent workflow.** The parent selected
+`PLAN_PATH` before Step 1 and passed that exact path in this prompt. Read only that file.
+Do not invoke `parax-plan-locate.ts`, scan for plans, or substitute a different path —
+Step 1 already scoped review clearance to `PLAN_BASE`, so changing plans here would make
+the clearance check and completion audit disagree.
 
-```bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-branch=$(git branch --show-current)
-# On a detached HEAD $branch is empty, the glob misses, and the audit skips itself
-# as if no plan existed. "No plan found" and "cannot tell" are different answers.
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-# Locate via the shared command, not a raw glob. A glob on `*-<key>-plan-*.md` cannot
-# tell `{user}-{a-b}` from `{user-a}-{b}`, so standing on `b` it also matches
-# branch `a-b`'s plan — and `| head -1` would then silently audit the wrong plan.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
-```
-
-Read the output lines:
-- `NO_PLAN` → standalone mode, see below.
-- One `PLAN: <path>` → that is the plan; use it.
-- Several `PLAN:` lines → use the first (newest); they are all this branch's.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → the filename fits this branch
-  AND another one. **Do NOT audit it silently.** If there is at least one unambiguous
-  `PLAN:` line, use that and mention the ambiguous file was skipped. If ALL candidates are
-  ambiguous, stop the audit and report: "plan file ambiguous between branches <keys> —
-  rename one branch's plan, or pass the intended file explicitly." Auditing completion
-  against another branch's plan produces a wrong verdict with no visible error.
-
-**Then confirm the file is about this branch's work.** The locate command matches on the
-filename and the branch key — that settles *which branches a name can belong to*, not
-*what is written inside*. A plan renamed by hand, or copied over from another branch,
-still carries a matching name while describing a different requirement. Read the first 20
-lines and check the stated goal against the branch name and its commits:
-
-```bash
-head -20 "<plan-path>"
-git log "$(git merge-base origin/<base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
-```
-
-- Opening lines describe this branch's work → proceed.
-- Opening lines describe a **different project or feature** → treat it as no plan found:
-  say "plan file <path> describes different work (<1-line summary>) — treating as no plan"
-  and take the standalone path below. Auditing against someone else's requirements marks
-  every real deliverable NOT DONE and every unrelated one missing.
-- Genuinely unclear → proceed with the plan, and say the relevance check was inconclusive.
-  This is a guard against the obviously-wrong file, not a second ambiguity gate.
-
-**DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
-branch cannot run without a branch, and an empty result here would read as "no plan".
-
-**No plan file found → standalone mode:** skip this whole step with one line:
-"No plan file detected — skipping plan completion audit." Continue to Step 9.
-
-**Plan found but UNREADABLE** (permissions, encoding, parse failure) → do NOT skip and do
-NOT emit a completion result, whichever way the plan was located. The plan exists, so
-intent exists — an audit that cannot read it has not passed, it has failed to run. Report
-the failure and its reason instead of any counts or summary; the caller's failure path
-decides what happens next. Emitting zero items here would read as "nothing was planned",
-which is the silent pass this rule exists to stop. When the path came from the user naming
-it, say so and quote the path — do not fall back to scanning: they pointed at one file,
-and auditing a different one is worse than reporting the failure.
+**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.
+Report the failure and its reason; the parent handles the `audit_failed` path. Emitting
+zero items would read as "nothing was planned", which is the silent pass this rule exists
+to stop.
 
 ### Extract from the plan
 
-Read plan.md. Extract every item that describes work to be done. Look for:
+From the plan selected above, extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** `- [ ] ...` or `- [x] ...`
 - **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."
@@ -234,8 +195,8 @@ Evaluate in priority order:
 **Parent processing:**
 
 1. Parse the LAST line of the subagent's output as JSON.
-2. `total_items` → `PLAN_TOTAL` and `done` → `PLAN_DONE` for the Step 20 ledger record. Use
-   `summary` for the PR body. These come from the JSON, not from re-reading prose.
+2. `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE` for the Step 20 ledger
+   record. Use `summary` for the PR body. These come from the JSON, not from re-reading prose.
 3. If `not_done > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
    out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
 4. Embed `summary` in the PR body's `## Plan Completion` section (Step 19). If UNVERIFIABLE

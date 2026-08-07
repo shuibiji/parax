@@ -19,13 +19,19 @@
  */
 import {readdirSync} from "node:fs";
 import {join} from "node:path";
+import {ALL_HOST_NAMES} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
-/** 跑一条子命令,返回退出码。 */
-function exitCode(cmd: string[], loud: boolean): number {
+/** 跑一条子命令,返回退出码。env 只覆盖点名字段,其余沿用当前进程。 */
+function exitCode(
+    cmd: string[],
+    loud: boolean,
+    env: Record<string, string> = {},
+): number {
     return Bun.spawnSync(cmd, {
         cwd: ROOT,
+        env: {...process.env, ...env},
         stdout: loud ? "inherit" : "ignore",
         stderr: loud ? "inherit" : "ignore",
     }).exitCode ?? -1;
@@ -45,10 +51,18 @@ process.stdout.write("\n=== skill:check ===\n");
 // committed file"。干跑退出码就是新鲜度结论,不必再自己比对一遍。
 //
 // 残留占位符检查仍在 gen-skill-docs.ts 内,干跑同样走那条路。
-const freshExit = exitCode(["bun", "scripts/gen-skill-docs.ts", "--dry-run"], true);
+// 宿主名单从生产登记表派生：新增 hosts/<name>.ts 并登记后,不用再手改健康检查。
+const freshExits = ALL_HOST_NAMES.map((host) => ({
+    host,
+    exit: exitCode(
+        ["bun", "scripts/gen-skill-docs.ts", "--dry-run"],
+        true,
+        {PARAX_HOST: host},
+    ),
+}));
 // 0 = 一致;1 = 有产物过期(它已把清单打到 stderr);其他 = 构建本身炸了
-const built = freshExit === 0 || freshExit === 1;
-const stale = freshExit !== 0;
+const built = freshExits.every(({exit}) => exit === 0 || exit === 1);
+const stale = freshExits.some(({exit}) => exit !== 0);
 
 // 3. 概览
 const skills = readdirSync(join(ROOT, "skills"), {withFileTypes: true}).filter((d) => d.isDirectory()).length;
@@ -56,8 +70,8 @@ const bins = readdirSync(join(ROOT, "bin")).filter((f) => f.endsWith(".ts")).len
 
 process.stdout.write(`  [${built ? "✓" : "✗"}] build\n`);
 process.stdout.write(
-    `  [${stale ? "✗" : "✓"}] SKILL.md in sync with .tmpl` +
-    `${stale ? " — 过期清单见上面 dry-run 的输出，跑 bun run build" : ""}\n`,
+    `  [${stale ? "✗" : "✓"}] generated skills in sync with .tmpl` +
+    `${stale ? " — 过期清单与对应 PARAX_HOST 构建命令见上方 dry-run 输出" : ""}\n`,
 );
 process.stdout.write(`  skills: ${skills} | bin commands: ${bins}\n`);
 

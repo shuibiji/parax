@@ -34,7 +34,7 @@ export type CompletionAuditMode = "ship" | "review";
 /* ─────────────── 共用片段:两种模式逐字相同 ─────────────── */
 
 /** 抽条目的匹配规则 + 忽略清单 + 上限。两边必须同一套,否则数出的条目不同。 */
-const EXTRACTION_MATCHERS = `Read plan.md. Extract every item that describes work to be done. Look for:
+const EXTRACTION_MATCHERS = `From the plan selected above, extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** \`- [ ] ...\` or \`- [x] ...\`
 - **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."
@@ -335,67 +335,16 @@ const REVIEW_GATE = `### Gate
 
 /* ─────────────── ship 分叉 ─────────────── */
 
-const SHIP_HEAD = `**Locate the plan.** If the user named a plan file in this conversation,
-use that path — it is the most reliable signal, and it beats scanning because the branch
-may carry several plans or the file may sit outside the default location. Otherwise scan
-the standard way — plans are flat files keyed by the git branch:
+const SHIP_HEAD = `**Use the frozen plan from the parent workflow.** The parent selected
+\`PLAN_PATH\` before Step 1 and passed that exact path in this prompt. Read only that file.
+Do not invoke \`parax-plan-locate.ts\`, scan for plans, or substitute a different path —
+Step 1 already scoped review clearance to \`PLAN_BASE\`, so changing plans here would make
+the clearance check and completion audit disagree.
 
-\`\`\`bash
-setopt +o nomatch 2>/dev/null || true  # zsh compat
-branch=$(git branch --show-current)
-# On a detached HEAD $branch is empty, the glob misses, and the audit skips itself
-# as if no plan existed. "No plan found" and "cannot tell" are different answers.
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-# Locate via the shared command, not a raw glob. A glob on \`*-<key>-plan-*.md\` cannot
-# tell \`{user}-{a-b}\` from \`{user-a}-{b}\`, so standing on \`b\` it also matches
-# branch \`a-b\`'s plan — and \`| head -1\` would then silently audit the wrong plan.
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
-\`\`\`
-
-Read the output lines:
-- \`NO_PLAN\` → standalone mode, see below.
-- One \`PLAN: <path>\` → that is the plan; use it.
-- Several \`PLAN:\` lines → use the first (newest); they are all this branch's.
-- Any \`AMBIGUOUS: <path> (also explainable by: <keys>)\` → the filename fits this branch
-  AND another one. **Do NOT audit it silently.** If there is at least one unambiguous
-  \`PLAN:\` line, use that and mention the ambiguous file was skipped. If ALL candidates are
-  ambiguous, stop the audit and report: "plan file ambiguous between branches <keys> —
-  rename one branch's plan, or pass the intended file explicitly." Auditing completion
-  against another branch's plan produces a wrong verdict with no visible error.
-
-**Then confirm the file is about this branch's work.** The locate command matches on the
-filename and the branch key — that settles *which branches a name can belong to*, not
-*what is written inside*. A plan renamed by hand, or copied over from another branch,
-still carries a matching name while describing a different requirement. Read the first 20
-lines and check the stated goal against the branch name and its commits:
-
-\`\`\`bash
-head -20 "<plan-path>"
-git log "$(git merge-base origin/<base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
-\`\`\`
-
-- Opening lines describe this branch's work → proceed.
-- Opening lines describe a **different project or feature** → treat it as no plan found:
-  say "plan file <path> describes different work (<1-line summary>) — treating as no plan"
-  and take the standalone path below. Auditing against someone else's requirements marks
-  every real deliverable NOT DONE and every unrelated one missing.
-- Genuinely unclear → proceed with the plan, and say the relevance check was inconclusive.
-  This is a guard against the obviously-wrong file, not a second ambiguity gate.
-
-**DETACHED_HEAD** (no branch checked out) → report it and stop the audit; a scan keyed by
-branch cannot run without a branch, and an empty result here would read as "no plan".
-
-**No plan file found → standalone mode:** skip this whole step with one line:
-"No plan file detected — skipping plan completion audit." Continue to Step 9.
-
-**Plan found but UNREADABLE** (permissions, encoding, parse failure) → do NOT skip and do
-NOT emit a completion result, whichever way the plan was located. The plan exists, so
-intent exists — an audit that cannot read it has not passed, it has failed to run. Report
-the failure and its reason instead of any counts or summary; the caller's failure path
-decides what happens next. Emitting zero items here would read as "nothing was planned",
-which is the silent pass this rule exists to stop. When the path came from the user naming
-it, say so and quote the path — do not fall back to scanning: they pointed at one file,
-and auditing a different one is worse than reporting the failure.
+**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.
+Report the failure and its reason; the parent handles the \`audit_failed\` path. Emitting
+zero items would read as "nothing was planned", which is the silent pass this rule exists
+to stop.
 
 ### Extract from the plan
 

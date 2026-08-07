@@ -39,12 +39,59 @@ You are running the `/ship` workflow. This is a **non-interactive, fully automat
 workflow. Do NOT ask for confirmation at any step. The user said `/ship` which means
 DO IT. Run straight through and output the PR URL at the end.
 
-**Two modes, keyed by the branch's plan (same rule as implement/review):**
+**Two modes, determined once before Step 1:**
 - **Pipeline** (a plan exists for this branch): the plan-completion audit runs against
   plan.md (the case file is the review phase's acceptance bar, not a ship completion
   input), and Step 20 records the ship in the ledger scoped to that plan's basename.
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
   nothing blocks a plain "merge, test, push, PR" ship.
+
+### Locate the plan and freeze the mode
+
+Do this now, before reading the review ledger. If the user named a plan file in this
+conversation, use that exact path. Otherwise run the shared production locator:
+
+```bash
+branch=$(git branch --show-current)
+[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+```
+
+Interpret the result once:
+- A user-named plan that cannot be read → STOP: `Named plan file unreadable: <path>.`
+  Do not fall back to scanning; silently shipping against a different plan is worse.
+- `NO_PLAN` → standalone mode.
+- One `PLAN: <path>` → use it.
+- Several `PLAN:` lines → use the first (newest); older files are superseded history.
+- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → do not use that candidate.
+  If at least one unambiguous `PLAN:` exists, use its first line and report that the
+  ambiguous candidate was skipped. If every candidate is ambiguous, STOP and report:
+  `plan file ambiguous between branches <keys> — rename one branch's plan, or pass the
+  intended file explicitly.`
+- `DETACHED_HEAD` → STOP. A branch-keyed plan lookup cannot distinguish "no plan" from
+  "no branch" in that state.
+
+For a selected plan, read its first 20 lines and compare its stated goal with the branch
+name and branch commits:
+
+```bash
+head -20 "<plan-path>"
+git log "$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
+```
+
+- It describes this branch's work → pipeline mode.
+- It clearly describes another project or feature → report that mismatch and use
+  standalone mode. Auditing this branch against unrelated requirements is worse than
+  having no completion audit.
+- It is genuinely unclear → keep pipeline mode and report that the relevance check was
+  inconclusive. This guard catches obviously wrong files; it is not a second ambiguity gate.
+- A selected plan that cannot be read → STOP. An unreadable plan is not `NO_PLAN`.
+
+Freeze these workflow values and reuse them through Step 20; later steps must not rerun
+the locator or select another plan:
+- Pipeline: `SHIP_MODE=pipeline`, `PLAN_PATH=<selected absolute path>`,
+  `PLAN_BASE=<basename of PLAN_PATH>`.
+- Standalone: `SHIP_MODE=standalone`, `PLAN_PATH` is empty, `PLAN_BASE=none`.
 
 **Only stop for:**
 - On the base branch (abort)

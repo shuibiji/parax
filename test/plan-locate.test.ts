@@ -204,20 +204,83 @@ describe("命令行真跑：认得出仓库里的真实分支", () => {
 describe("两处静默选错的调用点已接上共享定位命令", () => {
     const read = (rel: string): string =>
         require("node:fs").readFileSync(join(ROOT, rel), "utf8") as string;
+    const SHIP_LOCATOR = "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts";
+    const STEP_1 = "## Step 1: Pre-flight";
+    const STANDALONE_BRANCH = "- `SHIP_MODE=standalone`";
+    const AUDIT_DISPATCH = "**Dispatch the pipeline audit as a subagent**";
 
-    test("ship 的完成度审计不再自己 glob", () => {
-        // 它以前是 `ls -t …*-${branch_safe}-plan-*.md | head -1` —— 静默拿最新的那份,
-        // 而"最新"可能是兄弟分支的。拿错计划去判"该做的做完没有",结论错且无可见错误。
-        const text = read("skills/ship/sections/plan-completion.md");
-        expect(text).toContain("bin/parax-plan-locate.ts");
-        expect(text, "还留着裸 glob").not.toMatch(/ls -t.*-plan-\*\.md.*head -1/);
+    function shipOrderingError(parent: string, completion: string): string | null {
+        const commandAnchor = `\n${SHIP_LOCATOR}\n`;
+        const commandAt = parent.indexOf(commandAnchor);
+        const step1At = parent.indexOf(STEP_1);
+        if (commandAt < 0) { return "主 ship 没有真执行 locator"; }
+        if (parent.indexOf(commandAnchor, commandAt + commandAnchor.length) >= 0) {
+            return "主 ship 重复执行 locator";
+        }
+        if (step1At < 0) { return "找不到 Step 1，顺序判据作废"; }
+        if (commandAt >= step1At) {
+            return "locator 跑在 Step 1 之后，review 台账仍没法按计划过滤";
+        }
+        if (completion.includes(commandAnchor)) { return "Step 8 又执行了一遍 locator"; }
+
+        const standaloneAt = completion.indexOf(STANDALONE_BRANCH);
+        const dispatchAt = completion.indexOf(AUDIT_DISPATCH);
+        if (standaloneAt < 0) { return "Step 8 没有独立模式分支"; }
+        if (dispatchAt < 0) { return "Step 8 没有 pipeline Agent 派发"; }
+        if (standaloneAt >= dispatchAt) {
+            return "独立模式分支跑在 Agent 派发之后";
+        }
+        return null;
+    }
+
+    test("ship 在 Step 1 前定位一次，完成度审计只消费冻结结果", () => {
+        // Step 1 已按计划 basename 查 review 台账；若到 Step 8 才定位，入口 clearance
+        // 就没有可信的作用域。若 Step 8 又定位一次，两步还可能选到不同计划。
+        const parent = read("skills/ship/SKILL.md");
+        const completion = read("skills/ship/sections/plan-completion.md");
+        expect(shipOrderingError(parent, completion)).toBeNull();
+        expect(completion).toContain("Use the frozen plan from the parent workflow");
+        expect(completion, "还留着裸 glob").not.toMatch(/ls -t.*-plan-\*\.md.*head -1/);
+    });
+
+    test("守卫会咬：locator 挪到 Step 1 后必须失败", () => {
+        const parent = read("skills/ship/SKILL.md");
+        const completion = read("skills/ship/sections/plan-completion.md");
+        expect(shipOrderingError(parent, completion), "变异前接线本来就坏，反向验证作废")
+            .toBeNull();
+        const commandAnchor = `\n${SHIP_LOCATOR}\n`;
+        expect(parent.split(commandAnchor).length - 1, "变异锚点不是唯一命中，反向验证作废")
+            .toBe(1);
+        const withoutLocator = parent.replace(commandAnchor, "\n");
+        const mutated = withoutLocator.replace(STEP_1, `${STEP_1}${commandAnchor}`);
+        expect(mutated, "变异没落到被测文本，反向验证作废").not.toBe(parent);
+        expect(shipOrderingError(mutated, completion)).toContain("Step 1 之后");
+    });
+
+    test("守卫会咬：独立模式分支挪到 Agent 后必须失败", () => {
+        const parent = read("skills/ship/SKILL.md");
+        const completion = read("skills/ship/sections/plan-completion.md");
+        expect(shipOrderingError(parent, completion), "变异前接线本来就坏，反向验证作废")
+            .toBeNull();
+        const standaloneAt = completion.indexOf(STANDALONE_BRANCH);
+        const pipelineAt = completion.indexOf("- `SHIP_MODE=pipeline`", standaloneAt);
+        expect(standaloneAt, "找不到独立模式分支，变异作废").toBeGreaterThan(-1);
+        expect(pipelineAt, "找不到 pipeline 分支，变异作废").toBeGreaterThan(standaloneAt);
+        const standaloneBlock = completion.slice(standaloneAt, pipelineAt);
+        const withoutStandalone = completion.slice(0, standaloneAt) + completion.slice(pipelineAt);
+        const insertAt = withoutStandalone.indexOf("**Parent processing:**");
+        expect(insertAt, "找不到 Agent 输出后的插入点，变异作废").toBeGreaterThan(-1);
+        const mutated = withoutStandalone.slice(0, insertAt) + standaloneBlock
+            + withoutStandalone.slice(insertAt);
+        expect(mutated, "变异没落到被测文本，反向验证作废").not.toBe(completion);
+        expect(shipOrderingError(parent, mutated)).toContain("Agent 派发之后");
     });
 
     test("ship 对 AMBIGUOUS 有明确处置,不许静默审计", () => {
-        const text = read("skills/ship/sections/plan-completion.md");
+        const text = read("skills/ship/SKILL.md");
         expect(text).toContain("AMBIGUOUS:");
-        expect(text).toMatch(/Do NOT audit it silently/);
-        expect(text, "全歧义时没有停下来的出口").toMatch(/If ALL candidates are\s*ambiguous, stop the audit/);
+        expect(text).toMatch(/do not use that candidate/i);
+        expect(text, "全歧义时没有停下来的出口").toMatch(/If every candidate is ambiguous, STOP/);
     });
 
     test("implement 的陈旧检查不再自己 glob", () => {
@@ -246,7 +309,7 @@ describe("八处定位点全部走共享命令，不许再有裸 glob", () => {
         "skills/plan-case/SKILL.md",
         "skills/implement/SKILL.md",
         "skills/codex/SKILL.md",
-        "skills/ship/sections/plan-completion.md",
+        "skills/ship/SKILL.md",
     ] as const;
 
     for (const rel of SITES) {
@@ -278,5 +341,48 @@ describe("八处定位点全部走共享命令，不许再有裸 glob", () => {
             const text = read(rel);
             expect(text, `${rel} 没说明 AMBIGUOUS 怎么办`).toContain("AMBIGUOUS");
         }
+    });
+});
+
+describe("主链消费方的定位命令真在可执行块里", () => {
+    const COMMAND = "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts";
+    const CONSUMERS = [
+        "skills/autoplan/SKILL.md",
+        "skills/plan-case/SKILL.md",
+        "skills/implement/SKILL.md",
+        "skills/review/SKILL.md",
+        "skills/ship/SKILL.md",
+    ] as const;
+
+    function wiringError(rel: string, text: string): string | null {
+        const markerAt = text.indexOf("Locate the plan");
+        if (markerAt < 0) { return `${rel}: 找不到 Locate the plan 标记`; }
+        const fenceAt = text.indexOf("```bash", markerAt);
+        if (fenceAt < 0) { return `${rel}: Locate the plan 后面没有 bash 块`; }
+        const fenceEnd = text.indexOf("\n```", fenceAt + "```bash".length);
+        if (fenceEnd < 0) { return `${rel}: Locate the plan 的 bash 块没有闭合`; }
+        const lines = text.slice(fenceAt + "```bash".length, fenceEnd)
+            .split("\n").map((line) => line.trim());
+        return lines.includes(COMMAND)
+            ? null
+            : `${rel}: Locate the plan 的 bash 块没有逐字执行 ${COMMAND}`;
+    }
+
+    for (const rel of CONSUMERS) {
+        test(`${rel} 在定位段的 bash 块执行生产 locator`, () => {
+            const text = require("node:fs").readFileSync(join(ROOT, rel), "utf8") as string;
+            expect(wiringError(rel, text)).toBeNull();
+        });
+    }
+
+    test("守卫会咬：命令只留在散文、从 bash 块删掉也必须失败", () => {
+        const rel = CONSUMERS[0];
+        const text = require("node:fs").readFileSync(join(ROOT, rel), "utf8") as string;
+        expect(wiringError(rel, text), "变异前接线本来就坏，反向验证作废").toBeNull();
+        const anchor = `\n${COMMAND}\n`;
+        expect(text.split(anchor).length - 1, "变异锚点不是唯一命中，反向验证作废").toBe(1);
+        const mutated = text.replace(anchor, `\n# ${COMMAND}\n`);
+        expect(mutated, "变异没落到被测文本，反向验证作废").not.toBe(text);
+        expect(wiringError(rel, mutated)).toContain("没有逐字执行");
     });
 });

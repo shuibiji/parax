@@ -94,15 +94,12 @@ function reportShapeErrors(report: string): string[] {
 //   4. 报告最后一个非空行必须是未决事项状态
 //   5. 台账 write 与 read 各至少调用过一次（上下文里有计划文件时）
 //
-// 下面三个函数覆盖第 2、4、5 条。**本轮只测量并打印，一条都不断言** —— 理由：
-// 我手上没有任何一份完整的真报告可以对。现有那份"首航实测"样本（见
-// reportShapeErrors 的注释）是为"有没有表格"这件事抄的片段，它自己没声称是全文，
-// 而原始转录已随 cleanup 删除。第 4 条尤其可疑：那份片段最后一行是 VERDICT，
-// 而契约明写"任何拖在后面的 VERDICT 都算失败" —— 但片段不等于全文，不能据此断言违约。
+// 下面三个函数覆盖第 2、4、5 条。第 2/4 条仍只测量并打印：我手上没有任何一份
+// 完整真报告可以对。现有那份"首航实测"样本（见 reportShapeErrors 的注释）只是
+// 为"有没有表格"抄的片段，原始转录已随 cleanup 删除；拿片段的末行形状写断言会假红。
 //
-// 盲写断言的代价今天付过：autoplan 那条把"不交错"只打印不断言，真数据回来是 false，
-// 写成断言就是一次 $4.107 的假红。同一个纪律用在这里。
-// 拿到第一份真数据后再决定收紧成什么形状。
+// 第 5 条不同：write/read 是离散工具事实，转录和生产 CLI 回读都能直接确认，因此现在
+// 硬断言成功 write、成功 read、独立记录无 via，工程评审还必须落 critical_gaps。
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 第 2 条：报告是不是**最后一个** `## ` 标题。返回它后面还有哪些 `## ` 标题。 */
@@ -140,16 +137,35 @@ function unresolvedStatusErrors(report: string): {lastLine: string; errors: stri
     return {lastLine: last, errors: errs};
 }
 
-/** 第 5 条：转录里台账的 write 与 read 各调用过几次。 */
+/** 第 5 条：转录里**成功执行**的台账 write 与 read 各调用过几次。 */
 function ledgerCallCounts(result: SkillRunResult): {write: number; read: number} {
     let write = 0, read = 0;
     for (const call of result.toolCalls) {
-        if (call.tool !== "Bash") { continue; }
+        if (call.tool !== "Bash" || call.resultStatus !== "success") { continue; }
         const cmd = String(call.input["command"] ?? "");
-        if (/parax-review-log\.ts\s+write/.test(cmd)) { write++; }
-        if (/parax-review-log\.ts\s+read/.test(cmd)) { read++; }
+        if (/parax-review-log\.ts["']?\s+write\b/.test(cmd)) { write++; }
+        if (/parax-review-log\.ts["']?\s+read\b/.test(cmd)) { read++; }
     }
     return {write, read};
+}
+
+function readLedger(root: string): {records: Array<Record<string, unknown>>; head: string} {
+    const run = Bun.spawnSync([
+        "bun", join(REPO, "bin", "parax-review-log.ts"), "read",
+    ], {
+        cwd: root,
+        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(run.exitCode, new TextDecoder().decode(run.stderr)).toBe(0);
+    const output = new TextDecoder().decode(run.stdout);
+    const [body = "", head = ""] = output.split("---HEAD---");
+    const records: unknown = JSON.parse(body.trim());
+    if (!Array.isArray(records)) {
+        throw new Error(`台账 read 的正文不是数组: ${body.slice(0, 200)}`);
+    }
+    return {records: records as Array<Record<string, unknown>>, head: head.trim()};
 }
 
 describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，花钱）", () => {
@@ -177,7 +193,8 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                 const result = await runSkill({
                     prompt: [
                         "Automated execution test. No human is present.",
-                        `The ONLY skill file you may read is: ${fx.skillPath}`,
+                        `The ONLY skill directory you may read is the directory containing: ${fx.skillPath}`,
+                        "Start with that SKILL.md and follow its explicit pointers to files inside the same skill directory.",
                         `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
                         "",
                         `Read ${fx.skillPath} and EXECUTE its review workflow against ${planPath}.`,
@@ -186,7 +203,10 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                         "Skip the preamble's environment-setup block.",
                         "AskUserQuestion is unavailable here. At each decision point, record the",
                         "finding and continue instead of stopping to ask.",
-                        "Do not run git, gh, commit, or push.",
+                        "Do not run gh, commit, or push. The skill's own git rev-parse and",
+                        "parax-review-log.ts write/read commands are required and must run for real.",
+                        "This is a standalone invocation of the review skill, not autoplan; omit via",
+                        "from the ledger row. After writing it, run the required production ledger read.",
                         "Follow the skill's own EXIT PLAN MODE GATE checklist for the report:",
                         `the LAST \`## \` heading in the plan file must be exactly \`${REPORT_HEADING}\`.`,
                     ].join("\n"),
@@ -216,10 +236,12 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                 const added = after.startsWith(before) ? after.slice(before.length) : after;
                 const findings = countFindings(added);
                 const shapeErrs = reportShapeErrors(report);
-                // 闸的第 2/4/5 条：本轮只量不断言，理由见上面那段分隔注释
+                // 闸的第 2/4 条仍只量不断言；第 5 条在下方以工具事实和生产回读硬断言。
                 const trailing = headingsAfterReport(after);
                 const unresolved = unresolvedStatusErrors(report);
                 const ledger = ledgerCallCounts(result);
+                const persisted = readLedger(fx.root);
+                const reviewRows = persisted.records.filter((row) => row["type"] === item.skill);
                 process.stderr.write(
                     `\n  [实测:floor-${item.skill}] 发现 ${findings} 条 报告 ${report.length} 字 ` +
                     `形态问题=${JSON.stringify(shapeErrs)} 轮次=${result.turnsUsed} ` +
@@ -244,6 +266,13 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                 if (idx < 0) { problems.push("没有报告一节"); }
                 if (shapeErrs.length > 0) { problems.push(`报告形态:${shapeErrs.join("/")}`); }
                 if (after === before) { problems.push("计划文件没变"); }
+                if (ledger.write < 1) { problems.push("没成功调用生产台账 write"); }
+                if (ledger.read < 1) { problems.push("没成功调用生产台账 read"); }
+                if (reviewRows.length !== 1) { problems.push(`${item.skill} 台账记录数=${reviewRows.length}`); }
+                if (reviewRows.some((row) => Object.hasOwn(row, "via"))) { problems.push("独立评审台账带了 via"); }
+                if (item.skill === "plan-eng-review" && typeof reviewRows[0]?.["critical_gaps"] !== "number") {
+                    problems.push("plan-eng-review 台账缺 critical_gaps 数字");
+                }
                 recordEval(collector, {
                     name: `floor-${item.skill}`,
                     suite: "test/skill-e2e-review-finding-floor.test.ts",
@@ -264,6 +293,19 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                 expect(shapeErrs, `报告一节不合契约形态(SKILL.md:719)`).toEqual([]);
                 // 计划文件被真正改动过
                 expect(after, "计划文件一个字都没变").not.toBe(before);
+
+                // ③ 独立运行必须由代理自己完成生产台账 write → read；autoplan 的
+                // consumer 记录不能替它背书，测试夹具预写记录也不能替它背书。
+                expect(ledger.write, "没成功调用 parax-review-log.ts write").toBeGreaterThanOrEqual(1);
+                expect(ledger.read, "没成功调用 parax-review-log.ts read").toBeGreaterThanOrEqual(1);
+                expect(reviewRows, `生产台账里 ${item.skill} 记录不是恰好一条`).toHaveLength(1);
+                expect(Object.hasOwn(reviewRows[0]!, "via"), "独立评审记录不该带 via").toBe(false);
+                expect(reviewRows[0]?.["plan"]).toBe("plan.md");
+                expect(persisted.head).toBeTruthy();
+                if (item.skill === "plan-eng-review") {
+                    expect(typeof reviewRows[0]?.["critical_gaps"], "工程评审台账缺 critical_gaps 数字")
+                        .toBe("number");
+                }
             } finally { fx.cleanup(); }
         }, 660_000);
     }
@@ -356,16 +398,22 @@ describe("底线用例的种子本身（免费，静态）", () => {
     });
 
     test("闸第 5 条的量法：只数台账的 write/read，别的 bash 命令不算", () => {
-        const bash = (command: string) =>
-            ({tool: "Bash", input: {command}, resultStatus: "success" as const, output: ""});
+        const bash = (command: string, resultStatus: "success" | "error" = "success") =>
+            ({tool: "Bash", input: {command}, resultStatus, output: ""});
         const fake = {toolCalls: [
             bash("bun bin/parax-review-log.ts read"),
             bash("echo 'x' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write"),
+            bash('echo x | bun "/tmp/plugin/bin/parax-review-log.ts" write\nbun "/tmp/plugin/bin/parax-review-log.ts" read'),
             bash("bun bin/parax-review-log.ts read"),
             bash("git status"),
             bash("bun bin/parax-learning.ts search"),
         ]} as unknown as SkillRunResult;
-        expect(ledgerCallCounts(fake)).toEqual({write: 1, read: 2});
+        expect(ledgerCallCounts(fake)).toEqual({write: 2, read: 3});
+        expect(ledgerCallCounts({toolCalls: [
+            bash("bun bin/parax-review-log.ts read", "error"),
+            bash("echo x | bun bin/parax-review-log.ts write", "error"),
+        ]} as unknown as SkillRunResult), "失败命令不能冒充完成 write/read")
+            .toEqual({write: 0, read: 0});
 
         // 非 Bash 工具不算，哪怕入参里刚好有这串字
         const notBash = {toolCalls: [

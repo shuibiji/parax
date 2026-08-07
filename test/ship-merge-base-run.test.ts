@@ -67,9 +67,12 @@ function runMerge(base: string): {status: number; stdout: string; stderr: string
 }
 
 const git = (cwd: string, ...args: string[]): void => {
-    Bun.spawnSync(["git", ...args], {cwd, stdout: "ignore", stderr: "ignore",
+    const result = Bun.spawnSync(["git", ...args], {cwd, stdout: "ignore", stderr: "pipe",
         env: {...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}});
+    if (result.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString()}`);
+    }
 };
 const log = (): string[] => new TextDecoder()
     .decode(Bun.spawnSync(["git", "log", "--oneline"], {cwd: repo, stdout: "pipe"}).stdout)
@@ -83,6 +86,9 @@ beforeEach(() => {
     writeFileSync(join(remote, "base.txt"), "v1\n");
     git(remote, "add", "."); git(remote, "commit", "-qm", "base v1");
     git(repo, "clone", "-q", remote, ".");
+    // 被测 bash 自己执行 merge，不能借用开发者 HOME 里的全局 Git 身份。
+    git(repo, "config", "user.name", "parax test");
+    git(repo, "config", "user.email", "test@parax.invalid");
     git(repo, "checkout", "-q", "-b", "feature");
     writeFileSync(join(repo, "mine.txt"), "mine\n");
     git(repo, "add", "."); git(repo, "commit", "-qm", "my work");

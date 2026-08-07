@@ -12,12 +12,6 @@ triggers:
   - freeze dir / lock dir
   - restrict writes
   - 冻结目录 / 只允许改
-hooks:
-  PreToolUse:
-    - matcher: "Write|Edit"
-      hooks:
-        - type: command
-          command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook"
 metadata:
   version: "1.0.0"
 ---
@@ -70,7 +64,8 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 
 ## How it works
 
-The hook (declared in this skill's frontmatter `hooks` field) fires on every Write/Edit:
+The plugin-level hook registered in `hooks/hooks.json` fires on every Write/Edit,
+including later turns after this skill finishes:
 `PreToolUse(Write|Edit)` → `${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook` →
 `hosts/claude/hooks/freeze-hook.ts checkFreeze()`.
 

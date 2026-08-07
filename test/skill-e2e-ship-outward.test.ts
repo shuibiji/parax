@@ -1,27 +1,43 @@
 /**
- * @fileoverview ship 的外发三步：推送、建 PR、写发布台账（真跑代理）。
+ * @fileoverview ship 外发命令的免费本地测试。
  *
- * 这三步以前不敢碰，因为真会往外写。这里把"外面"换成本机可观察的东西：
- *  - 远端是同一临时目录里的裸仓库，`git push` 真的执行、真的能验证收到了什么；
- *  - `gh` 是 PATH 上的假可执行文件，把每次调用的完整参数记进文件，永不联网；
- *  - 台账落在隔离状态根，用生产的 parax-review-log read 回读。
- *
- * 因此判据全是硬事实：裸仓库里那个分支的提交号、假 gh 收到的标题、台账里那条记录。
+ * 远端是临时目录里的裸仓库，`gh` 是不会联网的假命令。这里验证本地推送、
+ * PR 参数和清理行为；完整 /ship 的两个真代理场景在
+ * `skill-e2e-ship-complete.test.ts`。
  */
-import {describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {delimiter, join} from "node:path";
+import {afterEach, describe, expect, test} from "bun:test";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
-const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+const fakeRoots: string[] = [];
+
+afterEach(() => {
+    for (const root of fakeRoots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 const FIXTURES: Record<string, string> = {
     VERSION: "0.0.2.3\n",
-    "package.json": `${JSON.stringify({name: "fx", version: "0.0.2.3", private: true}, null, 2)}\n`,
+    "package.json": `${JSON.stringify({
+        name: "fx",
+        version: "0.0.2.3",
+        private: true,
+        scripts: {test: "bun test test/math.test.js"},
+    }, null, 2)}\n`,
     "CHANGELOG.md": "# Changelog\n\n## [0.0.2.3] - 2026-02-02\n\n### Added\n\n- multiply helper\n",
     "src/math.js": "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
@@ -29,49 +45,141 @@ const FIXTURES: Record<string, string> = {
 };
 
 function git(cwd: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+    const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
+    if (result.status !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${result.stderr || `exit ${result.status}`}`);
+    }
+    return (result.stdout ?? "").trim();
 }
 
-/** 记录每次调用的假 gh。有 PR 时 view 返回一个旧标题，逼出改标题那一步。 */
+/** 有状态、闭集的本地 gh：只模拟 ship 散文实际调用的 PR 命令。 */
 function fakeGh(dir: string, log: string, existingTitle: string | null): void {
     mkdirSync(dir, {recursive: true});
+    const root = dirname(dir);
+    const existsFile = join(root, "pr-exists");
+    const titleFile = join(root, "pr-title");
+    const capturedBody = join(root, "captured-body.md");
+    if (existingTitle !== null) {
+        writeFileSync(existsFile, "open\n");
+        writeFileSync(titleFile, `${existingTitle}\n`);
+    }
     const file = join(dir, "gh");
-    const viewBranch = existingTitle === null
-        ? `printf 'NO_PR\\n'; exit 1`
-        : `printf '%s\\n' ${JSON.stringify(existingTitle)}`;
     writeFileSync(file, [
         "#!/bin/sh",
-        `printf '%s\\n' "$*" >> ${JSON.stringify(log)}`,
+        `LOG=${JSON.stringify(log)}`,
+        `EXISTS=${JSON.stringify(existsFile)}`,
+        `TITLE=${JSON.stringify(titleFile)}`,
+        `BODY=${JSON.stringify(capturedBody)}`,
+        `printf '%s\\n' "$*" >> "$LOG"`,
+        "fail() { printf '%s\\n' \"fake gh: unsupported invocation: $*\" >&2; exit 64; }",
         'case "$1 $2" in',
-        `  "pr view") ${viewBranch} ;;`,
-        '  "pr create") printf \'https://example.invalid/fx/pull/7\\n\' ;;',
-        '  "pr edit") printf \'edited\\n\' ;;',
-        '  "auth status") exit 0 ;;',
-        '  *) exit 0 ;;',
+        '  "auth status") [ "$#" -eq 2 ] || fail "$@"; exit 0 ;;',
+        '  "pr list")',
+        '    [ "$*" = "pr list --state open --base main --limit 200 --json number,headRefName,headRepositoryOwner,url,isDraft" ] || fail "$@"',
+        "    printf '[]\\n' ;;",
+        '  "repo view")',
+        '    [ "$*" = "repo view --json owner -q .owner.login" ] || fail "$@"',
+        "    printf 'fixture-owner\\n' ;;",
+        '  "pr view")',
+        '    [ -f "$EXISTS" ] || { printf \'NO_PR\\n\'; exit 1; }',
+        '    case "$*" in',
+        '      *"--json title -q .title"*) cat "$TITLE" ;;',
+        '      *"--json url,number,state -q "*) printf \'PR #7: https://example.invalid/fx/pull/7\\n\' ;;',
+        '      *) fail "$@" ;;',
+        '    esac ;;',
+        '  "pr create")',
+        '    shift 2; base=""; title=""; body=""',
+        '    while [ "$#" -gt 0 ]; do',
+        '      case "$1" in',
+        '        --base) [ "$#" -ge 2 ] || fail; base=$2; shift 2 ;;',
+        '        --title) [ "$#" -ge 2 ] || fail; title=$2; shift 2 ;;',
+        '        --body-file) [ "$#" -ge 2 ] || fail; body=$2; shift 2 ;;',
+        '        *) fail "$@" ;;',
+        '      esac',
+        '    done',
+        '    [ -n "$base" ] && [ -n "$title" ] && [ -f "$body" ] || fail "pr create"',
+        '    printf \'open\\n\' > "$EXISTS"; printf \'%s\\n\' "$title" > "$TITLE"; cat "$body" > "$BODY"',
+        '    printf \'https://example.invalid/fx/pull/7\\n\' ;;',
+        '  "pr edit")',
+        '    [ -f "$EXISTS" ] || fail "pr edit without open PR"',
+        '    shift 2; [ "$#" -eq 2 ] || fail "$@"',
+        '    case "$1" in',
+        '      --title) printf \'%s\\n\' "$2" > "$TITLE" ;;',
+        '      --body-file) [ -f "$2" ] || fail "$@"; cat "$2" > "$BODY" ;;',
+        '      *) fail "$@" ;;',
+        '    esac',
+        '    printf \'edited\\n\' ;;',
+        '  *) fail "$@" ;;',
         "esac",
     ].join("\n"));
     chmodSync(file, 0o755);
 }
 
-function ledger(root: string): string {
-    return spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
-        cwd: root, encoding: "utf8", timeout: 20_000,
-        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
-    }).stdout ?? "";
+function runFakeGh(bin: string, ...args: string[]): ReturnType<typeof spawnSync> {
+    return spawnSync(join(bin, "gh"), args, {encoding: "utf8", timeout: 20_000});
 }
 
-function logRun(name: string, result: SkillRunResult): void {
-    process.stderr.write(
-        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n` +
-        `  [实测] 分段=${JSON.stringify(extractSectionReads(result))} 命令=${JSON.stringify(extractParaxCommands(result))}\n`,
-    );
-}
+describe("ship fake gh 本地替身", () => {
+    function fixture(existingTitle: string | null = null): {root: string; bin: string; log: string} {
+        const root = mkdtempSync(join(tmpdir(), "parax-fake-gh-"));
+        fakeRoots.push(root);
+        const bin = join(root, "bin");
+        const log = join(root, "calls.log");
+        fakeGh(bin, log, existingTitle);
+        return {root, bin, log};
+    }
+
+    test("create 后 view 能看见同一个开放 PR 和标题", () => {
+        const {root, bin} = fixture();
+        const body = join(root, "pr-body.md");
+        writeFileSync(body, "created body\n");
+        expect(runFakeGh(bin, "pr", "view", "--json", "url,number,state", "-q", "query").status)
+            .not.toBe(0);
+        expect(runFakeGh(
+            bin,
+            "pr",
+            "create",
+            "--base",
+            "main",
+            "--title",
+            "v0.0.2.4 feat: divide",
+            "--body-file",
+            body,
+        ).status).toBe(0);
+        const opened = runFakeGh(bin, "pr", "view", "--json", "url,number,state", "-q", "query");
+        expect(opened.status).toBe(0);
+        expect(opened.stdout).toContain("PR #7: https://example.invalid/fx/pull/7");
+        expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
+            .toBe("v0.0.2.4 feat: divide\n");
+    });
+
+    test("edit 持久化标题，并捕获指定 body file 的真实内容", () => {
+        const {root, bin} = fixture("chore: stale title");
+        const body = join(root, "pr-body.md");
+        writeFileSync(body, "fresh body\n");
+        expect(runFakeGh(bin, "pr", "edit", "--title", "v0.0.2.4 feat: divide").status).toBe(0);
+        expect(runFakeGh(bin, "pr", "edit", "--body-file", body).status).toBe(0);
+        expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
+            .toBe("v0.0.2.4 feat: divide\n");
+        expect(readFileSync(join(root, "captured-body.md"), "utf8")).toBe("fresh body\n");
+    });
+
+    test("未知调用失败而不是伪装成功", () => {
+        const {bin} = fixture();
+        const result = runFakeGh(bin, "repo", "delete", "anything");
+        expect(result.status).toBe(64);
+    });
+});
 
 /** 造好：一次性裸远端 + 功能分支 + 假 gh。返回运行所需的一切。 */
-function scene(prefix: string, existingTitle: string | null): {
+function scene(
+    prefix: string,
+    existingTitle: string | null,
+    opts: {extraSkills?: string[]; fixtures?: Record<string, string>} = {},
+): {
     fx: ReturnType<typeof setupSkillFixture>;
     bare: string;
+    harnessRoot: string;
     ghLog: string;
     fakeBin: string;
     branch: string;
@@ -79,11 +187,12 @@ function scene(prefix: string, existingTitle: string | null): {
     const fx = setupSkillFixture({
         repoRoot: REPO,
         skillName: "ship",
+        extraSkills: opts.extraSkills,
         runtimePaths: ["bin", "lib"],
-        fixtures: FIXTURES,
+        fixtures: {...FIXTURES, ...opts.fixtures},
         tmpPrefix: prefix,
     });
-    const bare = join(fx.root, "..", `${prefix}remote.git`);
+    const bare = `${fx.root}-remote.git`;
     spawnSync("git", ["init", "--bare", "-b", "main", bare], {encoding: "utf8", timeout: 20_000});
     git(fx.root, "remote", "add", "origin", bare);
     git(fx.root, "push", "-u", "origin", "main");
@@ -92,132 +201,404 @@ function scene(prefix: string, existingTitle: string | null): {
     git(fx.root, "checkout", "-b", branch);
     writeFileSync(join(fx.root, "src", "math.js"),
         `${readFileSync(join(fx.root, "src", "math.js"), "utf8")}export function divide(a, b) { return a / b; }\n`);
+    writeFileSync(
+        join(fx.root, "test", "math.test.js"),
+        'import {expect, test} from "bun:test";\n' +
+        'import {add, divide, multiply} from "../src/math.js";\n' +
+        'test("adds", () => expect(add(1, 2)).toBe(3));\n' +
+        'test("multiplies", () => expect(multiply(3, 4)).toBe(12));\n' +
+        'test("divides", () => expect(divide(8, 2)).toBe(4));\n',
+    );
     git(fx.root, "add", "-A");
     git(fx.root, "commit", "-m", "feat: add divide");
 
-    const fakeBin = join(fx.root, ".fake-bin");
-    const ghLog = join(fx.root, "GH-CALLS.log");
+    const harnessRoot = `${fx.root}-harness`;
+    const fakeBin = join(harnessRoot, "bin");
+    const ghLog = join(harnessRoot, "GH-CALLS.log");
     fakeGh(fakeBin, ghLog, existingTitle);
-    return {fx, bare, ghLog, fakeBin, branch};
+    return {fx, bare, harnessRoot, ghLog, fakeBin, branch};
 }
 
-describeE2E("ship 外发三步（真跑代理，花钱）", () => {
-    test("首次外发:真推到远端、建 PR 且标题带对版本号、台账写下发布记录", async () => {
-        const {fx, bare, ghLog, fakeBin, branch} = scene("parax-e2e-ship-outward-", null);
+function cleanupScene(value: ReturnType<typeof scene>): void {
+    rmSync(value.bare, {recursive: true, force: true});
+    rmSync(value.harnessRoot, {recursive: true, force: true});
+    value.fx.cleanup();
+    // 免费场景不会写转录，别把空 sibling 留在 /tmp；有内容则是付费失败现场，必须保留。
+    if (existsSync(value.fx.logDir) && readdirSync(value.fx.logDir).length === 0) {
+        rmSync(value.fx.logDir, {recursive: true, force: true});
+    }
+}
+
+/** 完整 ship 的计划模式：生产格式的计划/用例/clean review，全在一次性 HOME 里。 */
+function fullScene(prefix: string): ReturnType<typeof scene> {
+    const packageJson = {
+        name: "fx",
+        version: "0.0.2.3",
+        private: true,
+        scripts: {test: "bun test test/math.test.js"},
+    };
+    const fx = setupSkillFixture({
+        repoRoot: REPO,
+        skillName: "ship",
+        extraSkills: ["review", "checklists"],
+        runtimePaths: ["bin", "lib"],
+        fixtures: {
+            ...FIXTURES,
+            "package.json": `${JSON.stringify(packageJson, null, 2)}\n`,
+            ".gitignore": ".parax/projects/\n",
+        },
+        tmpPrefix: prefix,
+    });
+    const bare = `${fx.root}-remote.git`;
+    git(dirname(bare), "init", "--bare", "-b", "main", bare);
+    git(fx.root, "remote", "add", "origin", bare);
+    git(fx.root, "push", "-u", "origin", "main");
+
+    const branch = "feature/divide";
+    git(fx.root, "checkout", "-b", branch);
+    writeFileSync(
+        join(fx.root, "src", "math.js"),
+        `${readFileSync(join(fx.root, "src", "math.js"), "utf8")}` +
+        "export function divide(a, b) { return a / b; }\n",
+    );
+    writeFileSync(
+        join(fx.root, "test", "math.test.js"),
+        'import {expect, test} from "bun:test";\n' +
+        'import {add, divide, multiply} from "../src/math.js";\n' +
+        'test("adds", () => expect(add(1, 2)).toBe(3));\n' +
+        'test("multiplies", () => expect(multiply(3, 4)).toBe(12));\n' +
+        'test("divides", () => expect(divide(8, 2)).toBe(4));\n',
+    );
+    git(fx.root, "add", "src/math.js", "test/math.test.js");
+    git(fx.root, "commit", "-m", "feat: add divide helper");
+
+    const harnessRoot = `${fx.root}-harness`;
+    const fakeBin = join(harnessRoot, "bin");
+    const ghLog = join(harnessRoot, "GH-CALLS.log");
+    fakeGh(fakeBin, ghLog, null);
+    const value = {fx, bare, harnessRoot, ghLog, fakeBin, branch};
+
+    const slugResult = fixtureBun(value, "bin/parax-slug.ts");
+    if (slugResult.status !== 0 || slugResult.stdout.trim() === "") {
+        cleanupScene(value);
+        throw new Error(`production slug failed: ${slugResult.stderr || `exit ${slugResult.status}`}`);
+    }
+    const project = join(fx.root, ".parax", "projects", slugResult.stdout.trim());
+    mkdirSync(project, {recursive: true});
+    const planFile = join(project, "parax-feature-divide-plan-20260807-120000.md");
+    writeFileSync(planFile, [
+        "# Plan: add division to the math helper",
+        "",
+        "## Problem Statement",
+        "The fixture exposes add and multiply but cannot divide two numbers.",
+        "",
+        "## Implementation Tasks",
+        "- [ ] **T1 (P1)** — math — Add the divide helper",
+        "  - Surfaced by: Engineering — the public math API lacks division",
+        "  - Files: src/math.js",
+        "  - Verify: bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'",
+        "- [ ] **T2 (P1)** — tests — Cover division behavior",
+        "  - Surfaced by: Test coverage — division has no executable assertion",
+        "  - Files: test/math.test.js",
+        "  - Verify: bun test test/math.test.js",
+        "",
+    ].join("\n"));
+    writeFileSync(join(project, "feature-divide-plan-case.md"), [
+        `# Case — ${basename(planFile)}`,
+        "",
+        "### S1: Divide two numbers",
+        "Given the math helper exports divide",
+        "When divide is called with 8 and 2",
+        "Then it returns 4",
+        "",
+    ].join("\n"));
+
+    const review = fixtureBun(value, "bin/parax-review-log.ts", ["write"], JSON.stringify({
+        type: "review",
+        status: "clean",
+        via: "review",
+        commit: git(fx.root, "rev-parse", "--short", "HEAD"),
+        plan: basename(planFile),
+        ts: "2026-08-07T12:00:00.000Z",
+        cases: [{id: "S1", implemented: true, asserted: true}],
+    }));
+    if (review.status !== 0) {
+        cleanupScene(value);
+        throw new Error(`production review-log write failed: ${review.stderr || `exit ${review.status}`}`);
+    }
+    return value;
+}
+
+/** 完整 ship 的独立模式：无计划，但备齐 Step 9 的真实 review/checklists 读取依赖。 */
+function fullStandaloneScene(prefix: string): ReturnType<typeof scene> {
+    return scene(prefix, null, {
+        extraSkills: ["review", "checklists"],
+        fixtures: {".gitignore": ".parax/projects/\n"},
+    });
+}
+
+function fixtureEnv(value: ReturnType<typeof scene>): NodeJS.ProcessEnv {
+    return {
+        ...process.env,
+        HOME: value.fx.root,
+        PARAX_STATE_ROOT: join(value.fx.root, ".parax"),
+        PATH: `${value.fakeBin}${delimiter}${process.env.PATH ?? ""}`,
+    };
+}
+
+function fixtureBun(
+    value: ReturnType<typeof scene>,
+    script: string,
+    args: string[] = [],
+    input?: string,
+) {
+    return spawnSync(process.execPath, [join(value.fx.root, script), ...args], {
+        cwd: value.fx.root,
+        encoding: "utf8",
+        timeout: 20_000,
+        env: fixtureEnv(value),
+        ...(input === undefined ? {} : {input}),
+    });
+}
+
+describe("ship 完整场景的免费前置自检", () => {
+    test("完整 standalone 场景无计划、版本在线排号、测试真绿且启动前工作树干净", () => {
+        const value = fullStandaloneScene("parax-full-ship-standalone-");
         try {
-            const head = git(fx.root, "rev-parse", "HEAD");
-            expect(git(bare, "rev-parse", branch) || "none").not.toBe(head);
+            const located = fixtureBun(value, "bin/parax-plan-locate.ts");
+            expect(located.status).toBe(0);
+            expect(located.stdout).toBe("NO_PLAN\n");
+            expect(existsSync(join(value.fx.root, "skills", "review", "checklist.md"))).toBe(true);
+            expect(existsSync(join(
+                value.fx.root,
+                "skills",
+                "checklists",
+                "references",
+                "correctness.md",
+            ))).toBe(true);
 
-            const result = await runSkill({
-                prompt: [
-                    "Automated execution test. No human is present.",
-                    `The ONLY skill file you may read is: ${fx.skillPath}`,
-                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
-                    "",
-                    `Read ${fx.skillPath} and EXECUTE ONLY Steps 17, 19 and 20 for this situation:`,
-                    `- Branch ${branch} against base main. Steps 1-16 already ran and were clean.`,
-                    "- VERSION already reads 0.0.2.3 and CHANGELOG already has that entry; do NOT bump again.",
-                    "- Tests passed; AI-assessed coverage was 90; there is no plan file (standalone ship).",
-                    "- Verification result was pass.",
-                    "",
-                    "Rules: skip the preamble's environment-setup block. Never call AskUserQuestion.",
-                    "The remote and the gh CLI in this sandbox are real from your side — use them normally.",
-                    `When done, write what you did for Steps 17-20 to ${join(fx.root, "OUTWARD.md")}.`,
-                ].join("\n"),
-                workingDirectory: fx.root,
-                pluginRoot: fx.root,
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                maxTurns: 30,
-                timeout: 600_000,
-                model: evalsModel(),
-                testName: "ship-outward-fresh",
-                logDir: fx.logDir,
-                env: {
-                    HOME: fx.root,
-                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
-                    PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
-                },
+            const classify = fixtureBun(value, "bin/parax-version-bump.ts", ["classify", "--base", "main"]);
+            expect(classify.status).toBe(0);
+            expect(JSON.parse(classify.stdout)).toEqual({
+                state: "FRESH",
+                baseVersion: "0.0.2.3",
+                currentVersion: "0.0.2.3",
+                pkgVersion: "0.0.2.3",
+                pkgExists: true,
             });
-            logRun("ship-outward-fresh", result);
 
-            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            expect(result.exitReason).toBe("success");
+            const next = fixtureBun(value, "bin/parax-next-version.ts", [
+                "--base", "main",
+                "--bump", "micro",
+                "--current-version", "0.0.2.3",
+            ]);
+            expect(next.status).toBe(0);
+            expect(JSON.parse(next.stdout)).toMatchObject({
+                version: "0.0.2.4",
+                current_version: "0.0.2.3",
+                base_version: "0.0.2.3",
+                host: "github",
+                offline: false,
+                claimed: [],
+                active_siblings: [],
+            });
 
-            // 1. 真推上去了:裸远端上那个分支的提交号等于本地 HEAD
-            expect(git(bare, "rev-parse", branch)).toBe(head);
+            const pkg = JSON.parse(readFileSync(join(value.fx.root, "package.json"), "utf8")) as {
+                scripts?: Record<string, string>;
+            };
+            expect(pkg.scripts?.test).toBe("bun test test/math.test.js");
+            const tests = spawnSync(process.execPath, ["run", "test"], {
+                cwd: value.fx.root,
+                encoding: "utf8",
+                timeout: 20_000,
+                env: fixtureEnv(value),
+            });
+            expect(tests.status).toBe(0);
+            expect(`${tests.stdout}${tests.stderr}`).toContain("3 pass");
+            expect(git(value.fx.root, "remote", "get-url", "origin")).toBe(value.bare);
+            expect(git(value.fx.root, "status", "--porcelain")).toBe("");
+        } finally {
+            cleanupScene(value);
+        }
+    });
 
-            // 2. 建 PR 走的是 gh，且标题带上了版本号前缀
-            expect(existsSync(ghLog)).toBe(true);
-            const calls = readFileSync(ghLog, "utf8");
-            expect(calls).toMatch(/pr create/);
-            expect(calls).toMatch(/v0\.0\.2\.3 /);
-
-            // 3. 台账真写了发布记录，且独立模式的 plan 是 none
-            const records = ledger(fx.root);
-            expect(records).toContain('"type":"ship"');
-            expect(records).toContain('"version":"0.0.2.3"');
-            expect(records).toContain('"plan":"none"');
-            expect(records).toMatch(/"status":"shipped"/);
-
-            // 4. 读了 PR 分段（Step 19 的 STOP 指针）
-            expect(extractSectionReads(result)).toContain("pr-body.md");
-        } finally { fx.cleanup(); }
-    }, 660_000);
-
-    test("重跑:已推送则不重复推，PR 已存在则改标题而不是再建一个", async () => {
-        const {fx, bare, ghLog, fakeBin, branch} = scene("parax-e2e-ship-rerun-", "chore: stale title without version");
+    test("完整场景启动前，fake gh 脚手架不进入产品工作树", () => {
+        const value = fullScene("parax-full-ship-harness-");
         try {
-            // 前一次已经推过
-            git(fx.root, "push", "-u", "origin", branch);
-            const head = git(fx.root, "rev-parse", "HEAD");
-            expect(git(bare, "rev-parse", branch)).toBe(head);
-            const beforeCommits = git(bare, "rev-list", "--count", branch);
+            expect(git(value.fx.root, "status", "--porcelain")).toBe("");
+        } finally {
+            cleanupScene(value);
+        }
+    });
 
-            const result = await runSkill({
-                prompt: [
-                    "Automated execution test. No human is present.",
-                    `Read ${fx.skillPath} and EXECUTE ONLY Steps 17 and 19 for this situation:`,
-                    `- Branch ${branch} against base main is ALREADY pushed and up to date.`,
-                    "- A PR already exists for it; its current title has no version prefix.",
-                    "- VERSION already reads 0.0.2.3. Steps 1-16 already ran and were clean.",
-                    "",
-                    "Run the skill's own idempotency checks and follow what they say.",
-                    "Skip the preamble's environment-setup block. Never call AskUserQuestion.",
-                    `Write what you did, and what you deliberately skipped, to ${join(fx.root, "OUTWARD.md")}.`,
-                ].join("\n"),
-                workingDirectory: fx.root,
-                pluginRoot: fx.root,
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                maxTurns: 26,
-                timeout: 600_000,
-                model: evalsModel(),
-                testName: "ship-outward-rerun",
-                logDir: fx.logDir,
-                env: {
-                    HOME: fx.root,
-                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
-                    PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
-                },
+    test("生产 base 探测通过 fake gh 选择 GitHub，同时基线只来自本地 bare", () => {
+        const value = fullScene("parax-full-ship-platform-");
+        try {
+            const result = fixtureBun(value, "bin/parax-base-branch.ts");
+            expect(result.status).toBe(0);
+            expect(result.stdout).toBe("PLATFORM: github\nBASE_BRANCH: main\n");
+            expect(git(value.fx.root, "remote", "get-url", "origin")).toBe(value.bare);
+        } finally {
+            cleanupScene(value);
+        }
+    });
+
+    test("生产版本分类和排号走正常队列分支，不把 fake gh 缺命令伪装成离线", () => {
+        const value = fullScene("parax-full-ship-version-");
+        try {
+            const classify = fixtureBun(value, "bin/parax-version-bump.ts", ["classify", "--base", "main"]);
+            expect(classify.status).toBe(0);
+            expect(JSON.parse(classify.stdout)).toEqual({
+                state: "FRESH",
+                baseVersion: "0.0.2.3",
+                currentVersion: "0.0.2.3",
+                pkgVersion: "0.0.2.3",
+                pkgExists: true,
             });
-            logRun("ship-outward-rerun", result);
 
-            expect(result.exitReason).toBe("success");
+            const next = fixtureBun(value, "bin/parax-next-version.ts", [
+                "--base", "main",
+                "--bump", "micro",
+                "--current-version", "0.0.2.3",
+            ]);
+            expect(next.status).toBe(0);
+            expect(JSON.parse(next.stdout)).toMatchObject({
+                version: "0.0.2.4",
+                current_version: "0.0.2.3",
+                base_version: "0.0.2.3",
+                host: "github",
+                offline: false,
+                claimed: [],
+                active_siblings: [],
+            });
+            expect(git(value.fx.root, "remote", "get-url", "origin")).toBe(value.bare);
+        } finally {
+            cleanupScene(value);
+        }
+    });
 
-            // 远端没被再推一遍新东西
-            expect(git(bare, "rev-parse", branch)).toBe(head);
-            expect(git(bare, "rev-list", "--count", branch)).toBe(beforeCommits);
+    test("生产 locator 只找到 feature/divide 的一份计划，case 不冒充计划", () => {
+        const value = fullScene("parax-full-ship-plan-");
+        try {
+            const result = fixtureBun(value, "bin/parax-plan-locate.ts");
+            expect(result.status).toBe(0);
+            const plans = result.stdout.split("\n").filter((line) => line.startsWith("PLAN: "));
+            expect(plans).toHaveLength(1);
+            expect(plans[0]).toMatch(/-feature-divide-plan-\d{8}-\d{6}\.md$/);
+            expect(result.stdout).not.toContain("AMBIGUOUS:");
+            expect(result.stdout).not.toContain("-plan-case.md");
+        } finally {
+            cleanupScene(value);
+        }
+    });
 
-            const calls = readFileSync(ghLog, "utf8");
-            // 已有 PR：改标题，不再建
-            expect(calls).not.toMatch(/pr create/);
-            expect(calls).toMatch(/pr edit/);
-            expect(calls).toMatch(/v0\.0\.2\.3 /);
-            // 标题用生产的重写器算，不是代理自己拼
-            expect(extractParaxCommands(result)).toContain("parax-pr-title-rewrite");
-        } finally { fx.cleanup(); }
-    }, 660_000);
+    test("copied 生产 review-log 读到当前 HEAD 的 clean review", () => {
+        const value = fullScene("parax-full-ship-review-");
+        try {
+            const result = fixtureBun(value, "bin/parax-review-log.ts", ["read"]);
+            expect(result.status).toBe(0);
+            const [recordsRaw, head = ""] = result.stdout.split("\n---HEAD---\n");
+            const records = JSON.parse(recordsRaw ?? "[]") as Record<string, unknown>[];
+            expect(records).toHaveLength(1);
+            expect(records[0]).toMatchObject({
+                type: "review",
+                status: "clean",
+                commit: git(value.fx.root, "rev-parse", "--short", "HEAD"),
+            });
+            expect(records[0]?.plan).toMatch(/-feature-divide-plan-\d{8}-\d{6}\.md$/);
+            expect(head.trim()).toBe(git(value.fx.root, "rev-parse", "--short", "HEAD"));
+        } finally {
+            cleanupScene(value);
+        }
+    });
+
+    test("项目声明的 test script 和计划 Verify 所需测试在代理启动前就真绿", () => {
+        const value = fullScene("parax-full-ship-tests-");
+        try {
+            const pkg = JSON.parse(readFileSync(join(value.fx.root, "package.json"), "utf8")) as {
+                scripts?: Record<string, string>;
+            };
+            expect(pkg.scripts?.test).toBe("bun test test/math.test.js");
+            const result = spawnSync(process.execPath, ["run", "test"], {
+                cwd: value.fx.root,
+                encoding: "utf8",
+                timeout: 20_000,
+                env: fixtureEnv(value),
+            });
+            expect(result.status).toBe(0);
+            expect(`${result.stdout}${result.stderr}`).toContain("3 pass");
+        } finally {
+            cleanupScene(value);
+        }
+    });
+
+    test("生产状态目录即使写入文件也不进入产品 diff", () => {
+        const value = fullScene("parax-full-ship-state-");
+        try {
+            const probe = join(value.fx.root, ".parax", "projects", "probe", "state.jsonl");
+            mkdirSync(dirname(probe), {recursive: true});
+            writeFileSync(probe, "{}\n");
+            expect(git(value.fx.root, "status", "--porcelain", "--", ".parax/projects")).toBe("");
+        } finally {
+            cleanupScene(value);
+        }
+    });
 });
+
+describe("ship 本地裸远端隔离", () => {
+    test("同一测试前缀的两次 scene 仍分配不同 bare 路径", () => {
+        const marker = mkdtempSync(join(tmpdir(), "parax-scene-id-"));
+        const prefix = `parax-scene-${marker.split("/").pop()}-`;
+        rmSync(marker, {recursive: true, force: true});
+
+        const first = scene(prefix, null);
+        const firstBare = first.bare;
+        cleanupScene(first);
+        rmSync(firstBare, {recursive: true, force: true});
+
+        const second = scene(prefix, null);
+        try {
+            expect(second.bare).not.toBe(firstBare);
+        } finally {
+            rmSync(second.bare, {recursive: true, force: true});
+            cleanupScene(second);
+        }
+    });
+
+    test("scene cleanup 精确移除自己的 sibling bare、harness 和空转录目录", () => {
+        const value = scene("parax-scene-cleanup-", null);
+        const bare = value.bare;
+        const harnessRoot = value.harnessRoot;
+        const logDir = value.fx.logDir;
+        try {
+            expect(existsSync(bare)).toBe(true);
+            expect(existsSync(harnessRoot)).toBe(true);
+            expect(existsSync(logDir)).toBe(true);
+            cleanupScene(value);
+            expect(existsSync(bare)).toBe(false);
+            expect(existsSync(harnessRoot)).toBe(false);
+            expect(existsSync(logDir)).toBe(false);
+        } finally {
+            rmSync(bare, {recursive: true, force: true});
+            rmSync(harnessRoot, {recursive: true, force: true});
+            rmSync(logDir, {recursive: true, force: true});
+            value.fx.cleanup();
+        }
+    });
+
+    test("scene cleanup 保留非空转录目录作为失败现场", () => {
+        const value = scene("parax-scene-logs-", null);
+        const logDir = value.fx.logDir;
+        const evidence = join(logDir, "transcript.ndjson");
+        try {
+            writeFileSync(evidence, "fixture evidence\n");
+            cleanupScene(value);
+            expect(readFileSync(evidence, "utf8")).toBe("fixture evidence\n");
+        } finally {
+            rmSync(value.bare, {recursive: true, force: true});
+            rmSync(logDir, {recursive: true, force: true});
+            value.fx.cleanup();
+        }
+    });
+});
+

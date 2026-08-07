@@ -3,10 +3,14 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
+    REQUIRED_PLAN_SKILLS,
+    SKILL_BEHAVIOR_COVERAGE,
+    STANDALONE_MODE_SKILLS,
     type SkillBehaviorCoverage,
     validateSkillBehaviorCoverage,
 } from "./helpers/skill-behavior-registry.ts";
 
+const ROOT = join(import.meta.dir, "..");
 const fixtures: string[] = [];
 
 function fixture(testSource?: string): string {
@@ -98,7 +102,7 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
     expect(r.output).toContain("artifact");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
-            "alpha: agent test file drives no real agent runner: test/alpha.test.ts",
+            "alpha: agent test block reaches no real agent runner: observes alpha",
         );
     });
 
@@ -110,7 +114,7 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
     expect(report).toContain("artifact");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
-            "alpha: agent test file drives no real agent runner: test/alpha.test.ts",
+            "alpha: agent test block reaches no real agent runner: observes alpha",
         );
     });
 
@@ -129,6 +133,113 @@ test("observes alpha", () => {
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
             "alpha: agent test block never awaits — 它没在跑代理: observes alpha",
+        );
+    });
+
+    test("同文件兄弟用例的工具和产物断言不能替目标用例背书", () => {
+        const root = fixture(`test("sibling evidence", async () => {
+    const result = await runSkill({});
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.output).toContain("artifact");
+});
+test("observes alpha", async () => {
+    const result = await runSkill({});
+    expect(result.exitReason).toBe("success");
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
+            "alpha: agent test needs assertions from at least two of exitReason/tool/artifact: observes alpha",
+        );
+    });
+
+    test("同文件兄弟用例的 runSkill 不能替目标用例背书", () => {
+        const root = fixture(`test("sibling agent", async () => {
+    const result = await runSkill({});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});
+test("observes alpha", async () => {
+    const result = await somethingElse();
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
+            "alpha: agent test block reaches no real agent runner: observes alpha",
+        );
+    });
+
+    test("跨行工具断言算证据，不要求为了元守卫挤成一行", () => {
+        const root = fixture(`test("observes alpha", async () => {
+    const result = await runSkill({});
+    expect(result.exitReason).toBe("success");
+    expect(extractParaxCommands(result), "must use production locator")
+        .toContain("parax-plan-locate");
+});\n`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+    });
+
+    test("autoplan 的消费证据即使手写 direct，也不能冒充 plan-review 直接执行", () => {
+        const mutated = SKILL_BEHAVIOR_COVERAGE.map((entry) =>
+            entry.skill === "plan-review" && entry.mode === "direct"
+                ? {
+                    ...entry,
+                    testFile: "test/skill-e2e-autoplan-chain.test.ts",
+                    testName: "两个计划评审依次跑完，台账按契约顺序留痕",
+                }
+                : entry
+        );
+        expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+            "plan-review: direct evidence does not directly select this skill: 两个计划评审依次跑完，台账按契约顺序留痕",
+        );
+    });
+
+    test("删掉任一 required-plan 无计划证据都会让业务矩阵失败", () => {
+        for (const skill of REQUIRED_PLAN_SKILLS) {
+            const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
+                !(entry.skill === skill && entry.mode === "missing-plan-blocked")
+            );
+            expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+                `${skill}: missing no-plan blocked execution coverage`,
+            );
+        }
+    });
+
+    test("required-plan 的拦截证据不能冒充有计划时的 direct 证据", () => {
+        for (const skill of REQUIRED_PLAN_SKILLS) {
+            const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
+                !(entry.skill === skill && entry.mode === "direct")
+            );
+            expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+                `${skill}: missing direct agent execution coverage`,
+            );
+        }
+    });
+
+    test("只有 pipeline 证据不能冒充 implement 的 standalone", () => {
+        const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
+            !(entry.skill === "implement" && entry.mode === "standalone")
+        );
+        expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+            "implement: missing standalone agent execution coverage",
+        );
+    });
+
+    test("删掉任一双模式 skill 的 pipeline 证据都会让业务矩阵失败", () => {
+        for (const skill of STANDALONE_MODE_SKILLS) {
+            const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
+                !(entry.skill === skill && entry.mode === "pipeline")
+            );
+            expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+                `${skill}: missing pipeline agent execution coverage`,
+            );
+        }
+    });
+
+    test("删掉一个必需 standalone skill 会让矩阵失败", () => {
+        const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
+            !(entry.skill === "ship" && entry.mode === "standalone")
+        );
+        expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
+            "ship: missing standalone agent execution coverage",
         );
     });
 });

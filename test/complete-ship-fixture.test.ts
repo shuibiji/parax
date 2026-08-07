@@ -1,0 +1,261 @@
+import {afterEach, describe, expect, test} from "bun:test";
+import {existsSync, readFileSync, statSync, writeFileSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {
+    readFakeGhCalls,
+    runCompleteShipCommand,
+    setupCompleteShipFixture,
+    type CompleteShipFixture,
+} from "./helpers/complete-ship-fixture.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const fixtures: CompleteShipFixture[] = [];
+
+function fixture(
+    mode: "pipeline" | "standalone" = "standalone",
+    options: Parameters<typeof setupCompleteShipFixture>[0] = {sourceRoot: ROOT, mode},
+): CompleteShipFixture {
+    const value = setupCompleteShipFixture({...options, sourceRoot: ROOT, mode});
+    fixtures.push(value);
+    return value;
+}
+
+function gh(value: CompleteShipFixture, ...args: string[]) {
+    return runCompleteShipCommand(value, value.fakeGhPath, args);
+}
+
+afterEach(() => {
+    for (const value of fixtures.splice(0)) value.cleanup();
+});
+
+describe("完整 ship 的 split-root 夹具", () => {
+    test("插件、工具、业务仓库、两套状态、远端和 TMPDIR 都是独立边界", () => {
+        const value = fixture();
+        const roots = [
+            value.pluginRoot,
+            value.repoRoot,
+            value.homeRoot,
+            value.stateRoot,
+            value.claudeConfigRoot,
+            value.toolRoot,
+            value.fakeGhStateRoot,
+            dirname(value.bareRemote),
+            value.tmpRoot,
+        ];
+        expect(new Set(roots).size).toBe(roots.length);
+        expect(value.env.HOME).toBe(value.homeRoot);
+        expect(value.env.PARAX_STATE_ROOT).toBe(value.stateRoot);
+        expect(value.env.CLAUDE_CONFIG_DIR).toBe(value.claudeConfigRoot);
+        expect(value.env.CLAUDE_PLUGIN_ROOT).toBe(value.pluginRoot);
+        expect(value.env.TMPDIR).toBe(value.tmpRoot);
+        // Claude Code appends `/claude-http-<16 hex>.sock`; Linux AF_UNIX paths cap at 108 bytes.
+        expect(Buffer.byteLength(join(value.tmpRoot, "claude-http-0000000000000000.sock"))).toBeLessThan(108);
+        expect(value.env.GIT_ALLOW_PROTOCOL).toBe("file");
+        expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
+        expect(value.env.PATH?.split(":")[0]).toBe(value.toolRoot);
+        expect(value.sandboxAllowWrite).not.toContain(value.root);
+        expect(value.sandboxAllowWrite).not.toContain(value.pluginRoot);
+        expect(value.sandboxAllowWrite).not.toContain(value.toolRoot);
+        expect(statSync(value.pluginRoot).mode & 0o222).toBe(0);
+        expect(statSync(value.toolRoot).mode & 0o222).toBe(0);
+        expect(existsSync(join(value.claudeConfigRoot, ".credentials.json"))).toBe(false);
+        expect(existsSync(join(value.homeRoot, ".claude", ".credentials.json"))).toBe(false);
+    });
+
+    test("pipeline 计划和 review ledger 在隔离 HOME，standalone 则真的 NO_PLAN", () => {
+        const pipeline = fixture("pipeline");
+        expect(pipeline.planPath).not.toBeNull();
+        expect(pipeline.planPath!.startsWith(join(pipeline.homeRoot, ".parax", "projects"))).toBe(true);
+        expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);
+        const pipelineLocate = runCompleteShipCommand(
+            pipeline,
+            process.execPath,
+            [join(pipeline.pluginRoot, "bin", "parax-plan-locate.ts")],
+        );
+        expect(pipelineLocate.status).toBe(0);
+        expect(pipelineLocate.stdout).toContain(`PLAN: ${pipeline.planPath}`);
+        const ledger = runCompleteShipCommand(
+            pipeline,
+            process.execPath,
+            [join(pipeline.pluginRoot, "bin", "parax-review-log.ts"), "read"],
+        );
+        expect(ledger.status).toBe(0);
+        expect(ledger.stdout).toContain('"status":"clean"');
+        expect(ledger.stdout).toContain(`"plan":"${pipeline.planPath!.split("/").pop()}"`);
+
+        const standalone = fixture("standalone");
+        expect(standalone.planPath).toBeNull();
+        const standaloneLocate = runCompleteShipCommand(
+            standalone,
+            process.execPath,
+            [join(standalone.pluginRoot, "bin", "parax-plan-locate.ts")],
+        );
+        expect(standaloneLocate.status).toBe(0);
+        expect(standaloneLocate.stdout).toBe("NO_PLAN\n");
+    });
+
+    test("业务 Git 只认本地 bare，功能分支未在启动前偷推", () => {
+        const value = fixture();
+        const origin = runCompleteShipCommand(value, "git", ["remote", "get-url", "origin"]);
+        expect(origin.status).toBe(0);
+        expect(origin.stdout.trim()).toBe(value.bareRemote);
+        const localHead = runCompleteShipCommand(value, "git", ["rev-parse", "HEAD"]);
+        expect(localHead.status).toBe(0);
+        const remoteHead = runCompleteShipCommand(
+            value,
+            "git",
+            ["--git-dir", value.bareRemote, "rev-parse", value.branch],
+        );
+        expect(remoteHead.status).not.toBe(0);
+        expect(remoteHead.stdout.trim()).not.toBe(localHead.stdout.trim());
+    });
+
+    test("PATH 首位的 socat wrapper 能启动且只补两枚 OpenSSL 1.1 库", () => {
+        const value = fixture();
+        const result = runCompleteShipCommand(value, "socat", ["-V"]);
+        expect(result.status).toBe(0);
+        expect(`${result.stdout}${result.stderr}`).toContain("socat version");
+        expect(readFileSync(join(value.toolRoot, "socat"), "utf8")).toContain("socat-libs");
+        expect(readFileSync(join(value.toolRoot, "socat"), "utf8")).not.toContain("/snap/core20/current/lib");
+    });
+});
+
+describe("完整 ship 的 fake gh 闭集", () => {
+    test("认证、无当前 PR、默认分支和 owner 都有明确业务响应", () => {
+        const value = fixture();
+        expect(gh(value, "auth", "status").status).toBe(0);
+
+        const noBase = gh(value, "pr", "view", "--json", "baseRefName", "-q", ".baseRefName");
+        expect(noBase.status).toBe(1);
+        expect(noBase.stderr).toContain("no current PR");
+        expect(noBase.status).not.toBe(64);
+
+        expect(gh(
+            value,
+            "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name",
+        ).stdout).toBe("main\n");
+        expect(gh(value, "repo", "view", "--json", "owner", "-q", ".owner.login").stdout)
+            .toBe("fixture-owner\n");
+
+        const noNumber = gh(value, "pr", "view", "--json", "number", "-q", ".number");
+        expect(noNumber.status).toBe(1);
+        expect(noNumber.status).not.toBe(64);
+    });
+
+    test("open PR list 与动态 Contents API 的 base64 响应经生产排号器真实消费", () => {
+        const value = fixture("standalone", {
+            sourceRoot: ROOT,
+            mode: "standalone",
+            claims: [{number: 8, branch: "feature/other", version: "0.0.2.4"}],
+        });
+        const list = gh(
+            value,
+            "pr", "list", "--state", "open", "--base", "main", "--limit", "200",
+            "--json", "number,headRefName,headRepositoryOwner,url,isDraft",
+        );
+        expect(list.status).toBe(0);
+        expect(JSON.parse(list.stdout)).toEqual([{
+            number: 8,
+            headRefName: "feature/other",
+            headRepositoryOwner: {login: "fixture-owner"},
+            url: "https://example.invalid/fx/pull/8",
+            isDraft: false,
+        }]);
+
+        const api = gh(
+            value,
+            "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
+        );
+        expect(api.status).toBe(0);
+        expect(Buffer.from(api.stdout.trim(), "base64").toString("utf8")).toBe("0.0.2.4\n");
+
+        const next = runCompleteShipCommand(value, process.execPath, [
+            join(value.pluginRoot, "bin", "parax-next-version.ts"),
+            "--base", "main",
+            "--bump", "micro",
+            "--current-version", "0.0.2.3",
+        ]);
+        expect(next.status).toBe(0);
+        expect(JSON.parse(next.stdout)).toMatchObject({
+            version: "0.0.2.5",
+            host: "github",
+            offline: false,
+            claimed: [{pr: 8, branch: "feature/other", version: "0.0.2.4"}],
+        });
+        expect(readFakeGhCalls(value)).toContainEqual([
+            "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
+        ]);
+    });
+
+    test("当前 PR 的 base、number、status、title 和 body 使用各自精确 argv", () => {
+        const value = fixture("standalone", {
+            sourceRoot: ROOT,
+            mode: "standalone",
+            currentPr: {
+                number: 7,
+                base: "main",
+                title: "v0.0.2.4 feat: divide",
+                body: "existing body",
+                url: "https://example.invalid/fx/pull/7",
+            },
+        });
+        expect(gh(value, "pr", "view", "--json", "baseRefName", "-q", ".baseRefName").stdout)
+            .toBe("main\n");
+        expect(gh(value, "pr", "view", "--json", "number", "-q", ".number").stdout)
+            .toBe("7\n");
+        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
+            .toBe("v0.0.2.4 feat: divide\n");
+        expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
+            .toBe("existing body");
+        const query = 'if .state == "OPEN" then "PR #\\(.number): \\(.url)" else "NO_PR" end';
+        expect(gh(value, "pr", "view", "--json", "url,number,state", "-q", query).stdout)
+            .toBe("PR #7: https://example.invalid/fx/pull/7\n");
+    });
+
+    test("create/edit 捕获真实 body，随后 view 回读同一状态", () => {
+        const value = fixture();
+        const body = join(value.repoRoot, "PR-BODY.md");
+        writeFileSync(body, "created body\n");
+        const create = gh(
+            value,
+            "pr", "create", "--base", "main", "--title", "v0.0.2.4 feat: divide",
+            "--body-file", body,
+        );
+        expect(create.status).toBe(0);
+        expect(create.stdout).toBe("https://example.invalid/fx/pull/7\n");
+        expect(readFileSync(join(value.fakeGhStateRoot, "captured-body.md"), "utf8"))
+            .toBe("created body\n");
+        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
+            .toBe("v0.0.2.4 feat: divide\n");
+
+        expect(gh(value, "pr", "edit", "--title", "v0.0.2.5 fix: divide").status).toBe(0);
+        writeFileSync(body, "edited body\n");
+        expect(gh(value, "pr", "edit", "--body-file", body).status).toBe(0);
+        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
+            .toBe("v0.0.2.5 fix: divide\n");
+        expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
+            .toBe("edited body\n");
+        expect(readFileSync(join(value.fakeGhStateRoot, "captured-body.md"), "utf8"))
+            .toBe("edited body\n");
+    });
+
+    test("生产 base 探测走受支持的 argv；任何闭集外调用固定 exit 64", () => {
+        const value = fixture();
+        const base = runCompleteShipCommand(
+            value,
+            process.execPath,
+            [join(value.pluginRoot, "bin", "parax-base-branch.ts")],
+        );
+        expect(base.status).toBe(0);
+        expect(base.stdout).toBe("PLATFORM: github\nBASE_BRANCH: main\n");
+        expect(readFakeGhCalls(value)).toEqual([
+            ["auth", "status"],
+            ["pr", "view", "--json", "baseRefName", "-q", ".baseRefName"],
+            ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+        ]);
+
+        const unknown = gh(value, "repo", "delete", "anything");
+        expect(unknown.status).toBe(64);
+        expect(unknown.stderr).toContain("unsupported invocation");
+    });
+});

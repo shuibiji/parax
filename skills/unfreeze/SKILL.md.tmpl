@@ -38,9 +38,9 @@ else
 fi
 ```
 
-Tell the user the result. The /freeze hook is still registered in the freeze skill's frontmatter `hooks` field
-— it will simply allow everything since no state file exists (PASS on all paths). To
-re-freeze, run `/freeze` again.
+Tell the user the result. The plugin-level freeze hook remains registered through
+`hooks/hooks.json`; with no state file it allows every path (PASS). To re-freeze,
+run `/freeze` again.
 
 The enforcement chain: PreToolUse(Write|Edit) → `hosts/claude/hooks/freeze-hook` →
 `hosts/claude/hooks/freeze-hook.ts checkFreeze()`. Unfreeze removes the state file; the hook's

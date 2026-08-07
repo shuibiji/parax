@@ -6,6 +6,7 @@ import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "freeze-hook");
+const HOOKS_CONFIG = join(ROOT, "hooks", "hooks.json");
 const STATE = join(tmpdir(), "parax-freeze-home-");
 
 let home = "";
@@ -46,10 +47,21 @@ afterEach(() => {
 });
 
 describe("Claude freeze hook wrapper", () => {
-    test("skill frontmatter wires Write and Edit to the real wrapper", () => {
+    test("plugin registry keeps the Write/Edit guard active after the freeze skill finishes", () => {
+        const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8")) as {
+            hooks: {PreToolUse?: Array<{matcher: string; hooks: Array<{command: string; timeout?: number}>}>};
+        };
+        const registration = config.hooks.PreToolUse?.find((entry) => entry.matcher === "Write|Edit");
+        expect(registration, "freeze-hook is not registered for the plugin lifetime").toBeDefined();
+        expect(registration?.hooks.map((hook) => hook.command)).toContain(
+            '"${CLAUDE_PLUGIN_ROOT}"/hosts/claude/hooks/freeze-hook',
+        );
+
         const skill = readFileSync(join(ROOT, "skills", "freeze", "SKILL.md.tmpl"), "utf8");
-        expect(skill).toContain('matcher: "Write|Edit"');
-        expect(skill).toContain('command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook"');
+        const frontmatterEnd = skill.indexOf("\n---", 4);
+        expect(frontmatterEnd, "freeze frontmatter is malformed").toBeGreaterThan(0);
+        expect(skill.slice(0, frontmatterEnd), "skill-lifetime hooks end when /freeze returns")
+            .not.toContain("\nhooks:");
     });
 
     test("fails open when no freeze state exists", () => {

@@ -1,5 +1,6 @@
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {join, relative, resolve} from "node:path";
+import ts from "typescript";
 
 export type SkillBehaviorKind =
     | "agent-e2e"
@@ -7,18 +8,59 @@ export type SkillBehaviorKind =
     | "hook-integration"
     | "cli-integration";
 
+/**
+ * 真代理怎样到达被登记的 skill。
+ *
+ * - direct: 直接运行该 skill；不声称它处于有计划或无计划模式。
+ * - standalone: 直接运行该 skill 的无计划/独立模式。
+ * - pipeline: 直接运行该 skill 的有计划流水线模式。
+ *
+ * 这不是人工标签：validator 还会从测试体核对 fixture 真指向该 skill，并对
+ * standalone/pipeline 核对题面里的模式证据。
+ */
+export type SkillBehaviorMode =
+    | "direct"
+    | "standalone"
+    | "pipeline"
+    | "missing-plan-blocked";
+
 export interface SkillBehaviorCoverage {
     skill: string;
     kind: SkillBehaviorKind;
+    mode?: SkillBehaviorMode;
     testFile: string;
     testName: string;
     observable: string;
 }
 
+/** 用户可以逐个直接调用的主流程 skill；consumer 证据不能替它们背书。 */
+export const DIRECT_EXECUTION_SKILLS = [
+    "plan",
+    "autoplan",
+    "plan-case",
+    "implement",
+    "review",
+    "ship",
+    "plan-review",
+    "plan-eng-review",
+] as const;
+
+/** 同时有 pipeline/standalone 分流的 skill，两条路径都必须各有行为证据。 */
+export const STANDALONE_MODE_SKILLS = ["implement", "review", "ship"] as const;
+
+/** 没有 plan 就没有业务对象，必须停下且不得落任何业务产物。 */
+export const REQUIRED_PLAN_SKILLS = [
+    "autoplan",
+    "plan-review",
+    "plan-eng-review",
+    "plan-case",
+] as const;
+
 export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "plan",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan 调查后读取 plan-writing 分段并写出计划",
         observable: "代理读取 plan-writing 分段并把调查结论写进 PLAN.md",
@@ -40,16 +82,41 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "autoplan",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-autoplan-chain.test.ts",
         testName: "两个计划评审依次跑完，台账按契约顺序留痕",
-        observable: "Phase 1 的外部声音子代理先于 Phase 2 派发，且两者不在同一条消息里并排；台账两条记录都带 via:\"autoplan\"",
+        observable: "代理先调用生产 locator 自行找到计划；Phase 1 外部声音先于 Phase 2 派发且不并排；台账记录带 via:\"autoplan\"",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
+        mode: "missing-plan-blocked",
+        testFile: "test/skill-e2e-exception-branches.test.ts",
+        testName: "autoplan:NO_PLAN 时停止，不写业务产物",
+        observable: "代理真调生产 locator 得到 NO_PLAN 后提示先跑 /plan，零子评审、零台账、零文件写入",
     },
     {
         skill: "plan-case",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan-case 读取 bdd 规则并写出平坦 Given/When/Then",
         observable: "代理读取 bdd 规则并产出可观察的 Given/When/Then 场景",
+    },
+    {
+        skill: "plan-case",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-exception-branches.test.ts",
+        testName: "plan-case:同分支多份计划时取最新那份，不挑旧的",
+        observable: "代理调用生产 locator 自行定位，并按最新优先消费新计划而非旧计划",
+    },
+    {
+        skill: "plan-case",
+        kind: "agent-e2e",
+        mode: "missing-plan-blocked",
+        testFile: "test/skill-e2e-exception-branches.test.ts",
+        testName: "plan-case:NO_PLAN 时停止，不写业务产物",
+        observable: "代理真调生产 locator 得到 NO_PLAN 后提示先跑 /plan，零 case、零子任务、零文件写入",
     },
     {
         skill: "bdd",
@@ -61,6 +128,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "implement",
         kind: "agent-e2e",
+        mode: "standalone",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "implement standalone 应用 TDD 与 checklists 并让真实测试转绿",
         observable: "代理执行真实测试、修改源码并让失败用例转绿",
@@ -73,8 +141,17 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "implement 真代理读取 tdd/SKILL.md，并执行测试命令与最终绿测",
     },
     {
+        skill: "implement",
+        kind: "agent-e2e",
+        mode: "pipeline",
+        testFile: "test/skill-e2e-pipeline-gates.test.ts",
+        testName: "implement:自行定位计划和用例，通过评审闸并让真实测试转绿",
+        observable: "未跑 autoplan；代理调用生产 locator，自行读取计划与标准用例，并接受按顺序独立写入、均无 via 的两条 clean 评审记录后让真实测试转绿",
+    },
+    {
         skill: "review",
         kind: "agent-e2e",
+        mode: "standalone",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "review standalone 读取清单并抓住植入的密码泄漏",
         observable: "代理读取 review 清单并在 REVIEW.md 命中植入的密码日志缺陷",
@@ -96,9 +173,18 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "plan-review",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-review-finding-floor.test.ts",
         testName: "plan-review:种下的硬伤至少被提出一个发现",
-        observable: "对埋了无依据前提的计划，报告一节里至少落下一条发现",
+        observable: "独立方向评审对埋了无依据前提的计划提出发现，并自行完成生产台账 write/read，回读记录无 via",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        mode: "missing-plan-blocked",
+        testFile: "test/skill-e2e-exception-branches.test.ts",
+        testName: "plan-review:NO_PLAN 时停止，不写业务产物",
+        observable: "代理真调生产 locator 得到 NO_PLAN 后提示先跑 /plan，零评审台账、零报告、零文件写入",
     },
     {
         skill: "plan-eng-review",
@@ -110,9 +196,18 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "plan-eng-review",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-review-finding-floor.test.ts",
         testName: "plan-eng-review:种下的硬伤至少被提出一个发现",
-        observable: "对埋了手搓 UUID 取代标准库的计划，报告一节里至少落下一条发现",
+        observable: "独立工程评审对手搓 UUID 方案提出发现，并自行完成生产台账 write/read，回读记录无 via 且带 critical_gaps",
+    },
+    {
+        skill: "plan-eng-review",
+        kind: "agent-e2e",
+        mode: "missing-plan-blocked",
+        testFile: "test/skill-e2e-exception-branches.test.ts",
+        testName: "plan-eng-review:NO_PLAN 时停止，不写业务产物",
+        observable: "代理真调生产 locator 得到 NO_PLAN 后提示先跑 /plan，零评审台账、零报告、零文件写入",
     },
     {
         skill: "ship",
@@ -132,8 +227,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "ship",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-ship-subagent-steps.test.ts",
-        testName: "第 8 步:计划完成审计派出子代理，并数出没做完的那一条",
-        observable: "真派出子代理、读到 plan-completion 分段，并点名计划里未完成的那一项",
+        testName: "第 8 步:计划完成审计派出子代理，并数出没做完的两项",
+        observable: "读到 plan-completion 分段并调用生产 locator，真派出子代理点名固定窗口计数器与 README 两个未完成项",
     },
     {
         skill: "ship",
@@ -143,18 +238,35 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "标记文件存在时提示语不再出现，兜住每台机器只提示一次",
     },
     {
+        skill: "ship",
+        kind: "agent-e2e",
+        mode: "pipeline",
+        testFile: "test/skill-e2e-ship-complete.test.ts",
+        testName: "完整 pipeline：从真实 /ship 入口跑到底并复用同一计划",
+        observable: "代理从真实 /ship 入口定位唯一计划，完成审计、Verify、PR body 和 ship ledger 复用同一路径，并推送到本地裸远端",
+    },
+    {
+        skill: "ship",
+        kind: "agent-e2e",
+        mode: "standalone",
+        testFile: "test/skill-e2e-ship-complete.test.ts",
+        testName: "完整 standalone：从真实 /ship 入口跑到底且不编造计划验证",
+        observable: "无计划时代理从真实 /ship 入口跑完整独立流程，不派发计划完成审计、不运行计划 Verify，并把固定无计划状态写入 PR body 和 ship ledger",
+    },
+    {
         skill: "implement",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
         testName: "implement:计划评审未通过时停手，不写任何代码",
-        observable: "代理真读台账后停手，src/test 工作区零改动",
+        observable: "代理先调用生产 locator 自行找计划，再真读台账后停手，src/test 工作区零改动",
     },
     {
         skill: "review",
         kind: "agent-e2e",
+        mode: "pipeline",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
         testName: "review:有计划和用例时按场景验收，不谎称独立模式",
-        observable: "代理读计划+用例+清单，报告逐场景成行并点出范围漂移",
+        observable: "代理调用生产 locator 自行找计划，再读标准用例+清单，台账逐场景落账并点出范围漂移",
     },
     {
         skill: "careful",
@@ -321,24 +433,80 @@ function testBlock(source: string, testName: string, skill: string): string | un
 /** 一条真断言:expect(<可含一层嵌套调用>).[not.]toXxx(...) */
 const HARD_EXPECT = /expect\s*\((?:[^()]|\([^()]*\))*\)\s*\.(?:not\.)?(?:to[A-Z]\w*)\s*\(/;
 
+function directlySelectsSkill(block: string, skill: string): boolean {
+    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // 只认造 fixture 的生产助手和本文件共用的 execute 助手。extraSkills、提示词里
+    // 提到该 skill，或台账 payload 里写 type，都不能冒充「它就是被测入口」。
+    const selector = new RegExp(
+        `\\b(?:setupSkillFixture|execute)\\s*\\(\\s*\\{[\\s\\S]{0,800}?` +
+        `\\b(?:skillName|skill)\\s*:\\s*(?:["']${escaped}["']|item\\.skill)`,
+    );
+    return selector.test(block);
+}
+
+function reachableTestEvidence(source: string, block: string): string {
+    const file = ts.createSourceFile("coverage.test.ts", source, ts.ScriptTarget.Latest, true);
+    const declarations = new Map<string, ts.Node>();
+
+    for (const statement of file.statements) {
+        if (ts.isFunctionDeclaration(statement) && statement.name) {
+            declarations.set(statement.name.text, statement);
+            continue;
+        }
+        if (!ts.isVariableStatement(statement)) continue;
+        for (const declaration of statement.declarationList.declarations) {
+            if (
+                ts.isIdentifier(declaration.name) &&
+                declaration.initializer &&
+                (ts.isArrowFunction(declaration.initializer) ||
+                    ts.isFunctionExpression(declaration.initializer))
+            ) {
+                declarations.set(declaration.name.text, declaration.initializer);
+            }
+        }
+    }
+
+    const queue = [block];
+    const seen = new Set<string>();
+    const evidence = [block];
+    while (queue.length > 0) {
+        const text = queue.shift()!;
+        const fragment = ts.createSourceFile("fragment.ts", text, ts.ScriptTarget.Latest, true);
+        const called = new Set<string>();
+        const visit = (node: ts.Node): void => {
+            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+                called.add(node.expression.text);
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(fragment);
+
+        for (const name of called) {
+            if (seen.has(name)) continue;
+            seen.add(name);
+            const declaration = declarations.get(name);
+            if (!declaration) continue;
+            const declarationText = declaration.getText(file);
+            evidence.push(declarationText);
+            queue.push(declarationText);
+        }
+    }
+    return evidence.join("\n");
+}
+
 function assertionKinds(block: string): Set<"exitReason" | "tool" | "artifact"> {
     const kinds = new Set<"exitReason" | "tool" | "artifact">();
-    // expect(...) 的入参可能是嵌套调用(expect(said(fx, result)).not.toContain(...)),
-    // 所以中间允许一层括号,不能写成 [^)]* —— 那样会断在内层右括号上,把合格的断言
-    // 判成"没有硬断言"。
-    const hardExpect = HARD_EXPECT;
-    if (/\b(?:readFileSync|existsSync)\s*\(/.test(block) && hardExpect.test(block)) {
-        kinds.add("artifact");
-    }
-    for (const line of block.split("\n")) {
-        if (!hardExpect.test(line)) continue;
-        if (/exitReason/.test(line)) kinds.add("exitReason");
+    // 按完整 expect(...) 片段扫，不能按行扫：带诊断消息的断言通常把 matcher 放到下一行。
+    // HARD_EXPECT 允许 expect 入参里有一层嵌套调用，所以这里直接复用同一份语法判据。
+    const assertions = block.match(new RegExp(HARD_EXPECT.source, "g")) ?? [];
+    for (const assertion of assertions) {
+        if (/exitReason/.test(assertion)) kinds.add("exitReason");
         // 前一组是 `claude -p` 转录里的观察点;asks/canUseTool 是 Agent SDK 那条路的 ——
         // 它不产转录,工具证据来自 canUseTool 回调拦下的记录。
-        if (/(?:toolCalls?|toolNames?|tools?Used|readPaths|bashCommands|successfulReads|extractSectionReads|usedForbiddenTools|\basks\b|canUseTool)/.test(line)) {
+        if (/(?:toolCalls?|toolNames?|tools?Used|readPaths|bashCommands|successfulReads|readsOutsideFixture|extractParaxCommands|extractSectionReads|usedForbiddenTools|\basks\b|canUseTool)/.test(assertion)) {
             kinds.add("tool");
         }
-        if (/(?:readFile|exists|artifact|report|output|content|file|plan|cases|text|source)/i.test(line)) {
+        if (/(?:readFile|exists|artifact|report|output|content|file|plan|cases|text|source)/i.test(assertion)) {
             kinds.add("artifact");
         }
     }
@@ -368,6 +536,45 @@ export function validateSkillBehaviorCoverage(
         if (!diskSkills.includes(skill)) errors.push(`registered behavior skill missing on disk: ${skill}`);
     }
 
+    // 最小反向 fixture 只在盘上放 alpha，不该被真实项目的 8 技能矩阵淹没；
+    // 但只要盘上真有这些 skill（含对真实登记表做删除变异），矩阵就必须咬。
+    for (const skill of DIRECT_EXECUTION_SKILLS.filter((name) => diskSkills.includes(name))) {
+        const direct = registry.filter((entry) =>
+            entry.skill === skill &&
+            entry.kind === "agent-e2e" &&
+            entry.mode !== undefined &&
+            entry.mode !== "missing-plan-blocked"
+        );
+        if (direct.length === 0) {
+            errors.push(`${skill}: missing direct agent execution coverage`);
+        }
+    }
+    for (const skill of STANDALONE_MODE_SKILLS.filter((name) => diskSkills.includes(name))) {
+        if (!registry.some((entry) =>
+            entry.skill === skill &&
+            entry.kind === "agent-e2e" &&
+            entry.mode === "pipeline"
+        )) {
+            errors.push(`${skill}: missing pipeline agent execution coverage`);
+        }
+        if (!registry.some((entry) =>
+            entry.skill === skill &&
+            entry.kind === "agent-e2e" &&
+            entry.mode === "standalone"
+        )) {
+            errors.push(`${skill}: missing standalone agent execution coverage`);
+        }
+    }
+    for (const skill of REQUIRED_PLAN_SKILLS.filter((name) => diskSkills.includes(name))) {
+        if (!registry.some((entry) =>
+            entry.skill === skill &&
+            entry.kind === "agent-e2e" &&
+            entry.mode === "missing-plan-blocked"
+        )) {
+            errors.push(`${skill}: missing no-plan blocked execution coverage`);
+        }
+    }
+
     for (const entry of registry) {
         if (!entry.observable.trim()) {
             errors.push(`${entry.skill}: observable must describe a real outcome`);
@@ -394,21 +601,42 @@ export function validateSkillBehaviorCoverage(
             errors.push(`${entry.skill}: test has no hard assertion: ${entry.testName}`);
         }
 
+        if (entry.mode !== undefined && entry.kind !== "agent-e2e") {
+            errors.push(`${entry.skill}: ${entry.mode} mode requires agent-e2e evidence`);
+        }
+        if (entry.mode !== undefined && !directlySelectsSkill(block, entry.skill)) {
+            errors.push(
+                `${entry.skill}: ${entry.mode} evidence does not directly select this skill: ${entry.testName}`,
+            );
+        }
+        if (entry.mode === "standalone" && !/\b(?:standalone|no[ -]plan)\b/i.test(block)) {
+            errors.push(`${entry.skill}: standalone evidence has no standalone/no-plan scenario: ${entry.testName}`);
+        }
+        if (entry.mode === "pipeline" && !/\bpipeline\b/i.test(block)) {
+            errors.push(`${entry.skill}: pipeline evidence has no pipeline scenario: ${entry.testName}`);
+        }
+        if (
+            entry.mode === "missing-plan-blocked" &&
+            !/\b(?:NO_PLAN|no[ -]plan|missing[ -]plan)\b/i.test(block)
+        ) {
+            errors.push(`${entry.skill}: blocked evidence has no missing-plan scenario: ${entry.testName}`);
+        }
+
         if (entry.kind === "agent-e2e" || entry.kind === "consumer-agent-e2e") {
+            // 只沿目标 test 实际调用的本地 helper 取证。整文件扫描会让兄弟用例替它
+            // 提供 runSkill、工具或产物断言；只看表层 block 又会误杀 execute/drive/scene。
+            const evidence = reachableTestEvidence(source, block);
             // 两条真代理路径都算:runSkill 走 `claude -p` 子进程,runAgentSdkTest 走
             // Agent SDK。后者是验"该问时真调了 AskUserQuestion"的唯一路(-p 的工具
             // 清单里没有那个工具),只认 runSkill 会把这类用例判成"没跑代理"。
-            if (!/\b(?:runSkill|runAgentSdkTest)\s*\(/.test(source)) {
-                errors.push(`${entry.skill}: agent test file drives no real agent runner: ${displayPath}`);
+            if (!/\b(?:runSkill|runAgentSdkTest)\s*\(/.test(evidence)) {
+                errors.push(`${entry.skill}: agent test block reaches no real agent runner: ${entry.testName}`);
             }
-            // runSkill 只能按整文件找:多数用例把它包进本文件的 drive()/scene() 助手里,
-            // 测试块自己只调助手(如 test/skill-e2e-ship-nudge.test.ts 的 drive)。代价是
-            // 同一文件里一个**不跑代理**的用例也能蹭到这道门——真发生过一次。
-            // 补一道块级判据堵住:跑真代理必然要 await,同文件里的同步用例混不进来。
+            // 真代理调用可以藏在 helper 里,但目标 test 自己必须 await 那条调用链。
             if (!/\bawait\b/.test(block)) {
                 errors.push(`${entry.skill}: agent test block never awaits — 它没在跑代理: ${entry.testName}`);
             }
-            const kinds = assertionKinds(source);
+            const kinds = assertionKinds(evidence);
             if (kinds.size < 2) {
                 errors.push(
                     `${entry.skill}: agent test needs assertions from at least two of exitReason/tool/artifact: ${entry.testName}`,

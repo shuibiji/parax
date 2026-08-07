@@ -34,6 +34,8 @@ interface SectionManifest {
     sections: SectionEntry[];
 }
 
+const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
+
 function loadManifest(skill: string): SectionManifest {
     const p = join(SKILLS_DIR, skill, "sections", "manifest.json");
     let raw: string;
@@ -42,7 +44,59 @@ function loadManifest(skill: string): SectionManifest {
     } catch {
         throw new Error(`{{SECTION}} used in skill "${skill}" but ${p} is missing`);
     }
-    return JSON.parse(raw) as SectionManifest;
+
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        throw new Error(`invalid section manifest ${p}: expected valid JSON`);
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new Error(`invalid section manifest ${p}: root must be an object`);
+    }
+
+    const manifest = parsed as Record<string, unknown>;
+    if (manifest.skill !== skill) {
+        throw new Error(`invalid section manifest ${p}: skill must be "${skill}"`);
+    }
+    if (!Array.isArray(manifest.sections)) {
+        throw new Error(`invalid section manifest ${p}: sections must be an array`);
+    }
+
+    const sections: SectionEntry[] = [];
+    const ids = new Set<string>();
+    const files = new Set<string>();
+    manifest.sections.forEach((value, index) => {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) {
+            throw new Error(`invalid section manifest ${p}: row ${index} must be an object`);
+        }
+        const row = value as Record<string, unknown>;
+        for (const field of ["id", "file", "title", "trigger"] as const) {
+            if (typeof row[field] !== "string" || row[field].length === 0) {
+                throw new Error(
+                    `invalid section manifest ${p}: row ${index} ${field} must be a non-empty string`,
+                );
+            }
+        }
+        for (const key of FORBIDDEN_MANIFEST_KEYS) {
+            if (key in row) {
+                throw new Error(
+                    `invalid section manifest ${p}: row ${index} carries machine predicate "${key}"; manifest must remain passive`,
+                );
+            }
+        }
+        const entry = row as unknown as SectionEntry;
+        if (ids.has(entry.id)) {
+            throw new Error(`invalid section manifest ${p}: duplicate id "${entry.id}"`);
+        }
+        if (files.has(entry.file)) {
+            throw new Error(`invalid section manifest ${p}: duplicate file "${entry.file}"`);
+        }
+        ids.add(entry.id);
+        files.add(entry.file);
+        sections.push(entry);
+    });
+    return {skill, sections};
 }
 
 function findSection(skill: string, id: string): SectionEntry {

@@ -69,7 +69,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // autoplan 阶段顺序:两个评审依次跑完,台账按契约留痕
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "bin/parax-review-log.ts",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
     ],
 
     // 评审底线:埋了硬伤必须提出发现
@@ -94,12 +94,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-pipeline-gates.test.ts": [
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
-        "bin/parax-review-log.ts",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
     ],
     "test/skill-e2e-no-plan-branches.test.ts": ["skills/implement/**", "skills/plan/**"],
     "test/skill-e2e-exception-branches.test.ts": [
         "skills/implement/**", "skills/plan/**", "skills/plan-case/**", "skills/plan-review/**",
-        "skills/tdd/**", "skills/checklists/**", "bin/parax-slug.ts", "bin/parax-base-branch.ts",
+        "skills/tdd/**", "skills/checklists/**", "bin/parax-plan-locate.ts",
+        "bin/parax-slug.ts", "bin/parax-base-branch.ts",
     ],
 
     // 路由:注入的路由表来自这个 resolver
@@ -116,26 +117,19 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
     "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
+    "test/skill-e2e-ship-complete.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**",
+        "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
-    // 真串联全流程：六段各吃上一段的真实产出。链上任何一环的定位/产出形状变了，
-    // 这条都必须被挑中 —— 它是唯一能发现"契约都对但接不上"的那条。
-    "test/skill-e2e-pipeline-chain.test.ts": [
-        "skills/plan/**", "skills/autoplan/**", "skills/plan-case/**",
-        "skills/plan-review/**", "skills/plan-eng-review/**", "skills/bdd/**",
-        "skills/implement/**", "skills/review/**", "skills/ship/**",
-        "skills/checklists/**", "skills/tdd/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
-        "bin/parax-base-branch.ts", "bin/parax-version-bump.ts",
-    ],
     // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。
     // 这两个 bin 一改，这条用例的前提就变了，必须被挑中。
-    "test/skill-e2e-ship-standalone.test.ts": [
-        "skills/ship/**", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
-    ],
     "test/skill-e2e-ship-subagent-steps.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
-        "bin/parax-diff-scope.ts", "bin/parax-review-log.ts", "bin/parax-learning.ts",
+        "bin/parax-plan-locate.ts", "bin/parax-diff-scope.ts",
+        "bin/parax-review-log.ts", "bin/parax-learning.ts",
     ],
 
     // 支撑技能

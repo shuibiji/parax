@@ -21,7 +21,7 @@
  * 跑法:bun run build,或者 bun run test 那条链会带着跑。开发工具,不进产物。
  */
 import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 // 动态技能发现:目录下有 SKILL.md.tmpl 就是合法技能
 import {getHostConfig} from "../hosts/index.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
@@ -161,12 +161,24 @@ function addGeneratedHeader(content: string, source: string, host: string): stri
     return content.slice(0, insertAt) + header + content.slice(insertAt);
 }
 
+interface GeneratedFile {
+    content: string;
+    path: string;
+    rel: string;
+}
+
 /**
- * 给一个外宿主构建一份技能:渲染(含抹段/工具名)→ 路径改写 → 钩子安全提示 →
- * frontmatter 变换 → 生成头 → 写进宿主生成目录;需要伴生元数据的宿主再写 openai.yaml。
+ * 给一个外宿主生成一份技能的期望文件:渲染(含抹段/工具名)→ 路径改写 →
+ * 钩子安全提示 → frontmatter 变换 → 生成头;需要伴生元数据的宿主再加 openai.yaml。
+ * 写盘与 dry-run 比较由调用方统一做,避免某种产物漏过新鲜度判据。
  * 外宿主不产 sections/ 文件——SECTION 解析器对非 claude 宿主直接内联,主文件即全集。
  */
-function buildExternalSkill(host: HostConfig, dirName: string, tmplPath: string, repoRoot: string): string {
+function buildExternalSkill(
+    host: HostConfig,
+    dirName: string,
+    tmplPath: string,
+    repoRoot: string,
+): {extName: string; files: GeneratedFile[]} {
     const tmplContent = readFileSync(tmplPath, "utf8");
     let content = renderTemplate(tmplContent, dirName, host);
     content = applyPathRewrites(content, host);
@@ -183,21 +195,24 @@ function buildExternalSkill(host: HostConfig, dirName: string, tmplPath: string,
 
     const extName = externalSkillName(dirName);
     const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
-    // --dry-run 下**不建目录、不写文件** —— 只建目录也是写盘,同样会弄脏工作树。
-    if (!DRY_RUN) {
-        mkdirSync(outputDir, {recursive: true});
-        writeFileSync(join(outputDir, "SKILL.md"), content, "utf8");
-    }
+    const files: GeneratedFile[] = [{
+        path: join(outputDir, "SKILL.md"),
+        rel: `${host.hostSubdir}/skills/${extName}/SKILL.md`,
+        content,
+    }];
 
     if (host.generation.generateMetadata) {
         const {description} = extractNameAndDescription(content);
-        const agentsDir = join(outputDir, "agents");
-        if (!DRY_RUN) {
-            mkdirSync(agentsDir, {recursive: true});
-            writeFileSync(join(agentsDir, "openai.yaml"), generateOpenAIYaml(extName, condenseOpenAIShortDescription(description)), "utf8");
-        }
+        files.push({
+            path: join(outputDir, "agents", "openai.yaml"),
+            rel: `${host.hostSubdir}/skills/${extName}/agents/openai.yaml`,
+            content: generateOpenAIYaml(
+                extName,
+                condenseOpenAIShortDescription(description),
+            ),
+        });
     }
-    return extName;
+    return {extName, files};
 }
 
 function main(): void {
@@ -223,8 +238,23 @@ function main(): void {
             process.exit(1);
         }
         // 不清空生成目录:构建期不做破坏性删除(rm -rf 顺着符号链接可能删到仓库外)。
-        // 旧技能进 skipSkills 或被删后,其残留产物会成尸体,但安装器按"当前源技能清单"
-        // 枚举(见 setup.ts installCodex),尸体不在清单里、不会被装;最多留在生成目录、无害。
+        // 但尸体不是“无害约定”:删技能或加 skipSkills 后,旧目录会让仓库同时说两套合同。
+        // 正常 build 仍只覆盖期望文件；--dry-run 对目录集合求差并报错,由人核准精确路径后处理。
+        const stale: string[] = [];
+        const expectedDirs = new Set<string>();
+        let expectedFiles = 0;
+
+        const emit = ({path, content, rel}: GeneratedFile): void => {
+            expectedFiles++;
+            if (!DRY_RUN) {
+                mkdirSync(dirname(path), {recursive: true});
+                writeFileSync(path, content, "utf8");
+                return;
+            }
+            const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
+            if (onDisk !== content) { stale.push(rel); }
+        };
+
         let built = 0;
         for (const d of dirs) {
             const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
@@ -237,9 +267,40 @@ function main(): void {
             if (host.generation.skipSkills?.includes(d.name)) {
                 continue;
             }
-            buildExternalSkill(host, d.name, tmplPath, repoRoot);
+            const generated = buildExternalSkill(host, d.name, tmplPath, repoRoot);
+            expectedDirs.add(generated.extName);
+            for (const file of generated.files) { emit(file); }
             built++;
         }
+
+        if (DRY_RUN) {
+            const outputRoot = join(repoRoot, host.hostSubdir, "skills");
+            if (existsSync(outputRoot)) {
+                for (const entry of readdirSync(outputRoot, {withFileTypes: true})) {
+                    if (
+                        entry.isDirectory() &&
+                        entry.name.startsWith("parax-") &&
+                        !expectedDirs.has(entry.name)
+                    ) {
+                        stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
+                    }
+                }
+            }
+            if (stale.length > 0) {
+                console.error(
+                    `stale ${host.name} output (${stale.length}; ${expectedFiles} files expected) — ` +
+                    `run PARAX_HOST=${host.name} bun run build after resolving orphan directories:`,
+                );
+                for (const rel of stale) { console.error(`  ${rel}`); }
+                process.exitCode = 1;
+                return;
+            }
+            console.log(
+                `dry-run: ${built} ${host.name} skills (${expectedFiles} files) 全部与模板一致`,
+            );
+            return;
+        }
+
         console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/`);
         return;
     }

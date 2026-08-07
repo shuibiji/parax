@@ -11,6 +11,7 @@
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {REQUIRED_PLAN_SKILLS} from "./helpers/skill-behavior-registry.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -21,23 +22,39 @@ const ROOT = join(import.meta.dir, "..");
 const flat = (text: string): string => text.replace(/\s+/g, " ").replace(/[`*\\]/g, "");
 const skill = (name: string): string => flat(readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8"));
 
-const PREREQUISITE = ["autoplan", "plan-review", "plan-eng-review", "plan-case"];
+const PREREQUISITE = [...REQUIRED_PLAN_SKILLS];
+const HEADLESS_NEXT_STEP =
+    "headless follows the preamble's BLOCKED rule and must end its final response with: " +
+    '"No plan on branch <branch> — run /plan first, then re-run this skill."';
+
+function prerequisiteProblems(text: string): string[] {
+    const required = [
+        "NO_PLAN (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill",
+        "## Prerequisite Skill Offer",
+        "A) Run /plan now",
+        "B) Stop for now",
+        "Choose B instead",
+        HEADLESS_NEXT_STEP,
+    ];
+    return required.filter((part) => !text.includes(part));
+}
 
 describe("没有 plan 时的三类分流", () => {
     for (const name of PREREQUISITE) {
-        test(`${name}:定位段出口指向提议，spawned 选停，headless BLOCKED`, () => {
-            const text = skill(name);
-            // 定位段的出口本身
-            // 定位改用共享命令后,出口判据是它的输出词 NO_PLAN,不再是散文自造的 "No plan found"。
-            expect(text).toContain("NO_PLAN (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill");
-            // 提议段的实际内容
-            expect(text).toContain("## Prerequisite Skill Offer");
-            expect(text).toContain("A) Run /plan now");
-            expect(text).toContain("B) Stop for now");
-            // 无人会话的两条覆盖规则
-            expect(text).toContain("Choose B instead. headless follows the preamble's BLOCKED rule unchanged");
+        test(`${name}:定位段出口指向提议，spawned 选停，headless BLOCKED 后给正面下一步`, () => {
+            expect(prerequisiteProblems(skill(name))).toEqual([]);
         });
     }
+
+    test("删掉 headless 的 /plan 下一步会让合同守卫失败", () => {
+        const text = skill("autoplan");
+        const mutated = text.replace(
+            "run /plan first, then re-run this skill",
+            "stop without a next step",
+        );
+        expect(mutated, "变异锚点没有命中产物").not.toBe(text);
+        expect(prerequisiteProblems(mutated)).toContain(HEADLESS_NEXT_STEP);
+    });
 
     test("implement:有 plan 走 pipeline；无 plan 的 headless 阻断，交互可选 standalone", () => {
         const text = skill("implement");

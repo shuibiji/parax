@@ -703,7 +703,8 @@ Recommendation: A. Exception — this overrides the preamble's AskUserQuestion
 failure fallback: when that fallback fires in a `spawned` session it would
 auto-choose the recommended option (A), which walks an unattended child straight
 into /plan's interactive questions. Choose B instead. `headless` follows the
-preamble's BLOCKED rule unchanged.
+preamble's BLOCKED rule and must end its final response with: "No plan on branch
+<branch> — run /plan first, then re-run this skill."
 
 If they choose A:
 

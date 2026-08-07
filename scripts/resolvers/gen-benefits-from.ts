@@ -16,7 +16,7 @@
  * 3. spawned 会话选 B,并显式声明压过 preamble 的提问失败兜底——那条兜底
  *    只在提问工具不可用/调用失败时才生效,一旦生效会自动选推荐项(这里是 A),
  *    等于把没人看着的子会话推进 /plan 的交互提问。headless 照 preamble 的
- *    BLOCKED 规则,本段不另立。
+ *    BLOCKED 规则停下,但最终响应仍要正面告诉用户先跑 /plan 再回来。
  *
  * 消费方(模板写 {{BENEFITS_FROM}},构建时替换成本函数返回的提议段):
  * - autoplan / plan-review / plan-eng-review / plan-case — 都排在定位段
@@ -50,7 +50,8 @@ Recommendation: A. Exception — this overrides the preamble's AskUserQuestion
 failure fallback: when that fallback fires in a \`spawned\` session it would
 auto-choose the recommended option (A), which walks an unattended child straight
 into /plan's interactive questions. Choose B instead. \`headless\` follows the
-preamble's BLOCKED rule unchanged.
+preamble's BLOCKED rule and must end its final response with: "No plan on branch
+<branch> — run /plan first, then re-run this skill."
 
 If they choose A:
 

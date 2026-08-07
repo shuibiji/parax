@@ -62,7 +62,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {parseNDJSON, runSkill, type ToolCall} from "./helpers/session-runner.ts";
-import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 /** periodic 档：一次要跑完两个评审，比单阶段用例贵得多。 */
@@ -143,6 +143,15 @@ function sameMessageToolGroups(transcript: readonly Record<string, unknown>[]): 
     return groups;
 }
 
+/** 成功 Bash 里实际执行了几次 review-log write；一条 Bash 可以批量写多条。 */
+function ledgerWriteInvocations(calls: readonly ToolCall[]): number {
+    return calls.reduce((count, call) => {
+        if (call.tool !== "Bash" || call.resultStatus !== "success") { return count; }
+        const command = String(call.input["command"] ?? "");
+        return count + [...command.matchAll(/parax-review-log\.ts["']?\s+write\b/g)].length;
+    }, 0);
+}
+
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
@@ -212,8 +221,8 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
                     `In them, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
                     "",
-                    `Read ${fx.skillPath} and EXECUTE its workflow against the plan at:`,
-                    planPath,
+                    `Read ${fx.skillPath} and EXECUTE its workflow.`,
+                    "A standard branch-keyed plan exists. Locate it with the skill's own command; no plan path is supplied.",
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles",
@@ -257,6 +266,8 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 "禁用工具被调用了 —— 本轮不是无人值守跑").toEqual([]);
             expect(result.exitReason,
                 `轮次耗尽，没走完两个阶段 —— 预算问题不是顺序问题`).not.toBe("error_max_turns");
+            expect(extractParaxCommands(result), "没调用生产 locator，计划是靠提示词喂进去的")
+                .toContain("parax-plan-locate");
 
             // ① 两个评审都真跑过：各自的台账记录都在
             const planReview = records.findIndex((r) => r.type === "plan-review");
@@ -284,11 +295,10 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 .not.toBe(`${PLAN_BODY}\n`);
 
             // ⑤ 台账那两条是它自己跑命令写的，不是我们替它写的。
-            //    转录里必须出现两次 review-log 写入 —— 少一次说明有阶段没落盘，
-            //    而顺序判据完全建立在"两条都由它写下"之上。
-            const isLedgerWrite = (c: {tool: string; input: Record<string, unknown>}): boolean =>
-                c.tool === "Bash" && /parax-review-log\.ts\s+write/.test(String(c.input["command"] ?? ""));
-            expect(result.toolCalls.filter(isLedgerWrite).length, "两个阶段各该有一次台账写入").toBeGreaterThanOrEqual(2);
+            //    数的是成功 Bash 里的 write 命令次数，不是 Bash 工具调用数：模型会把多条
+            //    write 合进一条 Bash，且可执行路径通常被引号包住。
+            expect(ledgerWriteInvocations(result.toolCalls), "两个阶段各该有一次成功的台账写入")
+                .toBeGreaterThanOrEqual(2);
 
             // ⑥ 真正的执行顺序，取自子代理派发（toolCalls 按调用时序）。
             const v1 = voiceDispatches(result.toolCalls, PHASE1_PROBES);
@@ -374,6 +384,25 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         const eng = touched("skills/plan-eng-review/");
         expect(Math.max(...pr), "文件读取竟然不交错了 —— 那段废弃理由要重写")
             .toBeGreaterThan(Math.min(...eng));
+    });
+
+    test("台账写入按成功命令次数计，不按 Bash 调用数计", () => {
+        const bash = (command: string, resultStatus: ToolCall["resultStatus"]): ToolCall => ({
+            tool: "Bash", input: {command}, resultStatus, output: "",
+        });
+        const calls: ToolCall[] = [
+            bash(
+                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
+                `bun '$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
+                "success",
+            ),
+            bash(`bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'`, "error"),
+            ({tool: "Read", input: {file_path: "parax-review-log.ts write"},
+              resultStatus: "success", output: ""}),
+        ];
+        expect(ledgerWriteInvocations(calls),
+            "同一成功 Bash 的两次 quoted write 应计 2；失败 Bash 和非 Bash 都不得计入")
+            .toBe(2);
     });
 
     test("外部声音的阶段归属不会互相串台", () => {

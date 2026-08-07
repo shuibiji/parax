@@ -907,7 +907,7 @@ investigation, gate, and output below are the SAME for both — only the confide
 
 ### Extract from the plan
 
-Read plan.md. Extract every item that describes work to be done. Look for:
+From the plan selected above, extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** `- [ ] ...` or `- [x] ...`
 - **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."

@@ -83,9 +83,10 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         reason: "standalone 分支很薄(3 处提及);同 plan,先结构地板",
     },
     {
-        skill: "implement", mode: "pipeline", kind: "plan",
-        reason: "要验它读了计划点名的东西,并且动作顺序是先测后码——这同时是 tdd 规则集的消费方验证",
-        tier: "gate",
+        skill: "implement", mode: "pipeline", kind: "external",
+        reason: "要验它自行定位并消费计划+用例、通过真实评审台账闸、修改源码并让真实测试转绿",
+        externalTest: "test/skill-e2e-pipeline-gates.test.ts",
+        tier: "periodic",
     },
     {
         skill: "implement", mode: "standalone", kind: "plan",

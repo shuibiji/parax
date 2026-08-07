@@ -71,6 +71,11 @@ const ALLOW_PREFIXES: readonly string[] = ["PARAX_EVALS_", "GITHUB_"];
  */
 export interface HermeticEnvOpts {
     extraAllow?: readonly string[];
+    /**
+     * `operator` 保持既有付费 Eval 的认证软链；`none` 用于本地假 API 探针，既不创建
+     * 软链，也不继承操作者的 ANTHROPIC_* 凭据。调用方仍可通过 overrides 显式传假 key。
+     */
+    credentials?: "operator" | "none";
 }
 
 /** 逃生口。调用时读,理由见文件头。 */
@@ -109,6 +114,12 @@ export function buildHermeticEnv(
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(base)) {
         if (v === undefined) { continue; }
+        if (opts?.credentials === "none" && [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+        ].includes(k)) {
+            continue;
+        }
         if (ALLOW_EXACT.has(k) || ALLOW_PREFIXES.some((p) => k.startsWith(p))
             || extraExact.has(k) || extraPrefixes.some((p) => k.startsWith(p))) {
             out[k] = v;
@@ -133,6 +144,7 @@ export interface HermeticDirs {
 
 const DIR_PREFIX = "parax-hermetic-";
 let cachedDirs: HermeticDirs | null = null;
+let cachedCredentialFreeDirs: HermeticDirs | null = null;
 
 /** 真凭据的位置。软链的目标,不读内容。 */
 function operatorCredentialsPath(): string {
@@ -143,8 +155,9 @@ function operatorCredentialsPath(): string {
  * 每进程一份,同步创建——检查缓存与创建之间不留 await 间隙,
  * 并发首调不会重复建或看到半成品。
  */
-export function getHermeticDirs(): HermeticDirs {
-    if (cachedDirs) { return cachedDirs; }
+export function getHermeticDirs(credentials: "operator" | "none" = "operator"): HermeticDirs {
+    const cached = credentials === "operator" ? cachedDirs : cachedCredentialFreeDirs;
+    if (cached) { return cached; }
 
     gcStaleHermeticDirs();
 
@@ -159,7 +172,7 @@ export function getHermeticDirs(): HermeticDirs {
         // 软链而非复制:密钥不落第二份到盘上。真凭据不在(比如用 API key 的机器)
         // 就跳过,那种机器靠 ANTHROPIC_API_KEY 认证。
         const cred = operatorCredentialsPath();
-        if (existsSync(cred)) {
+        if (credentials === "operator" && existsSync(cred)) {
             symlinkSync(cred, join(configDir, ".credentials.json"));
         }
     } catch (err) {
@@ -174,8 +187,10 @@ export function getHermeticDirs(): HermeticDirs {
         try { rmSync(runRoot, {recursive: true, force: true}); } catch { /* GC 回收 */ }
     });
 
-    cachedDirs = {home: runRoot, configDir, stateRoot};
-    return cachedDirs;
+    const result = {home: runRoot, configDir, stateRoot};
+    if (credentials === "operator") cachedDirs = result;
+    else cachedCredentialFreeDirs = result;
+    return result;
 }
 
 /** 比这个年轻的目录一律不回收,防 pid 复用误删刚建好的目录。 */
@@ -230,7 +245,7 @@ export function hermeticChildEnv(
         // (逃生分支认 overrides,不认 hermeticVars),单个用例的覆盖仍然压得过它。
         return buildHermeticEnv(process.env, {}, {CLAUDE_PLUGIN_ROOT: pluginRoot, ...overrides}, opts);
     }
-    const dirs = getHermeticDirs();
+    const dirs = getHermeticDirs(opts?.credentials);
     return buildHermeticEnv(
         process.env,
         {

@@ -122,9 +122,16 @@ export function evalsEnabled(tier?: EvalsTier): boolean {
     return selected ? selected === tier : tier === "gate";
 }
 
-/** 跑真代理用哪个模型。可用 PARAX_EVALS_MODEL 覆盖。 */
+/**
+ * 跑真代理用哪个模型。可用 PARAX_EVALS_MODEL 覆盖。
+ *
+ * 默认值必须是**当前订阅真能调的**模型。写死一个没权限的模型时,失败形状是
+ * `exitReason: "error_api"` 加一句 403,而断言只报「期望 success 得到 error_api」——
+ * 看不出是模型没权限。真原因在 `<logDir>/<testName>-failure.json` 的
+ * `result` 字段里(`api_error_status: 403`),不在测试输出里。
+ */
 export function evalsModel(): string {
-    return process.env["PARAX_EVALS_MODEL"] ?? "claude-sonnet-5";
+    return process.env["PARAX_EVALS_MODEL"] ?? "claude-opus-5";
 }
 
 // ─── 结果留痕 ───────────────────────────────────────────────────────────────

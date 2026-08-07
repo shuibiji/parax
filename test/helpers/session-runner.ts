@@ -7,9 +7,9 @@
  * NDJSON 解析拆成纯函数 parseNDJSON,不碰 I/O——于是可以喂合成的转录去测解析逻辑,
  * 不用花钱跑真代理。这是 gstack 的分法,照抄。
  */
-import {appendFileSync, mkdirSync, unlinkSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {isAbsolute, join} from "node:path";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 
 /** 一次工具调用。input 形状随工具而异,不强行收窄。 */
@@ -124,6 +124,68 @@ function truncate(s: string, max: number): string {
     return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
+export interface RunSkillSandbox {
+    /** Bash 获准写入的绝对目录。未列出的目录由 Claude Code sandbox 默认拒绝。 */
+    allowWrite: readonly string[];
+    /** 额外拒绝的绝对路径；不要靠父目录 allow + 子路径 deny 表达安全边界。 */
+    denyWrite?: readonly string[];
+}
+
+/**
+ * 把调用方给的路径变成 Claude Code 2.1.224 的 fail-closed sandbox 配置。
+ * 本机真 CLI A/B 已验证：主进程仍能请求模型；Bash 只能写 cwd + allowWrite，
+ * 且不能访问 loopback。拆成纯函数，免费测试可以逐字段钉住这份安全合同。
+ */
+export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<string, unknown> {
+    for (const path of [...sandbox.allowWrite, ...(sandbox.denyWrite ?? [])]) {
+        if (!isAbsolute(path)) {
+            throw new Error(`sandbox paths must be absolute: ${path}`);
+        }
+    }
+    return {
+        sandbox: {
+            enabled: true,
+            autoAllowBashIfSandboxed: false,
+            allowUnsandboxedCommands: false,
+            failIfUnavailable: true,
+            filesystem: {
+                allowWrite: [...sandbox.allowWrite],
+                ...(sandbox.denyWrite === undefined ? {} : {denyWrite: [...sandbox.denyWrite]}),
+            },
+            network: {
+                allowedDomains: [],
+                deniedDomains: ["*"],
+                strictAllowlist: true,
+                allowUnixSockets: [],
+                allowAllUnixSockets: false,
+                allowLocalBinding: false,
+            },
+        },
+    };
+}
+
+export function buildClaudeCliArgs(
+    model: string,
+    maxTurns: number,
+    allowedTools: readonly string[],
+    disallowedTools: readonly string[],
+    settingsFile?: string,
+    availableTools?: readonly string[],
+): string[] {
+    return [
+        "-p",
+        "--model", model,
+        "--output-format", "stream-json",
+        "--verbose",
+        "--max-turns", String(maxTurns),
+        ...(settingsFile === undefined ? [] : ["--settings", settingsFile]),
+        ...(availableTools === undefined ? [] : ["--tools", availableTools.join(",")]),
+        "--allowed-tools", ...allowedTools,
+        // 变长参数必须在最后，后面任何标志都会被它吞成工具名。
+        ...(disallowedTools.length > 0 ? ["--disallowedTools", ...disallowedTools] : []),
+    ];
+}
+
 export interface RunSkillOptions {
     prompt: string;
     /** 子进程的 cwd,通常是样例仓库目录 */
@@ -139,6 +201,12 @@ export interface RunSkillOptions {
      * 之下,Write 被挡住、Bash 却照跑不误。要真的禁掉某个工具,用 disallowedTools。
      */
     allowedTools?: string[];
+    /**
+     * 真正的可用工具闭集，对应 Claude Code `--tools`。完整 ship 场景用它只暴露
+     * Read/Bash/Agent；Write/Edit 不受 Bash OS sandbox 约束，不能只靠转录事后审计。
+     * 未传时保持既有调用的默认工具集合。
+     */
+    availableTools?: string[];
     /**
      * 真正禁掉的工具。实测 `--disallowedTools Bash Agent` 之后代理连试都不试,
      * 直接回答做不到。凡是"这次跑不许用 X"的断言,都必须走这里,不能只靠
@@ -156,11 +224,18 @@ export interface RunSkillOptions {
     /** 额外环境变量,最后展开,压得过隔离默认值 */
     env?: Record<string, string>;
     /**
+     * 可选的 Bash 硬隔离。启用时 fail closed：sandbox 依赖不可用就不启动代理。
+     * 只作用于显式传入的高风险场景；其余调用方保持现状。
+     */
+    sandbox?: RunSkillSandbox;
+    /**
      * 隔离默认剥掉凭据类变量。驱动外部服务的用例用这个把自己那几个放回去
      * (如 codex 传 ["OPENAI_API_KEY", "CODEX_*"])——否则那次调用必然认证失败,
      * 而"认证失败"和"功能坏了"在结果里长得一样,测试就白跑了。
      */
     extraAllow?: readonly string[];
+    /** 本地假 API 探针用 none；默认 operator 保持既有付费 Eval 的认证方式。 */
+    credentials?: "operator" | "none";
 }
 
 /**
@@ -174,13 +249,16 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         pluginRoot,
         maxTurns = 25,
         allowedTools = ["Read", "Grep", "Glob", "Write"],
+        availableTools,
         disallowedTools = [],
         timeout = 300_000,
         model,
         logDir,
         testName,
         env: extraEnv,
+        sandbox,
         extraAllow,
+        credentials,
     } = opts;
 
     const startTime = Date.now();
@@ -196,33 +274,43 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     // 所以去掉它既拿回限制又不会卡死。上游 gstack 的运行器两个都传,
     // 它那边的工具白名单因此也是不生效的——机制照抄,但坏掉的保证不抄。
     //
-    // --disallowedTools 放在最后:它是变长参数,后面不能再跟别的标志。
-    const args = [
-        "-p",
-        "--model", model,
-        "--output-format", "stream-json",
-        "--verbose",
-        "--max-turns", String(maxTurns),
-        "--allowed-tools", ...allowedTools,
-        ...(disallowedTools.length > 0 ? ["--disallowedTools", ...disallowedTools] : []),
-    ];
+    // 提示词和可选 settings 都写到 workingDirectory **之外**:并发清理会在 claude
+    // 读取之前删掉工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
+    const runDir = mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`));
+    const promptFile = join(runDir, "prompt.txt");
+    const proc = (() => {
+        try {
+            let settingsFile: string | undefined;
+            writeFileSync(promptFile, prompt);
+            if (sandbox !== undefined) {
+                settingsFile = join(runDir, "settings.json");
+                writeFileSync(settingsFile, `${JSON.stringify(buildClaudeSandboxSettings(sandbox))}\n`);
+            }
 
-    // 提示词写到 workingDirectory **之外**:并发清理会在 cat 读到之前把工作目录删掉。
-    const promptFile = join(
-        tmpdir(),
-        `.parax-prompt-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    writeFileSync(promptFile, prompt);
+            // --settings 必须在 --disallowedTools 前；后者是变长参数，后面不能再跟别的标志。
+            const args = buildClaudeCliArgs(
+                model,
+                maxTurns,
+                allowedTools,
+                disallowedTools,
+                settingsFile,
+                availableTools,
+            );
 
-    const proc = Bun.spawn(
-        ["sh", "-c", `cat "${promptFile}" | claude ${args.map((a) => `"${a}"`).join(" ")}`],
-        {
-            cwd: workingDirectory,
-            env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow}),
-            stdout: "pipe",
-            stderr: "pipe",
-        },
-    );
+            return Bun.spawn(
+                ["sh", "-c", `cat "${promptFile}" | claude ${args.map((a) => `"${a}"`).join(" ")}`],
+                {
+                    cwd: workingDirectory,
+                    env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow, credentials}),
+                    stdout: "pipe",
+                    stderr: "pipe",
+                },
+            );
+        } catch (error) {
+            try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
+            throw error;
+        }
+    })();
 
     let timedOut = false;
     const timeoutId = setTimeout(() => {
@@ -274,7 +362,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const stderr = await stderrPromise;
     const exitCode = await proc.exited;
     clearTimeout(timeoutId);
-    try { unlinkSync(promptFile); } catch { /* 非致命 */ }
+    try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
 
     const {transcript, resultLine, toolCalls} = parseNDJSON(collected);
 

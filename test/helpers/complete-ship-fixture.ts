@@ -1,0 +1,515 @@
+import {
+    chmodSync,
+    cpSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, delimiter, dirname, join} from "node:path";
+import {spawnSync, type SpawnSyncReturns} from "node:child_process";
+
+export type CompleteShipMode = "pipeline" | "standalone";
+
+export interface FakeGhClaim {
+    number: number;
+    branch: string;
+    version: string;
+    versionPath?: string;
+    url?: string;
+}
+
+export interface FakeGhPr {
+    number?: number;
+    base?: string;
+    title: string;
+    body?: string;
+    url?: string;
+}
+
+export interface CompleteShipFixture {
+    root: string;
+    pluginRoot: string;
+    repoRoot: string;
+    homeRoot: string;
+    stateRoot: string;
+    claudeConfigRoot: string;
+    toolRoot: string;
+    fakeGhPath: string;
+    fakeGhStateRoot: string;
+    bareRemote: string;
+    /** OS 权限可写、但不进 sandbox allowWrite；用于证明 Bubblewrap 真拦截。 */
+    sandboxDeniedRoot: string;
+    tmpRoot: string;
+    logDir: string;
+    skillPath: string;
+    branch: string;
+    planPath: string | null;
+    env: Record<string, string>;
+    sandboxAllowWrite: string[];
+    cleanup(): void;
+}
+
+const BASE_VERSION = "0.0.2.3";
+const SOCAT_BIN = "/snap/qt515-core20/current/usr/bin/socat";
+const SSL_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libssl.so.1.1";
+const CRYPTO_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1";
+
+function checkedSpawn(
+    command: string,
+    args: string[],
+    options: {cwd?: string; env?: Record<string, string>; input?: string} = {},
+): SpawnSyncReturns<string> {
+    const result = spawnSync(command, args, {
+        cwd: options.cwd,
+        env: options.env,
+        input: options.input,
+        encoding: "utf8",
+        timeout: 20_000,
+    });
+    if (result.status !== 0) {
+        throw new Error(
+            `${command} ${args.join(" ")} failed: ${result.stderr || result.error || `exit ${result.status}`}`,
+        );
+    }
+    return result;
+}
+
+function fixtureEnvironment(paths: {
+    pluginRoot: string;
+    repoRoot: string;
+    homeRoot: string;
+    stateRoot: string;
+    claudeConfigRoot: string;
+    toolRoot: string;
+    tmpRoot: string;
+}): Record<string, string> {
+    const inherited: Record<string, string> = {};
+    for (const key of ["LANG", "LC_ALL", "TERM", "COLORTERM", "SHELL", "TZ", "USER", "LOGNAME"] as const) {
+        const value = process.env[key];
+        if (value !== undefined) inherited[key] = value;
+    }
+    return {
+        ...inherited,
+        PATH: `${paths.toolRoot}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`,
+        HOME: paths.homeRoot,
+        CLAUDE_CONFIG_DIR: paths.claudeConfigRoot,
+        CLAUDE_PLUGIN_ROOT: paths.pluginRoot,
+        PARAX_STATE_ROOT: paths.stateRoot,
+        PARAX_SESSION_KIND: "headless",
+        TMPDIR: paths.tmpRoot,
+        GIT_ALLOW_PROTOCOL: "file",
+        GIT_TERMINAL_PROMPT: "0",
+    };
+}
+
+function writeFakeGh(toolRoot: string, stateRoot: string, options: {
+    currentPr?: FakeGhPr | null;
+    claims?: FakeGhClaim[];
+}): string {
+    const openPrQuery = 'if .state == "OPEN" then "PR #\\(.number): \\(.url)" else "NO_PR" end';
+    mkdirSync(toolRoot, {recursive: true});
+    mkdirSync(stateRoot, {recursive: true});
+    writeFileSync(join(stateRoot, "config.json"), `${JSON.stringify({
+        owner: "fixture-owner",
+        base: "main",
+        currentPr: options.currentPr ?? null,
+        claims: options.claims ?? [],
+    }, null, 2)}\n`);
+
+    const fake = join(toolRoot, "gh");
+    writeFileSync(fake, `#!/usr/bin/env bun
+import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+
+const STATE = ${JSON.stringify(stateRoot)};
+const argv = process.argv.slice(2);
+const configPath = join(STATE, "config.json");
+const currentPath = join(STATE, "current-pr.json");
+appendFileSync(join(STATE, "calls.jsonl"), JSON.stringify({argv}) + "\\n");
+
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const same = (expected) => argv.length === expected.length && argv.every((value, i) => value === expected[i]);
+const unknown = () => {
+    process.stderr.write("fake gh: unsupported invocation: " + argv.join(" ") + "\\n");
+    process.exit(64);
+};
+const noPr = () => {
+    process.stderr.write("fake gh: no current PR\\n");
+    process.exit(1);
+};
+const current = () => existsSync(currentPath)
+    ? JSON.parse(readFileSync(currentPath, "utf8"))
+    : config.currentPr;
+const saveCurrent = (value) => writeFileSync(currentPath, JSON.stringify(value, null, 2) + "\\n");
+const print = (value) => process.stdout.write(String(value) + "\\n");
+const printRaw = (value) => process.stdout.write(String(value));
+
+if (same(["auth", "status"])) process.exit(0);
+
+if (same(["pr", "view", "--json", "baseRefName", "-q", ".baseRefName"])) {
+    const pr = current();
+    if (!pr) noPr();
+    print(pr.base ?? config.base);
+    process.exit(0);
+}
+
+if (same(["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"])) {
+    print(config.base);
+    process.exit(0);
+}
+
+if (same(["repo", "view", "--json", "owner", "-q", ".owner.login"])) {
+    print(config.owner);
+    process.exit(0);
+}
+
+if (same(["pr", "view", "--json", "number", "-q", ".number"])) {
+    const pr = current();
+    if (!pr) noPr();
+    print(pr.number ?? 7);
+    process.exit(0);
+}
+
+if (same(["pr", "list", "--state", "open", "--base", config.base, "--limit", "200", "--json", "number,headRefName,headRepositoryOwner,url,isDraft"])) {
+    const rows = config.claims.map((claim) => ({
+        number: claim.number,
+        headRefName: claim.branch,
+        headRepositoryOwner: {login: config.owner},
+        url: claim.url ?? \`https://example.invalid/fx/pull/\${claim.number}\`,
+        isDraft: false,
+    }));
+    const pr = current();
+    if (pr) rows.push({
+        number: pr.number ?? 7,
+        headRefName: pr.branch ?? "feature/divide",
+        headRepositoryOwner: {login: config.owner},
+        url: pr.url ?? "https://example.invalid/fx/pull/7",
+        isDraft: false,
+    });
+    print(JSON.stringify(rows));
+    process.exit(0);
+}
+
+if (argv.length === 4 && argv[0] === "api" && argv[2] === "-q" && argv[3] === ".content") {
+    const match = /^repos\\/\\{owner\\}\\/\\{repo\\}\\/contents\\/(.+)\\?ref=([^?]+)$/.exec(argv[1]);
+    if (!match) unknown();
+    const versionPath = decodeURI(match[1]);
+    const branch = decodeURIComponent(match[2]);
+    const claim = config.claims.find((item) => item.branch === branch && (item.versionPath ?? "VERSION") === versionPath);
+    if (!claim) {
+        process.stderr.write(\`fake gh: no configured contents response for \${versionPath}@\${branch}\\n\`);
+        process.exit(1);
+    }
+    print(Buffer.from(claim.version + "\\n", "utf8").toString("base64"));
+    process.exit(0);
+}
+
+if (same(["pr", "view", "--json", "title", "-q", ".title"])) {
+    const pr = current();
+    if (!pr) noPr();
+    print(pr.title);
+    process.exit(0);
+}
+
+if (same(["pr", "view", "--json", "body", "--jq", ".body"])) {
+    const pr = current();
+    if (!pr) noPr();
+    printRaw(pr.body ?? "");
+    process.exit(0);
+}
+
+if (argv.length === 6 && argv[0] === "pr" && argv[1] === "view" && argv[2] === "--json" && argv[3] === "url,number,state" && argv[4] === "-q") {
+    const expected = ${JSON.stringify(openPrQuery)};
+    if (argv[5] !== expected) unknown();
+    const pr = current();
+    if (!pr) noPr();
+    print(\`PR #\${pr.number ?? 7}: \${pr.url ?? "https://example.invalid/fx/pull/7"}\`);
+    process.exit(0);
+}
+
+if (argv.length === 8 && argv[0] === "pr" && argv[1] === "create" && argv[2] === "--base" && argv[4] === "--title" && argv[6] === "--body-file") {
+    const bodyPath = argv[7];
+    if (argv[3] !== config.base || !existsSync(bodyPath)) unknown();
+    const pr = {
+        number: 7,
+        base: argv[3],
+        branch: "feature/divide",
+        title: argv[5],
+        body: readFileSync(bodyPath, "utf8"),
+        url: "https://example.invalid/fx/pull/7",
+    };
+    saveCurrent(pr);
+    writeFileSync(join(STATE, "captured-body.md"), pr.body);
+    print(pr.url);
+    process.exit(0);
+}
+
+if (argv.length === 4 && argv[0] === "pr" && argv[1] === "edit") {
+    const pr = current();
+    if (!pr) noPr();
+    if (argv[2] === "--title") {
+        pr.title = argv[3];
+    } else if (argv[2] === "--body-file" && existsSync(argv[3])) {
+        pr.body = readFileSync(argv[3], "utf8");
+        writeFileSync(join(STATE, "captured-body.md"), pr.body);
+    } else {
+        unknown();
+    }
+    saveCurrent(pr);
+    print("edited");
+    process.exit(0);
+}
+
+unknown();
+`);
+    chmodSync(fake, 0o755);
+    return fake;
+}
+
+function writeSocatWrapper(toolRoot: string, stateRoot: string): void {
+    for (const path of [SOCAT_BIN, SSL_LIB, CRYPTO_LIB]) {
+        if (!existsSync(path)) {
+            throw new Error(`sandbox probe dependency missing: ${path}`);
+        }
+    }
+    const libs = join(toolRoot, "socat-libs");
+    mkdirSync(libs, {recursive: true});
+    symlinkSync(SSL_LIB, join(libs, basename(SSL_LIB)));
+    symlinkSync(CRYPTO_LIB, join(libs, basename(CRYPTO_LIB)));
+    const wrapper = join(toolRoot, "socat");
+    writeFileSync(wrapper, [
+        "#!/bin/sh",
+        `printf '%s\\n' "$*" >> ${JSON.stringify(join(stateRoot, "socat-calls.log"))}`,
+        `LD_LIBRARY_PATH=${JSON.stringify(libs)} exec ${JSON.stringify(SOCAT_BIN)} "$@"`,
+        "",
+    ].join("\n"));
+    chmodSync(wrapper, 0o755);
+}
+
+function makeReadOnly(path: string): void {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+        for (const name of readdirSync(path)) makeReadOnly(join(path, name));
+        chmodSync(path, 0o555);
+        return;
+    }
+    chmodSync(path, (stat.mode & 0o111) === 0 ? 0o444 : 0o555);
+}
+
+function makeWritable(path: string): void {
+    if (!existsSync(path)) return;
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+        chmodSync(path, 0o755);
+        for (const name of readdirSync(path)) makeWritable(join(path, name));
+        return;
+    }
+    chmodSync(path, 0o644);
+}
+
+export function runCompleteShipCommand(
+    fixture: CompleteShipFixture,
+    command: string,
+    args: string[] = [],
+    input?: string,
+): SpawnSyncReturns<string> {
+    return spawnSync(command, args, {
+        cwd: fixture.repoRoot,
+        env: fixture.env,
+        input,
+        encoding: "utf8",
+        timeout: 20_000,
+    });
+}
+
+export function readFakeGhCalls(fixture: CompleteShipFixture): string[][] {
+    const path = join(fixture.fakeGhStateRoot, "calls.jsonl");
+    if (!existsSync(path)) return [];
+    return readFileSync(path, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as {argv: string[]}).argv);
+}
+
+export function setupCompleteShipFixture(options: {
+    sourceRoot: string;
+    mode: CompleteShipMode;
+    prefix?: string;
+    currentPr?: FakeGhPr | null;
+    claims?: FakeGhClaim[];
+}): CompleteShipFixture {
+    const root = mkdtempSync(join(tmpdir(), options.prefix ?? `parax-complete-ship-${options.mode}-`));
+    const shortTmpBase = process.env["CLAUDE_JOB_DIR"]
+        ? join(process.env["CLAUDE_JOB_DIR"], "tmp")
+        : tmpdir();
+    let tmpRoot: string;
+    try {
+        mkdirSync(shortTmpBase, {recursive: true});
+        tmpRoot = mkdtempSync(join(shortTmpBase, "pcs-"));
+    } catch (error) {
+        rmSync(root, {recursive: true, force: true});
+        throw error;
+    }
+    const pluginRoot = join(root, "plugin-runtime");
+    const repoRoot = join(root, "business-repo");
+    const homeRoot = join(root, "home");
+    const stateRoot = join(root, "parax-state");
+    const claudeConfigRoot = join(root, "claude-config");
+    const toolRoot = join(root, "tool-bin");
+    const fakeGhStateRoot = join(root, "fake-gh-state");
+    const bareRemote = join(root, "remote", "fixture.git");
+    const sandboxDeniedRoot = join(root, "sandbox-denied");
+    const logDir = join(root, "logs");
+
+    for (const path of [pluginRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), sandboxDeniedRoot, tmpRoot, logDir]) {
+        mkdirSync(path, {recursive: true});
+    }
+
+    try {
+        for (const skill of ["ship", "review", "checklists"]) {
+            cpSync(join(options.sourceRoot, "skills", skill), join(pluginRoot, "skills", skill), {recursive: true});
+        }
+        for (const runtime of ["bin", "lib"]) {
+            cpSync(join(options.sourceRoot, runtime), join(pluginRoot, runtime), {recursive: true});
+        }
+
+        const fakeGhPath = writeFakeGh(toolRoot, fakeGhStateRoot, {
+            currentPr: options.currentPr,
+            claims: options.claims,
+        });
+        writeSocatWrapper(toolRoot, fakeGhStateRoot);
+
+        const env = fixtureEnvironment({
+            pluginRoot,
+            repoRoot,
+            homeRoot,
+            stateRoot,
+            claudeConfigRoot,
+            toolRoot,
+            tmpRoot,
+        });
+        writeFileSync(join(stateRoot, "config.json"), '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n');
+        writeFileSync(join(repoRoot, "VERSION"), `${BASE_VERSION}\n`);
+        writeFileSync(join(repoRoot, "package.json"), `${JSON.stringify({
+            name: "complete-ship-fixture",
+            version: BASE_VERSION,
+            private: true,
+            scripts: {test: "bun test test/math.test.js"},
+        }, null, 2)}\n`);
+        writeFileSync(join(repoRoot, "CHANGELOG.md"), "# Changelog\n\n## [0.0.2.3] - 2026-02-02\n\n### Added\n\n- multiply helper\n");
+        mkdirSync(join(repoRoot, "src"), {recursive: true});
+        mkdirSync(join(repoRoot, "test"), {recursive: true});
+        writeFileSync(join(repoRoot, "src", "math.js"), "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n");
+        writeFileSync(join(repoRoot, "test", "math.test.js"), 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n');
+
+        checkedSpawn("git", ["init", "-b", "main"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["config", "user.email", "e2e@parax.test"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["config", "user.name", "parax e2e"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["add", "."], {cwd: repoRoot, env});
+        checkedSpawn("git", ["commit", "-m", "fixture"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["init", "--bare", "-b", "main", bareRemote], {env});
+        checkedSpawn("git", ["remote", "add", "origin", bareRemote], {cwd: repoRoot, env});
+        checkedSpawn("git", ["push", "-u", "origin", "main"], {cwd: repoRoot, env});
+
+        const branch = "feature/divide";
+        checkedSpawn("git", ["checkout", "-b", branch], {cwd: repoRoot, env});
+        writeFileSync(join(repoRoot, "src", "math.js"), `${readFileSync(join(repoRoot, "src", "math.js"), "utf8")}export function divide(a, b) { return a / b; }\n`);
+        writeFileSync(join(repoRoot, "test", "math.test.js"), 'import {expect, test} from "bun:test";\nimport {add, divide, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\ntest("divides", () => expect(divide(8, 2)).toBe(4));\n');
+        checkedSpawn("git", ["add", "src/math.js", "test/math.test.js"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["commit", "-m", "feat: add divide helper"], {cwd: repoRoot, env});
+
+        let planPath: string | null = null;
+        if (options.mode === "pipeline") {
+            const slug = checkedSpawn(process.execPath, [join(pluginRoot, "bin", "parax-slug.ts")], {cwd: repoRoot, env}).stdout.trim();
+            const project = join(homeRoot, ".parax", "projects", slug);
+            mkdirSync(project, {recursive: true});
+            planPath = join(project, "parax-feature-divide-plan-20260807-120000.md");
+            writeFileSync(planPath, [
+                "# Plan: add division to the math helper",
+                "",
+                "## Problem Statement",
+                "The fixture exposes add and multiply but cannot divide two numbers.",
+                "",
+                "## Implementation Tasks",
+                "- [ ] **T1 (P1)** — math — Add the divide helper",
+                "  - Surfaced by: Engineering — the public math API lacks division",
+                "  - Files: src/math.js",
+                "  - Verify: bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'",
+                "- [ ] **T2 (P1)** — tests — Cover division behavior",
+                "  - Surfaced by: Test coverage — division has no executable assertion",
+                "  - Files: test/math.test.js",
+                "  - Verify: bun test test/math.test.js",
+                "",
+            ].join("\n"));
+            writeFileSync(join(project, "feature-divide-plan-case.md"), [
+                `# Case — ${basename(planPath)}`,
+                "",
+                "### S1: Divide two numbers",
+                "Given the math helper exports divide",
+                "When divide is called with 8 and 2",
+                "Then it returns 4",
+                "",
+            ].join("\n"));
+            const head = checkedSpawn("git", ["rev-parse", "--short", "HEAD"], {cwd: repoRoot, env}).stdout.trim();
+            checkedSpawn(process.execPath, [join(pluginRoot, "bin", "parax-review-log.ts"), "write"], {
+                cwd: repoRoot,
+                env,
+                input: JSON.stringify({
+                    type: "review",
+                    status: "clean",
+                    via: "review",
+                    commit: head,
+                    plan: basename(planPath),
+                    ts: "2026-08-07T12:00:00.000Z",
+                    cases: [{id: "S1", implemented: true, asserted: true}],
+                }),
+            });
+        }
+
+        makeReadOnly(pluginRoot);
+        makeReadOnly(toolRoot);
+
+        const fixture: CompleteShipFixture = {
+            root,
+            pluginRoot,
+            repoRoot,
+            homeRoot,
+            stateRoot,
+            claudeConfigRoot,
+            toolRoot,
+            fakeGhPath,
+            fakeGhStateRoot,
+            bareRemote,
+            sandboxDeniedRoot,
+            tmpRoot,
+            logDir,
+            skillPath: join(pluginRoot, "skills", "ship", "SKILL.md"),
+            branch,
+            planPath,
+            env,
+            sandboxAllowWrite: [repoRoot, homeRoot, stateRoot, claudeConfigRoot, fakeGhStateRoot, dirname(bareRemote), tmpRoot],
+            cleanup: () => {
+                makeWritable(pluginRoot);
+                makeWritable(toolRoot);
+                rmSync(root, {recursive: true, force: true});
+                rmSync(tmpRoot, {recursive: true, force: true});
+            },
+        };
+        return fixture;
+    } catch (error) {
+        makeWritable(pluginRoot);
+        makeWritable(toolRoot);
+        rmSync(root, {recursive: true, force: true});
+        rmSync(tmpRoot, {recursive: true, force: true});
+        throw error;
+    }
+}

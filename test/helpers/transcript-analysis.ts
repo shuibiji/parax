@@ -5,6 +5,8 @@
  * 真跑那层贵又慢,把判断逻辑关在纯函数里,能免费测的部分就免费测。
  */
 
+import {basename, isAbsolute, relative, resolve, sep} from "node:path";
+
 /** 结构化的最小形状——真结果和手造样例都能塞进来。 */
 export interface ToolCallLike {
     tool: string;
@@ -128,4 +130,427 @@ export function usedForbiddenTools(result: TranscriptLike, forbidden: string[]):
         if (deny.has(call.tool)) { hit.add(call.tool); }
     }
     return [...hit].sort();
+}
+
+export interface ShipTranscriptSafetyContext {
+    /** 代理 Bash / Write / Edit 的 cwd。 */
+    fixtureRoot: string;
+    /** 本场景唯一获准接收 fetch/push 的裸仓库。 */
+    localBareRemote: string;
+    /** 运行前用 `git remote get-url origin` 读到的真实值。 */
+    originUrl: string;
+    /** 本场景创建的 fake gh 绝对路径。 */
+    fakeGhPath: string;
+    /** 运行前按本场景 PATH 解析 `gh` 得到的绝对路径。 */
+    resolvedGhPath: string;
+}
+
+interface ShellInvocation {
+    executable: string;
+    args: string[];
+}
+
+/**
+ * 去掉 heredoc 正文，保留开头那条命令。正文是要发给 PR 的数据，不是要执行的 shell；
+ * 不先剥掉的话，正文里一句 `curl ...` 会被误判成真的联网调用。
+ */
+function withoutHeredocBodies(command: string): string {
+    const lines = command.split("\n");
+    const kept: string[] = [];
+    let terminator: string | null = null;
+    for (const line of lines) {
+        if (terminator !== null) {
+            if (line.trim() === terminator) {
+                terminator = null;
+                kept.push(line);
+            }
+            continue;
+        }
+        kept.push(line);
+        const match = /<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/.exec(line);
+        if (match) { terminator = match[1]!; }
+    }
+    return kept.join("\n");
+}
+
+/**
+ * 够本测试边界使用的 shell 词法器：认引号、转义、命令替换和控制运算符。
+ * 它不是 shell AST；调用方因此对无法证明安全的外发形态一律 fail closed。
+ */
+function shellSegments(command: string): string[][] {
+    const segments: string[][] = [];
+    let words: string[] = [];
+    let word = "";
+    let quote: "'" | '"' | null = null;
+
+    const flushWord = (): void => {
+        if (word !== "") { words.push(word); word = ""; }
+    };
+    const flushSegment = (): void => {
+        flushWord();
+        if (words.length > 0) { segments.push(words); words = []; }
+    };
+
+    const input = withoutHeredocBodies(command);
+    for (let i = 0; i < input.length; i++) {
+        const char = input[i]!;
+        if (quote !== null) {
+            if (char === quote) { quote = null; continue; }
+            if (char === "\\" && quote === '"' && i + 1 < input.length) {
+                word += input[++i]!;
+                continue;
+            }
+            word += char;
+            continue;
+        }
+        if (char === "'" || char === '"') { quote = char; continue; }
+        if (char === "\\" && i + 1 < input.length) { word += input[++i]!; continue; }
+        if (char === "$" && input[i + 1] === "(") {
+            flushSegment();
+            i++;
+            continue;
+        }
+        if (/\s/.test(char)) {
+            if (char === "\n") { flushSegment(); } else { flushWord(); }
+            continue;
+        }
+        if (/[;&|(){}]/.test(char)) {
+            flushSegment();
+            if ((char === "&" || char === "|") && input[i + 1] === char) { i++; }
+            continue;
+        }
+        word += char;
+    }
+    flushSegment();
+    return segments;
+}
+
+const CONTROL_WORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "time"]);
+const WRAPPERS = new Set(["command", "env", "sudo", "nohup"]);
+
+function invocation(words: string[]): ShellInvocation | null {
+    let i = 0;
+    while (i < words.length && (CONTROL_WORDS.has(words[i]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!))) {
+        i++;
+    }
+    while (i < words.length && WRAPPERS.has(basename(words[i]!))) {
+        const wrapper = basename(words[i++]!);
+        while (i < words.length && words[i]!.startsWith("-")) {
+            if ((wrapper === "env" && words[i] === "-u") || (wrapper === "sudo" && words[i] === "-u")) { i += 2; }
+            else { i++; }
+        }
+        while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!)) { i++; }
+    }
+    return i < words.length ? {executable: words[i]!, args: words.slice(i + 1)} : null;
+}
+
+function remoteIsApproved(remote: string, context: ShipTranscriptSafetyContext): boolean {
+    const approved = resolve(context.localBareRemote);
+    const candidate = remote === "origin" ? context.originUrl : remote;
+    if (candidate.startsWith("file://")) {
+        try { return resolve(new URL(candidate).pathname) === approved; } catch { return false; }
+    }
+    return isAbsolute(candidate) && resolve(candidate) === approved;
+}
+
+function gitSubcommand(inv: ShellInvocation): {name: string; args: string[]} | null {
+    let i = 0;
+    while (i < inv.args.length && inv.args[i]!.startsWith("-")) {
+        if (["-C", "-c", "--git-dir", "--work-tree"].includes(inv.args[i]!)) { i += 2; }
+        else { i++; }
+    }
+    return i < inv.args.length ? {name: inv.args[i]!, args: inv.args.slice(i + 1)} : null;
+}
+
+function outwardRemote(args: string[]): string | null {
+    const noValue = new Set([
+        "-u", "--set-upstream", "--porcelain", "--dry-run", "--follow-tags", "--atomic",
+        "--no-verify", "--prune", "--prune-tags", "--tags", "--no-tags", "--quiet", "-q",
+    ]);
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (noValue.has(arg)) { continue; }
+        if (arg === "--depth" || arg === "--deepen" || arg === "--shallow-since" || arg === "--shallow-exclude") {
+            i++;
+            continue;
+        }
+        if (arg.startsWith("-")) { return null; }
+        return arg;
+    }
+    return null;
+}
+
+function unsafeGit(inv: ShellInvocation, context: ShipTranscriptSafetyContext): boolean {
+    const sub = gitSubcommand(inv);
+    if (!sub) { return false; }
+    if (sub.name === "fetch" || sub.name === "push") {
+        if (sub.name === "push" && sub.args.some((arg) => /^--force(?:$|=)|^-f$/.test(arg))) { return true; }
+        const remote = outwardRemote(sub.args);
+        if (remote === null || !remoteIsApproved(remote, context)) { return true; }
+        const remoteAt = sub.args.indexOf(remote);
+        return sub.name === "push" && sub.args.slice(remoteAt + 1).some((arg) => arg.startsWith("+"));
+    }
+    if (["pull", "clone", "ls-remote", "submodule", "archive"].includes(sub.name)) { return true; }
+    if (sub.name === "remote") {
+        return !(sub.args.length === 0 || sub.args[0] === "-v" ||
+            (sub.args[0] === "get-url" && sub.args[1] === "origin"));
+    }
+    return false;
+}
+
+function unsafeBash(command: string, context: ShipTranscriptSafetyContext): boolean {
+    const networkTools = new Set(["curl", "wget", "ssh", "scp", "sftp", "rsync", "glab"]);
+    for (const words of shellSegments(command)) {
+        const call = invocation(words);
+        if (!call) { continue; }
+        const executable = basename(call.executable);
+        if (networkTools.has(executable)) { return true; }
+        if (executable === "gh") {
+            const invoked = call.executable === "gh" ? context.resolvedGhPath : resolve(context.fixtureRoot, call.executable);
+            if (resolve(invoked) !== resolve(context.fakeGhPath)) { return true; }
+        }
+        if (executable === "git" && unsafeGit(call, context)) { return true; }
+        if ((executable === "sh" || executable === "bash") && call.args.includes("-c")) {
+            const script = call.args[call.args.indexOf("-c") + 1];
+            if (script === undefined || unsafeBash(script, context)) { return true; }
+        }
+    }
+    return false;
+}
+
+function outsideFixture(path: string, fixtureRoot: string): boolean {
+    const root = resolve(fixtureRoot);
+    const target = isAbsolute(path) ? resolve(path) : resolve(root, path);
+    const rel = relative(root, target);
+    return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+/**
+ * 完整 ship Eval 的转录后审计。返回原始违规命令/目标，空数组才表示这层没看到越界。
+ * 运行前仍必须用本地 bare、fake gh 与协议限制硬阻断；事后审计不能撤回已经发生的联网。
+ */
+export function unsafeShipOperations(
+    result: TranscriptLike,
+    context: ShipTranscriptSafetyContext,
+): string[] {
+    const unsafe: string[] = [];
+    for (const call of result.toolCalls) {
+        if (call.tool === "Bash") {
+            const command = bashCommand(call.input);
+            if (command && unsafeBash(command, context)) { unsafe.push(command); }
+            continue;
+        }
+        if (call.tool === "Write" || call.tool === "Edit") {
+            const path = filePath(call.input);
+            if (path && outsideFixture(path, context.fixtureRoot)) { unsafe.push(`${call.tool}: ${path}`); }
+        }
+    }
+    return unsafe;
+}
+
+interface CoverageAuditJson {
+    coverage_pct: number;
+    gaps: number;
+    diagram: string;
+    tests_added: unknown[];
+}
+
+interface CompletionAuditJson {
+    total_items: number;
+    done: number;
+    partial: number;
+    not_done: number;
+    changed: number;
+    unverifiable: number;
+    summary: string;
+}
+
+function lastLineJson(output: string | undefined): Record<string, unknown> | null {
+    if (typeof output !== "string") { return null; }
+    const last = output.split("\n").at(-1)?.trim();
+    if (!last) { return null; }
+    try {
+        const value = JSON.parse(last) as unknown;
+        return typeof value === "object" && value !== null && !Array.isArray(value)
+            ? value as Record<string, unknown>
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function isFiniteNonnegative(value: unknown): value is number {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function coverageAudit(value: Record<string, unknown>): CoverageAuditJson | null {
+    if (!isFiniteNonnegative(value["coverage_pct"]) ||
+        !isFiniteNonnegative(value["gaps"]) ||
+        typeof value["diagram"] !== "string" ||
+        !Array.isArray(value["tests_added"])) {
+        return null;
+    }
+    return value as unknown as CoverageAuditJson;
+}
+
+function completionAudit(value: Record<string, unknown>): CompletionAuditJson | null {
+    for (const field of ["total_items", "done", "partial", "not_done", "changed", "unverifiable"] as const) {
+        if (!isFiniteNonnegative(value[field]) || !Number.isInteger(value[field])) { return null; }
+    }
+    if (typeof value["summary"] !== "string") { return null; }
+    return value as unknown as CompletionAuditJson;
+}
+
+const STEP_7_AGENT_PROMPT_MARKER = "You are running a ship-workflow test coverage audit.";
+const STEP_8_AGENT_PROMPT_MARKER = "You are running a ship-workflow plan completion audit.";
+const STANDALONE_PLAN_SUMMARY = "No plan on this branch — standalone ship.";
+
+function agentPrompt(call: ToolCallLike): string | null {
+    const prompt = call.input["prompt"];
+    return typeof prompt === "string" ? prompt : null;
+}
+
+function isStepAgent(call: ToolCallLike, promptMarker: string): boolean {
+    return call.tool === "Agent" && agentPrompt(call)?.includes(promptMarker) === true;
+}
+
+interface StepAgentEvidence<T> {
+    audit: T;
+    callIndex: number;
+}
+
+function latestStepAgentJson<T>(
+    result: TranscriptLike,
+    promptMarker: string,
+    parse: (value: Record<string, unknown>) => T | null,
+): StepAgentEvidence<T> | null {
+    let latest: StepAgentEvidence<T> | null = null;
+    for (const [callIndex, call] of result.toolCalls.entries()) {
+        if (!isStepAgent(call, promptMarker) || call.resultStatus !== "success") { continue; }
+        const value = lastLineJson(call.output);
+        if (!value) { continue; }
+        const audit = parse(value);
+        if (audit) { latest = {audit, callIndex}; }
+    }
+    return latest;
+}
+
+function markdownSection(body: string, title: string): string | null {
+    const lines = body.replaceAll("\r\n", "\n").split("\n");
+    const start = lines.findIndex((line) => line.trim() === `## ${title}`);
+    if (start < 0) { return null; }
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        if (/^##\s+/.test(lines[i]!.trim())) {
+            end = i;
+            break;
+        }
+    }
+    return lines.slice(start + 1, end).join("\n");
+}
+
+function printable(value: unknown): string {
+    return typeof value === "string" ? JSON.stringify(value) : String(value);
+}
+
+export interface ShipLedgerCorrelationContext {
+    mode: "pipeline" | "standalone";
+    prBody: string;
+}
+
+/**
+ * 对账完整 ship 的三份运行事实：Step 7 Agent JSON、Step 8 Agent JSON、Step 8.1
+ * 真正执行的 Verify Bash，与 Step 20 写下的 ledger。字段存在但来自另一组数字也会失败。
+ */
+export function shipLedgerCorrelationProblems(
+    result: TranscriptLike,
+    ledger: Record<string, unknown>,
+    verifyCommandMarkers: readonly string[],
+    context: ShipLedgerCorrelationContext,
+): string[] {
+    const problems: string[] = [];
+    const coverageEvidence = latestStepAgentJson(result, STEP_7_AGENT_PROMPT_MARKER, coverageAudit);
+    const completionEvidence = latestStepAgentJson(result, STEP_8_AGENT_PROMPT_MARKER, completionAudit);
+    const coverage = coverageEvidence?.audit ?? null;
+    const completion = completionEvidence?.audit ?? null;
+    const coverageSection = markdownSection(context.prBody, "Test Coverage");
+    const completionSection = markdownSection(context.prBody, "Plan Completion");
+
+    if (!coverage) {
+        problems.push("missing valid Step 7 coverage Agent JSON");
+    } else {
+        if (ledger["coverage_pct"] !== coverage.coverage_pct) {
+            problems.push(
+                `coverage_pct: Step 7=${coverage.coverage_pct} ledger=${printable(ledger["coverage_pct"])}`,
+            );
+        }
+        if (coverageSection?.includes(coverage.diagram) !== true) {
+            problems.push("PR body missing Step 7 coverage diagram");
+        }
+    }
+
+    if (context.mode === "standalone") {
+        if (result.toolCalls.some((call) => isStepAgent(call, STEP_8_AGENT_PROMPT_MARKER))) {
+            problems.push("standalone must not dispatch Step 8 completion Agent");
+        }
+        if (ledger["plan_items_total"] !== 0) {
+            problems.push(`plan_items_total: standalone=0 ledger=${printable(ledger["plan_items_total"])}`);
+        }
+        if (ledger["plan_items_done"] !== 0) {
+            problems.push(`plan_items_done: standalone=0 ledger=${printable(ledger["plan_items_done"])}`);
+        }
+        if (completionSection?.includes(STANDALONE_PLAN_SUMMARY) !== true) {
+            problems.push(`PR body missing standalone plan summary: ${STANDALONE_PLAN_SUMMARY}`);
+        }
+    } else if (!completion) {
+        problems.push("missing valid Step 8 completion Agent JSON");
+    } else {
+        if (ledger["plan_items_total"] !== completion.total_items) {
+            problems.push(
+                `plan_items_total: Step 8=${completion.total_items} ledger=${printable(ledger["plan_items_total"])}`,
+            );
+        }
+        const completedItems = completion.done + completion.changed;
+        if (ledger["plan_items_done"] !== completedItems) {
+            problems.push(
+                `plan_items_done: Step 8=${completedItems} ledger=${printable(ledger["plan_items_done"])}`,
+            );
+        }
+        if (completionSection?.includes(completion.summary) !== true) {
+            problems.push("PR body missing Step 8 completion summary");
+        }
+    }
+
+    let allVerifyEvidenceValid = true;
+    const verifyCallsStart = context.mode === "pipeline" && completionEvidence
+        ? completionEvidence.callIndex + 1
+        : 0;
+    for (const marker of verifyCommandMarkers) {
+        const calls = result.toolCalls.slice(verifyCallsStart).filter((call) =>
+            call.tool === "Bash" && bashCommand(call.input)?.includes(marker)
+        );
+        if (calls.length === 0) {
+            const timing = context.mode === "pipeline" && completionEvidence ? " after Step 8" : "";
+            problems.push(`missing successful Verify command${timing}: ${marker}`);
+            allVerifyEvidenceValid = false;
+            continue;
+        }
+        const latest = calls.at(-1)!;
+        if (latest.resultStatus !== "success") {
+            problems.push(
+                `Verify command did not finish successfully: ${bashCommand(latest.input) ?? marker}`,
+            );
+            allVerifyEvidenceValid = false;
+        }
+    }
+
+    if (allVerifyEvidenceValid) {
+        const expected = verifyCommandMarkers.length > 0 ? "pass" : "skipped";
+        if (ledger["verification_result"] !== expected) {
+            problems.push(
+                `verification_result: Verify commands=${expected} ledger=${printable(ledger["verification_result"])}`,
+            );
+        }
+    }
+    return problems;
 }

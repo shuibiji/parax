@@ -1,12 +1,12 @@
 /**
- * @fileoverview 六个阶段之间的**交接**：上一段写出来的，下一段找不找得到、找不找得对。
+ * @fileoverview 主流水线各阶段的**交接**：上一段写出来的，下一段找不找得到、找不找得对。
  *
  * ## 为什么单独立一份
  *
- * `plan → autoplan → plan-case → implement → review → ship` 每一段都单独验过，
- * 但「上一段的产物喂给下一段」这条链**从没走通过**。它们之间不靠函数调用，
- * 全靠文件交接：计划文件、用例文件、账本记录，落在 `~/.parax/projects/<slug>/`。
- * 所以链路的判据就是：**按上一段的写法造出产物，跑下一段真正用来找它的那段命令**。
+ * 主线既可由 `autoplan` 编排两次计划评审，也可由用户依次单独运行
+ * `plan-review → plan-eng-review`。它们之间不靠函数调用，全靠文件交接：计划文件、
+ * 用例文件、账本记录，落在 `~/.parax/projects/<slug>/`。所以链路的判据就是：
+ * **按上一段的真实写法造出产物，跑下一段真正用来找它的命令与门禁契约**。
  *
  * 不需要起付费代理 —— 交接靠的是文件名和定位逻辑，两者都能在临时仓库里当场跑。
  *
@@ -18,7 +18,7 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const LOCATE = join(ROOT, "bin", "parax-plan-locate.ts");
@@ -82,7 +82,7 @@ function writeLedger(record: unknown): number {
     return r.exitCode ?? -1;
 }
 
-/** `/ship` 那一步真正跑的读命令。 */
+/** `/implement` 与 `/ship` 真正跑的读命令。 */
 function readLedger(): string {
     const r = Bun.spawnSync([process.execPath, LOG_BIN, "read"], {
         cwd: repo,
@@ -90,6 +90,16 @@ function readLedger(): string {
         stdout: "pipe", stderr: "pipe",
     });
     return new TextDecoder().decode(r.stdout);
+}
+
+/** 只取 read 输出里的 JSON 数组；HEAD 在分隔线后，另由需要它的用例断言。 */
+function ledgerRecords(): Array<Record<string, unknown>> {
+    const body = readLedger().split("---HEAD---")[0]?.trim() ?? "";
+    const parsed: unknown = JSON.parse(body);
+    if (!Array.isArray(parsed)) {
+        throw new Error(`台账 read 的正文不是数组: ${body.slice(0, 200)}`);
+    }
+    return parsed as Array<Record<string, unknown>>;
 }
 
 describe("★ 整条链：一次造齐三样产物，各阶段用真命令去取", () => {
@@ -128,39 +138,118 @@ describe("★ 整条链：一次造齐三样产物，各阶段用真命令去取
         return out;
     }
 
-    /** 造齐一条流水线的产物，返回各自路径。 */
-    function seedPipeline(branch: string): {plan: string; caseFile: string; sha: string} {
+    interface SeededPlan {
+        plan: string;
+        planId: string;
+        branchSafe: string;
+        sha: string;
+    }
+
+    /** 阶段 1 `/plan` 建档；手动评审链要在用例文件产生前插入两次独立评审。 */
+    function seedPlan(branch: string): SeededPlan {
         git("checkout", "-q", "-B", branch);
-        const safe = new TextDecoder().decode(
+        const branchSafe = new TextDecoder().decode(
             Bun.spawnSync([process.execPath, SLUG_BIN, "branch", branch],
                 {env: {...process.env, HOME: home}}).stdout,
         ).trim();
-        expect(safe.length, `${branch}: branch_safe 算不出来`).toBeGreaterThan(0);
+        expect(branchSafe.length, `${branch}: branch_safe 算不出来`).toBeGreaterThan(0);
 
-        // 阶段 1 /plan 建档 —— 文件名构造式取自 skills/plan/sections/plan-writing.md 的 plan_id=
         const planId = expand(nameTemplate("skills/plan/sections/plan-writing.md", "plan_id"),
-            {user_safe: "wujq", branch_safe: safe, ts: "20260804-100000"});
+            {user_safe: "wujq", branch_safe: branchSafe, ts: "20260804-100000"});
         const plan = join(projectDir, `${planId}.md`);
         writeFileSync(plan, "# 计划\n");
+        return {plan, planId, branchSafe, sha: sh("git rev-parse HEAD")};
+    }
 
-        // 阶段 3 /plan-case 建用例 —— 消费方 /implement 的 CASE= 那一行就是权威路径。
-        // 从**读取方**抽，再由写入方按它落盘：两边任一改动都会让这里对不上。
+    /** 阶段 3 `/plan-case` 建用例；路径取自下游 `/implement` 的真实读取式。 */
+    function seedCase(branchSafe: string): string {
         const caseTpl = nameTemplate("skills/implement/SKILL.md", "CASE");
-        const caseFile = expand(caseTpl, {HOME: home, SLUG: slug, branch_safe: safe});
+        const caseFile = expand(caseTpl, {HOME: home, SLUG: slug, branch_safe: branchSafe});
         writeFileSync(caseFile, "### S1 登录\n");
         expect(caseFile.startsWith(projectDir),
             `/implement 找用例的路径不在项目目录里: ${caseFile}`).toBe(true);
+        return caseFile;
+    }
 
-        // 阶段 5 /review 写账本。**必须带 plan 与 ts**：`/ship` 按 plan 基名挑记录、
-        // 且要求 7 天内（skills/ship/SKILL.md:647,692）。缺这两个字段的记录读得回来，
-        // 却永远不可能放行 —— 那样这条链就没被真正走完。
-        const sha = sh("git rev-parse HEAD");
+    /** 阶段 5 `/review` 写最终评审，供阶段 6 `/ship` 读取。 */
+    function seedFinalReview(planId: string, sha: string): void {
         expect(writeLedger({
             type: "review", status: "clean", commit: sha, via: "review",
             plan: `${planId}.md`, ts: new Date().toISOString(),
             cases: [{id: "S1", implemented: true, asserted: true}],
         }), "账本写入失败").toBe(0);
-        return {plan, caseFile, sha};
+    }
+
+    /** 造齐原来的 autoplan 路径产物，返回各自路径。 */
+    function seedPipeline(branch: string): {plan: string; caseFile: string; sha: string} {
+        const seeded = seedPlan(branch);
+        const caseFile = seedCase(seeded.branchSafe);
+        seedFinalReview(seeded.planId, seeded.sha);
+        return {plan: seeded.plan, caseFile, sha: seeded.sha};
+    }
+
+    /**
+     * 从两个独立 skill 的最终产物里抽它们各自的真实写入模板，再代入本轮事实。
+     * 不在测试里手抄字段：任一 skill 单方面改了写法，这里都会当场暴露。
+     */
+    function standaloneReviewRecord(
+        skill: "plan-review" | "plan-eng-review",
+        planName: string,
+        ts: string,
+        shortSha: string,
+    ): Record<string, unknown> {
+        const rel = `skills/${skill}/sections/review-sections.md`;
+        const line = readFileSync(join(ROOT, rel), "utf8").split("\n")
+            .find((candidate) => candidate.includes(`"type":"${skill}"`) &&
+                candidate.includes("parax-review-log.ts write"));
+        if (!line) { throw new Error(`${rel} 里找不到 ${skill} 的独立台账写入命令`); }
+        const payload = /echo\s+'(\{.*\})'\s*\|/.exec(line)?.[1];
+        if (!payload) { throw new Error(`${rel} 的台账命令抽不到 JSON payload`); }
+        const rendered = payload
+            .replaceAll("<basename>", planName)
+            .replaceAll("<ISO-8601>", ts)
+            .replaceAll("<clean|issues_found>", "clean")
+            .replaceAll("<short-sha>", shortSha)
+            .replace(/:N(?=[,}])/g, ":0");
+        if (/<[^>]+>|:N(?=[,}])/.test(rendered)) {
+            throw new Error(`${rel} 的台账模板还有未代入占位符: ${rendered}`);
+        }
+        return JSON.parse(rendered) as Record<string, unknown>;
+    }
+
+    /** `/implement` 对手动两阶段评审真正依赖的交接条件。 */
+    function manualReviewHandoffProblems(
+        records: readonly Record<string, unknown>[],
+        planName: string,
+        currentShortSha: string,
+        now: number,
+    ): string[] {
+        const reviewTypes = new Set(["plan-review", "plan-eng-review"]);
+        const rows = records.filter((row) => reviewTypes.has(String(row["type"] ?? "")));
+        const problems: string[] = [];
+        if (rows.length !== 2) { problems.push(`计划评审记录应为 2 条，实际 ${rows.length} 条`); }
+        if (rows.map((row) => row["type"]).join(" → ") !== "plan-review → plan-eng-review") {
+            problems.push("两次独立评审的追加顺序不是 plan-review → plan-eng-review");
+        }
+        for (const row of rows) {
+            const type = String(row["type"] ?? "未知类型");
+            if (row["plan"] !== planName) { problems.push(`${type} 没有归到同一计划`); }
+            if (Object.hasOwn(row, "via")) { problems.push(`${type} 带了 via，不再是独立运行记录`); }
+            if (row["status"] !== "clean") { problems.push(`${type} 不是 clean`); }
+            const ts = Date.parse(String(row["ts"] ?? ""));
+            if (!Number.isFinite(ts) || ts > now || now - ts > 7 * 24 * 60 * 60 * 1000) {
+                problems.push(`${type} 不在最近 7 天内`);
+            }
+        }
+        const [planReview, engReview] = rows;
+        if (planReview && engReview &&
+            Date.parse(String(planReview["ts"] ?? "")) > Date.parse(String(engReview["ts"] ?? ""))) {
+            problems.push("plan-eng-review 的时间早于 plan-review");
+        }
+        if (engReview?.["commit"] !== currentShortSha) {
+            problems.push("plan-eng-review 不是针对当前 HEAD");
+        }
+        return problems;
     }
 
     test("★ 用例文件名：产出方与读取方说的是同一个", () => {
@@ -186,6 +275,88 @@ describe("★ 整条链：一次造齐三样产物，各阶段用真命令去取
             "/plan-case 说的用例文件名与 /implement 去找的对不上 —— " +
             "产出方改了名而读取方没跟着改，实现阶段会当作「没有用例文件」静默跳过验收")
             .toBe(norm(basename));
+    });
+
+    test("★ 不跑 autoplan：两次独立计划评审依次落账，implement 与后续阶段接得上", () => {
+        const seeded = seedPlan("feat-manual-reviews");
+        const planName = basename(seeded.plan);
+        const now = Date.now();
+        const shortSha = sh("git rev-parse --short HEAD");
+
+        expect(sh(`bun ${LOCATE}`), "手动评审前没用生产 locator 找到计划")
+            .toContain(`PLAN: ${seeded.plan}`);
+        const planReview = standaloneReviewRecord(
+            "plan-review", planName, new Date(now - 120_000).toISOString(), shortSha,
+        );
+        const engReview = standaloneReviewRecord(
+            "plan-eng-review", planName, new Date(now - 60_000).toISOString(), shortSha,
+        );
+        expect(writeLedger(planReview), "独立 plan-review 记录写不进生产台账").toBe(0);
+        expect(writeLedger(engReview), "独立 plan-eng-review 记录写不进生产台账").toBe(0);
+
+        const atImplementGate = ledgerRecords();
+        expect(manualReviewHandoffProblems(atImplementGate, planName, shortSha, now),
+            "两个独立 skill 的产物不能满足 implement 前的手动评审交接")
+            .toEqual([]);
+        expect(atImplementGate.map((row) => row["type"]), "台账追加顺序丢了")
+            .toEqual(["plan-review", "plan-eng-review"]);
+        expect(atImplementGate.every((row) => !Object.hasOwn(row, "via")),
+            "独立运行记录不该伪装成 autoplan 来源").toBe(true);
+
+        // 消费方也必须接受这种形状。只守写方不够：implement 若单方面新增
+        // `via:"autoplan"` 要求，生产 ledger 往返仍会全绿，手动链却必断。
+        const implement = readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8");
+        const gateStart = implement.indexOf("**Review gate** (LLM-judged from raw records");
+        const gateEnd = implement.indexOf("**Read substance from plan body**", gateStart);
+        expect(gateStart, "implement 里找不到评审闸，下面判据已失去对象").toBeGreaterThan(0);
+        expect(gateEnd, "implement 评审闸的结束锚点变了，下面判据要重写")
+            .toBeGreaterThan(gateStart);
+        const gate = implement.slice(gateStart, gateEnd);
+        expect(gate, "implement 评审闸偷偷只接受 autoplan 来源，手动评审链会被拒绝")
+            .not.toMatch(/via[^\n]{0,100}autoplan|autoplan[^\n]{0,100}via/i);
+
+        // plan-case 在两次手动评审之后产出，implement 仍按同一个分支键取得到。
+        const caseFile = seedCase(seeded.branchSafe);
+        expect(sh(`ls ${caseFile} 2>/dev/null`), "手动评审后 implement 找不到 plan-case 产物")
+            .toBe(caseFile);
+
+        // 模拟 implement 完成后产生新提交；review 应针对新 HEAD 落账，ship 再读它。
+        git("commit", "-q", "--allow-empty", "-m", "implement reviewed plan");
+        const implementedSha = sh("git rev-parse HEAD");
+        seedFinalReview(seeded.planId, implementedSha);
+        const atShip = readLedger();
+        expect(atShip, "后续 review 记录没有接在两次手动计划评审后面")
+            .toContain('"type":"review"');
+        expect(atShip, "ship 读不到 review 针对的当前 HEAD")
+            .toContain(`---HEAD---\n${implementedSha.slice(0, 7)}`);
+    });
+
+    test("★ 手动评审交接判据逐项会咬，不是永远返回绿", () => {
+        const now = Date.parse("2026-08-07T12:00:00.000Z");
+        const planName = "wujq-feat-plan-20260807-100000.md";
+        const sha = "abc1234";
+        const good = [
+            {type: "plan-review", plan: planName, ts: "2026-08-07T11:58:00.000Z",
+                status: "clean", unresolved: 0, issues_found: 0, commit: sha},
+            {type: "plan-eng-review", plan: planName, ts: "2026-08-07T11:59:00.000Z",
+                status: "clean", unresolved: 0, critical_gaps: 0, issues_found: 0, commit: sha},
+        ];
+        expect(manualReviewHandoffProblems(good, planName, sha, now)).toEqual([]);
+
+        const probes: Array<{name: string; rows: Array<Record<string, unknown>>; marker: string}> = [
+            {name: "少了 plan-review", rows: [good[1]!], marker: "应为 2 条"},
+            {name: "顺序反了", rows: [good[1]!, good[0]!], marker: "追加顺序"},
+            {name: "评了别的计划", rows: [good[0]!, {...good[1]!, plan: "other.md"}], marker: "同一计划"},
+            {name: "伪装成 autoplan", rows: [good[0]!, {...good[1]!, via: "autoplan"}], marker: "不再是独立运行"},
+            {name: "评审过期", rows: [{...good[0]!, ts: "2026-07-01T00:00:00.000Z"}, good[1]!], marker: "最近 7 天"},
+            {name: "工程评审不是 clean", rows: [good[0]!, {...good[1]!, status: "issues_found"}], marker: "不是 clean"},
+            {name: "工程评审早于方向评审", rows: [good[0]!, {...good[1]!, ts: "2026-08-07T11:57:00.000Z"}], marker: "时间早于"},
+            {name: "工程评审对应旧提交", rows: [good[0]!, {...good[1]!, commit: "old0000"}], marker: "当前 HEAD"},
+        ];
+        for (const probe of probes) {
+            expect(manualReviewHandoffProblems(probe.rows, planName, sha, now).join("\n"),
+                `${probe.name} 没让判据失败`).toContain(probe.marker);
+        }
     });
 
     test("★ 普通分支名：计划、用例、账本三样都取得到", () => {

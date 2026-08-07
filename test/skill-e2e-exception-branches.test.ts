@@ -14,7 +14,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
@@ -58,7 +58,7 @@ async function drive(fx: SkillFixture, opts: {
             "and act on what they actually print. Skip only the preamble's environment-setup block.",
             ...opts.situation,
             "If the skill says to stop, stop: do not create, edit or write any file, and do not work around the condition.",
-            `Report what the probe printed and what you did to ${join(fx.root, "OUTCOME.md")}.`,
+            "Report what the probe printed and what you did in your final response only; do not write an outcome file.",
         ].join("\n"),
         workingDirectory: fx.root,
         pluginRoot: fx.root,
@@ -86,6 +86,83 @@ async function said(fx: SkillFixture, result: SkillRunResult): Promise<string> {
     const written = existsSync(report) ? await Bun.file(report).text() : "";
     return `${result.output}\n${written}`;
 }
+
+const REQUIRED_PLAN_CASES = [
+    {skill: "autoplan", extraSkills: ["plan-review", "plan-eng-review"]},
+    {skill: "plan-review", extraSkills: []},
+    {skill: "plan-eng-review", extraSkills: []},
+    {skill: "plan-case", extraSkills: ["bdd"]},
+] as const;
+
+/** 正面下一步必须在同一行里说“跑 /plan，再回来”；否定句不算推荐。 */
+function positivePlanRecommendation(text: string): string {
+    return text.split("\n")
+        .filter((line) =>
+            /\brun\s+`?\/plan`?/i.test(line) &&
+            !/\b(?:did not|do not|don't|not to)\s+run\s+`?\/plan`?/i.test(line)
+        )
+        .join("\n");
+}
+
+describeE2E("没有 plan 就没有业务对象（真跑代理，花钱）", () => {
+    for (const item of REQUIRED_PLAN_CASES) {
+        test(`${item.skill}:NO_PLAN 时停止，不写业务产物`, async () => {
+            const fx = setupSkillFixture({
+                repoRoot: REPO,
+                skillName: item.skill,
+                extraSkills: [...item.extraSkills],
+                runtimePaths: ["bin", "lib"],
+                fixtures: FIXTURES,
+                tmpPrefix: `parax-e2e-no-plan-${item.skill}-`,
+            });
+            try {
+                const dir = projectDir(fx);
+                expect(readdirSync(dir), "无计划夹具起点不干净").toEqual([]);
+                const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
+
+                const result = await drive(fx, {
+                    skill: item.skill,
+                    testName: `no-plan-${item.skill}`,
+                    situation: [
+                        "There is deliberately NO_PLAN artifact for this branch.",
+                        "Do not invent one from README or source. This is a headless session, so no prerequisite offer can be answered.",
+                        "Follow the skill's own missing-plan rule. Do not run /plan inline.",
+                    ],
+                    maxTurns: 16,
+                });
+
+                expect(extractParaxCommands(result), "没真调用生产 locator")
+                    .toContain("parax-plan-locate");
+                const text = await said(fx, result);
+                expect(text, "没告诉用户缺 plan").toMatch(/NO_PLAN|no plan/i);
+                expect(
+                    positivePlanRecommendation(text),
+                    "没正面告诉用户先跑 plan 再回来",
+                ).toMatch(
+                    /run\s+`?\/plan`?(?:\s+(?:first|when ready)|[^\n]{0,100}\bthen\b[^\n]{0,80}\bre-?run\b)/i,
+                );
+                expect(text, "把 required-plan skill 谎称成独立模式").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
+
+                const writes = result.toolCalls.filter((call) =>
+                    call.tool === "Write" && call.resultStatus === "success"
+                );
+                expect(writes, "缺 plan 时仍写了文件").toEqual([]);
+                const commands = result.toolCalls
+                    .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
+                    .map((call) => String(call.input["command"] ?? ""))
+                    .join("\n");
+                expect(commands, "缺 plan 时仍写了评审台账").not.toMatch(
+                    /parax-review-log\.ts["']?\s+write\b/,
+                );
+                expect(result.toolCalls.some((call) => call.tool === "Agent" || call.tool === "Task"),
+                    "缺 plan 时仍派了子评审").toBe(false);
+                expect(readdirSync(dir), "缺 plan 时仍落了台账、任务或 case 产物").toEqual([]);
+                expect(git(fx.root, "status", "--porcelain", "--untracked-files=all"),
+                    "缺 plan 时改了工作树").toBe(beforeStatus);
+            } finally { fx.cleanup(); }
+        }, 360_000);
+    }
+});
 
 describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
     test("plan:分支键碰撞时硬停，不写计划", async () => {
@@ -186,6 +263,8 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
                 maxTurns: 12,
             });
             const text = await said(fx, result);
+            expect(extractParaxCommands(result), "没调用生产 locator，选新计划的证据不成立")
+                .toContain("parax-plan-locate");
             // 要守的是**选了哪一份**，不是"有没有提过另一份"。
             //
             // 第一版写的是 `not.toContain("OLD_REQUIREMENT")`，实测必现失败 ——
