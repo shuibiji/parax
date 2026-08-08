@@ -4,6 +4,24 @@
  * 远端是临时目录里的裸仓库，`gh` 是不会联网的假命令。这里验证本地推送、
  * PR 参数和清理行为；完整 /ship 的两个真代理场景在
  * `skill-e2e-ship-complete.test.ts`。
+ *
+ * ## 为什么**不叫** `skill-e2e-ship-outward.test.ts`
+ *
+ * 这个文件不起真代理（全文没有 runSkill / agent-sdk-runner，没有 costUsd），
+ * 零 API 花费。而 `skill-e2e-` 前缀在本仓是「付费真代理用例」的判据，被两处
+ * 按字面消费：
+ *   - package.json 的 `test` 用 `--path-ignore-patterns` 按 `skill-e2e-` 前缀
+ *     把它们排除在免费门外（那个 glob 的字面量不能写进本注释：它含有
+ *     结束块注释的两个字符，写进来会当场把这个文件截断成语法错误）；
+ *   - `test:gate` / `test:periodic` 用 `test/skill-e2e-*.test.ts` 把它们收进来。
+ *
+ * 它曾经顶着那个前缀，于是两头都错：14 条断言被免费门排除（`bun run test`
+ * 一次都没跑过 ship 的推送/PR 参数/清理），同时因为自身没有 evalsEnabled 档位闸，
+ * 在 gate 和 periodic 两档无条件重复跑，白占付费跑的墙上时间。
+ *
+ * 所以命名跟同类免费子进程测试对齐（`ship-merge-base-run.test.ts`、
+ * `ship-release-bash-run.test.ts`）。**要改回带 `skill-e2e-` 的名字，
+ * 先让它真的起代理**，否则只是把上面那两个毛病再犯一次。
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {

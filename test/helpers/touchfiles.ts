@@ -116,7 +116,9 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
-    "test/skill-e2e-ship-outward.test.ts": ["skills/ship/**", "bin/parax-review-log.ts"],
+    // ship 外发命令曾登记在这里（旧名 skill-e2e-ship-outward.test.ts）。它不起真代理，
+    // 已改名为 test/ship-outward-run.test.ts 归入免费门，每次 `bun run test` 都跑，
+    // 不再需要按改动挑。见该文件头「为什么不叫 skill-e2e-」。
     "test/skill-e2e-ship-complete.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
