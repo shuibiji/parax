@@ -6,7 +6,7 @@
  * 那比多跑几次糟得多,所以这条要硬。
  */
 import {describe, expect, test} from "bun:test";
-import {readdirSync} from "node:fs";
+import {readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {
     E2E_TOUCHFILES, GLOBAL_TOUCHFILES, detectBaseBranch, getChangedFiles,
@@ -96,6 +96,34 @@ describe("登记完整性", () => {
             if (g.includes("*")) { continue; }
             expect(Bun.file(join(ROOT, g)).size, `全局依赖指向不存在的文件: ${g}`).toBeGreaterThan(0);
         }
+    });
+});
+
+describe("名字与花不花钱必须一致", () => {
+    /*
+     * 2026-08-08 撞到的**一类**问题,不是一条。
+     *
+     * test/skill-e2e-ship-outward.test.ts 不花钱、也没有花钱开关,却顶着
+     * skill-e2e- 这个"要花钱"的名字,于是两头都错:
+     *   - package.json 的 test 按这个名字前缀把它排除在免费测试外,
+     *     它那 14 条断言从来没在 `bun run test` 里跑过;
+     *   - 它自己没有 evalsEnabled(...) 这个花钱开关,所以 test:gate 和
+     *     test:periodic 两档都无条件跑它,白占时间还不产生任何花钱信号。
+     *
+     * 这里只守一个方向:**叫这个名字,就必须有花钱开关**。
+     * 反方向(真花钱却没叫这个名字)故意不守 —— 现有 4 个文件
+     * (agent-sdk-runner / e2e-harness / hermetic-wiring / paid-eval-concurrency)
+     * 合法地引用了跑代理的那套东西来测它自己,却并不真花钱。
+     * 靠读文件分不清"引用它"和"用它花钱",硬写会误伤。
+     */
+    test("叫 skill-e2e- 的文件必须带花钱开关", () => {
+        const noSwitch = readdirSync(join(ROOT, "test"))
+            .filter((f) => f.startsWith("skill-e2e-") && f.endsWith(".test.ts"))
+            .filter((f) => !readFileSync(join(ROOT, "test", f), "utf8").includes("evalsEnabled("));
+        expect(
+            noSwitch,
+            "顶着要花钱的名字却没有花钱开关：它会在 gate 和 periodic 两档都无条件跑",
+        ).toEqual([]);
     });
 });
 
