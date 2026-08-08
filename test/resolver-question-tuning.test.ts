@@ -102,8 +102,8 @@ describe("codex 宿主的真实产物", () => {
 
 /*
  * 与上游 gstack 比对（2026-08-06）查出：下面四处 parax 比 gstack `question-tuning.ts`
- * 严，**而且一条守卫都没有**。gstack 那边没有它们，所以下次「向上游看齐」时
- * 它们是最先被当成多余删掉的。
+ * 严，而当时一条守卫都没有。gstack 那边没有它们，所以下次「向上游看齐」时
+ * 它们是最先被当成多余删掉的 —— **下面这个 describe 就是拦这个的**，已经补上了。
  */
 describe("★ 比 gstack 多出来的四条约束，不许被「对齐上游」删掉", () => {
     const flat = genQuestionTuning("review", "${PARAX_ROOT}/bin/", "claude")
