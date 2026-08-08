@@ -9,11 +9,13 @@
  * "The unit tests drive these with synthetic transcripts — no paid run needed"。
  */
 import {describe, test, expect} from "bun:test";
-import {parseNDJSON} from "./helpers/session-runner.ts";
+import {parseNDJSON, sandboxStartupFailure} from "./helpers/session-runner.ts";
 import {
     extractSectionReads,
     extractParaxCommands,
+    mainSessionCalls,
     readsOutsideFixture,
+    subagentOnlyCalls,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
@@ -21,10 +23,20 @@ import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-/** 造一行 assistant 事件,内含若干工具调用。 */
-function assistantLine(calls: {id?: string; name: string; input: Record<string, unknown>}[]): string {
+/**
+ * 造一行 assistant 事件,内含若干工具调用。
+ *
+ * `parentToolUseId` 有值 = 这行是**子代理**发的。真流里就是这个形状:实测
+ * `claude -p --tools Read,Bash,Agent` 之下,父会话自己那次 Agent 调用
+ * `parent_tool_use_id` 是 null,子代理随后那次 Bash 带着父 Agent 调用的 id。
+ */
+function assistantLine(
+    calls: {id?: string; name: string; input: Record<string, unknown>}[],
+    parentToolUseId?: string,
+): string {
     return JSON.stringify({
         type: "assistant",
+        ...(parentToolUseId === undefined ? {} : {parent_tool_use_id: parentToolUseId}),
         message: {content: calls.map((c) => ({type: "tool_use", ...c}))},
     });
 }
@@ -108,6 +120,120 @@ describe("NDJSON 解析", () => {
 
     test("没有 result 行时 resultLine 为 null(不假装成功)", () => {
         expect(parseNDJSON([assistantLine([{name: "Read", input: {}}])]).resultLine).toBeNull();
+    });
+});
+
+describe("沙箱没起来必须当场说清楚,不许伪装成命令跑过了", () => {
+    // 2026-08-09 在本机实测到的真事:`claude -p --settings <沙箱配置>` 之下,
+    // **每一条** Bash 都返回下面这行,而且 tool_result 的 is_error 是 **false**——
+    // 也就是说 claude 把"沙箱压根没起来"报成了一次成功的调用,命令实际没跑,输出只有这行错。
+    //
+    // 后果是代理连试四次 echo/pwd/true,认定 shell 坏了,然后放弃;测试于是红在
+    // "父会话没派子代理"这种完全指错地方的断言上。两次花钱的跑都浪费在这上面。
+    //
+    // 根因不在 parax:kernel.apparmor_restrict_unprivileged_userns=1 之下,
+    // claude 的 bwrap 被 AppArmor 收进 unpriv_bwrap 配置,拿不到 CAP_SYS_ADMIN。
+    // 内核审计日志里是 apparmor="DENIED" ... profile="unpriv_bwrap" capname="sys_admin"。
+    // 拿一个跟 parax 无关的空目录、一句 `echo HI` 直接跑 claude 也照样复现。
+    const seccomp = "apply-seccomp: write /proc/self/setgroups " +
+        "(nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
+
+    test("认得出这行,并把原文一起带出来", () => {
+        expect(sandboxStartupFailure([
+            {tool: "Read", output: "fine"},
+            {tool: "Bash", output: seccomp},
+        ])).toBe(seccomp);
+    });
+
+    test("正常的 Bash 输出不许被认成沙箱故障", () => {
+        expect(sandboxStartupFailure([
+            {tool: "Bash", output: "HI\n"},
+            {tool: "Bash", output: "nothing to commit, working tree clean"},
+        ])).toBeNull();
+    });
+
+    test("只看 Bash——别的工具输出里出现这串不算数", () => {
+        // Read 到一份**讲**这个故障的笔记,不等于这次跑的沙箱坏了。
+        expect(sandboxStartupFailure([{tool: "Read", output: seccomp}])).toBeNull();
+    });
+
+    test("没有 output 字段不炸", () => {
+        expect(sandboxStartupFailure([{tool: "Bash"}])).toBeNull();
+    });
+});
+
+describe("父会话与子代理必须分得开", () => {
+    // 为什么要分:`--tools` 只管父会话。实测 `claude -p --tools Read,Bash` 之下,
+    // 让父会话用 Glob,它答 "NOGLOB"——工具集里真的没有。可子代理不受这份名单约束,
+    // 它照样能 Glob。两边的调用都走同一条 NDJSON 流,只靠 parent_tool_use_id 区分。
+    // 解析器以前把这个字段整个丢掉,于是"父会话只用了 Read/Bash/Agent"这类断言
+    // 会被子代理的调用弄红——红得毫无道理,而且是**真跑一次才看得见**的红。
+    const line = parseNDJSON([
+        assistantLine([{id: "agent-1", name: "Agent", input: {prompt: "audit"}}]),
+        assistantLine([{id: "glob-1", name: "Glob", input: {pattern: "*"}}], "agent-1"),
+        assistantLine([{id: "read-1", name: "Read", input: {file_path: "/plan.md"}}], "agent-1"),
+        assistantLine([{id: "bash-1", name: "Bash", input: {command: "git status"}}]),
+    ]);
+
+    test("子代理发的调用带上派它出去那次 Agent 调用的 id", () => {
+        expect(line.toolCalls.map((c) => [c.tool, c.subagentOf])).toEqual([
+            ["Agent", undefined],
+            ["Glob", "agent-1"],
+            ["Read", "agent-1"],
+            ["Bash", undefined],
+        ]);
+    });
+
+    test("mainSessionCalls 只留父会话自己发的", () => {
+        expect(mainSessionCalls({toolCalls: line.toolCalls}).map((c) => c.tool)).toEqual(["Agent", "Bash"]);
+    });
+
+    test("subagentOnlyCalls 只留子代理发的", () => {
+        expect(subagentOnlyCalls({toolCalls: line.toolCalls}).map((c) => c.tool)).toEqual(["Glob", "Read"]);
+    });
+
+    test("父会话的禁用工具清单不该被子代理的 Glob 打红", () => {
+        const forbidden = ["Write", "Edit", "Glob", "Grep"];
+        expect(usedForbiddenTools({toolCalls: line.toolCalls}, forbidden)).toEqual(["Glob"]);
+        expect(usedForbiddenTools({toolCalls: mainSessionCalls({toolCalls: line.toolCalls})}, forbidden)).toEqual([]);
+    });
+
+    test("子代理写盘照样要能抓出来(散文写的是 report only)", () => {
+        const withWrite = parseNDJSON([
+            assistantLine([{id: "agent-1", name: "Agent", input: {}}]),
+            assistantLine([{id: "w-1", name: "Write", input: {file_path: "/x"}}], "agent-1"),
+        ]);
+        expect(usedForbiddenTools(
+            {toolCalls: subagentOnlyCalls({toolCalls: withWrite.toolCalls})},
+            ["Write", "Edit"],
+        )).toEqual(["Write"]);
+    });
+
+    test("tool_result 照旧按 id 关联,不受子代理标记影响", () => {
+        const p = parseNDJSON([
+            assistantLine([{id: "sub-bash", name: "Bash", input: {command: "ls"}}], "agent-1"),
+            toolResultLine([{toolUseId: "sub-bash", content: "a.md\n"}]),
+        ]);
+        expect(p.toolCalls[0]?.resultStatus).toBe("success");
+        expect(p.toolCalls[0]?.output).toBe("a.md\n");
+        expect(p.toolCalls[0]?.subagentOf).toBe("agent-1");
+    });
+
+    test("parent_tool_use_id 是 null 或空串都算父会话,不算子代理", () => {
+        const p = parseNDJSON([
+            JSON.stringify({
+                type: "assistant",
+                parent_tool_use_id: null,
+                message: {content: [{type: "tool_use", name: "Read", input: {}}]},
+            }),
+            JSON.stringify({
+                type: "assistant",
+                parent_tool_use_id: "",
+                message: {content: [{type: "tool_use", name: "Bash", input: {}}]},
+            }),
+        ]);
+        expect(p.toolCalls.map((c) => c.subagentOf)).toEqual([undefined, undefined]);
+        expect(mainSessionCalls({toolCalls: p.toolCalls})).toHaveLength(2);
     });
 });
 

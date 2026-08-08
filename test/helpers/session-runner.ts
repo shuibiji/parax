@@ -20,6 +20,15 @@ export interface ToolCall {
     resultStatus: "success" | "error" | "missing";
     /** tool_result 的文本内容;没结果或没有文本块时为空。 */
     output: string;
+    /**
+     * 有值 = 这次调用是**子代理**发的,值是派它出去那次 Agent 调用的 id。
+     * 父会话自己发的没有这个键(不是空串,是压根没有——`toEqual` 才不会被它带偏)。
+     *
+     * 来自流里的 `parent_tool_use_id`。要分是因为 `--tools` 那份可用工具清单
+     * 只约束父会话:实测父会话被 `--tools Read,Bash` 挡住 Glob(它答 "NOGLOB"),
+     * 子代理却照样 Glob,两边同流。不分就会拿子代理的调用去判父会话违规。
+     */
+    subagentOf?: string;
 }
 
 export interface SkillRunResult {
@@ -38,6 +47,35 @@ export interface SkillRunResult {
     transcript: Record<string, unknown>[];
     /** 用的哪个模型。必填不给默认——不知道哪个模型跑的,结果没法归因 */
     model: string;
+}
+
+/**
+ * 沙箱**没起来**时,Bash 结果里会出现的字面串。
+ *
+ * 只登记本机 2026-08-09 实测见过的这一条。不写别的平台的猜测形状——按 CLAUDE.md 6.4,
+ * 静态判据只承诺逐字匹配,编造没见过的串等于给自己发一张永远不会响的警报。
+ */
+const SANDBOX_STARTUP_MARKERS = ["apply-seccomp:"] as const;
+
+/**
+ * 这次跑的沙箱到底起来没有。起来了返回 null;没起来返回那条 Bash 结果的原文。
+ *
+ * 为什么需要它:沙箱起不来的时候 claude **不报错**——tool_result 的 is_error 是 false,
+ * 命令没跑,输出只有 apply-seccomp 那行。代理会以为 shell 坏了然后放弃,测试于是红在
+ * 下游一条毫不相干的断言上(实测红在"父会话没派子代理")。不认出来就会一直往
+ * 散文和产物身上找原因,而那两样都是好的。
+ *
+ * 只看 Bash:别的工具的输出里出现这串(比如 Read 到一份讲这个故障的笔记)不算数。
+ */
+export function sandboxStartupFailure(
+    toolCalls: readonly {tool: string; output?: string}[],
+): string | null {
+    for (const call of toolCalls) {
+        if (call.tool !== "Bash") { continue; }
+        const output = call.output ?? "";
+        if (SANDBOX_STARTUP_MARKERS.some((marker) => output.includes(marker))) { return output; }
+    }
+    return null;
 }
 
 export interface ParsedNDJSON {
@@ -78,6 +116,9 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
 
         if (event["type"] === "assistant") {
             const msg = event["message"] as {content?: unknown[]} | undefined;
+            // null / 空串都当"父会话自己发的"——实测父会话那行就是 parent_tool_use_id: null。
+            const parent = event["parent_tool_use_id"];
+            const subagentOf = typeof parent === "string" && parent !== "" ? parent : undefined;
             for (const item of msg?.content ?? []) {
                 const it = item as {
                     type?: string;
@@ -91,6 +132,7 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
                         input: it.input ?? {},
                         resultStatus: "missing",
                         output: "",
+                        ...(subagentOf === undefined ? {} : {subagentOf}),
                     };
                     toolCalls.push(call);
                     if (it.id) { callsById.set(it.id, call); }
@@ -393,6 +435,15 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
             exitReason = "error_api";
         } else if (subtype) {
             exitReason = subtype;
+        }
+    }
+
+    // 要了沙箱、claude 也说这次跑成功了,但每条 Bash 其实都没跑起来——那就不是成功。
+    // 这里把归因摆到失败信息的第一行,省得下游断言把人引到散文和产物上去找原因。
+    if (sandbox !== undefined && exitReason === "success") {
+        const evidence = sandboxStartupFailure(toolCalls);
+        if (evidence !== null) {
+            exitReason = `sandbox_unavailable(命令根本没跑,这次跑作废): ${evidence.split("\n")[0] ?? ""}`;
         }
     }
 

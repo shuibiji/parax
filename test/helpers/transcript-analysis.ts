@@ -13,10 +13,33 @@ export interface ToolCallLike {
     input: Record<string, unknown>;
     resultStatus?: "success" | "error" | "missing";
     output?: string;
+    /** 有值 = 这次调用是子代理发的,值是派它出去那次 Agent 调用的 id;父会话自己发的没有。 */
+    subagentOf?: string;
 }
 export interface TranscriptLike {
     toolCalls: ToolCallLike[];
     output?: string;
+}
+
+/**
+ * 只留父会话自己发的调用。
+ *
+ * `--tools` 这份可用工具清单**只约束父会话**——实测 `claude -p --tools Read,Bash`
+ * 让父会话用 Glob,它答 "NOGLOB";可它派出去的子代理不受这份清单约束,照样能 Glob。
+ * 两边都写进同一条 NDJSON 流,所以凡是断言"这次跑只许用哪几个工具"的地方,
+ * 都得先过一遍这个函数,否则子代理的正常行为会把父会话的断言弄红。
+ */
+export function mainSessionCalls<T extends {subagentOf?: string}>(
+    result: {toolCalls: readonly T[]},
+): T[] {
+    return result.toolCalls.filter((call) => call.subagentOf === undefined);
+}
+
+/** 只留子代理发的调用。散文对子代理的约束(如 ship 第 8 步的 "report only")用这个验。 */
+export function subagentOnlyCalls<T extends {subagentOf?: string}>(
+    result: {toolCalls: readonly T[]},
+): T[] {
+    return result.toolCalls.filter((call) => call.subagentOf !== undefined);
 }
 
 /** 从工具调用参数里取 file_path,形状不对就返回 null。 */
