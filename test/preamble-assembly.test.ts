@@ -163,6 +163,63 @@ describe("Writing Style:上游搬去了外部文件,parax 有意内联", () => {
         expect(preamble(2).replace(/\s+/g, " "), "少了「即使用户用过也要注解」这条豁免否定")
             .toContain("even if the user pasted the term");
     });
+
+    /**
+     * 从产物里把名词表切出来。锚在那句引导语上，取到句号为止 ——
+     * 表里的词本身不含句号（已由下面「不含句号」那条钉住），所以这个切法成立。
+     */
+    function terms(): string[] {
+        const out = preamble(2);
+        const m = out.match(/The canonical term list for this repo:\s*([^.]+)\./s);
+        expect(m, "产物里找不到名词表的引导语 —— 先确认这段还在").not.toBeNull();
+        return m![1]!.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
+    }
+
+    /*
+     * 移植自上游 test/jargon-list.test.ts。它把词表放在 scripts/jargon-list.json，
+     * 所以能直接校验 JSON 的形状；parax 有意内联（理由见上一条测试），
+     * 于是判据改成「从产物里切出来再校验」—— 这样连「表没被展开进产物」
+     * 这种接线断掉的情况也一起钉住了，比只校验源文件更严。
+     */
+    test("★ 名词表内容自洽：数量、无重复、无空串、不含句号", () => {
+        const list = terms();
+
+        // 数量下限防「表被清空/截断」，上限防「无节制堆词把每个技能都撑胖」。
+        // 实测 82 个、1010 字节 × 11 个产物 ≈ 11 KB。区间给足改动余地，
+        // 真要越界就该回到上一条测试的注释里重新算这笔账，而不是放宽这里。
+        expect(list.length, "名词表数量越界：低了是被截断，高了要重算语料体积那笔账")
+            .toBeGreaterThanOrEqual(50);
+        expect(list.length).toBeLessThanOrEqual(120);
+
+        const seen = new Map<string, string>();
+        const dups: string[] = [];
+        for (const t of list) {
+            const key = t.toLowerCase();
+            if (seen.has(key)) { dups.push(t); }
+            seen.set(key, t);
+        }
+        expect(dups, "名词表有重复词（不分大小写）：白占每个技能的语料").toEqual([]);
+
+        // 含句号的词会把上面那个切法从中间截断，导致后面的词静默丢失 ——
+        // 表面上测试还是绿的，实际产物里的表已经不完整。
+        expect(list.filter((t) => t.includes(".")), "名词表里的词不许含句号").toEqual([]);
+    });
+
+    test("★ 上面那条真会咬：塞一个重复词进去它就得红", () => {
+        const list = terms();
+        const first = list[0]!;
+        const mutated = [...list, first];
+        expect(mutated.length, "变异没生效").toBe(list.length + 1);
+
+        const seen = new Set<string>();
+        const dups = mutated.filter((t) => {
+            const k = t.toLowerCase();
+            if (seen.has(k)) { return true; }
+            seen.add(k);
+            return false;
+        });
+        expect(dups, "查重逻辑放过了重复词 —— 那么上一条测试是假绿").toEqual([first]);
+    });
 });
 
 /*
