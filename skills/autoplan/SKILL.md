@@ -1223,7 +1223,9 @@ counts from the consensus tables.
 
 - **Never abort.** The user chose /autoplan. Surface taste decisions and user challenges;
   never silently redirect to interactive review.
-- **Two human gates only:** premise confirmation (Phase 1) and User Challenges. Everything
+- **Two human gates only:** premise confirmation (Phase 1) and the Phase 3 Final Approval
+  Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the review
+  phases to raise one; carry it to Phase 3. Everything
   else is auto-decided with the six principles.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer

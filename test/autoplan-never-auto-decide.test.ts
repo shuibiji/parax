@@ -171,6 +171,29 @@ describe("两条规矩的定义本身还在（它们不在任何 Phase 里）", 
             .toMatch(/\*\*User Challenges\*\* — when both voices agree the user's stated direction should change/);
     });
 
+    test("★ 两处点名「第二道人工闸」必须指同一个闸", () => {
+        /*
+         * 2026-08-10 查出的真矛盾（Codex 读散文报出，我逐条复核确认）：
+         *   :971-974  「Phase 3 — Final Approval Gate … the only human gate besides
+         *              premise confirmation」→ 第二道 = Phase 3 最终闸
+         *   :1222     「Two human gates only: premise confirmation and User Challenges」
+         *              → 第二道 = User Challenges
+         * 两处名字不同。模型读后者会去找一个叫 User Challenges 的闸，
+         * 可能在评审阶段**中途**就停下来问；按前者应攒到 Phase 3 一次性问。
+         * **停的时机不同**，产物与交互都不一样。
+         * 已把后者改成指向 Phase 3 最终闸，并明写「不许中途停」。
+         */
+        const md = skill();
+        expect(md, "「两道闸」那句没了").toMatch(/\*\*Two human gates only:\*\*/);
+        expect(md, "「两道闸」那句没指向 Phase 3 最终闸 —— 与 Phase 3 那段自相矛盾")
+            .toMatch(/Two human gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final Approval/);
+        expect(md, "没写明用户挑战在最终闸决定、不许中途停")
+            .toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 3/);
+        // Phase 3 那一侧也要还在,否则改的是孤句
+        expect(md, "Phase 3 那侧「唯一人工闸」的说法没了")
+            .toMatch(/the only\s+human gate in \/autoplan besides premise confirmation/);
+    });
+
     test("三类决策的定义都在，且挑战那类是「绝不自动」", () => {
         // 机械/口味/挑战三档缺一档,分类就没意义了。
         const s = phase(DEF);
