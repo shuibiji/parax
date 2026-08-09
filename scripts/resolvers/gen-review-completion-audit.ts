@@ -49,7 +49,10 @@ const EXTRACTION_MATCHERS = `From the plan selected above, extract every item th
 - Review report sections
 - Explicitly deferred items ("Future:", "Out of scope:", "NOT in scope:", "P2:", "P3:", "P4:")
 
-**Cap:** Extract at most 50 items. If the plan has more, note: "Showing top 50 of N plan items."`;
+**Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,
+never a relevance re-ranking. Reordering makes the same plan pass one run and block the next.
+If the plan has more, note: "Showing first 50 of N plan items." The overflow is NOT waived:
+the audit is incomplete, so report it as such rather than concluding all items are done.`;
 
 const VERIFICATION_MODE = `### Verification Mode
 

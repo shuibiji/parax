@@ -357,3 +357,36 @@ describe("★ 这段里不许出现没登记过的口子", () => {
         }
     });
 });
+
+/*
+ * ## JUST_UPGRADED 之后不许再装一遍
+ *
+ * 2026-08-10 查出（Codex 读散文报出，复核确认）。原文两句紧挨着：
+ *   "Output `JUST_UPGRADED <old> <new>` → report the completed upgrade; do not re-install.
+ *    It does not exit early, so an `UPGRADE_AVAILABLE` line can follow it — handle both."
+ * 而上一行写着 `UPGRADE_AVAILABLE <old> <new>` → **continue with Step 1**（Step 1 就是装）。
+ *
+ * 所以「handle both」照字面读 = 也走 UPGRADE_AVAILABLE 那条分支 = **再装一遍**，
+ * 与同句的 "do not re-install" 直接打架。刚升完级的机器会被再升一次。
+ *
+ * 已改成：两条都报，但**两条都不走 Step 1**。
+ */
+describe("★ 刚升级完的那一支，不许再触发安装", () => {
+    const md = (): string => readFileSync(join(ROOT, "skills", "parax-upgrade", "SKILL.md"), "utf8");
+
+    test("JUST_UPGRADED 那条分支还在", () => {
+        expect(md(), "JUST_UPGRADED 分支没了").toMatch(/Output `JUST_UPGRADED/);
+    });
+
+    test("★ 明写两条都报但都不走 Step 1 —— 「handle both」曾被读成再装一遍", () => {
+        const t = md();
+        expect(t, "没写清两条都报").toMatch(/Report both lines/i);
+        expect(t, "没写清两条都不走 Step 1").toMatch(/run Step 1 for neither/i);
+        expect(t, "还留着含糊的 handle both").not.toMatch(/— handle both\./);
+    });
+
+    test("★ 写明了为什么 —— 少了理由会被改回去", () => {
+        expect(md(), "没说清再装一遍会重做刚做完的升级")
+            .toMatch(/a second install would redo it/i);
+    });
+});

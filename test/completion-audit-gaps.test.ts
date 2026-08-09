@@ -159,3 +159,55 @@ describe("★ UNVERIFIABLE 逐项确认的推荐默认值", () => {
         });
     }
 });
+
+/*
+ * ## 50 项上限必须说清「按什么排」
+ *
+ * 2026-08-10 查出（Codex 读散文报出，复核确认）：原文只写
+ *   "Extract at most 50 items. If the plan has more, note: 'Showing top 50 of N plan items.'"
+ * **「top 50」按什么排没写** —— 文档顺序，还是模型自己判断的重要性？
+ *
+ * 后果是死的：没进这 50 项的 **NOT DONE 计划项不会触发阻断闸**，
+ * 而「Plan items NOT DONE with no user override」正是 ship 那份排他停止清单里的一条
+ * （skills/ship/SKILL.md 的「**Only stop for:**」）。换一种排序，同一份计划
+ * 就可能一次放行、一次拦下 —— **不可复现的门等于没有门**。
+ *
+ * 已改成：按计划文件里出现的顺序取前 50，禁止按相关性重排；
+ * 超出部分不许当作已完成，要如实报「这次审计不完整」。
+ *
+ * 这段散文由 gen-review-completion-audit.ts 生成，**同时喂给 ship 的
+ * plan-completion 分段与 review/SKILL.md**，所以两处产物一起钉。
+ */
+describe("★ 50 项上限：按文档顺序，且超出部分不许静默放行", () => {
+    const CONSUMERS = [
+        "skills/ship/sections/plan-completion.md",
+        "skills/review/SKILL.md",
+    ];
+
+    test("生成器里写清了排序依据", () => {
+        const text = genCompletionAudit("review");
+        expect(text, "没写按计划文件出现顺序取").toMatch(/in the order they appear in the plan file/i);
+        expect(text, "没禁掉按相关性重排 —— 那正是不可复现的来源")
+            .toMatch(/never a relevance re-ranking/i);
+    });
+
+    test("★ 写明了为什么 —— 少了理由，下一个人会觉得这句啰嗦删掉", () => {
+        expect(genCompletionAudit("review"), "没写清重排会导致同一份计划一次过一次挂")
+            .toMatch(/pass one run and block the next/i);
+    });
+
+    test("★ 超出 50 项时不许当成「都做完了」", () => {
+        const text = genCompletionAudit("review");
+        expect(text, "没写超出部分不免责").toMatch(/overflow is NOT waived/i);
+        expect(text, "没要求如实报「审计不完整」")
+            .toMatch(/audit is incomplete/i);
+    });
+
+    test.each(CONSUMERS)("★ 产物 %s 里这条规矩真的在", (rel) => {
+        // 只改生成器不重建的话,模型读到的还是老话。
+        const md = readFileSync(join(ROOT, rel), "utf8");
+        expect(md, `${rel} 里没有排序依据 —— 是不是忘了重建产物`)
+            .toMatch(/in the order they appear in the plan file/i);
+        expect(md, `${rel} 里还留着旧的「top 50」说法`).not.toContain("Showing top 50 of N");
+    });
+});

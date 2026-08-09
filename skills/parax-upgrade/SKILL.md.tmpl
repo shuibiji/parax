@@ -42,7 +42,8 @@ that config.)
 - Output `UPGRADE_AVAILABLE <old> <new>` → use those two versions as `{old}`/`{new}` and
   continue with Step 1 below.
 - Output `JUST_UPGRADED <old> <new>` → report the completed upgrade; do not re-install.
-  It does not exit early, so an `UPGRADE_AVAILABLE` line can follow it — handle both.
+  It does not exit early, so an `UPGRADE_AVAILABLE` line can follow it. **Report both lines,
+  but run Step 1 for neither** — the upgrade just happened; a second install would redo it.
 - No output → **no upgrade on offer, which is NOT proof the install is current.** The same
   silent exit covers registry unreachable or timed out, the npm-package identity
   check failing (Step 3), and an unparseable local or remote version. Say "no upgrade
