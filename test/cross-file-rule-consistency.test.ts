@@ -112,6 +112,45 @@ const RULES: readonly RuleSet[] = [
             "skills/ship/sections/pre-merge-review.md",
         ],
     },
+    {
+        /*
+         * 这条是**散文自己声明**的跨文件契约:两处都写着 "the two ends must agree
+         * or suppression silently fails" / "both ends must use the SAME rule"。
+         * 自己都说了必须一致的东西,正该由这套机制盯着。
+         *
+         * 两端是:清单合并那一步算指纹(gen-review-parallel-checklists),
+         * 跨轮去重那一步再算一次拿去比对(gen-review-cross-dedup)。算法一旦分叉,
+         * 抑制不会报错,只是**再也命不中** —— 用户说过"不用管"的发现全部重新冒出来。
+         *
+         * 2026-08-09 当场核过两端逐条一致。这条拦的同样是将来的漂移。
+         */
+        name: "发现指纹的算法，两端必须同一套",
+        intended: [
+            "A finding's `fingerprint` is computed in TWO places and compared across rounds:",
+            "  - the checklist MERGE step, when parallel checklists' findings are combined",
+            "  - the cross-review DEDUP step, which recomputes it next round to match against",
+            "    what the user previously skipped",
+            "Both must use exactly the same rule, or suppression silently stops matching —",
+            "no error, just previously-dismissed findings reappearing every round.",
+            "",
+            "The rule is:",
+            "  1. If the finding already carries a `fingerprint` field, use it AS-IS.",
+            "  2. Otherwise `path:line:category` when a line number is present.",
+            "  3. Otherwise `path:category`.",
+            "`path` is the repo-relative path. `category` is free text carried by the finding —",
+            "there is no fixed vocabulary, and neither end may normalize or lowercase it.",
+            "",
+            "Wording may differ between files. Only report a contradiction when the two ends",
+            "would produce a DIFFERENT fingerprint for the same finding.",
+        ].join("\n"),
+        match: /fingerprint/i,
+        files: [
+            "scripts/resolvers/gen-review-cross-dedup.ts",
+            "scripts/resolvers/gen-review-parallel-checklists.ts",
+            "skills/review/SKILL.md",
+            "skills/ship/sections/pre-merge-review.md",
+        ],
+    },
 ];
 
 describe("对账规则本身立得住（免费，每次跑）", () => {
