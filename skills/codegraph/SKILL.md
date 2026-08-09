@@ -573,7 +573,10 @@ Not applicable:
 
 ## Task Routing
 Called by: plan (Step 1), plan-review (①), plan-eng-review (S1/S2),
-  plan-case (Step 2), implement (Step 2/3), review (audit mode).
+  implement (Step 2/3), review (audit mode), and autoplan — which probes once
+  and hands the result to both inline review phases instead of probing twice.
+  plan-case does NOT call codegraph: it writes scenarios from the plan and the
+  review output, not from code structure.
 User can invoke /codegraph directly.
 codegraph does NOT call other parax skills.
 Decoupled from the external codex adapter (\`bin/parax-codex.ts\`) — both

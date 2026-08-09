@@ -961,3 +961,62 @@ describe("★ 全文不许出现登记过的「非零就停下」原句", () => 
         }
     });
 });
+
+/*
+ * ## 声明的调用方清单，必须跟真实情况对得上
+ *
+ * 2026-08-10 查出的真矛盾（Codex 读散文报出，逐条复核确认）：同一个文件里两份清单打架
+ *   skills/codegraph/SKILL.md「## Usage Scope」—— 没有 plan-case
+ *   skills/codegraph/SKILL.md「## Task Routing」—— 写着 plan-case (Step 2)
+ * 查事实：`grep -rn codegraph skills/plan-case/` **零命中** —— plan-case 根本不调它。
+ * 所以 Task Routing 那份列了个不存在的调用方，而且漏了真调用方 autoplan
+ * （autoplan/SKILL.md:702-704 明写「探一次给两个内联评审共用」）。
+ *
+ * 这条守卫**不钉字面清单**（钉了就得手工维护，迟早再次漂移），而是拿
+ * 「哪些技能的散文里真提到 codegraph」去对声明的清单。谁增谁减都自动咬。
+ */
+describe("★ codegraph 声明的调用方，必须与真实调用方一致", () => {
+    /** 散文里真提到 codegraph 的技能（codegraph 自己不算）。 */
+    function realCallers(): string[] {
+        const dir = join(ROOT, "skills");
+        return readdirSync(dir, {withFileTypes: true})
+            .filter((d) => d.isDirectory() && d.name !== "codegraph")
+            .map((d) => d.name)
+            .filter((name) => {
+                const p = join(dir, name, "SKILL.md");
+                return existsSync(p) && /codegraph/i.test(readFileSync(p, "utf8"));
+            })
+            .sort();
+    }
+
+    function routing(): string {
+        const md = readFileSync(join(ROOT, "skills", "codegraph", "SKILL.md"), "utf8");
+        const from = md.indexOf("## Task Routing");
+        expect(from, "找不到「## Task Routing」这一节").toBeGreaterThan(-1);
+        const to = md.indexOf("\n## ", from + 5);
+        return md.slice(from, to === -1 ? md.length : to);
+    }
+
+    test("真实调用方非空 —— 空了说明检测坏了，下面两条会空转", () => {
+        expect(realCallers().length).toBeGreaterThan(3);
+    });
+
+    test("★ 每个真实调用方都在 Task Routing 里点了名", () => {
+        const block = routing();
+        for (const c of realCallers()) {
+            expect(block, `真调用方 ${c} 没出现在 Task Routing 清单里`).toContain(c);
+        }
+    });
+
+    test("★ 不许列出不存在的调用方 —— plan-case 不调 codegraph", () => {
+        // 列错的后果:读到这份清单的人会以为 plan-case 该有这一步,
+        // 于是要么去给它加、要么以为它漏了。
+        const block = routing();
+        expect(realCallers(), "plan-case 现在真的调 codegraph 了？那这条守卫的前提变了")
+            .not.toContain("plan-case");
+        expect(block, "Task Routing 仍把 plan-case 列成调用方")
+            .not.toMatch(/plan-case \(Step/);
+        expect(block, "没写明 plan-case 为什么不调 —— 少了理由，下一个人会再加回去")
+            .toMatch(/plan-case does NOT call codegraph/);
+    });
+});
