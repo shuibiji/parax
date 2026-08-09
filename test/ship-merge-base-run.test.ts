@@ -180,3 +180,52 @@ describe("散文把三种结果都交代了", () => {
         expect(step3()).toMatch(/short-circuits/);
     });
 });
+
+/*
+ * ## FETCH_FAILED 必须出现在那份**排他**的停止清单里
+ *
+ * 2026-08-10 查出的真矛盾（Codex 读散文报出，逐条复核确认）：
+ *   skills/ship/SKILL.md「**Only stop for:**」是排他清单，原先 8 条**没有 FETCH_FAILED**
+ *   同一文件 Step 6 却写着「If FETCH_FAILED: **STOP.** … Do NOT continue to the tests —
+ *   they would run against code that never saw the base.」
+ *
+ * 后果最重：模型读排他清单，会把 FETCH_FAILED 当成「不该停」，接着跑测试 ——
+ * 而那批测试跑在一份从没合过基线的代码上，**全绿也没有意义**，ship 照样往下发。
+ *
+ * 现有测试只验了 bash 会打出 FETCH_FAILED（上面那几条），
+ * **没有一条验散文让不让停**。这一组补的就是那一半。
+ */
+describe("★ FETCH_FAILED 是停止条件，不能只在 Step 6 单方面声明", () => {
+    const shipMd = (): string =>
+        readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
+
+    /** 那份排他清单：从 `**Only stop for:**` 到 `**Never stop for:**`。 */
+    function stopList(): string {
+        const md = shipMd();
+        const from = md.indexOf("**Only stop for:**");
+        expect(from, "找不到「Only stop for」那份清单").toBeGreaterThan(-1);
+        const to = md.indexOf("**Never stop for:**", from);
+        expect(to, "清单没有结束锚").toBeGreaterThan(from);
+        return md.slice(from, to);
+    }
+
+    test("切得到那份清单（判据没空转）", () => {
+        expect(stopList().length).toBeGreaterThan(200);
+    });
+
+    test("★ FETCH_FAILED 在排他清单里", () => {
+        expect(stopList(), "排他清单里没有 FETCH_FAILED —— 模型会当它不该停，继续跑测试")
+            .toContain("FETCH_FAILED");
+    });
+
+    test("★ 写明了为什么要停 —— 少了理由，下一个人会当它多余删掉", () => {
+        expect(stopList(), "没写清基线没合上时测试为什么没意义")
+            .toMatch(/never saw the base/);
+    });
+
+    test("★ Step 6 那侧的 STOP 还在 —— 否则改的是孤句", () => {
+        const md = shipMd();
+        expect(md, "Step 6 的 FETCH_FAILED STOP 指令没了").toMatch(/If `FETCH_FAILED`:\*\* \*\*STOP\.\*\*/);
+        expect(md, "没写清不许继续跑测试").toMatch(/Do NOT continue to the tests/);
+    });
+});

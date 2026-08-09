@@ -95,6 +95,8 @@ the locator or select another plan:
 
 **Only stop for:**
 - On the base branch (abort)
+- `FETCH_FAILED` — the base branch could not be fetched (see Step 6). Tests run after
+  this point would grade code that never saw the base, so a green run means nothing.
 - Merge conflicts that can't be auto-resolved (stop, show conflicts)
 - In-branch test failures (pre-existing failures are triaged, not auto-blocking)
 - Pre-landing review finds ASK items that need user judgment
