@@ -45,6 +45,70 @@ function suppressBlock(): string {
     return out.slice(from, to);
 }
 
+/*
+ * ## 跨文件:三处写「跳过的记录长什么样」,字段集必须同一套
+ *
+ * 从 `test/cross-file-rule-consistency.test.ts` 的判官那里**收回来**的一条判据。
+ *
+ * 收回的理由:那条规则查的是「三份文件列的字段一不一样」—— **逐字与结构**的事,
+ * 正则判得死。交给判官反而不稳:2026-08-09 同一份输入连跑三次,红/绿/红,
+ * 两次误判都栽在同一句上（`**A skipped entry has no file_sha**`,那是读端
+ * 兼容老记录的分支,不是写入规则），而判官的 `intended` 里**已经逐字警告过**
+ * 不要把这两句当矛盾。CLAUDE.md 6.4:静态判据只承诺逐字与结构,语义才交评审——
+ * 这条本来就不该在判官那边。
+ *
+ * 判据取「跳过条目的写入形状里出现了哪些字段名」,三处取交集与差集比。
+ * 措辞可以不同,字段名不许不同 —— 少一个,那次写入就静默丢数据(读端只认最近一条)。
+ */
+const SKIPPED_SOURCES = [
+    "scripts/resolvers/gen-review-cross-dedup.ts",
+    "skills/review/SKILL.md",
+    "skills/ship/sections/pre-merge-review.md",
+] as const;
+
+/** 从一份文件里抠出 `"action":"skipped"` 那个 JSON 形状,返回它列的字段名集合。 */
+function skippedFields(rel: string): Set<string> {
+    const text = readFileSync(join(ROOT, rel), "utf8");
+    const at = text.indexOf('"action":"skipped"');
+    expect(at, `${rel}: 找不到 "action":"skipped" 的写入形状`).toBeGreaterThan(-1);
+    // 往前找到这个 JSON 对象的左花括号,往后找到配对的右花括号
+    const open = text.lastIndexOf("{", at);
+    const close = text.indexOf("}", at);
+    expect(open, `${rel}: 定位不到左花括号`).toBeGreaterThan(-1);
+    expect(close, `${rel}: 定位不到右花括号`).toBeGreaterThan(open);
+    const obj = text.slice(open, close);
+    return new Set([...obj.matchAll(/\\?"(\w+)\\?"\s*:/g)].map((m) => m[1]!));
+}
+
+describe("★ 跨文件：跳过条目的字段集，三处必须一样", () => {
+    test("每处都抠得到那个写入形状 —— 抠空等于判据静默失效", () => {
+        for (const f of SKIPPED_SOURCES) {
+            expect(skippedFields(f).size, `${f}: 一个字段都没抠到`).toBeGreaterThan(2);
+        }
+    });
+
+    test("★ 四个承重字段，三处一个都不许少", () => {
+        // 少任何一个,那一端写出来的记录都会让下一轮的抑制失效或误压。
+        for (const f of SKIPPED_SOURCES) {
+            const got = skippedFields(f);
+            for (const need of ["fingerprint", "action", "file", "file_sha", "confidence"]) {
+                expect(got.has(need), `${f} 的跳过形状缺字段 ${need}：实际 ${[...got].join(",")}`).toBe(true);
+            }
+        }
+    });
+
+    test("★ 三处字段集完全相同 —— 多一个少一个都是漂移", () => {
+        const sets = SKIPPED_SOURCES.map((f) => ({f, s: skippedFields(f)}));
+        const base = sets[0]!;
+        for (const other of sets.slice(1)) {
+            const missing = [...base.s].filter((x) => !other.s.has(x));
+            const extra = [...other.s].filter((x) => !base.s.has(x));
+            expect(missing, `${other.f} 比 ${base.f} 少了字段`).toEqual([]);
+            expect(extra, `${other.f} 比 ${base.f} 多了字段`).toEqual([]);
+        }
+    });
+});
+
 describe("压制判据：宁可多报一次，不许吞掉真发现", () => {
     test("切得到那一段（判据没空转）", () => {
         expect(suppressBlock().length).toBeGreaterThan(200);

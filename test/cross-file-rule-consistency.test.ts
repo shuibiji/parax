@@ -50,32 +50,23 @@ interface RuleSet {
     files: readonly string[];
 }
 
+/*
+ * ## 撤走过一条:「跳过的发现要写哪些字段」（2026-08-09）
+ *
+ * 它查的是三份文件列的字段一不一样 —— **逐字与结构**的事，判官反而不稳：
+ * 同一份输入连跑三次，红 / 绿 / 红。两次误判都栽在同一句上
+ * （`**A skipped entry has no file_sha**`，那是读端兼容老记录的分支，
+ * 不是写入规则），而 `intended` 里**已经逐字警告过**别把这两句当矛盾。
+ *
+ * 按 CLAUDE.md 6.4「静态判据只承诺逐字与结构，语义才交评审」，这条本来就
+ * 不该在判官这边。判据已迁到 `test/cross-dedup-contract.test.ts` 的
+ * 「★ 跨文件：跳过条目的字段集，三处必须一样」那一组：直接抠出三处的
+ * `"action":"skipped"` 写入形状比字段集，免费、确定、两条变异都验过会咬。
+ *
+ * 读端那条兼容分支（缺字段时 fail OPEN）原本就有逐字守卫，
+ * 见 `cross-dedup-contract.test.ts:121-126`。所以撤掉它没有留下空档。
+ */
 const RULES: readonly RuleSet[] = [
-    {
-        name: "跳过的发现要写哪些字段",
-        intended: [
-            "A finding the user skipped is recorded in the review ledger so the next round can",
-            "suppress it. For that suppression to work, a `skipped` entry MUST carry all of:",
-            "  - `fingerprint` (non-empty string)",
-            "  - `file` (non-empty string, the repo-relative path)",
-            "  - `file_sha` (non-empty string, `git hash-object` of that file at skip time)",
-            "  - `confidence`",
-            "`fixed` and `auto-fixed` entries do NOT need `file`/`file_sha` — dedup never reads them.",
-            "Any file that lists the fields of a skipped finding must list all four; listing a",
-            "subset is a contradiction, because an entry written to the shorter list is dropped.",
-            "",
-            "SEPARATELY, the READ side must tolerate old entries that predate `file_sha`: when",
-            "one is missing the field, raise the finding rather than suppress it. That is a",
-            "read-side fallback for legacy rows, NOT permission to write new entries without it —",
-            "do not report the two as contradicting each other.",
-        ].join("\n"),
-        match: /file_sha|"action":"skipped"|action.*skipped|fingerprint/i,
-        files: [
-            "scripts/resolvers/gen-review-cross-dedup.ts",
-            "skills/review/SKILL.md",
-            "skills/ship/sections/pre-merge-review.md",
-        ],
-    },
     {
         /*
          * 与上一条同一个病灶,不同的行:`type:"review"` 这种台账记录**有两个写入端**,
