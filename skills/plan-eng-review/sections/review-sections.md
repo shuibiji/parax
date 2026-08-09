@@ -78,6 +78,10 @@ doing the work behind it.
 ### ⑥ Complexity brake
 - [ ] Is the slice too big to build safely? Smell test: it touches a large number of modules,
   introduces several new abstractions, or cannot be expressed as a small set of case.
+  **Before judging, state the three counts you actually observed**, each with the plan text
+  it came from: `modules touched: N`, `new abstractions: N`, `cases needed: N`. A verdict
+  without those numbers is not auditable — no later reader can tell whether "a large number"
+  meant 4 or 40, and this gate decides whether implementation tasks are emitted at all.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
