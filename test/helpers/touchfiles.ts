@@ -78,6 +78,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/fixtures/forcing-finding-seeds.ts",
     ],
 
+    // 分段 A/B:分段版 vs 单体版,同一道题比产出。
+    // 依赖里必须有 gen-sections.ts —— 对照组就是照它的非 claude 分支造出来的,
+    // 那条分支一改,对照组跟着变,这条 A/B 的结论也就跟着变。
+    "test/skill-e2e-carve-ab.test.ts": [
+        "skills/plan-review/**",
+        "test/fixtures/carve-ab-plan.ts", "test/helpers/carve-inline.ts",
+        "test/helpers/llm-judge.ts", "scripts/resolvers/gen-sections.ts",
+    ],
+
     // codex:适配器、宿主配置、宿主产物的生成链
     "test/skill-e2e-codex-real.test.ts": [
         "skills/codex/**", "skills/learn/**",
