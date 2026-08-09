@@ -76,6 +76,42 @@ const RULES: readonly RuleSet[] = [
             "skills/ship/sections/pre-merge-review.md",
         ],
     },
+    {
+        /*
+         * 与上一条同一个病灶,不同的行:`type:"review"` 这种台账记录**有两个写入端**,
+         * 而读端只取每种类型最近的那条(见 test/review-blocked-artifacts.test.ts 文件头)。
+         * 后写的顶掉先写的,所以两端的字段集只要不一样,少的那次就静默丢数据。
+         *
+         * 现存守卫只硬查了 `cases` 一个字段(review-blocked-artifacts)。这条把**整个字段集**
+         * 交给判官,任何一边将来加了字段而另一边没跟上,当场就能咬住。
+         *
+         * 2026-08-09 当场核过:两端字段一致,差别只有 via —— 所以这条现在是绿的,
+         * 它拦的是**将来的漂移**,不是眼下的 bug。
+         */
+        name: "type:review 台账行的字段，两个写入端必须一致",
+        intended: [
+            "A `type:\"review\"` row in the review ledger has TWO writers:",
+            "  - `/review` itself (standalone or pipeline), which writes NO `via` field",
+            "  - `/ship`'s pre-merge review, which writes the same row plus `via`:\"ship\"",
+            "The read side takes only the MOST RECENT row per type, so the later write",
+            "replaces the earlier one. Therefore both writers MUST emit the same field set.",
+            "If one writer omits a field the other emits, that data is silently lost",
+            "whenever that writer happens to run last.",
+            "",
+            "`via` is the ONE intended difference: the ship-side row carries `via`:\"ship\"",
+            "to mark its provenance, and the standalone row must NOT carry it. Do not",
+            "report the presence/absence of `via` as a contradiction.",
+            "",
+            "Every other key — type, plan, ts, status, issues_found, critical,",
+            "informational, quality_score, checklists, findings, cases, commit — must",
+            "appear on both sides. A key on one side only is a contradiction.",
+        ].join("\n"),
+        match: /parax-review-log\.ts["']?\s+write|"type":"review"/,
+        files: [
+            "skills/review/SKILL.md",
+            "skills/ship/sections/pre-merge-review.md",
+        ],
+    },
 ];
 
 describe("对账规则本身立得住（免费，每次跑）", () => {
@@ -105,6 +141,27 @@ describe("对账规则本身立得住（免费，每次跑）", () => {
     });
 });
 
+/*
+ * ## 判官这一层有噪音 —— 实测,2026-08-09
+ *
+ * 同一份输入连跑两次:第一次「跳过的发现要写哪些字段」判成矛盾,第二次判成一致。
+ * 两次的 `intended` / 源文件一个字都没改。
+ *
+ * 它第一次的理由是:散文里那句
+ *   `**A skipped entry has no file_sha**`（skills/review/SKILL.md:1586、
+ *   skills/ship/sections/pre-merge-review.md:441）
+ * 与「新记录必须带 file_sha」矛盾。但那句是**读端兼容分支**——碰到一条老记录
+ * 没这个字段时,判不出用户当时看到了什么,所以失败要开放、把发现重新提出来。
+ * 而 `intended` 里**已经逐字写明**了这一点,并且明说 "do not report the two as
+ * contradicting each other"。**判官被警告过仍然误判。**
+ *
+ * 处理方式:**不去反复改 intended 追着判官跑**。CLAUDE.md 6.4 记着同类教训——
+ * 散文黑名单改了六轮仍有新变体,当场收口不修第三轮。这里同理:
+ *   - `package.json` 的 `test:gate` 带 `--retry 2`,正式跑由它兜
+ *   - 判官只当分层的最后一层,前面必须有确定判据(免费那组三条元守卫)
+ *   - 单独跑本文件时没有重试,偶发红属已知,不要据此断言散文真的矛盾了 ——
+ *     要断言,先自己读一遍被点名的那两行
+ */
 const paid = evalsEnabled("gate") ? describe : describe.skip;
 
 paid("多处说法一致（真调模型，花钱）", () => {
