@@ -91,19 +91,29 @@ const SELF_CHECK_HEADING = "## Section self-check (before you finish)";
  * 压根不存在的文件,白烧几轮,A/B 就会因为错误的原因判"分段版没变差"。
  * 所以删掉不是为了让测试好过,而是"没分段"这件事的题中之义。
  *
- * ## 顺带查出来的一个**真缺陷**(未修,只在这里点名)
+ * ## 一条**曾被我误判成缺陷**的事实(已核准与上游一致,不动)
  *
  * 这一节是 `skills/<skill>/SKILL.md.tmpl` 里的**字面散文**,不经生成器,
  * 于是**每个宿主的产物里都有**。而非 claude 宿主上:
  *   - `genSectionIndex` 返回空串(gen-sections.ts:132-134)——没有索引表
  *   - `genSection` 把分段原文内联(gen-sections.ts:126)——没有分段文件
- * 结果 codex 版 4 个技能的产物都写着"确认你 Read 了索引表点名的那个分段"、
- * 3 个还写着"没读 `sections/review-sections.md` 就停下来现在去读" ——
- * 那边既没有索引表,也没有那个文件。实测四份 codex 产物全中
- * (plan / plan-eng-review / plan-review / ship,ship 那份写的是
- * "list every section the Section index named as applying")。
- * 修法是把这一节也做成宿主感知的生成器,与它自检的那个指针同源;
- * 本次不修 —— 改的是被测散文本身,和"正在造测量它的尺子"撞在一起。
+ *   - 外宿主根本不产 sections/ 文件(scripts/gen-skill-docs.ts:174)
+ * 于是 codex 版 4 个技能都写着"确认你 Read 了索引表点名的那个分段",
+ * 其中 3 个还带着字面路径 `sections/review-sections.md`。
+ *
+ * 我一度把它当成 parax 的缺陷写进这里。**是错的,已撤回** —— 去上游按机制核过:
+ *   - `~/.cache/parax-gstack-ref/plan-eng-review/SKILL.md.tmpl:155`
+ *     与 `plan-design-review/SKILL.md.tmpl:292` 是**逐字同一句**,
+ *     连 `sections/review-sections.md` 这个字面路径都一样;
+ *   - gstack 的 codex 宿主只跳过 `['codex']` 一个技能(hosts/codex.ts:24),
+ *     照样把这些技能发给 codex,悬空引用同样存在;
+ *   - gstack 还把 codex 版 ship 钉成了 golden fixture
+ *     (`test/fixtures/golden/codex-ship-SKILL.md:2780`),里面这一节原样保留。
+ * 也就是说:parax 这里是**忠实移植**,不是移植走样。要改就是主动偏离上游,
+ * 属于范围决策,不是修 bug —— 所以不动,也不要再有人把它当缺陷"顺手修掉"。
+ *
+ * (教训记在这:CLAUDE.md 6.1 —— 说"这是缺陷"之前必须先按机制搜上游。
+ * 这次是先下结论后补搜,搜完结论就反了。)
  */
 function stripSelfCheck(text: string): string {
     const start = text.indexOf(SELF_CHECK_HEADING);
