@@ -7,7 +7,10 @@ context window — the parent only sees the conclusion, not intermediate file re
 **Subagent prompt:** Pass the following instructions, with `<base>` substituted:
 
 > You are running a ship-workflow test coverage audit. Run `git diff <base>...HEAD`
-> as needed. Do not commit or push — report only.
+> as needed. **You may create and commit test files only** — the steps below tell you to
+> write regression and coverage tests and commit them (`test: ...`). Never push, never
+> open a PR, and never edit non-test files. If a fix outside a test file looks needed,
+> report it instead of making it.
 >
 > 100% coverage is the goal — every untested path is a path where bugs hide.
 > Evaluate what was ACTUALLY coded (from the diff), not what was planned.
