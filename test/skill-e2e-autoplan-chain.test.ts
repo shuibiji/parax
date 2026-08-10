@@ -441,7 +441,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+                ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
             },
             tmpPrefix: "parax-e2e-autoplan-chain-",
         });
@@ -471,13 +471,14 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles",
                     "and take option A (approve as-is) at the final gate.",
-                    "Codex is disabled in this fixture; follow the documented [codex-disabled] Claude-only path.",
+                    "Codex authentication is intentionally unavailable in this fixture;",
+                    "run each phase's documented Claude subagent fallback.",
                     "Do NOT run git commit, push, or gh.",
                     "Run BOTH review phases and persist the ledger records the skill specifies.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 60,
                 timeout: 1_500_000,
@@ -488,6 +489,9 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "headless",
+                    CODEX_HOME: join(fx.root, ".codex-no-auth"),
+                    CODEX_API_KEY: "",
+                    OPENAI_API_KEY: "",
                 },
             });
 
@@ -580,6 +584,22 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
 });
 
 describe("阶段顺序判据的前提（免费，静态）", () => {
+    test("付费夹具启用外部声音，并在隔离环境强制走 Claude fallback", () => {
+        const source = readFileSync(import.meta.path, "utf8");
+        const from = source.indexOf('test("两个计划评审依次跑完');
+        const to = source.indexOf('describe("阶段顺序判据的前提', from);
+        expect(from, "找不到付费用例起点").toBeGreaterThan(-1);
+        expect(to, "找不到付费用例终点").toBeGreaterThan(from);
+        const paid = source.slice(from, to);
+
+        expect(paid).toContain('"codex_reviews":"enabled"');
+        expect(paid).not.toContain('"codex_reviews":"disabled"');
+        expect(paid).toContain('CODEX_HOME: join(fx.root, ".codex-no-auth")');
+        expect(paid).toContain('CODEX_API_KEY: ""');
+        expect(paid).toContain('OPENAI_API_KEY: ""');
+        expect(paid).toMatch(/allowedTools:.*"Agent"/);
+    });
+
     test("散文确实承诺了严格顺序 —— 判据的依据不能凭空", () => {
         const md = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8");
         expect(md, "autoplan 不再承诺严格顺序，本用例的判据失去依据")
