@@ -140,19 +140,23 @@ function head(): string {
     return out;
 }
 
-beforeEach(() => {
-    remote = mkdtempSync(join(tmpdir(), "parax-impl-remote-"));
-    repo = mkdtempSync(join(tmpdir(), "parax-impl-repo-"));
-    git(remote, "init", "-q", "-b", "main");
-    writeFileSync(join(remote, "base.txt"), "v1\n");
-    git(remote, "add", "."); git(remote, "commit", "-qm", "base v1");
-    git(repo, "clone", "-q", remote, ".");
-});
-afterEach(() => {
-    for (const d of [repo, remote]) { rmSync(d, {recursive: true, force: true}); }
-});
+describe.serial("三种结果必须分得开 —— 混前两种会让做完的活重头再来", () => {
+    beforeEach(() => {
+        remote = mkdtempSync(join(tmpdir(), "parax-impl-remote-"));
+        repo = mkdtempSync(join(tmpdir(), "parax-impl-repo-"));
+        git(remote, "init", "-q", "-b", "main");
+        writeFileSync(join(remote, "base.txt"), "v1\n");
+        git(remote, "add", "."); git(remote, "commit", "-qm", "base v1");
+        git(repo, "clone", "-q", remote, ".");
+    });
+    afterEach(() => {
+        for (const d of [repo, remote]) { rmSync(d, {recursive: true, force: true}); }
+    });
 
-describe("三种结果必须分得开 —— 混前两种会让做完的活重头再来", () => {
+    test("共享路径夹具由 serial 套件包住", () => {
+        const source = readFileSync(import.meta.path, "utf8");
+        expect(source).toContain('describe.serial("三种结果必须分得开');
+    });
     test("算不出基线 → 空串（而不是某个看着像基线的值）", () => {
         // 这是最要命的一条。远端和本地都没有这个分支时,两次 merge-base 都失败,
         // 整行退到 `echo ""`。散文据此判"未知",若它吐出别的东西,那条判断就走错分支。
