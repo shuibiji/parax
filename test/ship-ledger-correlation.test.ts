@@ -283,3 +283,68 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 });
+
+/*
+ * ## Step 20 台账行的字段取值规则，必须覆盖「审计没跑出数」那一支
+ *
+ * 2026-08-10 查出（Codex 沿链路走接线报出，逐条复核确认）：
+ *
+ *   skills/ship/SKILL.md 的取值清单里
+ *     COVERAGE_PCT —— "integer, or **-1 if undetermined**"   ← 有哨兵值
+ *     PLAN_TOTAL   —— "0 if no plan file"                    ← 只覆盖了「没有计划文件」
+ *     PLAN_DONE    —— 同上
+ *
+ * 漏的那一支：**有**计划文件，但 Step 8 的完成度审计连同 inline fallback 都失败、
+ * 用户选了「跳过继续发」（skills/ship/sections/plan-completion.md:209-214）。
+ * 这时这两个数从没被算出来，而「没有计划文件时为 0」又不适用 —— 模型没有可用值。
+ *
+ * 后果二选一，都很坏：
+ *   编两个数  → 台账行读起来像「交付验过了」，而其实什么都没查
+ *   留占位符  → JSON 非法，`parax-review-log.ts write` 那一行**静默失败**，
+ *              type:"ship" 的记录整条消失
+ *
+ * 修法照它自己的先例（COVERAGE_PCT 的 -1），并明写两条禁令。
+ * 此前这几个字段的取值规则**一条守卫都没有**（搜 PLAN_TOTAL 在 test/ 下零命中）。
+ */
+describe("★ Step 20 台账字段：审计跑不出数时也必须有确定取值", () => {
+    const shipMd = (): string => readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
+
+    /** 取值规则那一段：从 `Substitute from earlier steps:` 到下一个空行分隔的段落结束。 */
+    function substitutionBlock(): string {
+        const md = shipMd();
+        const from = md.indexOf("Substitute from earlier steps:");
+        expect(from, "找不到「Substitute from earlier steps」那段").toBeGreaterThan(-1);
+        const to = md.indexOf("This step is automatic", from);
+        expect(to, "取值规则那段没有结束锚").toBeGreaterThan(from);
+        return md.slice(from, to);
+    }
+
+    test("切得到那一段（判据没空转）", () => {
+        expect(substitutionBlock().length).toBeGreaterThan(200);
+    });
+
+    test("★ PLAN_TOTAL / PLAN_DONE 覆盖「有计划但审计没跑出数」这一支", () => {
+        const b = substitutionBlock();
+        expect(b, "PLAN_TOTAL 没有「审计没产出计数」时的取值")
+            .toMatch(/-1 if a plan\s*\n?\s*file exists but the audit never produced counts/);
+        expect(b, "PLAN_DONE 没有同一条规则")
+            .toMatch(/-1 when the audit could not produce counts/);
+    });
+
+    test("★ 明确禁止编数字、禁止留占位符 —— 两种坏法都要点名", () => {
+        const b = substitutionBlock();
+        expect(b, "没禁止编数字").toMatch(/Never invent a number/i);
+        expect(b, "没禁止留占位符").toMatch(/never leave the literal `PLAN_TOTAL`/);
+        expect(b, "没写清编数字会怎样").toMatch(/read as if delivery was verified/i);
+        expect(b, "没写清留占位符会怎样 —— 那条记录会整条消失")
+            .toMatch(/silently missing altogether/i);
+    });
+
+    test("★ 上游那一支还在 —— 否则改的是孤句", () => {
+        // 「审计与 inline fallback 都失败 → 用户可选跳过」这一支若被删掉,
+        // 上面那条 -1 规则就没有对应场景了,该回来一起改。
+        const pc = readFileSync(join(ROOT, "skills", "ship", "sections", "plan-completion.md"), "utf8");
+        expect(pc, "inline fallback 也失败那一支没了").toMatch(/If the inline\s*\n?fallback ALSO fails/);
+        expect(pc, "「跳过并继续发」那个选项没了").toMatch(/Skip the audit and ship anyway/);
+    });
+});

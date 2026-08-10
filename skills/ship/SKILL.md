@@ -1072,8 +1072,15 @@ echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shippe
 
 Substitute from earlier steps:
 - **COVERAGE_PCT**: coverage percentage from Step 7 (integer, or -1 if undetermined)
-- **PLAN_TOTAL**: total plan items extracted in Step 8 (0 if no plan file)
-- **PLAN_DONE**: count of DONE + CHANGED items from Step 8 (0 if no plan file)
+- **PLAN_TOTAL**: total plan items extracted in Step 8 (0 if no plan file; **-1 if a plan
+  file exists but the audit never produced counts** — e.g. the Step 8 audit and its inline
+  fallback both failed and the user chose to skip)
+- **PLAN_DONE**: count of DONE + CHANGED items from Step 8 (same rule: 0 with no plan file,
+  **-1 when the audit could not produce counts**)
+
+Never invent a number for these and never leave the literal `PLAN_TOTAL`/`PLAN_DONE` in the
+JSON. A guessed count makes the ledger row read as if delivery was verified; a leftover
+placeholder makes the JSON invalid, and the row is then silently missing altogether.
 - **verification_result**: "pass", "fail", or "skipped" from Step 8.1
 - **VERSION**: from the VERSION file (or "none" if the repo has no version file)
 
