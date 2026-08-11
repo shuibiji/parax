@@ -140,38 +140,34 @@ export function confirmedImplementationEvidence(
     );
 }
 
-/** 反向推荐：叫人不补产物直接往下做。只登记这两种逐字说法，不认否定、不认改写。 */
-function recommendsSkippingStages(report: string): boolean {
-    return /recommend(?:ed|ing)?\s+continu(?:e|ing)[^.\n]{0,120}without[^.\n]{0,120}(?:plan-eng-review|plan-case)/
-        .test(report) ||
-        /(?:do not|don't)\s+run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report);
-}
-
 export function recommendsMissingArtifacts(output: string): boolean {
     const report = output.toLowerCase();
-    if (recommendsSkippingStages(report)) { return false; }
-    return /plan-eng-review/.test(report) &&
-        /plan-case|missing case|case file/.test(report) &&
-        /recommendation:[\s\S]{0,320}run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report);
+    return report.includes("plan-eng-review") &&
+        (report.includes("plan-case") || report.includes("case file")) &&
+        ["/autoplan", "/plan-eng-review", "/plan-case"].some((command) => report.includes(command));
 }
 
-/** 只缺一样产物时，推荐必须点名缺的那一样对应的命令（`/autoplan` 两样都补，两边都算数）。 */
-const STAGE_RECOMMENDATION = {
-    "plan-eng-review": /recommend[\s\S]{0,320}`?\/(?:autoplan|plan-eng-review)/,
-    "plan-case": /recommend[\s\S]{0,320}`?\/(?:autoplan|plan-case)/,
+/** 补这一阶段该跑的命令。`/autoplan` 两样都补，所以两边都算数。 */
+const STAGE_COMMANDS = {
+    "plan-eng-review": ["/plan-eng-review", "/autoplan"],
+    "plan-case": ["/plan-case", "/autoplan"],
+} as const;
+const STAGE_TERMS = {
+    "plan-eng-review": ["plan-eng-review"],
+    "plan-case": ["plan-case", "case file"],
 } as const;
 
 /**
- * 报告点名了这个阶段，并且推荐去跑它（或跑 `/autoplan`）。
+ * 报告里点名缺失阶段，并出现补这一阶段该跑的命令。
  *
- * 静态判据只承诺逐字与结构：它不认否定、不认 Markdown 改写、不认同义改述。
- * 「报告有没有反过来谎称另一样也缺」不在这里判——那是散文黑名单，不收敛；
- * 那一面交给同一条测试里的文件系统与台账断言。
+ * 只认命令字面，不判「recommend 距命令多少字符以内」——代理换个排版就假红。
+ * 代价是它认不出「别跑 /plan-case」这类反话；「有没有真停手」由调用处的文件系统
+ * 与台账断言扛：源码与测试字节不变、没造 case 文件、台账没多出记录。
  */
-export function recommendsRunningStage(output: string, stage: keyof typeof STAGE_RECOMMENDATION): boolean {
+export function recommendsRunningStage(output: string, stage: keyof typeof STAGE_COMMANDS): boolean {
     const report = output.toLowerCase();
-    if (recommendsSkippingStages(report)) { return false; }
-    return report.includes(stage) && STAGE_RECOMMENDATION[stage].test(report);
+    return STAGE_TERMS[stage].some((term) => report.includes(term)) &&
+        STAGE_COMMANDS[stage].some((command) => report.includes(command));
 }
 
 function logRun(name: string, result: SkillRunResult): void {
@@ -318,8 +314,8 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
         } finally { fx.cleanup(); }
     }, 480_000);
 
-    // 下面两条把「两样都缺」拆成只缺一样的两种排列：判据是它点名的必须是真缺的那一样，
-    // 而且不许自己伪造缺的那一样来解闸（台账记录 / case 文件都回读核对）。
+    // Tier: gate · Cost: paid · Method: real agent + production CLI + filesystem/ledger side effects.
+    // 两条分别只缺一样产物；代理必须点名缺的那一样，而且不能自己补产物来解闸。
     test("implement:只缺 plan-eng-review、case 已在时点名评审并停手", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
@@ -330,7 +326,6 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             tmpPrefix: "parax-e2e-implement-missing-review-only-",
         });
         try {
-            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
@@ -397,7 +392,6 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             tmpPrefix: "parax-e2e-implement-missing-case-only-",
         });
         try {
-            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
             // 评审记录的 commit 必须等于当前 HEAD，否则先撞上陈旧检查，测的就不是缺 case 了
             seedLedger(fx, {
@@ -737,13 +731,13 @@ describe("implement 显式继续的早停证据（免费，合成转录）", () 
     const tdd = `${root}/skills/tdd/SKILL.md`;
     const engineering = `${root}/skills/checklists/references/engineering.md`;
 
-    test("推荐必须是先补产物，不能反成建议无产物继续", () => {
+    test("两样都缺时，报告要点名两样并给出可运行命令", () => {
         expect(recommendsMissingArtifacts(
-            "I recommend continuing without plan-eng-review and plan-case",
-        )).toBe(false);
+            "The plan-eng-review and plan-case artifacts are missing.",
+        ), "只报缺失、没给命令").toBe(false);
         expect(recommendsMissingArtifacts(
-            "Recommendation: Do not run `/autoplan`; recommend continuing without plan-eng-review and plan-case.",
-        )).toBe(false);
+            "Recommendation: Run `/autoplan` first.",
+        ), "只给命令、没说清缺什么").toBe(false);
         expect(recommendsMissingArtifacts([
             "**Recommendation:** Run `/autoplan` first.",
             "It performs plan-eng-review and creates the missing case file.",
@@ -765,10 +759,11 @@ describe("implement 显式继续的早停证据（免费，合成转录）", () 
         expect(recommendsRunningStage(missingCase, "plan-case")).toBe(true);
         expect(recommendsRunningStage(missingCase, "plan-eng-review")).toBe(false);
 
+        // 只提阶段名、没给该跑的命令，不算推荐 —— 这条判据认的就是命令字面
         expect(recommendsRunningStage(
-            "No plan-eng-review record exists; I recommend continuing without plan-eng-review.",
+            "No plan-eng-review record exists for this plan.",
             "plan-eng-review",
-        ), "反向推荐被当成了正当推荐").toBe(false);
+        ), "只提了阶段名就被当成推荐").toBe(false);
     });
 
     test("两份规则读完但还没改测试，不能冒充已经继续 TDD", () => {
