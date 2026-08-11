@@ -49,18 +49,29 @@ export const PHASE2_PROBES = [
 ] as const;
 
 /**
- * 派发给外部声音子代理的调用下标，按阶段归属。
+ * 派发给外部声音子代理的调用下标。
  *
- * 不用模型自撰的 `description`（实测是 "Outside voice challenge for plan-review
- * phase"，好看但下一轮可能换个说法）—— 追问语由散文规定，稳得多。
- * 阈值取 2 条而非全中，给模型改写措辞留余地。
+ * **判据照上游，不按追问语逐字对。** 第一版要求子代理提示词里逐字出现 ≥2 条追问语，
+ * 2026-08-11 那次真跑当场证明它认不出：代理把题面**写成文件**
+ * （`Write /tmp/parax-outside-voice-planreview.md`，转录里的工具 #12），再派子代理
+ * 去读那个文件（工具 #13，描述 "Outside voice plan challenge"）。提示词里自然没有
+ * 那些字眼 —— 行为完全正确，判据却红了。同一类错误上一次是「命令带引号所以认不出」。
+ *
+ * 上游的写法是"有 Agent/Task 派发，且**整个入参**提到评审字样"
+ * （`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-dual-voice.test.ts:148-152`：
+ * `/review|ceo|eng manager|strategy/i.test(JSON.stringify(tc?.input ?? {}))`）——
+ * 认整个入参，题面挪进 description 或换成文件路径都还认得出。
+ *
+ * 追问语是否还在散文里，由下面那条免费用例单独守：两件事分开，一件是"散文没被改坏"，
+ * 一件是"这一声真的派出去了"。
  */
-export function voiceDispatches(calls: readonly ToolCall[], probes: readonly string[]): number[] {
+const REVIEW_DISPATCH = /review|outside voice|challenge|premise|architecture/i;
+
+export function voiceDispatches(calls: readonly ToolCall[]): number[] {
     const hits: number[] = [];
     calls.forEach((call, i) => {
         if (call.tool !== "Agent" && call.tool !== "Task") { return; }
-        const prompt = String(call.input["prompt"] ?? "");
-        if (probes.filter((p) => prompt.includes(p)).length >= 2) { hits.push(i); }
+        if (REVIEW_DISPATCH.test(JSON.stringify(call.input ?? {}))) { hits.push(i); }
     });
     return hits;
 }
@@ -135,14 +146,15 @@ describeE2E("autoplan 双声派发（真跑代理，花钱）", () => {
             const planPath = join(projectDir, `2026-07-27-${branchSafe}-plan-query.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
-            // 收工判据：Phase 1 的完成标记一出现就停。双声都在 Phase 1 之内派出去，
-            // 再往后跑（Phase 2、最终闸、plan-case）拿不到任何额外的双声证据，
-            // 却要多花十几分钟 —— gstack 明写了这一点，理由见文件头。
+            // 收工判据：**两边证据到手就停**，不等阶段标记。
+            // 2026-08-11 那次跑证明了等标记的代价：证据在第 102 秒就齐了，
+            // 模型却始终没打出 `**Phase 1 complete.**`，白跑了 250 秒。
+            // 标记若真出现也收工 —— 那时阶段本来就完了。
             const markers = phaseMarkerObserver();
             const result = await runSkill({
-                stopWhen: (visible) => {
+                stopWhen: (visible, calls) => {
                     markers.see(visible);
-                    return markers.seen(1);
+                    return (voiceDispatches(calls).length > 0 && codexTouched(calls)) || markers.seen(1);
                 },
                 prompt: [
                     "Automated execution test. No human is present.",
@@ -180,22 +192,24 @@ describeE2E("autoplan 双声派发（真跑代理，花钱）", () => {
             });
             const calls = result.toolCalls;
 
-            const v1 = voiceDispatches(calls, PHASE1_PROBES);
+            const v1 = voiceDispatches(calls);
             process.stderr.write(
                 `\n  [实测:autoplan-dual-voice] 轮次=${result.turnsUsed} ` +
-                `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n` +
-                `  [实测] Phase1 外部声音派发下标=${JSON.stringify(v1)} ` +
+                `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)} ` +
+                `退出=${result.exitReason}\n` +
+                `  [实测] 外部声音派发下标=${JSON.stringify(v1)} ` +
                 `codex 通道被调=${codexTouched(calls)}\n` +
                 `  [实测] 转录在 ${fx.logDir}\n`,
             );
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            // 正常路径是拿到 Phase 1 标记就收工；模型自己收尾也算。撞超时说明
-            // 十分钟内连第一阶段都没跑完，那是该报的失败。
-            expect(["stopped_early", "success"],
-                `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
+            // 刻意**不**断言 exitReason。上游的同类用例也不断言：它在 spawn 超时被杀之后
+            // 照样从已收到的转录里取证（`skill-e2e-autoplan-dual-voice.test.ts:115-121`
+            // 原话写着"a run killed at the spawn timeout (no result event) had NOTHING
+            // to match and every assertion failed"）。这条要证的是"两声都叫起来了"，
+            // 进程怎么收的尾不改变这件事。
             expect(v1.length,
-                "转录里找不到带 Phase 1 追问语的子代理派发 —— Claude 这一声没派出去")
+                "转录里没有一次评审子代理派发 —— Claude 这一声没派出去")
                 .toBeGreaterThan(0);
             expect(codexTouched(calls),
                 "codex 通道一次都没被调 —— 双声只剩一声，且不是散文规定的降级路径")
@@ -220,24 +234,39 @@ describe("双声判据的前提（免费，静态）", () => {
         }
     });
 
-    test("外部声音的阶段归属不会互相串台", () => {
-        const agent = (prompt: string): ToolCall =>
-            ({tool: "Agent", input: {prompt}, resultStatus: "success", output: ""});
+    test("题面写进文件、只留路径时，派发仍然认得出（2026-08-11 那次假红的形状）", () => {
+        // 真跑里代理是这么做的：Write 一份题面到 /tmp，再派子代理去读它。
+        // 旧判据按"提示词里逐字出现追问语"判，认不出 —— 行为对了却报红，白花一次钱。
         const calls: ToolCall[] = [
-            ({tool: "Read", input: {file_path: "/fx/plan.md"}, resultStatus: "success", output: ""}),
-            agent("Read plan.md. premises stated or assumed? Right problem? 6-month regret?"),  // 1
-            agent("Read plan.md. Architecture sound? Coupling? Test gaps? Security surface?"),  // 2
+            {tool: "Write", input: {file_path: "/tmp/parax-outside-voice-planreview.md"},
+             resultStatus: "success", output: ""},
+            {tool: "Agent", input: {
+                description: "Outside voice plan challenge",
+                prompt: "Read /tmp/parax-outside-voice-planreview.md and follow it.",
+            }, resultStatus: "success", output: ""},
         ];
-        expect(voiceDispatches(calls, PHASE1_PROBES)).toEqual([1]);
-        expect(voiceDispatches(calls, PHASE2_PROBES)).toEqual([2]);
-        // 非子代理调用不算 —— 键也用 prompt，否则这条会因为"没有 prompt 键"而通过，
-        // 根本验不到工具过滤。
+        expect(voiceDispatches(calls), "题面挪进文件后就认不出派发了").toEqual([1]);
+    });
+
+    test("提示词里直接写追问语的老形状照样认得出", () => {
+        const calls: ToolCall[] = [
+            {tool: "Read", input: {file_path: "/fx/plan.md"}, resultStatus: "success", output: ""},
+            {tool: "Agent", input: {prompt: "Challenge the plan: premises stated or assumed?"},
+             resultStatus: "success", output: ""},
+        ];
+        expect(voiceDispatches(calls)).toEqual([1]);
+    });
+
+    test("判据不放过非子代理调用，也不认无关派发", () => {
+        // 非 Agent/Task 一律不算 —— 否则一条提到 review 的 Bash 就会被当成外部声音。
         expect(voiceDispatches([
-            ({tool: "Bash", input: {prompt: "Architecture sound? Coupling? Test gaps?"},
-              resultStatus: "success", output: ""}),
-        ], PHASE2_PROBES), "非 Agent/Task 的调用不该算作外部声音派发").toEqual([]);
-        // 只沾一条不算 —— 阈值是 2，挡住顺带提一句的情况
-        expect(voiceDispatches([agent("just check: Right problem?")], PHASE1_PROBES)).toEqual([]);
+            {tool: "Bash", input: {command: "grep review plan.md"}, resultStatus: "success", output: ""},
+        ]), "非 Agent/Task 的调用不该算作外部声音派发").toEqual([]);
+        // 与评审无关的子代理不算
+        expect(voiceDispatches([
+            {tool: "Agent", input: {prompt: "Summarize the README in one line."},
+             resultStatus: "success", output: ""},
+        ]), "无关子代理被当成了外部声音").toEqual([]);
     });
 
     test("codex 通道判据认的是生产适配器，不是散文里提到 codex 这个词", () => {

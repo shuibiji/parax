@@ -294,18 +294,24 @@ export interface RunSkillOptions {
     /** 本地假 API 探针用 none；默认 operator 保持既有付费 Eval 的认证方式。 */
     credentials?: "operator" | "none";
     /**
-     * 提前收工判据。每收到一段 assistant 文本就把**累计可见文本**喂进来，返回 true
-     * 就终止这次跑，`exitReason` 记为 `stopped_early`。
+     * 提前收工判据。每收到一段 assistant 文本**或一次工具调用**就喂一次：
+     * 第一个参数是累计可见文本，第二个是到目前为止的工具调用。返回 true 就终止这次跑，
+     * `exitReason` 记为 `stopped_early`。
+     *
+     * 为什么两样都要喂：2026-08-11 那次双声真跑，证据（子代理派发 + codex 调用）
+     * 在第 102 秒就齐了，可判据只看得见文本、而模型始终没打出阶段标记，于是又白跑了
+     * 250 秒。证据在工具调用里的场景，光看文本停不下来。
      *
      * 为什么要有：gstack 的顺序用例看到终局标记就 break、close
      * (`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts:126-131, 142`)——
      * 它验的是"阶段按序跑到了"，不是"整条流程收尾了"。parax 此前只有超时一条出口，
      * autoplan 顺序用例因此必须等整条流程跑完，连续三次撞 1600 秒超时、零结论。
      *
-     * 只喂 assistant 的 text 块：工具输入里可能原样带着标记串（比如代理正在 Read
-     * 那段散文），拿它当"阶段跑完了"会提前收工在错误的位置上。
+     * 文本只取 assistant 的 text 块：工具输入里可能原样带着标记串（比如代理正在 Read
+     * 那段散文），拿它当"阶段跑完了"会提前收工在错误的位置上。工具调用另给一路，
+     * 判据自己决定看哪一路。
      */
-    stopWhen?: (visibleText: string) => boolean;
+    stopWhen?: (visibleText: string, toolCalls: readonly ToolCall[]) => boolean;
 }
 
 /**
@@ -397,6 +403,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     }, timeout);
 
     const collected: string[] = [];
+    const liveCalls: ToolCall[] = [];
     let liveTools = 0;
     let stoppedEarly = false;
     let visibleText = "";
@@ -429,6 +436,14 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                             }
                             if (it.type !== "tool_use") { continue; }
                             liveTools++;
+                            // 判据要看得见工具调用（证据常常只在这里，不在文本里）。
+                            // 结果状态此时还没到，先按 missing 记；判据只认"派没派出去"。
+                            liveCalls.push({
+                                tool: it.name ?? "unknown",
+                                input: (it.input ?? {}) as Record<string, unknown>,
+                                resultStatus: "missing",
+                                output: "",
+                            });
                             const elapsed = Math.round((Date.now() - startTime) / 1000);
                             const desc = truncate(JSON.stringify(it.input ?? {}), 90);
                             process.stderr.write(`  [${elapsed}s] 工具 #${liveTools}: ${it.name}(${desc})\n`);
@@ -438,7 +453,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 if (logDir && testName) {
                     try { appendFileSync(join(logDir, `${testName}.ndjson`), `${line}\n`); } catch { /* 非致命 */ }
                 }
-                if (stopWhen && !stoppedEarly && stopWhen(visibleText)) {
+                if (stopWhen && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
                     stoppedEarly = true;
                     proc.kill();
                     break;
