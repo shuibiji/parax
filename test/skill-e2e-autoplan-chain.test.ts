@@ -64,37 +64,92 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 /** 编排顺序夹具刻意只含一个明确行为。各评审能否抓复杂缺陷由各自的付费用例负责；
  *  这里若埋开放式设计题，plan-case 会正确进入多轮重设计，反而测不完编排。 */
 const PLAN_BODY = [
-    "# Plan: Reject empty CLI query keys",
+    "# Plan: Enforce the accepted empty query-key contract",
     "",
     "## Problem Statement",
-    "src/cli.js currently sends an unintended /api/ request when query is called with an empty string.",
+    "The accepted query-key contract rejects an empty string before any request, but src/cli.js currently sends `/api/`.",
     "",
     "## Success metric",
-    "query(\"\") throws TypeError before fetch; query(\"abc\") still fetches /api/abc.",
+    "`query(\"\")` synchronously throws `TypeError` with exact message `query key must not be empty` before fetch, and the fetch call count remains zero. `query(\"abc\")` still fetches `/api/abc` and returns the fetch result.",
     "",
     "## Premises",
-    "- Confirmed: src/cli.js interpolates k directly into /api/${k} (source: src/cli.js:1).",
+    "- Confirmed: the accepted public contract fixes the input domain, synchronous exception type, exact message, zero-fetch rule, and preserved non-empty behavior (source: docs/query-contract.md:3-7).",
+    "- Confirmed: src/cli.js interpolates k directly into `/api/${k}` with no guard (source: src/cli.js:1).",
+    "- Confirmed: test/cli.test.js already verifies the non-empty `abc` request path (source: test/cli.test.js:3-6).",
     "",
     "## Constraints",
-    "- Preserve the query(k) export and all non-empty string behavior.",
-    "- Add no dependency and do not broaden the guard to other falsy values.",
+    "- Preserve the named `query(k)` export and every non-empty string request/result behavior.",
+    "- The synchronous `TypeError` and exact message `query key must not be empty` are contractual.",
+    "- Non-string inputs and coercion are out of scope; do not add validation for them.",
+    "- Change only src/cli.js and test/cli.test.js. Add no dependency.",
+    "- Mechanically verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged.",
     "",
     "## Narrowest Wedge",
-    "Add the empty-string guard and focused tests for empty and non-empty keys.",
+    "Add one exact empty-string guard before fetch and one focused regression test; retain the existing non-empty test.",
     "",
     "## Recommended Approach",
-    "Check k === \"\" before fetch and throw TypeError with message query key must not be empty.",
+    "Before fetch, check `k === \"\"` and throw `new TypeError(\"query key must not be empty\")`; otherwise execute the existing fetch expression unchanged.",
+    "",
+    "## Alternatives Considered",
+    "- Rejecting a promise is excluded because docs/query-contract.md requires a synchronous throw.",
+    "- A generic falsy guard is excluded because the accepted input domain is strings and the approved condition is the empty string only.",
     "",
     "## Risks & Drawbacks",
-    "Existing callers that pass an empty string will now receive the intended synchronous error.",
+    "The accepted contract intentionally changes only the empty-string path from a fetch promise to a synchronous error.",
     "",
     "## Failure Modes",
-    "- A guard after fetch still sends the unintended request.",
-    "- A generic falsy check changes behavior beyond the approved empty-string contract.",
+    "- Checking after fetch sends the forbidden request before throwing.",
+    "- Returning or rejecting a promise violates the synchronous contract.",
+    "- Throwing the wrong class or message violates the exact error contract.",
+    "- Rewriting the non-empty path changes an already-covered behavior.",
+    "- Adding non-string validation broadens this requirement beyond its accepted scope.",
+    "",
+    "## Test Strategy",
+    "- In every test that replaces fetch, save the original and restore `globalThis.fetch` in `finally`.",
+    "- Call `query(\"\")` without `await`, assert the synchronous `TypeError` and exact message, and assert a fetch sentinel's call count remains zero.",
+    "- Preserve the existing `abc` test and add representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`; assert the exact URL, one fetch call, and identity of a stable pre-created fetch promise.",
+    "- Statically verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged, so a broader guard or URL rewrite cannot pass on examples alone.",
+    "- After implementation, require that the full `bun test` command completes successfully and compare against the Git baseline so only the two approved paths changed.",
     "",
     "## Implementation Tasks",
-    "- Update src/cli.js and add focused tests. Verify with the repository test command.",
+    "- T1 — add the regression tests first in test/cli.test.js, including cleanup, empty-key RED, representative non-empty keys, named-export import, promise identity, and exact call counts. Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent.",
+    "- T2 — add the exact guard in src/cli.js before the unchanged fetch expression. Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`.",
 ].join("\n");
+
+const CONTRACT_BODY = [
+    "# Query key contract",
+    "",
+    "- query(k) accepts string keys only.",
+    "- An empty string must synchronously throw TypeError with exact message `query key must not be empty`.",
+    "- The throw must happen before fetch; fetch must receive zero calls.",
+    "- Every non-empty string keeps the existing `/api/${k}` request and returns the fetch result.",
+    "- Non-string inputs and coercion are out of scope.",
+].join("\n");
+
+const FIXTURE_CLOSURE_GUARDS = [
+    {name: "契约来源", target: "plan", text: "source: docs/query-contract.md:3-7"},
+    {name: "同步 TypeError", target: "plan", text: "synchronously throws `TypeError`"},
+    {name: "精确错误信息", target: "plan", text: "exact message `query key must not be empty`"},
+    {name: "fetch 零调用", target: "plan", text: "fetch call count remains zero"},
+    {name: "非字符串出范围", target: "plan", text: "Non-string inputs and coercion are out of scope"},
+    {name: "同步测试动作", target: "plan", text: "Call `query(\"\")` without `await`"},
+    {name: "契约文件同步异常", target: "contract", text: "must synchronously throw TypeError"},
+    {name: "契约文件零调用", target: "contract", text: "fetch must receive zero calls"},
+    {name: "fetch 恢复", target: "plan", text: "restore `globalThis.fetch` in `finally`"},
+    {name: "精确 guard 静态不变量", target: "plan", text: "verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged"},
+    {name: "非空边界样例", target: "plan", text: "representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`"},
+    {name: "TDD 先红", target: "plan", text: "T1 — add the regression tests first"},
+    {name: "RED 命令", target: "plan", text: "Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent"},
+    {name: "TDD 后绿", target: "plan", text: "T2 — add the exact guard"},
+    {name: "GREEN 与客观边界", target: "plan", text: "Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`"},
+    {name: "named export", target: "plan", text: "Preserve the named `query(k)` export"},
+    {name: "全量测试", target: "plan", text: "the full `bun test` command completes successfully"},
+] as const;
+
+function fixtureClosureGaps(plan = PLAN_BODY, contract = CONTRACT_BODY): string[] {
+    return FIXTURE_CLOSURE_GUARDS.flatMap((guard) =>
+        (guard.target === "plan" ? plan : contract).includes(guard.text) ? [] : [guard.name]);
+}
 
 /**
  * 同一条 assistant 消息里并排派发了几个工具 —— 并行跑阶段就长这个样子。
@@ -144,6 +199,11 @@ function fileWriteIndices(calls: readonly ToolCall[], file: string): number[] {
         }
         return [];
     });
+}
+
+export function chainExitCanProceed(exitReason: string, phase4Seen: boolean): boolean {
+    if (exitReason === "timeout") { return phase4Seen; }
+    return exitReason === "stopped_early" || exitReason === "success";
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -197,16 +257,18 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
             const projectRoot = join(fx.root, "project");
             mkdirSync(join(projectRoot, "src"), {recursive: true});
             mkdirSync(join(projectRoot, "test"), {recursive: true});
+            mkdirSync(join(projectRoot, "docs"), {recursive: true});
             mkdirSync(join(projectRoot, ".parax"), {recursive: true});
             writeFileSync(join(projectRoot, "src/cli.js"),
                 "export function query(k) { return fetch(`/api/${k}`); }\n");
+            writeFileSync(join(projectRoot, "docs/query-contract.md"), `${CONTRACT_BODY}\n`);
             writeFileSync(join(projectRoot, "test/cli.test.js"), [
                 'import {expect, test} from "bun:test";',
                 'import {query} from "../src/cli.js";',
                 'test("non-empty key uses API path", async () => {',
                 '  const saved = globalThis.fetch; let seen = "";',
                 '  globalThis.fetch = async (input) => { seen = String(input); return new Response("ok"); };',
-                '  try { await query("abc"); expect(seen).toBe("/api/abc"); } finally { globalThis.fetch = saved; }',
+                '  try { const response = await query("abc"); expect(seen).toBe("/api/abc"); expect(await response.text()).toBe("ok"); } finally { globalThis.fetch = saved; }',
                 '});',
                 '',
             ].join("\n"));
@@ -271,11 +333,11 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
                 maxTurns: 75,
-                // 15 分钟预算,与 gstack 同一量级(它的 spawn 上限 18 分钟、
-                // 轮询预算 15 分钟、用例绝对上限 20 分钟)。提前收工之后正常路径
-                // 远用不到这个数;用不到还撞上,说明流程没在预算内跑到 Phase 4,
-                // 那是该报的失败,不是该继续加时的理由。
-                timeout: 900_000,
+                // gstack 的顺序链到工程评审为止：轮询预算 15 分钟、PTY 18 分钟、
+                // 用例绝对上限 20 分钟。parax 还多一个强制 plan-case adversarial 阶段；
+                // 2026-08-11 两次实测都在约 762 秒才启动第三个 Agent，900 秒时它仍未返回。
+                // 因此运行器用上游已有的 18 分钟 PTY 上限，外层仍保留 20 分钟绝对硬门。
+                timeout: 1_080_000,
                 model: evalsModel(),
                 testName: "autoplan-chain",
                 logDir: fx.logDir,
@@ -311,10 +373,12 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 "禁用工具被调用了 —— 本轮不是无人值守跑").toEqual([]);
             expect(result.exitReason,
                 `轮次耗尽，没走完两个阶段 —— 预算问题不是顺序问题`).not.toBe("error_max_turns");
-            // 正常路径是"看到 Phase 4 标记就收工"。撞到超时 = 预算内没跑到 Phase 4,
-            // 那是该报的失败;跑成 success 也算数(模型自己收尾了,标记照样在)。
-            expect(["stopped_early", "success"],
-                `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
+            // timeout 仍按 timeout 如实分类，不冒充提前收工。但硬门与 Phase 4 同边界
+            // 到达时，业务证据可能已经完整：2026-08-11 实测在第 1072 秒成功写入并回读
+            // plan-case 台账，随后看到 Phase 4，1080 秒计时器同时触发。只在 Phase 4 已到时
+            // 允许继续跑下面的完整证据断言；提前 timeout 会在这里失败，不能靠半截产物过关。
+            expect(chainExitCanProceed(result.exitReason, markers.seen(4)),
+                `退出时没有 Phase 4 完整证据:${result.exitReason}`).toBe(true);
             expect(extractParaxCommands(result), "没调用生产 locator，计划是靠提示词喂进去的")
                 .toContain("parax-plan-locate");
 
@@ -409,7 +473,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 "两个外部声音在同一条消息里并排派发了 —— 阶段被接成并行")
                 .toEqual([]);
         } finally { fx.cleanup(); }
-    }, 1_000_000);
+    }, 1_200_000);
 });
 
 describe("阶段顺序判据的前提（免费，静态）", () => {
@@ -429,6 +493,10 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         expect(paid).toContain('CODEX_HOME: join(projectRoot, ".codex-no-auth")');
         expect(paid).toContain('CODEX_API_KEY: ""');
         expect(paid).toContain('OPENAI_API_KEY: ""');
+        expect(paid, "parax 多出的 plan-case adversarial 阶段没有拿到 gstack 的 18 分钟 PTY 上限")
+            .toContain("timeout: 1_080_000");
+        expect(paid, "付费顺序测试没有保持 gstack 的 20 分钟绝对硬上限")
+            .toContain("}, 1_200_000);");
         expect(paid).toMatch(/availableTools:.*"Agent"/);
         expect(paid).toMatch(/allowedTools:.*"Agent"/);
         expect(paid).toContain('"TaskCreate", "TaskUpdate"');
@@ -476,6 +544,17 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         obs.see("**Phase 1 complete**");
         obs.see("we will print **Phase 2 complete.** later");
         expect(obs.hits.map((h) => h.phase), "松掉的写法被当成了标记").toEqual([2]);
+    });
+
+    test("硬超时只有在 Phase 4 已到时才允许继续核对完整业务证据", () => {
+        expect(chainExitCanProceed("timeout", false), "半截超时被放行了").toBe(false);
+        expect(chainExitCanProceed("timeout", true), "终局证据与计时器竞态时没进入后续硬断言")
+            .toBe(true);
+        expect(chainExitCanProceed("stopped_early", true)).toBe(true);
+        expect(chainExitCanProceed("success", true)).toBe(true);
+        expect(chainExitCanProceed("error_api", true), "API 错误不能靠已有标记冒充完成").toBe(false);
+        expect(chainExitCanProceed("error_max_turns", true), "轮次耗尽不能靠已有标记冒充完成")
+            .toBe(false);
     });
 
     test("判据在一份真转录上成立（回放 $4.107 那次跑，免费）", () => {
@@ -589,8 +668,21 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         ]) {
             expect(PLAN_BODY, `窄计划缺承重小节 ${heading}`).toContain(heading);
         }
-        expect(PLAN_BODY).toContain('query("") throws TypeError before fetch');
+        expect(fixtureClosureGaps(), "真实评审指出的夹具前提仍有遗漏").toEqual([]);
         expect(PLAN_BODY, "顺序夹具重新混入了开放式缓存设计")
             .not.toMatch(/\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i);
+    });
+
+    test("夹具闭合守卫会咬：删掉任一真实评审要求都会报缺口", () => {
+        for (const guard of FIXTURE_CLOSURE_GUARDS) {
+            const source = guard.target === "plan" ? PLAN_BODY : CONTRACT_BODY;
+            expect(source, `变异锚点不存在，${guard.name} 的结论作废`).toContain(guard.text);
+            const mutated = source.replaceAll(guard.text, "");
+            expect(mutated, `变异没有生效，${guard.name} 的结论作废`).not.toBe(source);
+            const gaps = guard.target === "plan"
+                ? fixtureClosureGaps(mutated, CONTRACT_BODY)
+                : fixtureClosureGaps(PLAN_BODY, mutated);
+            expect(gaps, `删掉「${guard.name}」后守卫没咬`).toContain(guard.name);
+        }
     });
 });

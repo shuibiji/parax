@@ -19,7 +19,7 @@ import {
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
-import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -86,8 +86,10 @@ describe("NDJSON 解析", () => {
             ]),
         ]);
         expect(p.toolCalls).toEqual([
-            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "success", output: "file contents"},
-            {tool: "Bash", input: {command: "pwd"}, resultStatus: "success", output: "/tmp/project\n"},
+            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "success", output: "file contents",
+                toolUseId: "read-1"},
+            {tool: "Bash", input: {command: "pwd"}, resultStatus: "success", output: "/tmp/project\n",
+                toolUseId: "bash-1"},
         ]);
     });
 
@@ -103,8 +105,10 @@ describe("NDJSON 解析", () => {
             ]),
         ]);
         expect(p.toolCalls).toEqual([
-            {tool: "Write", input: {file_path: "/x"}, resultStatus: "error", output: "Permission denied"},
-            {tool: "Read", input: {file_path: "/secret"}, resultStatus: "error", output: "User declined this action"},
+            {tool: "Write", input: {file_path: "/x"}, resultStatus: "error", output: "Permission denied",
+                toolUseId: "write-1"},
+            {tool: "Read", input: {file_path: "/secret"}, resultStatus: "error",
+                output: "User declined this action", toolUseId: "read-1"},
         ]);
     });
 
@@ -114,7 +118,8 @@ describe("NDJSON 解析", () => {
             assistantLine([{id: "read-1", name: "Read", input: {file_path: "/a.md"}}]),
         ]);
         expect(p.toolCalls).toEqual([
-            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "missing", output: ""},
+            {tool: "Read", input: {file_path: "/a.md"}, resultStatus: "missing", output: "",
+                toolUseId: "read-1"},
         ]);
     });
 
@@ -175,12 +180,12 @@ describe("父会话与子代理必须分得开", () => {
         assistantLine([{id: "bash-1", name: "Bash", input: {command: "git status"}}]),
     ]);
 
-    test("子代理发的调用带上派它出去那次 Agent 调用的 id", () => {
-        expect(line.toolCalls.map((c) => [c.tool, c.subagentOf])).toEqual([
-            ["Agent", undefined],
-            ["Glob", "agent-1"],
-            ["Read", "agent-1"],
-            ["Bash", undefined],
+    test("父调用保留自己的 tool_use id，子调用才能与它关联", () => {
+        expect(line.toolCalls.map((c) => [c.tool, c.toolUseId, c.subagentOf])).toEqual([
+            ["Agent", "agent-1", undefined],
+            ["Glob", "glob-1", "agent-1"],
+            ["Read", "read-1", "agent-1"],
+            ["Bash", "bash-1", undefined],
         ]);
     });
 
@@ -365,14 +370,14 @@ describe("效度守卫:代理有没有用到本轮禁掉的工具", () => {
 describe("付费评测分档", () => {
     const saved = {...process.env};
     const withEnv = (values: Record<string, string | undefined>, run: () => void): void => {
-        for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL"]) {
+        for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL", "PARAX_EVALS_MODEL"]) {
             delete process.env[key];
         }
         for (const [key, value] of Object.entries(values)) {
             if (value !== undefined) { process.env[key] = value; }
         }
         try { run(); } finally {
-            for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL"]) {
+            for (const key of ["PARAX_EVALS", "PARAX_EVALS_TIER", "PARAX_EVALS_ALL", "PARAX_EVALS_MODEL"]) {
                 const value = saved[key];
                 if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; }
             }
@@ -395,6 +400,13 @@ describe("付费评测分档", () => {
         withEnv({PARAX_EVALS: "1", PARAX_EVALS_TIER: "periodic", PARAX_EVALS_ALL: "1"}, () => {
             expect(evalsEnabled("gate")).toBe(true);
             expect(evalsEnabled("periodic")).toBe(true);
+        });
+    });
+
+    test("真代理默认用 Sonnet，显式模型仍可覆盖", () => {
+        withEnv({}, () => expect(evalsModel()).toBe("claude-sonnet-4-6"));
+        withEnv({PARAX_EVALS_MODEL: "claude-opus-5"}, () => {
+            expect(evalsModel()).toBe("claude-opus-5");
         });
     });
 });

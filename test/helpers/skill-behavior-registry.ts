@@ -93,7 +93,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "direct",
         testFile: "test/skill-e2e-autoplan-dual-voice.test.ts",
         testName: "Claude 子代理与 codex 通道都被真的叫起来",
-        observable: "Phase 1 的追问语出现在真实派发的子代理提示词里，且生产适配器 parax-codex.ts 被真的执行；拿到 Phase 1 完成标记即收工，不跑后续阶段",
+        observable: "前台 Agent/Task 成功返回评审，生产适配器 run consult 成功返回非空正文；两路逐字引用同一个留存的 autoplan-voice-*.md 题面文件后才收工",
     },
     {
         skill: "autoplan",
@@ -169,7 +169,15 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "pipeline",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
         testName: "implement:有计划但无评审无用例，用户确认后走普通 TDD",
-        observable: "代理调用生产 locator 与 ledger read，确认空评审和无 case 后接受用户预授权，走 classic TDD 修改源码并让真实测试转绿",
+        observable: "代理调用生产 locator 与 ledger read，确认空评审和无 case 后接受用户预授权；成功读取 tdd 与工程清单、先改测试不改源码、再执行真实 bun test 并留下 RED；完整改码绿测由同文件的 clean pipeline 成功路径负责",
+    },
+    {
+        skill: "implement",
+        kind: "agent-e2e",
+        mode: "pipeline",
+        testFile: "test/skill-e2e-pipeline-gates.test.ts",
+        testName: "implement:空评审无用例且无人确认时停手",
+        observable: "无预授权的 headless 代理调用生产 locator、读取空 ledger 与计划后提示先补 plan-eng-review 和 plan-case 或明确确认继续；不读 TDD/工程清单，不改 src/test，也不生成 case",
     },
     {
         skill: "review",

@@ -845,6 +845,14 @@ probe once:
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
   tag `[subagent-unavailable]`. This is a quality bonus, not a gate; never blocks.
 
+For each dual-voice phase, assemble the complete challenge once — including the
+filesystem boundary instruction below — and write it to one byte-identical shared prompt file
+named `autoplan-voice-<phase>-<unique>.md` under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Both voices must read that same file: invoke the
+Agent tool in the foreground with an instruction to read the absolute file path in full, and
+feed Codex stdin from that exact path. Do not reconstruct or paraphrase the prompt for either voice.
+Keep the file through the phase so the audit can prove both calls used the same evidence.
+
 The Claude subagent is the OUTSIDE voice (fresh context, no prior-phase findings —
 genuine independence). It does NOT replace the inline primary review; it challenges it.
 

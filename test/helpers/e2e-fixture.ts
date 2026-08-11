@@ -131,7 +131,7 @@ export function evalsEnabled(tier?: EvalsTier): boolean {
  * `result` 字段里(`api_error_status: 403`),不在测试输出里。
  */
 export function evalsModel(): string {
-    return process.env["PARAX_EVALS_MODEL"] ?? "claude-opus-5";
+    return process.env["PARAX_EVALS_MODEL"] ?? "claude-sonnet-4-6";
 }
 
 // ─── 结果留痕 ───────────────────────────────────────────────────────────────

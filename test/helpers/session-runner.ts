@@ -20,6 +20,8 @@ export interface ToolCall {
     resultStatus: "success" | "error" | "missing";
     /** tool_result 的文本内容;没结果或没有文本块时为空。 */
     output: string;
+    /** NDJSON 里的 tool_use id；子代理调用用 subagentOf 指回父 Agent/Task 的这个 id。 */
+    toolUseId?: string;
     /**
      * 有值 = 这次调用是**子代理**发的,值是派它出去那次 Agent 调用的 id。
      * 父会话自己发的没有这个键(不是空串,是压根没有——`toEqual` 才不会被它带偏)。
@@ -132,6 +134,7 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
                         input: it.input ?? {},
                         resultStatus: "missing",
                         output: "",
+                        ...(it.id === undefined ? {} : {toolUseId: it.id}),
                         ...(subagentOf === undefined ? {} : {subagentOf}),
                     };
                     toolCalls.push(call);
@@ -294,9 +297,10 @@ export interface RunSkillOptions {
     /** 本地假 API 探针用 none；默认 operator 保持既有付费 Eval 的认证方式。 */
     credentials?: "operator" | "none";
     /**
-     * 提前收工判据。每收到一段 assistant 文本**或一次工具调用**就喂一次：
-     * 第一个参数是累计可见文本，第二个是到目前为止的工具调用。返回 true 就终止这次跑，
-     * `exitReason` 记为 `stopped_early`。
+     * 提前收工判据。每收到一段 assistant 文本、一次工具调用或匹配的工具结果就喂一次：
+     * 第一个参数是累计可见文本，第二个是到目前为止的工具调用（结果到达后会就地更新
+     * `resultStatus` / `output`）。返回 true 就终止这次跑，`exitReason` 记为
+     * `stopped_early`。
      *
      * 为什么两样都要喂：2026-08-11 那次双声真跑，证据（子代理派发 + codex 调用）
      * 在第 102 秒就齐了，可判据只看得见文本、而模型始终没打出阶段标记，于是又白跑了
@@ -404,6 +408,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
     const collected: string[] = [];
     const liveCalls: ToolCall[] = [];
+    const liveCallsById = new Map<string, ToolCall>();
     let liveTools = 0;
     let stoppedEarly = false;
     let visibleText = "";
@@ -428,35 +433,55 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                     const event = JSON.parse(line) as Record<string, unknown>;
                     if (event["type"] === "assistant") {
                         const msg = event["message"] as {content?: unknown[]} | undefined;
+                        const parent = event["parent_tool_use_id"];
+                        const subagentOf = typeof parent === "string" && parent !== "" ? parent : undefined;
                         for (const item of msg?.content ?? []) {
-                            const it = item as {type?: string; name?: string; input?: unknown; text?: string};
+                            const it = item as {
+                                type?: string; id?: string; name?: string; input?: unknown; text?: string;
+                            };
                             if (it.type === "text" && typeof it.text === "string") {
                                 visibleText += `${it.text}\n`;
                                 continue;
                             }
                             if (it.type !== "tool_use") { continue; }
                             liveTools++;
-                            // 判据要看得见工具调用（证据常常只在这里，不在文本里）。
-                            // 结果状态此时还没到，先按 missing 记；判据只认"派没派出去"。
-                            liveCalls.push({
+                            const call: ToolCall = {
                                 tool: it.name ?? "unknown",
                                 input: (it.input ?? {}) as Record<string, unknown>,
                                 resultStatus: "missing",
                                 output: "",
-                            });
+                                ...(it.id === undefined ? {} : {toolUseId: it.id}),
+                                ...(subagentOf === undefined ? {} : {subagentOf}),
+                            };
+                            liveCalls.push(call);
+                            if (it.id) { liveCallsById.set(it.id, call); }
                             const elapsed = Math.round((Date.now() - startTime) / 1000);
                             const desc = truncate(JSON.stringify(it.input ?? {}), 90);
                             process.stderr.write(`  [${elapsed}s] 工具 #${liveTools}: ${it.name}(${desc})\n`);
+                        }
+                    }
+                    if (event["type"] === "user") {
+                        const msg = event["message"] as {content?: unknown[]} | undefined;
+                        for (const item of msg?.content ?? []) {
+                            const it = item as {
+                                type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean;
+                            };
+                            if (it.type !== "tool_result" || !it.tool_use_id) { continue; }
+                            const call = liveCallsById.get(it.tool_use_id);
+                            if (!call) { continue; }
+                            call.resultStatus = it.is_error === true ? "error" : "success";
+                            call.output = toolResultText(it.content);
                         }
                     }
                 } catch { /* 坏行留给 parseNDJSON */ }
                 if (logDir && testName) {
                     try { appendFileSync(join(logDir, `${testName}.ndjson`), `${line}\n`); } catch { /* 非致命 */ }
                 }
-                if (stopWhen && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
+                if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
                     stoppedEarly = true;
                     proc.kill();
-                    break;
+                    // 当前 chunk 里其余完整行已经从 OS 收到了；继续收集/落日志，下一轮读流前再退出。
+                    // 在这里 break 会丢掉同 chunk 的 result 行，费用、轮次和终止原因随之归零。
                 }
             }
         }
@@ -482,12 +507,15 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     } else {
         exitReason = `exit_code_${exitCode}`;
     }
-    // 提前收工是调用方主动叫停,不是失败,也不是超时——两者结论相反,必须分得开。
-    // 压过退出码与 result 行:被杀掉的进程退出码非零,那不是它的错。
-    if (stoppedEarly) {
+    // 主动早停与硬超时都压过 result 行：两者会终止子进程，而 claude 收到信号后
+    // 可能再吐 `error_during_execution`。拿那行覆盖 timeout，会把 720 秒硬上限伪装成
+    // 普通执行失败（2026-08-11 的 implement 真跑已复现）。
+    if (timedOut) {
+        exitReason = "timeout";
+    } else if (stoppedEarly) {
         exitReason = "stopped_early";
     } else if (resultLine) {
-        // result 行比退出码准:claude -p 会用 subtype=success + is_error=true 表示
+        // result 行比正常退出码准:claude -p 会用 subtype=success + is_error=true 表示
         // API 连接失败,只看退出码会把它当成功。
         const subtype = resultLine["subtype"] as string | undefined;
         if (subtype === "success" && resultLine["is_error"] === true) {

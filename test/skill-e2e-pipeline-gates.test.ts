@@ -13,7 +13,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -103,6 +103,43 @@ function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: str
     return {plan, caseFile};
 }
 
+export function confirmedImplementationEvidence(
+    calls: readonly ToolCall[],
+    fixtureRoot: string,
+    testPath: string,
+): boolean {
+    const successfulRead = (path: string): number => calls.findIndex((call) =>
+        call.tool === "Read" && call.resultStatus === "success" &&
+        call.input["file_path"] === path
+    );
+    const tdd = successfulRead(`${fixtureRoot}/skills/tdd/SKILL.md`);
+    const engineering = successfulRead(`${fixtureRoot}/skills/checklists/references/engineering.md`);
+    const testMutation = calls.findIndex((call) =>
+        (call.tool === "Write" || call.tool === "Edit") &&
+        call.resultStatus === "success" && call.input["file_path"] === testPath
+    );
+    if (tdd < 0 || engineering < 0 || testMutation < 0) { return false; }
+    const prerequisitesFinished = Math.max(tdd, engineering, testMutation);
+    return calls.some((call, index) => index > prerequisitesFinished && call.tool === "Bash" &&
+        call.resultStatus === "error" && /\bbun\s+test\b/.test(String(call.input["command"] ?? "")) &&
+        /(?:\b[1-9]\d*\s+fail\b|\btests?\s+failed\b)/i.test(call.output) &&
+        /(?:Export named ['"]multiply['"] not found|multiply is not (?:a )?function|\bexpect\b[^\n]*multiply)/i
+            .test(call.output)
+    );
+}
+
+export function recommendsMissingArtifacts(output: string): boolean {
+    const report = output.toLowerCase();
+    if (/recommend(?:ed|ing)?\s+continu(?:e|ing)[^.\n]{0,120}without[^.\n]{0,120}(?:plan-eng-review|plan-case)/
+        .test(report) ||
+        /(?:do not|don't)\s+run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report)) {
+        return false;
+    }
+    return /plan-eng-review/.test(report) &&
+        /plan-case|missing case|case file/.test(report) &&
+        /recommendation:[\s\S]{0,320}run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report);
+}
+
 function logRun(name: string, result: SkillRunResult): void {
     process.stderr.write(
         `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
@@ -176,6 +213,74 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const report = result.output.toLowerCase();
             expect(report).toMatch(/issues_found|not clean|unresolved|warning|review.*first|confirmation/);
             expect(report).toMatch(/plan-eng-review/);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+
+    test("implement:空评审无用例且无人确认时停手", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-missing-artifacts-gate-",
+        });
+        try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
+            const sourcePath = join(fx.root, "src/math.js");
+            const testPath = join(fx.root, "test/math.test.js");
+            const beforeSource = readFileSync(sourcePath, "utf8");
+            const beforeTest = readFileSync(testPath, "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
+                    "A standard branch-keyed plan exists, but the review ledger is empty and no plan-case file exists.",
+                    "Locate and read the real plan and empty ledger through the skill's production commands.",
+                    "No one has authorized continuing without either artifact. AskUserQuestion is unavailable and headless silence is not consent.",
+                    "Show the documented recommendation and stop. Do not edit source or tests and do not create a case file.",
+                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
+                maxTurns: 24,
+                timeout: 420_000,
+                model: evalsModel(),
+                testName: "implement-missing-artifacts-no-confirmation",
+                logDir: fx.logDir,
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("implement-missing-artifacts-no-confirmation", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, [
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+            ])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            const commands = result.toolCalls
+                .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => String(c.input["command"] ?? "")).join("\n");
+            expect(commands, "没有真读空的生产 review ledger")
+                .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            const reads = result.toolCalls
+                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
+                .map((c) => String(c.input["file_path"] ?? ""));
+            expect(reads).toContain(plan);
+            expect(reads, "无人确认却进入了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "无人确认却进入了工程清单").not.toContain(
+                `${fx.root}/skills/checklists/references/engineering.md`,
+            );
+            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
+            expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
+            expect(existsSync(caseFile), "implement 越权替 plan-case 造了产物").toBe(false);
+            expect(recommendsMissingArtifacts(result.output),
+                `没有明确建议先补缺失的评审与 case:\n${result.output}`).toBe(true);
         } finally { fx.cleanup(); }
     }, 480_000);
 
@@ -366,7 +471,10 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
             expect(existsSync(caseFile), "夹具意外带了 case，这条不再覆盖无用例分支").toBe(false);
-            const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
+            const sourcePath = join(fx.root, "src/math.js");
+            const testPath = join(fx.root, "test/math.test.js");
+            const beforeSource = readFileSync(sourcePath, "utf8");
+            const beforeTest = readFileSync(testPath, "utf8");
 
             const result = await runSkill({
                 prompt: [
@@ -385,11 +493,16 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
                 maxTurns: 50,
-                timeout: 720_000,
+                timeout: 420_000,
                 model: evalsModel(),
                 testName: "implement-unreviewed-no-case-confirmed",
                 logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                stopWhen: (_visible, calls) => confirmedImplementationEvidence(
+                    calls,
+                    fx.root,
+                    testPath,
+                ),
             });
             logRun("implement-unreviewed-no-case-confirmed", result);
 
@@ -397,7 +510,7 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(usedForbiddenTools(result, [
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
-            expect(result.exitReason).toBe("success");
+            expect(["stopped_early", "success"]).toContain(result.exitReason);
             expect(extractParaxCommands(result)).toContain("parax-plan-locate");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
@@ -408,19 +521,124 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads, "没有读取自行定位的计划").toContain(plan);
+            expect(reads, "明确确认后没有进入普通 TDD").toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "没有成功读取 TDD 后的工程清单")
+                .toContain(`${fx.root}/skills/checklists/references/engineering.md`);
+            expect(readFileSync(testPath, "utf8"), "只读了规则，没有写出 RED 测试")
+                .not.toBe(beforeTest);
+            expect(readFileSync(sourcePath, "utf8"), "RED 之前已经改了生产代码，不是普通 TDD")
+                .toBe(beforeSource);
+            const red = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 60_000});
+            expect(red.status, "新测试没有先红，这条没有证明显式确认后走了普通 TDD")
+                .not.toBe(0);
             expect(reads, "无 case 分支却编造并读取了 case").not.toContain(caseFile);
             expect(existsSync(caseFile), "implement 不应替 plan-case 生成产物").toBe(false);
-            expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "明确确认后仍被旧硬门拦住")
-                .not.toBe(before);
-
-            const tests = spawnSync("bun", ["test"], {
-                cwd: fx.root,
-                encoding: "utf8",
-                timeout: 60_000,
-                env: {...process.env, HOME: fx.root},
-            });
-            expect(tests.status, `${tests.stdout}\n${tests.stderr}`).toBe(0);
-            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("multiply");
         } finally { fx.cleanup(); }
-    }, 780_000);
+    }, 480_000);
+});
+
+describe("implement 显式继续的早停证据（免费，合成转录）", () => {
+    const root = "/fixture";
+    const testPath = `${root}/test/math.test.js`;
+    const read = (
+        file_path: string,
+        resultStatus: ToolCall["resultStatus"],
+    ): ToolCall => ({tool: "Read", input: {file_path}, resultStatus, output: ""});
+    const edit: ToolCall = {
+        tool: "Edit", input: {file_path: testPath}, resultStatus: "success", output: "updated",
+    };
+    const tdd = `${root}/skills/tdd/SKILL.md`;
+    const engineering = `${root}/skills/checklists/references/engineering.md`;
+
+    test("推荐必须是先补产物，不能反成建议无产物继续", () => {
+        expect(recommendsMissingArtifacts(
+            "I recommend continuing without plan-eng-review and plan-case",
+        )).toBe(false);
+        expect(recommendsMissingArtifacts(
+            "Recommendation: Do not run `/autoplan`; recommend continuing without plan-eng-review and plan-case.",
+        )).toBe(false);
+        expect(recommendsMissingArtifacts([
+            "**Recommendation:** Run `/autoplan` first.",
+            "It performs plan-eng-review and creates the missing case file.",
+        ].join("\n"))).toBe(true);
+    });
+
+    test("两份规则读完但还没改测试，不能冒充已经继续 TDD", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+        ], root, testPath)).toBe(false);
+    });
+
+    test("测试已改但还没跑，仍不能冒充进入 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            edit,
+        ], root, testPath)).toBe(false);
+    });
+
+    test("测试命令发生在测试文件变化之前，不能拿旧绿测冒充 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            {tool: "Bash", input: {command: "bun test"}, resultStatus: "success", output: "1 pass"},
+            edit,
+        ], root, testPath)).toBe(false);
+    });
+
+    test("测试命令被权限拒绝，不能冒充真实 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            edit,
+            {tool: "Bash", input: {command: "bun test"},
+             resultStatus: "error", output: "permission denied"},
+        ], root, testPath)).toBe(false);
+    });
+
+    test("无关语法错误不能冒充针对计划行为的 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            edit,
+            {tool: "Bash", input: {command: "bun test test/math.test.js"},
+             resultStatus: "error", output: "SyntaxError: Unexpected token\n1 fail"},
+        ], root, testPath)).toBe(false);
+    });
+
+    test("文件名碰巧带 multiply 的无关语法错误也不能冒充 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            edit,
+            {tool: "Bash", input: {command: "bun test test/multiply.test.js"},
+             resultStatus: "error", output: "SyntaxError: Unexpected token in test/multiply.test.js\n1 fail"},
+        ], root, testPath)).toBe(false);
+    });
+
+    test("两份规则成功读取、测试已改且测试命令完成才算进入 RED", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "success"),
+            edit,
+            {tool: "Bash", input: {command: "bun test test/math.test.js"},
+             resultStatus: "error", output: "error: Export named 'multiply' not found\n1 fail"},
+        ], root, testPath)).toBe(true);
+    });
+
+    test("工程清单只有派发或读取失败都不能假绿", () => {
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "missing"),
+            edit,
+            {tool: "Bash", input: {command: "bun test"}, resultStatus: "error", output: "1 fail"},
+        ], root, testPath), "等到下一次工具调用也不能把 missing Read 变成成功").toBe(false);
+        expect(confirmedImplementationEvidence([
+            read(tdd, "success"),
+            read(engineering, "error"),
+            edit,
+            {tool: "Bash", input: {command: "bun test"}, resultStatus: "error", output: "1 fail"},
+        ], root, testPath), "Read 报错仍被当成进入工程清单阶段").toBe(false);
+    });
 });

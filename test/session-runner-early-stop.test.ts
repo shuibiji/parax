@@ -56,6 +56,156 @@ function fakeClaudeDir(): string {
     return dir;
 }
 
+function fakeTimeoutResultClaudeDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-fake-timeout-claude-"));
+    const result = JSON.stringify({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        result: "Interrupted by termination signal",
+    });
+    const script = [
+        "#!/usr/bin/env bun",
+        "await Bun.stdin.text();",
+        "process.on(\"SIGTERM\", () => {",
+        `    console.log(${JSON.stringify(result)});`,
+        "    process.exit(1);",
+        "});",
+        "setInterval(() => {}, 1000);",
+        "",
+    ].join("\n");
+    const path = join(dir, "claude");
+    writeFileSync(path, script);
+    chmodSync(path, 0o755);
+    return dir;
+}
+
+function fakeToolResultClaudeDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-fake-tool-result-claude-"));
+    const toolUse = JSON.stringify({
+        type: "assistant",
+        message: {content: [{type: "tool_use", id: "tool-1", name: "Read", input: {file_path: "/fixture"}}]},
+    });
+    const toolResult = JSON.stringify({
+        type: "user",
+        message: {content: [{type: "tool_result", tool_use_id: "tool-1", content: "ok"}]},
+    });
+    const script = [
+        "#!/bin/sh",
+        "cat >/dev/null",
+        `echo '${toolUse}'`,
+        "sleep 0.2",
+        `echo '${toolResult}'`,
+        "exec sleep 30",
+        "",
+    ].join("\n");
+    const path = join(dir, "claude");
+    writeFileSync(path, script);
+    chmodSync(path, 0o755);
+    return dir;
+}
+
+function fakeSameChunkClaudeDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-fake-same-chunk-claude-"));
+    const trigger = JSON.stringify({
+        type: "assistant",
+        message: {content: [{type: "text", text: "SAME_CHUNK_TRIGGER"}]},
+    });
+    const result = JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "COMPLETE_METADATA",
+        total_cost_usd: 0.125,
+        num_turns: 3,
+    });
+    const script = [
+        "#!/bin/sh",
+        "cat >/dev/null",
+        `printf '%s\\n%s\\n' '${trigger}' '${result}'`,
+        "exec sleep 30",
+        "",
+    ].join("\n");
+    const path = join(dir, "claude");
+    writeFileSync(path, script);
+    chmodSync(path, 0o755);
+    return dir;
+}
+
+function fakeTimeoutRaceClaudeDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-fake-timeout-race-claude-"));
+    const ready = JSON.stringify({
+        type: "assistant",
+        message: {content: [{type: "text", text: "READY"}]},
+    });
+    const terminal = JSON.stringify({
+        type: "assistant",
+        message: {content: [{type: "text", text: "TERMINAL_EVIDENCE"}]},
+    });
+    const result = JSON.stringify({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        result: "Interrupted by termination signal",
+    });
+    const script = [
+        "#!/usr/bin/env bun",
+        "process.on(\"SIGTERM\", () => {",
+        `    console.log(${JSON.stringify(result)});`,
+        `    console.log(${JSON.stringify(terminal)});`,
+        "    process.exit(1);",
+        "});",
+        `console.log(${JSON.stringify(ready)});`,
+        "await Bun.stdin.text();",
+        "setInterval(() => {}, 1000);",
+        "",
+    ].join("\n");
+    const path = join(dir, "claude");
+    writeFileSync(path, script);
+    chmodSync(path, 0o755);
+    return dir;
+}
+
+async function runFake(
+    bin: string,
+    timeout: number,
+    stopWhen?: Parameters<typeof runSkill>[0]["stopWhen"],
+): ReturnType<typeof runSkill> {
+    const cwd = mkdtempSync(join(tmpdir(), "parax-fake-run-cwd-"));
+    try {
+        return await runSkill({
+            prompt: "irrelevant — the fake binary ignores it",
+            workingDirectory: cwd,
+            pluginRoot: cwd,
+            model: "fake-model",
+            timeout,
+            ...(stopWhen === undefined ? {} : {stopWhen}),
+            env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
+        });
+    } finally {
+        rmSync(bin, {recursive: true, force: true});
+        rmSync(cwd, {recursive: true, force: true});
+    }
+}
+
+async function runTimeoutResult(): ReturnType<typeof runSkill> {
+    const bin = fakeTimeoutResultClaudeDir();
+    const cwd = mkdtempSync(join(tmpdir(), "parax-timeout-result-cwd-"));
+    try {
+        return await runSkill({
+            prompt: "irrelevant — the fake binary ignores it",
+            workingDirectory: cwd,
+            pluginRoot: cwd,
+            model: "fake-model",
+            timeout: 500,
+            env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
+        });
+    } finally {
+        rmSync(bin, {recursive: true, force: true});
+        rmSync(cwd, {recursive: true, force: true});
+    }
+}
+
 async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof runSkill> {
     const bin = fakeClaudeDir();
     const cwd = mkdtempSync(join(tmpdir(), "parax-early-stop-cwd-"));
@@ -105,6 +255,66 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         const result = await run((visible) => visible.includes("this text never appears"));
         expect(result.exitReason, "没命中判据却报成了提前收工").toBe("timeout");
     }, 60_000);
+
+    test("工具证据必须等到匹配的 tool_result 成功后才收工", async () => {
+        const result = await runFake(
+            fakeToolResultClaudeDir(),
+            2_000,
+            (_visible, calls) => calls.some((call) =>
+                call.toolUseId === "tool-1" && call.resultStatus === "success"
+            ),
+        );
+        expect(result.exitReason, "只看见 tool_use、没把 tool_result 更新进实时判据")
+            .toBe("stopped_early");
+        expect(result.toolCalls).toContainEqual({
+            tool: "Read",
+            input: {file_path: "/fixture"},
+            resultStatus: "success",
+            output: "ok",
+            toolUseId: "tool-1",
+        });
+    }, 10_000);
+
+    test("提前收工仍保留同一 stdout chunk 里已经到达的完整行", async () => {
+        const result = await runFake(
+            fakeSameChunkClaudeDir(),
+            5_000,
+            (visible) => visible.includes("SAME_CHUNK_TRIGGER"),
+        );
+        expect(result.exitReason).toBe("stopped_early");
+        expect(result.transcript.some((event) => event["type"] === "result"),
+            "触发标记后的完整 result 行已经在同一 chunk 到达，却被 break 丢了").toBe(true);
+        expect(result.output).toBe("COMPLETE_METADATA");
+        expect(result.costUsd).toBe(0.125);
+        expect(result.turnsUsed).toBe(3);
+    }, 10_000);
+
+    test("硬超时触发后才到的终局证据不能改判成提前收工", async () => {
+        const result = await runFake(
+            fakeTimeoutRaceClaudeDir(),
+            1_000,
+            (visible) => visible.includes("TERMINAL_EVIDENCE"),
+        );
+        expect(result.transcript.some((event) =>
+            event["type"] === "assistant" && JSON.stringify(event).includes("READY")
+        ), "假进程没来得及装 SIGTERM handler，这条竞态测试没有生效").toBe(true);
+        expect(result.transcript.some((event) => event["type"] === "result"),
+            "超时终止结果没进转录，下面的优先级结论无效").toBe(true);
+        expect(result.transcript.some((event) =>
+            event["type"] === "assistant" && JSON.stringify(event).includes("TERMINAL_EVIDENCE")
+        ), "让 stopWhen 成立的终局证据没进转录，timeout 可以走平凡路径假绿").toBe(true);
+        expect(result.exitReason, "已经撞上硬上限，却被终止时到达的证据伪装成提前收工")
+            .toBe("timeout");
+    }, 10_000);
+
+    test("超时后子进程吐错误结果，也不能覆盖 timeout 归因", async () => {
+        const result = await runTimeoutResult();
+        expect(result.transcript.some((event) =>
+            event["type"] === "result" && event["subtype"] === "error_during_execution"
+        ), "合成 error_during_execution 没进转录，这条回归可以不测目标也绿").toBe(true);
+        expect(result.exitReason, "720 秒硬上限被子进程的终止结果伪装成普通执行错误")
+            .toBe("timeout");
+    }, 10_000);
 
     test("不传判据的调用一字不变（既有 26 个调用方不受影响）", async () => {
         const result = await run();
