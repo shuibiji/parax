@@ -214,9 +214,16 @@ describeE2E("autoplan 双声派发（真跑代理，花钱）", () => {
             expect(codexTouched(calls),
                 "codex 通道一次都没被调 —— 双声只剩一声，且不是散文规定的降级路径")
                 .toBe(true);
-            // 计划文件被改过 = 这一声真的落到了产物上，不只是把子代理叫起来。
-            expect(readFileSync(planPath, "utf8"),
-                "计划一个字没变 —— Phase 1 的发现没落地").not.toBe(`${PLAN_BODY}\n`);
+            // 卡死保护：证据一到手就该收工。撞超时 = 十分钟内两声都没叫起来，
+            // 那时上面两条本来也红；出 API 错则要分开归因，不能当成"模型不听话"。
+            //
+            // 刻意**不**断言计划文件被改过：这条在证据到手的那一刻就停了，而评审结论
+            // 是之后才写回 plan.md 的 —— 要求产物落地就等于把"等阶段跑完"请回来，
+            // 正是这条要避免的（首跑因此白跑 250 秒）。产物落地由顺序用例
+            // skill-e2e-autoplan-chain.test.ts 负责，它本来就要等阶段完成标记。
+            // 上游同款：它的双声用例只验两声叫起来了，不碰产物。
+            expect(["stopped_early", "success"],
+                `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
         } finally { fx.cleanup(); }
     }, 700_000);
 });
