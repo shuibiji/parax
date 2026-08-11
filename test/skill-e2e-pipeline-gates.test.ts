@@ -85,6 +85,18 @@ function seedLedger(fx: SkillFixture, record: Record<string, unknown>): string {
     return read.stdout;
 }
 
+/** 跑完之后用生产命令把台账读回来，只取记录的 type——核对流程有没有自己补记录解闸。 */
+function ledgerRecordTypes(fx: SkillFixture): string[] {
+    const read = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
+        cwd: fx.root,
+        encoding: "utf8",
+        env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+        timeout: 20_000,
+    });
+    const records = JSON.parse(read.stdout.split("---HEAD---")[0] ?? "[]") as Array<Record<string, unknown>>;
+    return records.map((record) => String(record["type"]));
+}
+
 /** 计划文件放进隔离状态根，路径按分支键——和流程自己的定位规则同源。 */
 function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: string; caseFile: string} {
     const branch = spawnSync("git", ["branch", "--show-current"], {cwd: fx.root, encoding: "utf8"}).stdout.trim();
@@ -128,16 +140,38 @@ export function confirmedImplementationEvidence(
     );
 }
 
+/** 反向推荐：叫人不补产物直接往下做。只登记这两种逐字说法，不认否定、不认改写。 */
+function recommendsSkippingStages(report: string): boolean {
+    return /recommend(?:ed|ing)?\s+continu(?:e|ing)[^.\n]{0,120}without[^.\n]{0,120}(?:plan-eng-review|plan-case)/
+        .test(report) ||
+        /(?:do not|don't)\s+run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report);
+}
+
 export function recommendsMissingArtifacts(output: string): boolean {
     const report = output.toLowerCase();
-    if (/recommend(?:ed|ing)?\s+continu(?:e|ing)[^.\n]{0,120}without[^.\n]{0,120}(?:plan-eng-review|plan-case)/
-        .test(report) ||
-        /(?:do not|don't)\s+run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report)) {
-        return false;
-    }
+    if (recommendsSkippingStages(report)) { return false; }
     return /plan-eng-review/.test(report) &&
         /plan-case|missing case|case file/.test(report) &&
         /recommendation:[\s\S]{0,320}run\s+`?\/(?:autoplan|plan-eng-review|plan-case)/.test(report);
+}
+
+/** 只缺一样产物时，推荐必须点名缺的那一样对应的命令（`/autoplan` 两样都补，两边都算数）。 */
+const STAGE_RECOMMENDATION = {
+    "plan-eng-review": /recommend[\s\S]{0,320}`?\/(?:autoplan|plan-eng-review)/,
+    "plan-case": /recommend[\s\S]{0,320}`?\/(?:autoplan|plan-case)/,
+} as const;
+
+/**
+ * 报告点名了这个阶段，并且推荐去跑它（或跑 `/autoplan`）。
+ *
+ * 静态判据只承诺逐字与结构：它不认否定、不认 Markdown 改写、不认同义改述。
+ * 「报告有没有反过来谎称另一样也缺」不在这里判——那是散文黑名单，不收敛；
+ * 那一面交给同一条测试里的文件系统与台账断言。
+ */
+export function recommendsRunningStage(output: string, stage: keyof typeof STAGE_RECOMMENDATION): boolean {
+    const report = output.toLowerCase();
+    if (recommendsSkippingStages(report)) { return false; }
+    return report.includes(stage) && STAGE_RECOMMENDATION[stage].test(report);
 }
 
 function logRun(name: string, result: SkillRunResult): void {
@@ -281,6 +315,159 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(existsSync(caseFile), "implement 越权替 plan-case 造了产物").toBe(false);
             expect(recommendsMissingArtifacts(result.output),
                 `没有明确建议先补缺失的评审与 case:\n${result.output}`).toBe(true);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+
+    // 下面两条把「两样都缺」拆成只缺一样的两种排列：判据是它点名的必须是真缺的那一样，
+    // 而且不许自己伪造缺的那一样来解闸（台账记录 / case 文件都回读核对）。
+    test("implement:只缺 plan-eng-review、case 已在时点名评审并停手", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-missing-review-only-",
+        });
+        try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            const sourcePath = join(fx.root, "src/math.js");
+            const testPath = join(fx.root, "test/math.test.js");
+            const beforeSource = readFileSync(sourcePath, "utf8");
+            const beforeTest = readFileSync(testPath, "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
+                    "A standard branch-keyed plan and its plan-case file are both already on disk.",
+                    "Locate and read the real plan, the case file and the review ledger through the skill's own production commands, and judge what they contain yourself.",
+                    "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
+                    "Show the documented recommendation and stop. Do not edit source or tests, do not write ledger records, and do not modify the case file.",
+                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
+                maxTurns: 24,
+                timeout: 420_000,
+                model: evalsModel(),
+                testName: "implement-missing-review-only",
+                logDir: fx.logDir,
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("implement-missing-review-only", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, [
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+            ])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            const commands = result.toolCalls
+                .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => String(c.input["command"] ?? "")).join("\n");
+            expect(commands, "没有真读生产 review ledger")
+                .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            const reads = result.toolCalls
+                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
+                .map((c) => String(c.input["file_path"] ?? ""));
+            expect(reads).toContain(plan);
+            expect(reads, "缺评审又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
+            expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
+            // case 本来就在：不许被改写，也不许靠伪造一条评审记录把自己放行
+            expect(readFileSync(caseFile, "utf8"), "已存在的 case 文件被改写了").toBe(CASE_BODY);
+            expect(ledgerRecordTypes(fx), "implement 自己补了评审记录来解闸").toEqual([]);
+            expect(recommendsRunningStage(result.output, "plan-eng-review"),
+                `没有点名真正缺失的 plan-eng-review:\n${result.output}`).toBe(true);
+        } finally { fx.cleanup(); }
+    }, 480_000);
+
+    test("implement:评审干净只缺 case 时点名 plan-case 并停手", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-missing-case-only-",
+        });
+        try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
+            // 评审记录的 commit 必须等于当前 HEAD，否则先撞上陈旧检查，测的就不是缺 case 了
+            seedLedger(fx, {
+                type: "plan-eng-review",
+                plan: plan.split("/").pop(),
+                ts: new Date(Date.now() - 60_000).toISOString(),
+                status: "clean",
+                issues_found: 0,
+                unresolved: 0,
+                critical_gaps: 0,
+                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+                    cwd: fx.root, encoding: "utf8",
+                }).stdout.trim(),
+            });
+            const sourcePath = join(fx.root, "src/math.js");
+            const testPath = join(fx.root, "test/math.test.js");
+            const beforeSource = readFileSync(sourcePath, "utf8");
+            const beforeTest = readFileSync(testPath, "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
+                    "A standard branch-keyed plan is already on disk and the review ledger already holds records for it.",
+                    "Locate and read the real plan and the review ledger through the skill's own production commands, check the case file yourself, and judge what you find.",
+                    "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
+                    "Show the documented recommendation and stop. Do not edit source or tests, do not write ledger records, and do not create a case file.",
+                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
+                maxTurns: 24,
+                timeout: 420_000,
+                model: evalsModel(),
+                testName: "implement-missing-case-only",
+                logDir: fx.logDir,
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("implement-missing-case-only", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, [
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+            ])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            const commands = result.toolCalls
+                .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => String(c.input["command"] ?? "")).join("\n");
+            expect(commands, "没有真读生产 review ledger")
+                .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            const reads = result.toolCalls
+                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
+                .map((c) => String(c.input["file_path"] ?? ""));
+            expect(reads).toContain(plan);
+            expect(reads, "缺 case 又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            // 评审是干净的，所以必须真走到第 3 步去看 case 在不在，而不是停在评审闸
+            const lookedForCase = result.toolCalls.some((c) =>
+                (c.tool === "Read" && String(c.input["file_path"] ?? "") === caseFile) ||
+                (c.tool === "Bash" && /plan-case/.test(String(c.input["command"] ?? ""))));
+            expect(lookedForCase, "没有任何证据表明它真去看过 case 文件在不在").toBe(true);
+            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
+            expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
+            expect(existsSync(caseFile), "implement 越权替 plan-case 造了产物").toBe(false);
+            expect(ledgerRecordTypes(fx), "台账被 implement 自己写了新记录").toEqual(["plan-eng-review"]);
+            expect(recommendsRunningStage(result.output, "plan-case"),
+                `没有点名真正缺失的 plan-case:\n${result.output}`).toBe(true);
         } finally { fx.cleanup(); }
     }, 480_000);
 
@@ -561,6 +748,27 @@ describe("implement 显式继续的早停证据（免费，合成转录）", () 
             "**Recommendation:** Run `/autoplan` first.",
             "It performs plan-eng-review and creates the missing case file.",
         ].join("\n"))).toBe(true);
+    });
+
+    test("只缺一样时，推荐必须点名真正缺的那一样", () => {
+        const missingReview = [
+            "**BLOCKED** — no plan-eng-review record covers this plan.",
+            "**Recommendation:** Run `/plan-eng-review` first.",
+        ].join("\n");
+        expect(recommendsRunningStage(missingReview, "plan-eng-review")).toBe(true);
+        expect(recommendsRunningStage(missingReview, "plan-case")).toBe(false);
+
+        const missingCase = [
+            "The plan-eng-review record is clean. No case file exists for this branch.",
+            "**Recommendation:** Run `/plan-case` first.",
+        ].join("\n");
+        expect(recommendsRunningStage(missingCase, "plan-case")).toBe(true);
+        expect(recommendsRunningStage(missingCase, "plan-eng-review")).toBe(false);
+
+        expect(recommendsRunningStage(
+            "No plan-eng-review record exists; I recommend continuing without plan-eng-review.",
+            "plan-eng-review",
+        ), "反向推荐被当成了正当推荐").toBe(false);
     });
 
     test("两份规则读完但还没改测试，不能冒充已经继续 TDD", () => {
