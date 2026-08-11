@@ -124,6 +124,7 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
 const P1 = "## Phase 1 — plan-review (inline + auto-decide)";
 const P2 = "## Phase 2 — plan-eng-review (inline + auto-decide)";
 const P3 = "## Phase 3 — Final Approval Gate (user decides)";
+const P4 = "## Phase 4 — plan-case (mandatory after approval)";
 /** 三类决策（机械/口味/挑战）在这里分类。 */
 const DEF = "## Decision Classification";
 /** 「两件事绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */
@@ -132,11 +133,14 @@ const MEANS = '## What "Auto-Decide" Means';
 const PREGATE = "## Pre-Gate Verification";
 
 describe("切片本身立得住 —— 越界的话下面每一条都在测别的东西", () => {
-    test("★ 五个段落两两不重叠", () => {
+    test("★ 七个段落两两不重叠", () => {
         // 只查"太短"是不够的:实测在 Phase 2 前面插一个杂散的 ``` ,Phase 1 的切片
         // 从 45 行涨到 87 行、把整个 Phase 2 吞进去,而 20 条判据全绿 ——
         // 此后每条"Phase 1 有 X"都是在别处的文本上通过的。
-        const all = ([["P1", P1], ["P2", P2], ["P3", P3], ["DEF", DEF], ["MEANS", MEANS], ["PRE", PREGATE]] as const)
+        const all = ([
+            ["P1", P1], ["P2", P2], ["P3", P3], ["P4", P4],
+            ["DEF", DEF], ["MEANS", MEANS], ["PRE", PREGATE],
+        ] as const)
             .map(([n, h]) => [n, phase(h)] as const);
         for (const [n1, b1] of all) {
             for (const [n2, b2] of all) {
@@ -148,7 +152,7 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
 
     test("★ 每段都在下一段开始前结束", () => {
         // 直接钉边界:任一段的正文里不许出现别段的标题行。
-        const heads = [P1, P2, P3, DEF, MEANS, PREGATE];
+        const heads = [P1, P2, P3, P4, DEF, MEANS, PREGATE];
         for (const h of heads) {
             const body = phase(h);
             for (const other of heads) {
@@ -171,27 +175,25 @@ describe("两条规矩的定义本身还在（它们不在任何 Phase 里）", 
             .toMatch(/\*\*User Challenges\*\* — when both voices agree the user's stated direction should change/);
     });
 
-    test("★ 两处点名「第二道人工闸」必须指同一个闸", () => {
+    test("★ 两处点名的两道评审决策门一致，plan-case 只保留产物安全确认", () => {
         /*
-         * 2026-08-10 查出的真矛盾（Codex 读散文报出，我逐条复核确认）：
-         *   :971-974  「Phase 3 — Final Approval Gate … the only human gate besides
-         *              premise confirmation」→ 第二道 = Phase 3 最终闸
-         *   :1222     「Two human gates only: premise confirmation and User Challenges」
-         *              → 第二道 = User Challenges
-         * 两处名字不同。模型读后者会去找一个叫 User Challenges 的闸，
-         * 可能在评审阶段**中途**就停下来问；按前者应攒到 Phase 3 一次性问。
-         * **停的时机不同**，产物与交互都不一样。
-         * 已把后者改成指向 Phase 3 最终闸，并明写「不许中途停」。
+         * Phase 4 新增 plan-case 后，已有 case 的覆盖确认仍必须保留；它不是方向/范围
+         * 决策，不能反过来让评审阶段多出一个中途决策门。两处都要明确限定为
+         * review-decision，且把覆盖确认单独归为 artifact safety。
          */
         const md = skill();
-        expect(md, "「两道闸」那句没了").toMatch(/\*\*Two human gates only:\*\*/);
-        expect(md, "「两道闸」那句没指向 Phase 3 最终闸 —— 与 Phase 3 那段自相矛盾")
-            .toMatch(/Two human gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final Approval/);
+        expect(md, "「两道评审决策门」那句没了")
+            .toMatch(/\*\*Two review-decision gates only:\*\*/);
+        expect(md, "那句没指向 Phase 3 最终闸")
+            .toMatch(/Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final/);
         expect(md, "没写明用户挑战在最终闸决定、不许中途停")
             .toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 3/);
-        // Phase 3 那一侧也要还在,否则改的是孤句
-        expect(md, "Phase 3 那侧「唯一人工闸」的说法没了")
-            .toMatch(/the only\s+human gate in \/autoplan besides premise confirmation/);
+        expect(md, "plan-case 阶段没保留覆盖确认")
+            .toMatch(/case file already exists[\s\S]{0,160}overwrite confirmation/);
+        expect(md, "plan-case 覆盖确认没被限定成产物安全")
+            .toMatch(/confirmation before overwriting an existing case[\s\S]{0,80}artifact\s+safety, not a third review decision gate/);
+        expect(md, "Phase 3 那侧没有同样限定为评审决策门")
+            .toMatch(/the only\s+review-decision human gate in \/autoplan besides premise confirmation/);
     });
 
     test("三类决策的定义都在，且挑战那类是「绝不自动」", () => {
@@ -305,12 +307,12 @@ describe("Phase 2：自动决定不等于跳过分析", () => {
     });
 });
 
-describe("Phase 3：人工闸只有两道，且 B2 不是终点", () => {
-    test("明写这是除前提确认外唯一的人工闸", () => {
-        // 说清楚才拦得住"再加个自动分支"的改法。
+describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
+    test("明写这是除前提确认外唯一的评审决策门", () => {
+        // 说清楚才拦得住评审阶段再加一个中途自动分支；plan-case 的覆盖确认另守。
         const s = phase(P3);
-        expect(s, "没写清人工闸只有这两道")
-            .toMatch(/the only\s*human gate in \/autoplan besides premise confirmation/);
+        expect(s, "没写清评审决策门只有这两道")
+            .toMatch(/the only\s*review-decision human gate in \/autoplan besides premise confirmation/);
         // 光有这句描述不够 —— 真正让它停下来的是下面那条指令。描述留着、指令没了,
         // Phase 3 可以自动选 A 而判据全绿。
         expect(s, "没有真正停下来的那条指令").toMatch(/\*\*STOP and present the final state\*\*/);
@@ -387,7 +389,7 @@ describe("Phase 3：人工闸只有两道，且 B2 不是终点", () => {
     });
 });
 
-describe("★ 这三个阶段里不许出现没登记过的例外", () => {
+describe("★ 四个阶段里不许出现没登记过的例外", () => {
     /**
      * 这个 skill 的默认是「自动」，安全全靠几条「不许自动」。给那几条挂一句例外，
      * 人工闸就没了 —— 而逐条查规矩后面的做法在 `/plan` 那一轮被证明看不见
@@ -402,18 +404,18 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
     const ALLOWED: readonly string[] = [
         // 机械决定默认接受，用户反对才翻 —— 这是 Phase 3 的设计本身。
         "mechanical decisions are auto-accepted unless the user",
-        // 台账 issues_found 带 risk_accepted 才放行 —— 引的是 /review 那边的规矩，
-        // 不是给"不许自动拍板"开的口子。
-        "**unless** it carries `risk_accepted`",
-        // 两个阶段各自跳过的那张"不做的清单"—— 说的是评审方法里哪几节不跑，
-        // 与"要不要问用户"无关。
-        "full depth, minus the skip list",
-        // 用户主动放弃一条阻塞发现时要留痕。是 /review 那套 risk_accepted 的记法，
-        // 不是给"不许自动"开的口子 —— 反而是**要求**把人的决定记下来。
+        // risk_accepted 记录的是用户已经做出的风险决定，不是给评审自动拍板开的口子。
+        "knowingly waived risk",
         "the user waived a blocking finding",
         '"by":"<who waived it>"',
-        "Omit it after a B-with-waiver",
-        "Never write it when nothing was actually waived",
+        "already-audited waiver",
+        "waived, and never use it",
+        // 两个评审阶段各自复用自己的跳过清单。
+        "full depth, minus the skip list",
+        // Phase 4 固定跑 plan-case，但复用 autoplan 已做过的定位/评审接线。
+        // 这是编排跳过清单，不是允许跳过整个 case 阶段。
+        "orchestration skips",
+        "Skip its Preamble",
         // 两声都判为安全/可行性风险时的加重条款,不是豁免。
         "**Exception:** If both voices flag the change as a security",
         // 下面三处都是**禁止**跳过的表述（加固，不是豁免）。
@@ -445,7 +447,7 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
         return out;
     }
 
-    for (const [name, heading] of [["Phase 1", P1], ["Phase 2", P2], ["Phase 3", P3], ["Decision Classification", DEF], ["What Auto-Decide Means", MEANS], ["Pre-Gate Verification", PREGATE]] as const) {
+    for (const [name, heading] of [["Phase 1", P1], ["Phase 2", P2], ["Phase 3", P3], ["Phase 4", P4], ["Decision Classification", DEF], ["What Auto-Decide Means", MEANS], ["Pre-Gate Verification", PREGATE]] as const) {
         test(name, () => {
             const found = unlisted(phase(heading));
             expect(found, `${name} 里出现了没登记过的例外:\n  ${found.join("\n  ")}`).toEqual([]);
@@ -479,6 +481,7 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
         "all auto-decisions to the user",                           // Phase 3 展示
         "M auto-decided",                                           // Phase 3 计数
         "### Auto-Decided: M decisions",                            // Phase 3 小节
+        "silent auto-decision",                                     // Phase 4 禁止静默覆盖既有 case
         // 三类决策的定义本身 —— 机械的静默自动、口味的自动但上报、挑战的绝不自动。
         "one clearly right answer. Auto-decide silently",
         "Auto-decide with a recommendation, but surface at the final gate",
@@ -506,7 +509,7 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
         return out;
     }
 
-    for (const [name, heading] of [["Phase 1", P1], ["Phase 2", P2], ["Phase 3", P3], ["Decision Classification", DEF], ["What Auto-Decide Means", MEANS], ["Pre-Gate Verification", PREGATE]] as const) {
+    for (const [name, heading] of [["Phase 1", P1], ["Phase 2", P2], ["Phase 3", P3], ["Phase 4", P4], ["Decision Classification", DEF], ["What Auto-Decide Means", MEANS], ["Pre-Gate Verification", PREGATE]] as const) {
         test(`★ ${name} 里的「自动」都是登记过的`, () => {
             // 拦的是 `→ USER CHALLENGE, then auto-decide it using P5` 这一类:
             // 交回用户那句原文一字未动,后面补一句就又自动化了,而例外词表看不见它。
@@ -523,14 +526,14 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
     });
 
     test("登记表里没有失效条目（例外 + 自动）", () => {
-        const all = phase(P1) + phase(P2) + phase(P3) + phase(DEF) + phase(MEANS) + phase(PREGATE);
+        const all = phase(P1) + phase(P2) + phase(P3) + phase(P4) + phase(DEF) + phase(MEANS) + phase(PREGATE);
         for (const a of ALLOWED_AUTO) {
             expect(all, `自动登记表里这条已经不在散文里了,该清掉: ${a}`).toContain(a);
         }
     });
 
     test("白名单里没有失效条目", () => {
-        const all = phase(P1) + phase(P2) + phase(P3) + phase(DEF) + phase(MEANS) + phase(PREGATE);
+        const all = phase(P1) + phase(P2) + phase(P3) + phase(P4) + phase(DEF) + phase(MEANS) + phase(PREGATE);
         for (const a of ALLOWED) {
             expect(all, `白名单里这条已经不在散文里了,该清掉: ${a}`).toContain(a);
         }
@@ -551,11 +554,11 @@ describe("★ 这三个阶段里不许出现没登记过的例外", () => {
  * autoplan 原文：「没有阻断性发现残留」就 clean —— 一个关键缺口改好了算不算残留，
  * 全凭模型自己拿捏。
  *
- * 后果：autoplan 写 issues_found，implement 按字面拒建。那句「Run /plan-eng-review
- * first」其实是对的指路（关键缺口要一次新评审来确认），但用户看不出这一点 ——
- * 看起来像流水线卡死。
+ * 后果：autoplan 可能写出与共享契约不同的 status，implement 就无法准确区分
+ * 已审风险与普通未解决问题。现在 implement 不再硬拒建，但仍依赖这个字段给出
+ * 精确的风险说明和重审建议，所以两处口径仍必须一致。
  *
- * （我第一次判成「死锁」并据此改坏了 autoplan 的散文，是错的。以共享段为准。）
+ * （第一次把问题误判为“流水线死锁”并改坏散文，是错的；以共享段为准。）
  */
 describe("★ status 只有一套规矩：autoplan 侧与共享写入段一致", () => {
     const auto = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8").replace(/\s+/g, " ");
@@ -570,10 +573,11 @@ describe("★ status 只有一套规矩：autoplan 侧与共享写入段一致",
         expect(auto).toContain("does NOT clear by fixing it in this run");
     });
 
-    test("★ 写明下一步是重跑评审，不是死路", () => {
-        // implement 那句提示是对的指路。不写清楚，用户会以为流水线卡死了。
-        expect(auto, "没告诉用户 issues_found 之后该干什么")
-            .toContain("re-run it, and when the gap is genuinely closed");
+    test("★ 写明下一步强烈建议重跑评审，但不是死路", () => {
+        expect(auto, "没告诉用户 issues_found 之后该补什么")
+            .toContain("strongly recommends a fresh `/plan-eng-review`");
+        expect(auto, "又把重审建议写成 implement 的硬拒绝")
+            .toContain("does not turn the recommendation into a global prerequisite");
     });
 
     test("★ issues_found 是历史计数，不是状态", () => {

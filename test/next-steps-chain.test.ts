@@ -42,9 +42,8 @@ const ALL_SKILLS: readonly string[] = readdirSync(SKILLS, {withFileTypes: true})
  */
 const EXPECTED: ReadonlyArray<readonly [from: string, to: readonly string[]]> = [
     ["plan", ["autoplan"]],
-    // autoplan 明写两条路：写用例（推荐）或直接开建。标了哪个是推荐，
-    // 所以 implement 不是偷偷加的捷径，是有意提供的选择。
-    ["autoplan", ["plan-case", "implement"]],
+    // autoplan 已在编排内固定生成 case，完成后只交给 implement。
+    ["autoplan", ["implement"]],
     ["plan-case", ["implement"]],
     ["implement", ["review"]],
     ["review", ["ship"]],
@@ -114,7 +113,8 @@ describe("★ 推荐链：登记表 ↔ 散文，双向对账", () => {
 
     test("★ 主链首尾相连，中间不许断", () => {
         // 逐跳走一遍 plan → … → ship。任一跳断了，这条就红。
-        const main = ["plan", "autoplan", "plan-case", "implement", "review", "ship"];
+        // plan-case 已内联进 autoplan，不再是 autoplan 完成后的下一项推荐。
+        const main = ["plan", "autoplan", "implement", "review", "ship"];
         for (let i = 0; i < main.length - 1; i += 1) {
             const from = main[i]!;
             const next = main[i + 1]!;

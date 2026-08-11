@@ -206,6 +206,14 @@ export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<str
     };
 }
 
+export type ClaudePermissionMode =
+    | "plan"
+    | "default"
+    | "acceptEdits"
+    | "bypassPermissions"
+    | "auto"
+    | "dontAsk";
+
 export function buildClaudeCliArgs(
     model: string,
     maxTurns: number,
@@ -213,6 +221,7 @@ export function buildClaudeCliArgs(
     disallowedTools: readonly string[],
     settingsFile?: string,
     availableTools?: readonly string[],
+    permissionMode?: ClaudePermissionMode,
 ): string[] {
     return [
         "-p",
@@ -220,6 +229,7 @@ export function buildClaudeCliArgs(
         "--output-format", "stream-json",
         "--verbose",
         "--max-turns", String(maxTurns),
+        ...(permissionMode === undefined ? [] : ["--permission-mode", permissionMode]),
         ...(settingsFile === undefined ? [] : ["--settings", settingsFile]),
         ...(availableTools === undefined ? [] : ["--tools", availableTools.join(",")]),
         "--allowed-tools", ...allowedTools,
@@ -233,10 +243,10 @@ export interface RunSkillOptions {
     /** 子进程的 cwd,通常是样例仓库目录 */
     workingDirectory: string;
     /**
-     * `${PARAX_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
+     * `${CLAUDE_PLUGIN_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
      * 指错地方代理读不到分段,测试会以"没读该读的段"假红。必填。
      */
-    runtimeRoot: string;
+    pluginRoot: string;
     maxTurns?: number;
     /**
      * 预批准的工具。**注意它不是排他白名单**——实测同一份 `--allowed-tools Read`
@@ -259,6 +269,11 @@ export interface RunSkillOptions {
     timeout?: number;
     /** 用哪个模型。必填——不知道哪个模型跑的,结果没法归因 */
     model: string;
+    /**
+     * Claude Code 权限模式。ship 的真实行为评测照 gstack 用 plan mode：允许只读分析，
+     * 不让真代理 commit、push 或开 PR。未传时保持既有调用的默认模式。
+     */
+    permissionMode?: ClaudePermissionMode;
     /** 有值时把逐行 NDJSON 与进度落到这个目录,失败后能翻 */
     logDir?: string;
     /** 落盘文件名前缀 */
@@ -278,6 +293,19 @@ export interface RunSkillOptions {
     extraAllow?: readonly string[];
     /** 本地假 API 探针用 none；默认 operator 保持既有付费 Eval 的认证方式。 */
     credentials?: "operator" | "none";
+    /**
+     * 提前收工判据。每收到一段 assistant 文本就把**累计可见文本**喂进来，返回 true
+     * 就终止这次跑，`exitReason` 记为 `stopped_early`。
+     *
+     * 为什么要有：gstack 的顺序用例看到终局标记就 break、close
+     * (`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts:126-131, 142`)——
+     * 它验的是"阶段按序跑到了"，不是"整条流程收尾了"。parax 此前只有超时一条出口，
+     * autoplan 顺序用例因此必须等整条流程跑完，连续三次撞 1600 秒超时、零结论。
+     *
+     * 只喂 assistant 的 text 块：工具输入里可能原样带着标记串（比如代理正在 Read
+     * 那段散文），拿它当"阶段跑完了"会提前收工在错误的位置上。
+     */
+    stopWhen?: (visibleText: string) => boolean;
 }
 
 /**
@@ -288,19 +316,21 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const {
         prompt,
         workingDirectory,
-        runtimeRoot,
+        pluginRoot,
         maxTurns = 25,
         allowedTools = ["Read", "Grep", "Glob", "Write"],
         availableTools,
         disallowedTools = [],
         timeout = 300_000,
         model,
+        permissionMode,
         logDir,
         testName,
         env: extraEnv,
         sandbox,
         extraAllow,
         credentials,
+        stopWhen,
     } = opts;
 
     const startTime = Date.now();
@@ -316,13 +346,14 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     // 所以去掉它既拿回限制又不会卡死。上游 gstack 的运行器两个都传,
     // 它那边的工具白名单因此也是不生效的——机制照抄,但坏掉的保证不抄。
     //
-    // 可选 settings 写到 workingDirectory **之外**:并发清理会在 claude 读取之前删掉
-    // 工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。提示词用 Blob
-    // 直接送 stdin，不套 `sh -c`；这样 timeout 杀的是 claude 本身，不是外层 shell。
+    // 提示词和可选 settings 都写到 workingDirectory **之外**:并发清理会在 claude
+    // 读取之前删掉工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
     const runDir = mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`));
+    const promptFile = join(runDir, "prompt.txt");
     const proc = (() => {
         try {
             let settingsFile: string | undefined;
+            writeFileSync(promptFile, prompt);
             if (sandbox !== undefined) {
                 settingsFile = join(runDir, "settings.json");
                 writeFileSync(settingsFile, `${JSON.stringify(buildClaudeSandboxSettings(sandbox))}\n`);
@@ -336,14 +367,19 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 disallowedTools,
                 settingsFile,
                 availableTools,
+                permissionMode,
             );
 
+            // `exec` + stdin 重定向，**不是** `cat file | claude`：管道那种写法下
+            // sh 是父、claude 是子，`proc.kill()` 只杀得到 sh，claude 继续往管道里写，
+            // 读取循环于是一直读到 claude 自己结束 —— 超时形同虚设（实测：20 秒超时
+            // 的一次跑仍然跑满 30 秒，且因为收到了 result 行被判成 success）。
+            // exec 让 sh 被 claude 顶替，杀的就是 claude 本身。
             return Bun.spawn(
-                ["claude", ...args],
+                ["sh", "-c", `exec claude ${args.map((a) => `"${a}"`).join(" ")} < "${promptFile}"`],
                 {
                     cwd: workingDirectory,
-                    env: hermeticChildEnv(runtimeRoot, extraEnv, {extraAllow, credentials}),
-                    stdin: new Blob([prompt]),
+                    env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow, credentials}),
                     stdout: "pipe",
                     stderr: "pipe",
                 },
@@ -354,23 +390,24 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         }
     })();
 
-    const collected: string[] = [];
-    let liveTools = 0;
-    const stderrPromise = new Response(proc.stderr).text();
-    const reader = proc.stdout.getReader();
     let timedOut = false;
     const timeoutId = setTimeout(() => {
         timedOut = true;
         proc.kill();
-        // claude 拉起的工具子进程可能继承 stdout 管道；即使 claude 已死，它们仍会让
-        // reader.read() 一直等。取消读取后，runSkill 才能按自己的 timeout 返回。
-        reader.cancel().catch(() => { /* 流已经关闭 */ });
     }, timeout);
+
+    const collected: string[] = [];
+    let liveTools = 0;
+    let stoppedEarly = false;
+    let visibleText = "";
+    const stderrPromise = new Response(proc.stderr).text();
+    const reader = proc.stdout.getReader();
     const decoder = new TextDecoder();
     let buf = "";
 
     try {
         for (;;) {
+            if (stoppedEarly) { break; }
             const {done, value} = await reader.read();
             if (done) { break; }
             buf += decoder.decode(value, {stream: true});
@@ -385,7 +422,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                     if (event["type"] === "assistant") {
                         const msg = event["message"] as {content?: unknown[]} | undefined;
                         for (const item of msg?.content ?? []) {
-                            const it = item as {type?: string; name?: string; input?: unknown};
+                            const it = item as {type?: string; name?: string; input?: unknown; text?: string};
+                            if (it.type === "text" && typeof it.text === "string") {
+                                visibleText += `${it.text}\n`;
+                                continue;
+                            }
                             if (it.type !== "tool_use") { continue; }
                             liveTools++;
                             const elapsed = Math.round((Date.now() - startTime) / 1000);
@@ -397,22 +438,21 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 if (logDir && testName) {
                     try { appendFileSync(join(logDir, `${testName}.ndjson`), `${line}\n`); } catch { /* 非致命 */ }
                 }
+                if (stopWhen && !stoppedEarly && stopWhen(visibleText)) {
+                    stoppedEarly = true;
+                    proc.kill();
+                    break;
+                }
             }
         }
     } catch { /* 读流出错:走下面的退出码分支 */ }
+    // 提前收工时必须主动断开读端:不断开的话下面 `await proc.exited` 之前仍挂着一个
+    // 未消费的流,收工就变成了"等它自己结束"。
+    if (stoppedEarly) { try { await reader.cancel(); } catch { /* 已经断了 */ } }
 
     if (buf.trim()) { collected.push(buf); }
 
-    // 持有 stderr 的工具孙进程也可能让完整 drain 永远不结束。正常路径仍取完整 stderr；
-    // 子进程退出后管道还不关，则最多再等 5 秒。
-    const stderr = await Promise.race([
-        stderrPromise,
-        (async () => {
-            await proc.exited;
-            await new Promise((resolve) => setTimeout(resolve, 5_000));
-            return "";
-        })(),
-    ]);
+    const stderr = await stderrPromise;
     const exitCode = await proc.exited;
     clearTimeout(timeoutId);
     try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
@@ -427,9 +467,13 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     } else {
         exitReason = `exit_code_${exitCode}`;
     }
-    // result 行比退出码准:claude -p 会用 subtype=success + is_error=true 表示
-    // API 连接失败,只看退出码会把它当成功。
-    if (resultLine) {
+    // 提前收工是调用方主动叫停,不是失败,也不是超时——两者结论相反,必须分得开。
+    // 压过退出码与 result 行:被杀掉的进程退出码非零,那不是它的错。
+    if (stoppedEarly) {
+        exitReason = "stopped_early";
+    } else if (resultLine) {
+        // result 行比退出码准:claude -p 会用 subtype=success + is_error=true 表示
+        // API 连接失败,只看退出码会把它当成功。
         const subtype = resultLine["subtype"] as string | undefined;
         if (subtype === "success" && resultLine["is_error"] === true) {
             exitReason = "error_api";

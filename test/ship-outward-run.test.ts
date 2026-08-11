@@ -2,8 +2,8 @@
  * @fileoverview ship 外发命令的免费本地测试。
  *
  * 远端是临时目录里的裸仓库，`gh` 是不会联网的假命令。这里验证本地推送、
- * PR 参数和清理行为；完整 /ship 的两个真代理场景在
- * `skill-e2e-ship-complete.test.ts`。
+ * PR 参数和清理行为；`skill-e2e-ship-mode-routing.test.ts` 只负责真代理在 plan mode
+ * 分清 pipeline / standalone，绝不重复执行这些确定性外发动作。
  *
  * ## 为什么**不叫** `skill-e2e-ship-outward.test.ts`
  *

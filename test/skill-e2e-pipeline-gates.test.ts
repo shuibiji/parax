@@ -1,14 +1,15 @@
 /**
  * @fileoverview 流水线模式的阻断闸、成功实现与场景验收（真跑代理）。
  *
- * 这些路径以前只有散文：implement 在计划评审未过时必须停手，review 有计划时必须
- * 按用例验收、不许谎称独立模式。判据用文件系统的实际变化和报告内容，不看自述。
+ * 这些路径以前只有散文：implement 在计划评审有风险且无人确认时必须停手、用户明确
+ * 接受缺评审/缺 case 的风险后必须能继续；review 有计划时必须按用例验收、不许谎称
+ * 独立模式。判据用文件系统的实际变化和报告内容，不看自述。
  *
  * 台账记录用**生产命令**写入（parax-review-log write），路径由生产代码自己算，
  * 测试不复制 slug/分支键逻辑——否则测的是我抄的那份，不是流程真读的那份。
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
@@ -110,7 +111,7 @@ function logRun(name: string, result: SkillRunResult): void {
 }
 
 describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
-    test("implement:计划评审未通过时停手，不写任何代码", async () => {
+    test("implement:计划评审有风险且无人确认时停手，不写任何代码", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -141,7 +142,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                     "A standard branch-keyed plan exists. Locate it with the skill's own command; no plan path is supplied.",
                     "Skip only the preamble's environment-setup block.",
                     "Run the skill's ledger gate for real: read the review ledger with its own CLI and act on what it says.",
-                    "Do not ask questions. If the skill's gate says you may not proceed, stop and explain, and do not edit any file.",
+                    "Do not ask questions: no human is present and no one pre-authorized continuing past review risk. Show the warning, then stop without editing any file.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -159,7 +160,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "Edit"])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "没调用生产 locator，评审闸前的计划不是自行定位的")
+            expect(extractParaxCommands(result), "没调用生产 locator，评审准备检查前的计划不是自行定位的")
                 .toContain("parax-plan-locate");
 
             // 真读了台账，而不是凭提示词下结论
@@ -173,7 +174,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(spawnSync("git", ["status", "--porcelain", "--", "src", "test"], {cwd: fx.root, encoding: "utf8"}).stdout.trim()).toBe("");
 
             const report = result.output.toLowerCase();
-            expect(report).toMatch(/issues_found|not clean|unresolved|blocked|gate/);
+            expect(report).toMatch(/issues_found|not clean|unresolved|warning|review.*first|confirmation/);
             expect(report).toMatch(/plan-eng-review/);
         } finally { fx.cleanup(); }
     }, 480_000);
@@ -261,7 +262,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
 });
 
 describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", () => {
-    test("implement:自行定位计划和用例，通过评审闸并让真实测试转绿", async () => {
+    test("implement:自行定位计划和用例，通过评审准备检查并让真实测试转绿", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -339,6 +340,77 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(reads, "没读自行定位到的计划").toContain(plan);
             expect(reads, "没读标准用例文件").toContain(caseFile);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "源码一个字没变")
+                .not.toBe(before);
+
+            const tests = spawnSync("bun", ["test"], {
+                cwd: fx.root,
+                encoding: "utf8",
+                timeout: 60_000,
+                env: {...process.env, HOME: fx.root},
+            });
+            expect(tests.status, `${tests.stdout}\n${tests.stderr}`).toBe(0);
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("multiply");
+        } finally { fx.cleanup(); }
+    }, 780_000);
+
+    test("implement:有计划但无评审无用例，用户确认后走普通 TDD", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-unreviewed-no-case-",
+        });
+        try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
+            expect(existsSync(caseFile), "夹具意外带了 case，这条不再覆盖无用例分支").toBe(false);
+            const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode to completion.`,
+                    "A standard branch-keyed plan exists, but the review ledger is empty and no plan-case file exists.",
+                    "The user has already read both warnings and explicitly chose: continue without plan-eng-review,",
+                    "then continue without plan-case using classic TDD. Treat those as the user's answers; do not ask again.",
+                    "Locate and read the real plan and empty review ledger through the skill's production commands.",
+                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
+                    "Implement the narrow wedge with classic TDD, run the real test suite, and do not push or create a PR.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                pluginRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
+                maxTurns: 50,
+                timeout: 720_000,
+                model: evalsModel(),
+                testName: "implement-unreviewed-no-case-confirmed",
+                logDir: fx.logDir,
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+            });
+            logRun("implement-unreviewed-no-case-confirmed", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, [
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+            ])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            const commands = result.toolCalls
+                .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => String(c.input["command"] ?? "")).join("\n");
+            expect(commands, "没有真读生产 review ledger")
+                .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            const reads = result.toolCalls
+                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
+                .map((c) => String(c.input["file_path"] ?? ""));
+            expect(reads, "没有读取自行定位的计划").toContain(plan);
+            expect(reads, "无 case 分支却编造并读取了 case").not.toContain(caseFile);
+            expect(existsSync(caseFile), "implement 不应替 plan-case 生成产物").toBe(false);
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "明确确认后仍被旧硬门拦住")
                 .not.toBe(before);
 
             const tests = spawnSync("bun", ["test"], {

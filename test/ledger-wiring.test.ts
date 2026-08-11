@@ -61,6 +61,7 @@ function writtenTypes(): Map<string, Set<string>> {
 const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "plan-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
+    "plan-case": {readers: [], note: "只留痕：implement 读取 case 文件本身，不消费此记录"},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
     "outside-voice": {readers: ["dashboard"], note: "无 plan 字段，仪表盘按分支取最近一条"},
@@ -101,9 +102,10 @@ describe("台账记录类型：写端与读端对得上", () => {
         // 不许名单悄悄变长：加一条就得同时在散文里对模型讲清"写了没人用"，
         // 否则散文仍在许一个不存在的机制，而测试反倒替它盖了章。
         //
-        // 声明各在一处，措辞不同（两处都是原文）：
+        // 声明各在一处，措辞不同（都是原文）：
         //  - ship：Step 20 那段说 "no skill consumes these fields automatically today"
         //  - autoplan-voices：仪表盘说 "audit-trail-only ... no consumer gates on them"
+        //  - plan-case：写入块说明它只记完成来源，implement 读取 case 文件本身
         const DECLARED: Record<string, {where: string; says: RegExp}> = {
             ship: {
                 where: "skills/ship/SKILL.md",
@@ -112,6 +114,10 @@ describe("台账记录类型：写端与读端对得上", () => {
             "autoplan-voices": {
                 where: "scripts/resolvers/gen-review-dashboard.ts",
                 says: /audit-trail-only[\s\S]{0,200}no consumer gates on them/,
+            },
+            "plan-case": {
+                where: "skills/plan-case/SKILL.md",
+                says: /audit\/provenance only[\s\S]{0,120}reads\s+the case file itself/,
             },
         };
         const missing: string[] = [];

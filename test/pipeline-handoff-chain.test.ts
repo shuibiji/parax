@@ -307,13 +307,13 @@ describe("★ 整条链：一次造齐三样产物，各阶段用真命令去取
         // 消费方也必须接受这种形状。只守写方不够：implement 若单方面新增
         // `via:"autoplan"` 要求，生产 ledger 往返仍会全绿，手动链却必断。
         const implement = readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8");
-        const gateStart = implement.indexOf("**Review gate** (LLM-judged from raw records");
-        const gateEnd = implement.indexOf("**Read substance from plan body**", gateStart);
-        expect(gateStart, "implement 里找不到评审闸，下面判据已失去对象").toBeGreaterThan(0);
-        expect(gateEnd, "implement 评审闸的结束锚点变了，下面判据要重写")
-            .toBeGreaterThan(gateStart);
-        const gate = implement.slice(gateStart, gateEnd);
-        expect(gate, "implement 评审闸偷偷只接受 autoplan 来源，手动评审链会被拒绝")
+        const readinessStart = implement.indexOf("2. **Review readiness + findings**");
+        const readinessEnd = implement.indexOf("3. **The case file", readinessStart);
+        expect(readinessStart, "implement 里找不到评审准备检查，下面判据已失去对象").toBeGreaterThan(0);
+        expect(readinessEnd, "implement 评审准备检查的结束锚点变了，下面判据要重写")
+            .toBeGreaterThan(readinessStart);
+        const readiness = implement.slice(readinessStart, readinessEnd);
+        expect(readiness, "implement 评审准备检查偷偷只接受 autoplan 来源，手动评审链会被拒绝")
             .not.toMatch(/via[^\n]{0,100}autoplan|autoplan[^\n]{0,100}via/i);
 
         // plan-case 在两次手动评审之后产出，implement 仍按同一个分支键取得到。

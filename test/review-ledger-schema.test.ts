@@ -52,6 +52,7 @@ describe("台账写入点", () => {
         expect(new Set(sites.map((s) => s.type))).toEqual(new Set([
             "plan-review",
             "plan-eng-review",
+            "plan-case",
             "autoplan-voices",
             "outside-voice",
             "adversarial-review",
@@ -75,6 +76,20 @@ describe("台账写入点", () => {
             expect(matching.some((s) => s.payload.includes('"via":"autoplan"')), `${type} 缺 autoplan 来源`).toBe(true);
             expect(matching.some((s) => !s.keys.has("via")), `${type} 缺独立运行那份`).toBe(true);
         }
+    });
+
+    test("plan-case 记录按 plan 归属，且独立/编排两种来源都存在", () => {
+        const matching = forType("plan-case");
+        expect(matching.length).toBe(2);
+        for (const site of matching) {
+            expectFields(site, ["plan"]);
+            expect(site.payload, `${site.file}:${site.line} 只有通过完成门的 case 才能落账`)
+                .toContain('"status":"clean"');
+        }
+        expect(matching.some((s) => s.payload.includes('"via":"autoplan"')), "plan-case 缺 autoplan 来源")
+            .toBe(true);
+        expect(matching.some((s) => !s.keys.has("via")), "plan-case 缺独立运行那份")
+            .toBe(true);
     });
 
     test("分支级记录不带 plan 字段（仪表盘按此决定不做计划过滤）", () => {
@@ -115,19 +130,18 @@ describe("台账写入点", () => {
         ]);
     });
 
-    test("接受风险这条闸门：写方两处都要给，读方要认，且不许拿它把红写成绿", () => {
-        // 这是**闸门**不是记账。implement 读最近一条 plan-eng-review：
-        // clean 放行；issues_found 只有带 risk_accepted 才放行，否则 BLOCK
-        // （skills/implement/SKILL.md:705-713 原话 "the one sanctioned path
-        // past a non-clean eng-review"）。
+    test("接受风险记录：写方两处都要给，读方要认，且不许拿它把红写成绿", () => {
+        // 这是审计语义，不再是 implement 的硬闸。implement 读最近一条
+        // plan-eng-review：clean 正常继续；issues_found + risk_accepted 带着既有的
+        // 理由/缓解措施继续；其余形状强烈建议重审，并要求用户明确确认后才继续。
         //
         // 写方有两个，机制不同，所以要分别盯：
         //   - plan-eng-review/sections/… 由 {{PARAX_REVIEW_LOG}} 注入，自动带上
         //   - autoplan/SKILL.md 是手写 echo，绕开 resolver —— 它曾经就漏了这一段，
-        //     后果是走 /autoplan 批准（选项 B 弃权）后 /implement 直接拒绝开工，
-        //     而走 /plan-eng-review 单独跑则一切正常：同一业务两条路两种结果。
+        //     后果是同一份已接受风险从 autoplan 来时丢掉了理由和缓解措施，implement
+        //     只能把它当普通未解决评审再次警告；单独 plan-eng-review 则保留完整语义。
         const writers = forType("plan-eng-review").map((s) => s.file);
-        expect(writers.length, "没有任何地方写 plan-eng-review 记录，闸门无源").toBeGreaterThanOrEqual(2);
+        expect(writers.length, "没有任何地方写 plan-eng-review 记录，评审建议无证据来源").toBeGreaterThanOrEqual(2);
         for (const rel of new Set(writers)) {
             const text = readFileSync(join(ROOT, rel), "utf8");
             expect(text, `${rel} 写 plan-eng-review 记录却没说明 risk_accepted 怎么写`)

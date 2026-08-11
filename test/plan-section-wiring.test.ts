@@ -103,7 +103,7 @@ describe("下游声明要读的节,必须真有人写", () => {
         const text = read("skills/implement/SKILL.md");
         const from = text.indexOf("**plan.md** (pipeline mode, read-only)");
         expect(from, "找不到 plan.md 的阅读清单那一段").toBeGreaterThan(-1);
-        const list = text.slice(from, text.indexOf("2. **Review gate", from));
+        const list = text.slice(from, text.indexOf("2. **Review readiness", from));
         expect(list.length, "阅读清单切片为空").toBeGreaterThan(80);
 
         const fromPlan = ["Narrowest Wedge", "Constraints", "Recommended Approach", "Risks & Drawbacks"];
@@ -112,9 +112,9 @@ describe("下游声明要读的节,必须真有人写", () => {
             expect(PLAN_WRITES, `${s} 不在 plan 的写入清单里`).toContain(s);
         }
         // 两节技术节在别处消费(Step 1.2 的评审实质),不在这份清单里 —— 各自锚各自的段。
-        const engFrom = text.indexOf("## Failure Modes` → each failing path");
+        const engFrom = text.indexOf("**Read reviewed substance from the plan body**");
         expect(engFrom, "找不到消费评审实质那一段").toBeGreaterThan(-1);
-        const engSpan = text.slice(engFrom - 60, engFrom + 400);
+        const engSpan = text.slice(engFrom, text.indexOf("3. **The case file", engFrom));
         for (const s of ENG_APPENDS) {
             expect(engSpan, `implement 不再消费 ${s}`).toContain(`## ${s}`);
         }

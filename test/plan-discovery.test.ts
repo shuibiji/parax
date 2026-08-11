@@ -126,13 +126,13 @@ describe("下游判据认「定位到了」,不认「是不是本分支的」", 
         expect(fork.includes("found a plan for THIS branch"), "分叉判据仍锚着「本分支」").toBe(false);
     });
 
-    test("台账闸给跨分支点名的计划留了出口", () => {
-        // 账本按分支存,别处评审过的计划在这里永远读不到。没有出口就是恒定拦死:
-        // 在本分支上跑多少次 plan-eng-review 都产生不了那份计划的记录。
+    test("评审准备检查把跨分支点名计划记作缺证据", () => {
+        // 台账按分支存，别处评审过的计划在这里没有可归属记录。这里必须归类为缺证据，
+        // 不能误报成评审失败；之后才按当前的强推荐 + 明确选择规则处理。
         const text = body("skills/implement/SKILL.md");
         expect(
-            text.includes("that is a missing ledger, not a failed review"),
-            "台账闸没有区分「没记录」和「没通过」",
+            text.includes("report it as missing evidence, not a failed review"),
+            "评审准备检查没有区分「缺证据」和「评审失败」",
         ).toBe(true);
     });
 });

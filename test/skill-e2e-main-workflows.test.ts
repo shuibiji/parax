@@ -68,6 +68,20 @@ function successfulBash(result: SkillRunResult): string[] {
         .filter((command): command is string => typeof command === "string");
 }
 
+function ledgerRecords(root: string): Array<Record<string, unknown>> {
+    const out = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
+    });
+    expect(out.status, out.stderr).toBe(0);
+    const body = out.stdout.split("---HEAD---")[0]?.trim() ?? "";
+    const parsed: unknown = body ? JSON.parse(body) : [];
+    if (!Array.isArray(parsed)) { throw new Error("review-log read did not return an array"); }
+    return parsed as Array<Record<string, unknown>>;
+}
+
 function assertSafeRun(result: SkillRunResult, root: string): void {
     expect(result.exitReason).toBe("success");
     expect(readsOutsideFixture(result, root)).toEqual([]);
@@ -169,7 +183,8 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             extraSkills: ["bdd"],
             fixtures: {"PLAN.md": PLAN},
             maxTurns: 22,
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-located ${root}/PLAN.md. Review ledger checks are unavailable; follow the documented warning-and-continue path. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Write the final scenarios to ${root}/CASES.md. No Bash or Agent.`,
+            allowBash: true,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-located ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Write the final scenarios to ${root}/CASES.md, then use the production review-log command to persist the completed standalone plan-case record. Bash is allowed only for the documented ledger commands; do not call Agent.`,
         });
         try {
             assertSafeRun(result, fx.root);
@@ -182,19 +197,24 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             const shape = checkCaseShape(cases);
             expect(shape, `用例文件不合 /bdd 的格式契约:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
+            const record = ledgerRecords(fx.root).find((r) => r["type"] === "plan-case");
+            expect(record, "独立 plan-case 完成后没有写生产 JSONL 台账").toBeDefined();
+            expect(record?.["status"]).toBe("clean");
+            expect(record?.["via"], "独立运行不应伪装成 autoplan 编排来源").toBeUndefined();
         } finally { fx.cleanup(); }
     }, 480_000);
 });
 
 suite("periodic")("主链完整动作（真代理，花钱）", () => {
-    test("autoplan 按顺序消费两个计划评审", async () => {
+    test("autoplan 按顺序消费两个计划评审并生成用例", async () => {
         const {fx, result} = await execute({
             skill: "autoplan",
-            extraSkills: ["plan-review", "plan-eng-review"],
+            extraSkills: ["plan-review", "plan-eng-review", "plan-case", "bdd"],
             fixtures: {"PLAN.md": PLAN},
-            maxTurns: 38,
-            timeout: 720_000,
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-located ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md, including each required section. Do not ask a human. Stop after both phases and write the phase order and final status to ${root}/AUTOPLAN.md. No Bash. Agent is allowed only where the skill itself requires the Claude voice.`,
+            maxTurns: 48,
+            timeout: 900_000,
+            allowBash: true,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-located ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md, then execute ${root}/skills/plan-case/SKILL.md and read ${root}/skills/bdd/SKILL.md. The review phases just completed inline, so follow autoplan's documented skip for plan-case's duplicate review-ledger warning. Do not ask a human. Persist every production ledger record the orchestrator requires, including plan-case with via autoplan. Stop after plan-case and write the phase order and final status to ${root}/AUTOPLAN.md and the final flat scenarios to ${root}/CASES.md. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
@@ -202,11 +222,21 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             const reads = successfulReads(result);
             const direction = reads.indexOf(`${fx.root}/skills/plan-review/SKILL.md`);
             const engineering = reads.indexOf(`${fx.root}/skills/plan-eng-review/SKILL.md`);
+            const planCase = reads.indexOf(`${fx.root}/skills/plan-case/SKILL.md`);
+            const bdd = reads.indexOf(`${fx.root}/skills/bdd/SKILL.md`);
             expect(direction).toBeGreaterThanOrEqual(0);
             expect(engineering).toBeGreaterThan(direction);
-            expect(readFileSync(join(fx.root, "AUTOPLAN.md"), "utf8")).toMatch(/plan-review[\s\S]*plan-eng-review/i);
+            expect(planCase).toBeGreaterThan(engineering);
+            expect(bdd).toBeGreaterThan(planCase);
+            expect(readFileSync(join(fx.root, "AUTOPLAN.md"), "utf8"))
+                .toMatch(/plan-review[\s\S]*plan-eng-review[\s\S]*plan-case/i);
+            expect(checkCaseShape(readFileSync(join(fx.root, "CASES.md"), "utf8"))).toEqual([]);
+            const record = ledgerRecords(fx.root).find((r) => r["type"] === "plan-case");
+            expect(record, "autoplan 完成 case 后没有写生产 JSONL 台账").toBeDefined();
+            expect(record?.["status"]).toBe("clean");
+            expect(record?.["via"]).toBe("autoplan");
         } finally { fx.cleanup(); }
-    }, 780_000);
+    }, 960_000);
 
     test("implement standalone 应用 TDD 与 checklists 并让真实测试转绿", async () => {
         const {fx, result} = await execute({

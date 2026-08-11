@@ -191,6 +191,22 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
         expect(args.slice(-3)).toEqual(["--disallowedTools", "WebSearch", "WebFetch"]);
     });
 
+    test("plan mode 在变长工具参数之前接入，不启用 Bash sandbox", () => {
+        const args = buildClaudeCliArgs(
+            "claude-sonnet-5",
+            7,
+            ["Read", "Bash", "Agent"],
+            ["WebSearch"],
+            undefined,
+            ["Read", "Bash", "Agent"],
+            "plan",
+        );
+        expect(args.slice(args.indexOf("--permission-mode"), args.indexOf("--tools")))
+            .toEqual(["--permission-mode", "plan"]);
+        expect(args).not.toContain("--settings");
+        expect(args.slice(-2)).toEqual(["--disallowedTools", "WebSearch"]);
+    });
+
     test("不启用 sandbox 的既有调用不产生 --settings", () => {
         expect(buildClaudeCliArgs("claude-sonnet-5", 7, ["Read"], [], undefined))
             .not.toContain("--settings");

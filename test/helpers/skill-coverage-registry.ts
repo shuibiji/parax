@@ -65,7 +65,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "autoplan", mode: "pipeline", kind: "plan",
-        reason: "编排两个计划评审;要验阶段顺序,而顺序只有真跑才看得出",
+        reason: "编排两个计划评审与 plan-case;要验阶段顺序和标准 case 真产出,只有真跑才看得出",
         tier: "gate",
     },
     {

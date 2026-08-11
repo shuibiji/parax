@@ -2,13 +2,13 @@
 name: implement
 description: |
   Implementation phase, two modes keyed by the branch's plan. Pipeline mode
-  (plan.md exists): build one reviewed requirement against its plan.md (and
-  its case file when present), using TDD — consumes the upstream review
-  substance (\`## Failure Modes\`,
-  \`## Implementation Tasks\`) plus the ledger gate. Standalone mode (no plan
-  on this branch): build directly from the user's request with the same TDD +
-  checklists discipline — review clearance and delivery stay with the
-  pipeline (/review, then /ship).
+  (plan.md exists): build one planned requirement against its plan.md, using
+  plan-eng-review substance and its case file when present. Both preparation
+  steps are strongly recommended, never silent, but an explicit user decision
+  may continue without them; TDD + /review + /ship remain the delivery floor.
+  Standalone mode (no plan on this branch): build directly from the user's
+  request with the same TDD + checklists discipline — review clearance and
+  delivery stay with the pipeline (/review, then /ship).
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -32,11 +32,11 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${PARAX_ROOT}/bin" ]; then
-  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -45,32 +45,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
+# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -82,11 +82,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -202,7 +202,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -212,8 +212,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -221,7 +221,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -364,14 +364,14 @@ on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
-`${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
+`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
 field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
-`${PARAX_ROOT}/docs/askuserquestion-cjk.md` on demand when a
+`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md` on demand when a
 question contains CJK.
 
 ### Self-check before emitting
@@ -445,7 +445,7 @@ Key routing rules:
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
 
-If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
+If B: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined false`.
 
 This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
@@ -491,7 +491,7 @@ Before each AskUserQuestion, pick the `question_id`: a registered id from
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
 ```
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -521,7 +521,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"implement","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log.ts '{"skill":"implement","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -533,7 +533,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
@@ -542,9 +542,11 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 <!-- /PREAMBLE -->
 
 Two modes, keyed by the branch's plan — announce which one you are in.
-**Pipeline** (plan.md exists): build one reviewed requirement into code (or a
-deliverable); plan.md is the map and can be edited by reviews; the requirement's
-case file, when present, is the acceptance standard that drives the work.
+**Pipeline** (plan.md exists): build one planned requirement into code (or a
+deliverable); plan.md is the map and can be edited by reviews. A current
+plan-eng-review and the requirement's case file are strongly recommended
+preparation, not global prerequisites; missing either requires an explicit
+user decision before continuing.
 **Standalone** (no plan on this branch): build the user's request directly; TDD
 and the coding standards still apply; review clearance and delivery stay with
 the pipeline (/review, then /ship). Progress is the branch diff — no notes file.
@@ -622,13 +624,13 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 **Cross-project search (ask once, then remember).** Skip this whole paragraph when
 `SESSION_KIND` is `spawned` or `headless` — nobody is there to answer. Otherwise:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 ```
 
 Use `is-set`, NOT `get`: `get` falls back to the default, so it cannot tell
@@ -647,13 +649,13 @@ would never fire.
   - B) Keep learnings scoped to this project
 
   Run the matching command, then continue:
-  `bun ${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true`
   (A) or `… set cross_project_learnings false` (B).
 
 - prints `true` (already answered) → do not ask again.
 
 Then read the value and search accordingly:
-`bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
 ## Detect platform and base branch
@@ -663,7 +665,7 @@ branch this work targets (the PR/MR target branch, or the repo's default branch
 when no PR/MR exists):
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-base-branch.ts
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
 ```
 
 The command tries, in order: the open PR/MR's target branch (gh/glab), the
@@ -704,7 +706,7 @@ echo "BRANCH: $branch"
 # as its own process, so the $branch from the block above does not reach here. It also
 # disambiguates: a raw glob on `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from
 # `{user-a}-{b}`, so on branch `b` it would also match branch `a-b`'s plan.
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently building
@@ -735,14 +737,14 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
    explicitly request standalone implement" (the fork below has no safe default
    to auto-pick). Otherwise ask once via AskUserQuestion:
    > No plan on this branch. How do you want to build?
-   > A) Run /plan first (recommended) — full pipeline: reviews gate the work, /review clears it for /ship
+   > A) Run /plan first (recommended) — full pipeline: preparation reviews strengthen the plan, /review clears the implementation for /ship
    > B) Standalone — build from your description now; TDD + checklists still apply; review clearance stays with the pipeline
    If A: stop here; tell the user to run /plan, then re-run /implement.
-   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no ledger gate, no
-   case file to consume) and continue from Step 1.4.
+   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no review-readiness
+   check, no case file to consume) and continue from Step 1.4.
 
 4. **Load prior learnings.**
-   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -753,82 +755,81 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
    `## Recommended Approach` · `## Risks & Drawbacks`. A section the plan does not carry
    simply gives no guidance from that angle; it is not a blocker.
 
-2. **Review gate + findings** (read the ledger — judge from raw records).
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
+2. **Review readiness + findings** (read the ledger — judge from raw records).
+   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array of all review records, followed by `---HEAD---`
    with the current commit.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
      on stderr). If the output contains fewer records than expected or has gaps,
      inspect the raw file at `~/.parax/projects/<slug>/<branch>-reviews.jsonl`
      and fix or remove bad lines, then re-run.
-   - **Review gate** (LLM-judged from raw records — no pre-computed fields):
-     Find the most recent records per type within the last 7 days, SCOPED to
-     the located plan (Step 0 already identified which plan you are working on):
-     filter to records whose `plan` field matches the located plan's basename.
-     (Legacy records without a `plan` field: treat as matching only when this
-     branch has exactly one plan, with a warn; otherwise ignore — can't attribute.)
-     **A user-named plan whose reviews live on another branch**: the ledger is per
-     branch (`<branch>-reviews.jsonl`), so a plan reviewed elsewhere has no record
-     readable from here — that is a missing ledger, not a failed review. Say so and
-     ask once whether to build against it anyway; on yes, proceed under the same
-     warning shape the `risk_accepted` path uses. Blocking here would be permanent:
-     no run of /plan-eng-review on THIS branch can produce a record for a plan that
-     is not this branch's.
-     THEN take the most recent by `ts` per type:
-     - A `type: "plan-eng-review"` record with `status: "clean"` exists → proceed.
-     - The most recent plan-eng-review record has `status: "issues_found"` AND carries a
-       `risk_accepted` block (`{by, reason, mitigations}` — written only when the user
-       knowingly accepted the risk without fixing) → proceed WITH a warning:
-       "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
-       Honour its mitigations during implementation." This is the one sanctioned
-       path past a non-clean eng-review; the ledger records who accepted it and why.
-     - Otherwise (no clean and no risk-accepted plan-eng-review record) → BLOCK:
-       "Plan has not passed plan-eng-review. Run /plan-eng-review first."
-     - A `type: "plan-review"` record with `status: "clean"` exists — this is
-       a positive signal but NOT sufficient alone; the plan-eng-review gate above
-       is the hard requirement.
-     implement writes real code — in pipeline mode it does NOT proceed on an
-     unreviewed plan (standalone mode has no plan to review; its floor is TDD +
-     checklists + standalone /review afterwards).
-   - **Staleness detection**: compare the plan-eng-review record's `commit` field
-     against current HEAD: `git rev-list --count <record-commit>..HEAD`.
-     - > 0 commits → warn: "N commits since plan-eng-review — the review may no
-       longer cover this plan. Run /plan-eng-review to re-review." Proceed —
-       UNLESS the gate passed via `risk_accepted` (not clean): an acceptance was
-       given against the plan as it stood then, so on a stale record do not
-       silently proceed; re-confirm via AskUserQuestion that the acceptance
-       still stands for the current plan state.
-     - = 0 → the reviewed plan is at the current HEAD; proceed.
-     - No `commit` field (legacy record) → warn "plan-eng-review predates commit
-       tracking — proceeding; re-run /plan-eng-review to enable staleness detection."
-   - **Read substance from plan body**, not from the thin REPORT table:
-     - `## Failure Modes` → each failing path's rescue action + test coverage
-     - `## Implementation Tasks` → what to build, in priority order
-     - `## Narrowest Wedge` + `## Constraints` → build boundary
-     These three plan-eng-review sections are reviewed engineering substance, independent
-     of the plan-writing template (which is not gated). A clean OR risk-accepted
-     plan-eng-review record with any of the three missing or empty means the plan was
-     gutted after review → BLOCK: "plan-eng-review substance missing from plan body —
-     run /plan-eng-review (or /autoplan) again." (The risk-accepted path skips no
-     substance check — it only waives the clean-status requirement.)
+   - **Scope the evidence**: find the most recent records per type within the last
+     7 days whose `plan` matches the located plan's basename. Legacy records without
+     `plan` match only when this branch has exactly one plan, with a warning; otherwise
+     ignore them. A user-named plan reviewed on another branch has no attributable
+     record in this branch's ledger — report it as missing evidence, not a failed review.
+   - **Classify the newest plan-eng-review record:**
+     - `status: "clean"` → reviewed preparation is current enough to use; proceed.
+     - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
+       with: "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
+       Honour its mitigations during implementation."
+     - No clean or risk-accepted record → this is advisory, NOT a hard gate. Strongly
+       recommend `/autoplan` (runs plan-review + plan-eng-review + plan-case) or
+       `/plan-eng-review` before code is written. Explain the concrete loss: without
+       engineering review, Failure Modes and Implementation Tasks may be incomplete.
+       Then ask once via AskUserQuestion:
+       A) Run `/autoplan` first (recommended — reviews the plan and writes the case)
+       B) Run `/plan-eng-review` first
+       C) Continue anyway — build from the current plan without plan-stage engineering review;
+          `/review` remains required and `/ship` will run its own pre-landing review if needed
+       If the user already explicitly chose C in this conversation, do not ask again; proceed
+       and carry `UNREVIEWED_PLAN` into the final summary. In a headless session with no such
+       explicit authorization, return BLOCKED awaiting that decision — absence of a person is
+       not consent, but the review itself is still a recommendation rather than a prerequisite.
+     - A clean `plan-review` record is useful direction evidence but does not change this
+       choice: plan-eng-review is the strongly recommended engineering pass.
+   - **Staleness detection**: when a plan-eng-review record exists, compare its `commit`
+     with current HEAD using `git rev-list --count <record-commit>..HEAD`.
+     - More than 0 commits → warn that the review may no longer cover the plan and strongly
+       recommend re-running `/plan-eng-review`; continue only after explicit confirmation.
+     - 0 → proceed.
+     - No `commit` (legacy) → warn that staleness cannot be verified, then proceed.
+   - **Read reviewed substance from the plan body**, not from the thin REPORT table:
+     `## Failure Modes`, `## Implementation Tasks`, and `## Narrowest Wedge` +
+     `## Constraints`. When a clean or risk-accepted review record exists but any of
+     these is missing or empty, the reviewed body changed after the verdict. Strongly
+     recommend `/plan-eng-review` or `/autoplan` again, but do not hard-block: ask whether
+     to re-review or continue anyway with the current plan. Explicit confirmation proceeds
+     and records the missing substance in the final summary. When no qualifying review
+     record exists, absent review-appended sections are expected; use whatever the original
+     plan actually states and never fabricate their content.
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
-   examples that drive the build. Absent → classic TDD.
+   examples that drive the build. Absent in pipeline mode → strongly recommend `/plan-case`
+   before implementation: it turns the reviewed plan's behaviors, failure modes, and task
+   Verify fields into the acceptance standard. Ask once:
+   A) Run `/plan-case` first (recommended)
+   B) Continue anyway with classic TDD against the current plan
+   If the user already explicitly chose B in this conversation, do not ask again. In a
+   headless session without that authorization, return BLOCKED awaiting the decision — the
+   missing case is not a hard prerequisite, but silence is not permission to lower the bar.
+   Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD
+   without this prompt.
    **Freshness:** the plan-eng-review record's `ts` is an ISO-8601 string while the case file's
    mtime is a Unix epoch — compare in the SAME unit (epoch seconds), never string-compare the
    ISO timestamp against the epoch integer. Do NOT hand-paste the ts into the shell — the
    ledger value is untrusted text; the snippet below pipes the ledger straight into bun, so
    the ts never touches shell syntax:
 ```bash
-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
 # Locate through the shared command, not a raw glob: `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch `a-b`'s plan.
 # `| head -1` would then scope this staleness check to another branch's plan silently.
 # AMBIGUOUS lines are excluded here on purpose — a stale-check keyed to the wrong plan is
 # worse than no stale-check; the Step 0.2 locator already surfaced the ambiguity to the user.
-PLAN_LINES=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
+PLAN_LINES=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
 PLAN_BASE=$(printf '%s\n' "$PLAN_LINES" | head -1 | sed 's|^PLAN: ||' | xargs -r basename 2>/dev/null || true)
 PLAN_COUNT=$(printf '%s' "$PLAN_LINES" | grep -c . || true)
 if [ -f "$CASE" ]; then
@@ -840,7 +841,7 @@ if [ -f "$CASE" ]; then
   # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
   # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
   # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
-  TS_EPOCH=$(bun ${PARAX_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
+  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
     const raw = await Bun.stdin.text();
     let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
     if (!Array.isArray(recs)) process.exit(0);
@@ -923,7 +924,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   plan file against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
-  `current_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$current")`
+  `current_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$current")`
   Mismatch → STOP (same invariant as Step 0's locate rule — no consent escape):
   the ledger and the case file are keyed to the CURRENT branch, so building a
   foreign plan here lands the records on the wrong requirement. "Plan is keyed
@@ -973,11 +974,11 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 domain checklists /review audits against later (one source of truth, read at
 write-time and review-time), so building to them means the review finds less.
 Use the selection rules in
-`${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
+`${CLAUDE_PLUGIN_ROOT}/skills/checklists/SKILL.md` (## The reference
 files) to determine which domain checklists apply. Feed the plan's file list
 (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
 against those rules; standalone mode has no plan — feed the expected touch-set
-instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
+instead (files implied by the user's request plus the current branch diff). Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain
 checklists (correctness, engineering, maintainability, testing, security,
 performance, data-migration, api-contract) as the safe default — better to over-read than
@@ -1007,9 +1008,10 @@ Then build:
     and chosen direction remain coherent, and the edit did not accidentally remove unrelated
     plan substance. Fix any accidental damage, then re-read.
   - **You just edited the plan, so the old plan-eng-review verdict no longer covers it.**
-    Hard STOP: "You edited plan.md — the old plan-eng-review no longer covers this plan.
-    Run /autoplan or /plan-eng-review to re-review before continuing implement."
-  - Do NOT continue building until plan-eng-review passes again on the revised plan.
+    Warn: "You edited plan.md — the old plan-eng-review no longer covers this plan."
+    Strongly recommend `/autoplan` or `/plan-eng-review` before continuing. Ask whether to
+    re-review now or continue anyway under the updated plan; an explicit continue is allowed,
+    must be named in the final summary, and does not weaken the later `/review`/`/ship` floor.
   plan.md can be edited by reviews throughout.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → triage every failure
@@ -1071,7 +1073,7 @@ All commits in. Next: /review (code-review this implementation).
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"implement","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"implement","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session

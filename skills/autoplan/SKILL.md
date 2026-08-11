@@ -1,11 +1,13 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator, second pipeline phase. Runs the plan reviews INLINE
-  (plan-review + plan-eng-review, always) with auto-decisions from six principles,
-  surfacing only premise confirmation and user challenges. Logs the reviews to
-  the ledger (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the
-  ledger by the next standalone review that runs.
+  Review orchestrator, second pipeline phase. Runs plan-review and
+  plan-eng-review INLINE (always), then runs plan-case (always) against the
+  approved, reviewed plan. All three complete before the implement handoff.
+  Intermediate review decisions use six principles; premise confirmation and
+  user challenges remain human decisions. Logs both reviews to the ledger
+  (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the ledger by
+  the next standalone review that runs.
   Use when asked to "review the plan", "autoplan".
 allowed-tools:
   - Bash
@@ -29,11 +31,11 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${PARAX_ROOT}/bin" ]; then
-  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
+if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
+  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -42,32 +44,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
+# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -79,11 +81,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -199,7 +201,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -209,8 +211,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -218,7 +220,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -361,14 +363,14 @@ on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
-`${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
+`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
 field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
-`${PARAX_ROOT}/docs/askuserquestion-cjk.md` on demand when a
+`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md` on demand when a
 question contains CJK.
 
 ### Self-check before emitting
@@ -442,7 +444,7 @@ Key routing rules:
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
 
-If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
+If B: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined false`.
 
 This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
@@ -488,7 +490,7 @@ Before each AskUserQuestion, pick the `question_id`: a registered id from
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
 ```
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -518,7 +520,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"autoplan","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log.ts '{"skill":"autoplan","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -530,7 +532,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
@@ -538,12 +540,14 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 <!-- /PREAMBLE -->
 
-Review the plan.md and auto-decide it to an approved verdict. plan.md is the living
+Review the plan.md and auto-decide it to an approved verdict, then generate the
+requirement's plan-case before handing off to implementation. plan.md is the living
 design doc — reviews edit it directly. autoplan runs each review's methodology IN
 ITS OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding
-every intermediate question with the six principles below. The summary, the
-decision audit trail, and each review's findings are written into the ledger
-(via:"autoplan") and the standalone `## Decision Audit Trail` section in
+every intermediate question with the six principles below. After approval it runs
+plan-case's complete case-writing, coverage, validation, and adversarial workflow.
+The summary, the decision audit trail, and each review's findings are written into
+the ledger (via:"autoplan") and the standalone `## Decision Audit Trail` section in
 plan.md. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
 plan-review / plan-eng-review / codex runs next.
 
@@ -551,13 +555,13 @@ plan-review / plan-eng-review / codex runs next.
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
 inline + auto-decided.)
 
-_Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 **Cross-project search (ask once, then remember).** Skip this whole paragraph when
 `SESSION_KIND` is `spawned` or `headless` — nobody is there to answer. Otherwise:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 ```
 
 Use `is-set`, NOT `get`: `get` falls back to the default, so it cannot tell
@@ -576,13 +580,13 @@ would never fire.
   - B) Keep learnings scoped to this project
 
   Run the matching command, then continue:
-  `bun ${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true`
+  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true`
   (A) or `… set cross_project_learnings false` (B).
 
 - prints `true` (already answered) → do not ask again.
 
 Then read the value and search accordingly:
-`bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
 ---
@@ -636,8 +640,9 @@ believe this is a security/feasibility risk, not just a preference."
 
 ## Sequential Execution — MANDATORY
 
-Phases MUST execute in strict order: Intake → Codex preflight → plan-review → plan-eng-review → Final Gate.
-Each phase MUST complete fully before the next begins.
+Phases MUST execute in strict order: Intake → Codex preflight → plan-review → plan-eng-review → Final Gate → plan-case.
+Each phase MUST complete fully before the next begins. The `/implement` handoff does
+not exist until plan-case passes its completion gate.
 NEVER run phases in parallel — each builds on the previous.
 
 Between each phase, emit a phase-transition summary and verify that all required
@@ -675,7 +680,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 # One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
 # `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
+bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
@@ -738,14 +743,16 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-4. **Load prior learnings.** `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
+4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
 
-5. **Load the review skills from disk** (you will FOLLOW their methodology inline):
-   - `${PARAX_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
+5. **Load every fixed phase from disk:**
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-eng-review/SKILL.md` (always)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-case/SKILL.md` (always, after approval)
+   - `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` (always; plan-case's format authority)
 
-   **Section skip list — when following a loaded review skill, SKIP these (autoplan
-   handles them itself):**
+   **Section skip list for review phases — when following plan-review /
+   plan-eng-review inline, SKIP these (autoplan handles them itself):**
    - the Preamble block (its routing/format is already in your context)
    - Step 0 — Pre-flight (autoplan did intake above)
    - the "## Prerequisite Skill Offer" section (autoplan located the plan in
@@ -777,8 +784,8 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
    is written from the ledger by whichever plan-review / plan-eng-review / codex runs
    next. Do NOT create an autoplan-<dt>.md file.
 
-7. Output: "Working with: [plan summary]. Loaded review
-   skills. Starting inline review with auto-decisions."
+7. Output: "Working with: [plan summary]. Loaded the two review skills plus plan-case
+   and BDD. Starting the fixed review pipeline with auto-decisions."
 
 ---
 
@@ -810,7 +817,7 @@ If they choose A:
 Say: "Running /plan inline. Once the plan is ready, I'll pick up the work
 right where we left off."
 
-Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline to
+Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
@@ -828,16 +835,13 @@ first."
 ## Phase 0.5 — Codex preflight (dual voice)
 
 Each phase gets a second, independent read. **Master switch first:**
-`bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip the codex
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip the codex
 voice for every phase, run single-voice (Claude subagent only), tag `[codex-disabled]`; print
 "Codex off (codex_reviews disabled). Re-enable: `parax-config set codex_reviews enabled`." Otherwise
 probe once:
-`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` (exit 0 = available).
+`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
-- A Codex invocation whose `status` is not `"ok"`, or whose `agent_text` is empty
-  (including auth failure or timeout) → proceed Claude-only; tag `[codex-unavailable]`;
-  record the missing voice as N/A; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
   tag `[subagent-unavailable]`. This is a quality bonus, not a gate; never blocks.
 
@@ -882,7 +886,7 @@ tiebreakers: P1 + P2).
   You have NOT seen any prior review. Challenge:
   premises stated or assumed? Right problem? Alternatives dismissed too fast?
   6-month regret? For each finding: what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${PARAX_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -900,6 +904,10 @@ If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
 HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
 plan.md before proceeding." Phase 2 still runs (plan-eng-review can inform what a
 viable premise looks like).
+
+Once every Phase 1 output above exists in plan.md, print exactly:
+
+> **Phase 1 complete.** Premise gate resolved; plan-review findings are in plan.md.
 
 ---
 
@@ -925,11 +933,15 @@ tiebreakers: P5 + P3).
   No prior review seen. Architecture sound? Coupling?
   Edge/error paths? Test gaps? Security surface? Hidden complexity? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${PARAX_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
 **Phase 2 outputs:** architecture findings (written to plan body + scratch Decision Audit Trail rows) · failure-modes / data-flow · test-gap decisions · NOT-in-scope · What-already-exists · consensus table.
+
+Once every Phase 2 output above exists in plan.md, print exactly:
+
+> **Phase 2 complete.** Engineering findings, failure modes, and test-gap decisions are in plan.md.
 
 ---
 
@@ -975,7 +987,7 @@ Max 2 attempts, then proceed noting what's incomplete.
 ## Phase 3 — Final Approval Gate (user decides)
 
 Present the consolidated findings and all auto-decisions to the user. This is the only
-human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
+review-decision human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
 decisions and user challenges; mechanical decisions are auto-accepted unless the user
 objects. Use the AUQ format from the preamble for every question.
 
@@ -1009,7 +1021,7 @@ objects. Use the AUQ format from the preamble for every question.
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — accept all recommendations; verdict final; write logs (3.1); ready for next phase.
+- **A) Approve** — accept all recommendations; verdict final; write logs (3.1-3.3), then run mandatory plan-case.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
@@ -1044,10 +1056,10 @@ On **A** or **B (after applying overrides)**:
    write raw JSON into plan.md. Run:
 
 ```bash
-BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+BRANCH_KEY=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
 # SLUG must be recomputed here — shell state does not persist across Bash calls, so
 # the preamble's $SLUG is not visible in this block. Do not simplify this away.
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 # Commit window: last 5 commits on this branch — drops task lists left behind by
 # stale standalone runs whose commit is no longer near HEAD.
 COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\n' '|' | sed 's/|$//')
@@ -1157,8 +1169,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 ```
 # Substitute REAL counts and values from this run. Plan-review records are counts-only —
 # no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 (plan-eng-review line always written — Phase 2 always runs.) autoplan writes NO record
@@ -1178,11 +1190,10 @@ for a round where three findings were raised and all three were fixed.
 **`critical_gaps` is different: it does NOT clear by fixing it in this run.** A round that
 flags one keeps `"status":"issues_found"` even after the plan is edited to address it. That
 is deliberate — a critical gap earns a fresh pass, not a self-certification by the same run
-that raised it. Say so when you finish, because the user needs to know what comes next:
-`/implement` will refuse to build (it requires `clean`, or `issues_found` **plus** a
-`risk_accepted` block) and will tell them to run `/plan-eng-review`. That is the real path
-forward — re-run it, and when the gap is genuinely closed that pass writes `critical_gaps: 0`
-and `status: "clean"`. The alternative is the user knowingly accepting the risk, which is the
+that raised it. Say so when you finish. `/implement` strongly recommends a fresh
+`/plan-eng-review` when it reads that result, but does not turn the recommendation into a
+global prerequisite: the user can explicitly continue, and `/review` plus `/ship` still
+protect the delivered diff. The durable way to record a knowingly waived risk is the
 `risk_accepted` block below.
 
 **Accepted risk — required on option B when the user waived a blocking finding.**
@@ -1190,18 +1201,17 @@ Same field the standalone reviews document (they get it from the shared ledger-w
 instruction; this hand-written block must match it): `risk_accepted` is
 `{by, reason, mitigations}`, written only when the user knowingly accepts a risk
 without fixing. `status` stays `issues_found` — the finding is real; this block
-records a *gated* acceptance so downstream sees controlled risk.
+records an audited acceptance that downstream can explain precisely.
 
 ```
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
-Load-bearing, not bookkeeping: `/implement` reads the most recent plan-eng-review
-record and BLOCKS on `issues_found` **unless** it carries `risk_accepted` — that is
-the one sanctioned path past a non-clean eng review. Omit it after a B-with-waiver
-and the user's own approval reads downstream as an unhandled finding, so implement
-refuses to start. Never write it when nothing was actually waived, and never use it
-to make a red review look green.
+Load-bearing, not bookkeeping: `/implement` reads `risk_accepted` to distinguish an
+already-audited waiver from an unreviewed or unresolved plan. The former proceeds with
+its exact reason and mitigations; the latter receives the stronger re-review warning and
+requires a fresh explicit continue decision. Never write it when nothing was actually
+waived, and never use it to make a red review look green.
 
 ### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
 
@@ -1210,8 +1220,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -1219,18 +1229,63 @@ counts from the consensus tables.
 
 ---
 
+## Phase 4 — plan-case (mandatory after approval)
+
+Only A or B from the Final Approval Gate reaches this phase. The two review records
+already exist, so now turn the approved plan into its acceptance standard before any
+`/implement` handoff.
+
+Follow `${CLAUDE_PLUGIN_ROOT}/skills/plan-case/SKILL.md` at full depth, with only these
+orchestration skips:
+
+- Skip its Preamble, Step 0 locator, Prerequisite Skill Offer, prior-learning load,
+  Review gate, standalone ledger write, Exit, and Next Steps. autoplan already froze
+  the plan, loaded learnings, ran both reviews, and writes the sourced case row below.
+- Use the exact plan path frozen in Phase 0; do not rerun the locator or substitute a
+  different revision.
+- Read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` before writing. It remains the format
+  authority for flat `### S<n>` blocks with Given + When + Then.
+- Run plan-case Steps 2, 3, 4, and 4.5: write the standard
+  `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`, walk every applicable plan source,
+  validate structure, run the adversarial check, and tick every completion box.
+- If a case file already exists, keep plan-case's overwrite confirmation. Autoplan does
+  not turn replacement of an existing user-visible artifact into a silent auto-decision.
+- A scenario-level finding is fixed in the case. A design-level finding returns to the
+  affected review phase, then the Final Approval Gate, then this phase again. Maximum 3
+  cycles, matching plan-case; unresolved after that → BLOCKED, with the partial case named.
+
+Before completing autoplan, re-read the case file and verify every `### S<n>` block has
+Given + When + Then. Missing/unreadable/invalid case → BLOCKED; do not recommend
+`/implement`.
+
+After validation, append the audit/provenance row:
+
+```bash
+echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+```
+
+Use the actual basename, time, and short HEAD. Write exactly one row; `/implement` reads
+the case file, not this row. Retry one failed write; a second failure → BLOCKED with no
+completion marker. A successful write produces:
+
+> **Phase 4 complete.** Reviewed plan and validated case are ready for implementation.
+
+---
+
 ## Important Rules
 
-- **Never abort.** The user chose /autoplan. Surface taste decisions and user challenges;
-  never silently redirect to interactive review.
-- **Two human gates only:** premise confirmation (Phase 1) and the Phase 3 Final Approval
-  Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the review
-  phases to raise one; carry it to Phase 3. Everything
-  else is auto-decided with the six principles.
+- **Never abort the review phases.** The user chose /autoplan. Surface taste decisions and
+  user challenges; never silently redirect to interactive review. Phase 4 may end BLOCKED
+  only when its case artifact cannot satisfy plan-case's own completion gate.
+- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
+  Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
+  review phases to raise one; carry it to Phase 3. Everything else is auto-decided with the
+  six principles. Plan-case's confirmation before overwriting an existing case is artifact
+  safety, not a third review decision gate.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** Intake → Codex preflight → plan-review → plan-eng-review → Final Gate. Each phase builds on the last.
+- **Sequential order.** Intake → Codex preflight → plan-review → plan-eng-review → Final Gate → plan-case. Each phase builds on the last; no `/implement` handoff before the case completion gate.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. The thin `## PARAX REVIEW REPORT`
@@ -1240,14 +1295,15 @@ counts from the consensus tables.
 
 ## Next Steps
 
-Reviews written to plan.md.
-- FAIL → fix the problem in plan.md directly, then re-run this review.
-- PASS → Next: /plan-case (write BDD scenarios, recommended) or /implement (build it directly).
+Reviews are written to plan.md and the validated case file is the acceptance standard.
+- Review FAIL → fix the problem in plan.md, then re-run the affected review and plan-case.
+- Case BLOCKED → finish or repair plan-case; do not hand off incomplete acceptance criteria.
+- PASS → Next: /implement (build against the reviewed plan and its case).
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session

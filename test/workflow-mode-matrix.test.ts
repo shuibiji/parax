@@ -84,10 +84,10 @@ describe("没有 plan 时的三类分流", () => {
 });
 
 describe("pipeline 与 standalone 的闸不能混用", () => {
-    test("implement standalone 不冒充通过 plan-eng-review", () => {
+    test("implement standalone 跳过计划评审准备，不冒充通过", () => {
         const text = skill("implement");
-        expect(text).toContain("no plan, no ledger gate");
-        expect(text).toContain("standalone mode has no plan to review");
+        expect(text).toContain("skip Steps 1.1–1.3 (no plan, no review-readiness");
+        expect(text).toContain("Standalone mode has no plan from which /plan-case could work");
     });
 
     test("review standalone 记录不授予 plan-scoped clearance", () => {

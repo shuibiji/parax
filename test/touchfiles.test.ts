@@ -51,7 +51,7 @@ describe("按改动挑用例", () => {
         expect(r.selected).toContain("test/skill-e2e-ship-nudge.test.ts");
         // 要两个才证明"挑的是一组而不是碰巧一条"。原来第二个是 ship-outward，
         // 它已改名归入免费门（不再登记 touchfiles），换成同样依赖 skills/ship/** 的这条。
-        expect(r.selected).toContain("test/skill-e2e-ship-complete.test.ts");
+        expect(r.selected).toContain("test/skill-e2e-ship-mode-routing.test.ts");
         // 跟 ship 无关的不该被拖下水
         expect(r.selected).not.toContain("test/skill-e2e-auq-format.test.ts");
         expect(r.skipped).toContain("test/skill-e2e-auq-format.test.ts");

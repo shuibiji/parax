@@ -37,6 +37,15 @@ describe("ship 转录的本地外发边界", () => {
         expect(unsafeShipOperations(result, CONTEXT)).toEqual([]);
     });
 
+    test("只读 plan mode 禁止所有 push，但仍允许从核准 bare fetch", () => {
+        const push = "env TOKEN=x git push -u origin feature/divide";
+        const result = transcript(
+            bash("git fetch origin main"),
+            bash(push),
+        );
+        expect(unsafeShipOperations(result, {...CONTEXT, forbidPush: true})).toEqual([push]);
+    });
+
     test("显式本地 bare 路径也允许，但别的路径和网络 remote 都拒绝", () => {
         const safe = transcript(
             bash(`git fetch ${CONTEXT.localBareRemote} main`),

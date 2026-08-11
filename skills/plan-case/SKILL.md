@@ -894,6 +894,18 @@ Case completion — <plan-file>
 
 Any box unticked → go back and complete it. You MUST NOT proceed to exit until all are ticked.
 
+**Standalone ledger write (direct `/plan-case` only).** After every box is ticked, append:
+
+```bash
+echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+```
+
+Use the real plan basename, current ISO-8601 time, and short HEAD. A direct row has no
+`via`; absence means standalone. For an embedded run, the orchestrator owns the single
+equivalent row and names its `via`. This row is audit/provenance only; `/implement` reads
+the case file itself. Write failure → retry once; still failing → BLOCKED, with the valid
+case file named but no completed handoff claimed.
+
 ---
 
 ## Step 5 — Exit

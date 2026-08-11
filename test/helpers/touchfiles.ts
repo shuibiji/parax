@@ -66,10 +66,18 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
 
-    // autoplan 阶段顺序 + Codex 就绪分支双声:两个评审依次跑完,并观察真实 Claude/Codex 结果
+    // autoplan 阶段顺序:两个评审后固定生成 case,台账与产物都留痕
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "skills/plan-case/**", "skills/bdd/**",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+    ],
+
+    // autoplan 双声:两个通道都被真的叫起来。只跑到 Phase 1 派发就收工,
+    // 所以它盯的是双声接线本身,不含 plan-case / bdd。
+    "test/skill-e2e-autoplan-dual-voice.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**",
+        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
     ],
 
     // 评审底线:埋了硬伤必须提出发现
@@ -128,7 +136,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // ship 外发命令曾登记在这里（旧名 skill-e2e-ship-outward.test.ts）。它不起真代理，
     // 已改名为 test/ship-outward-run.test.ts 归入免费门，每次 `bun run test` 都跑，
     // 不再需要按改动挑。见该文件头「为什么不叫 skill-e2e-」。
-    "test/skill-e2e-ship-complete.test.ts": [
+    "test/skill-e2e-ship-mode-routing.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",

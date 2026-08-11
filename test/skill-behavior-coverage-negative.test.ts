@@ -183,12 +183,12 @@ test("observes alpha", async () => {
                 ? {
                     ...entry,
                     testFile: "test/skill-e2e-autoplan-chain.test.ts",
-                    testName: "两个计划评审依次跑完，台账按契约顺序留痕",
+                    testName: "两个计划评审与 plan-case 依次跑完，台账和用例按契约留痕",
                 }
                 : entry
         );
         expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
-            "plan-review: direct evidence does not directly select this skill: 两个计划评审依次跑完，台账按契约顺序留痕",
+            "plan-review: direct evidence does not directly select this skill: 两个计划评审与 plan-case 依次跑完，台账和用例按契约留痕",
         );
     });
 

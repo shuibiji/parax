@@ -62,6 +62,27 @@ const ROOT = join(import.meta.dir, "..");
  * 上游同款：gstack 基线换过三次（v1.44.1 → v1.47.0.0 → …），
  * 旧文件同样保留（`test/skill-size-budget.test.ts:8-11`）。
  */
+/*
+ * 基线重拍 v0.1.0.0-r2 → v0.1.0.0-r3（2026-08-11）。
+ *
+ * 触发：`autoplan` 涨到 r2 基线的 1.1044 倍，越过 maxSizeRatio 1.10
+ * （68093 → 75202 字节）。
+ *
+ * **不是膨胀，是新增业务。** 这一轮给 autoplan 接了一个固定阶段：
+ * Phase 4 — plan-case（编排 plan-case、写 `"via":"autoplan"` 的台账记录、
+ * 改交接措辞），另加三个机器可读的阶段完成标记
+ * （`**Phase 1 complete.**` / `**Phase 2 complete.**` / `**Phase 4 complete.**`，
+ * 见 skills/autoplan/SKILL.md.tmpl）。标记本身只有 ~330 字节，其余是阶段正文。
+ *
+ * 实测（重拍前，对 r2）全部 19 个技能：autoplan ×1.1044 是唯一越线的，
+ * 次高 learn ×1.0770、plan-case ×1.0422、implement ×1.0292，其余 3% 以内；
+ * 六个没动过的正好 ×1.0000，freeze/unfreeze 反而缩了。
+ * 总语料 911125 → 932802，×1.0238，对 1.25 的门宽裕。
+ *
+ * 按本仓既定政策处理（上一段 r2 那次同款）：散文合理增长时**主动 rebase**，
+ * 不是调高上限让它过。旧基线 `parity-baseline-v0.1.0.0-r2.json` 留在 fixtures
+ * 里做审计轨迹。
+ */
 /**
  * 总语料上限比。**取 1.25,不抄上游的 1.50,也不用 parax 每技能那个 1.10。**
  *
@@ -75,7 +96,7 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r2";
+const BASELINE_TAG = "v0.1.0.0-r3";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
 /** 声明了 preamble-tier 的技能,产物里必须有这些前言标题。实测 13/13 成立。 */
@@ -152,7 +173,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "146b5894081ec56f0d5a692ac9006a4c7ab1929d1764094d7e5cd16d20bef4e0";
+        const EXPECTED_HASH = "fdaaad25e717754c24e3ff0e92f9a0b5e0f9798cf2e5f139c3e54b8032b98c7d";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +
