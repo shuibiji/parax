@@ -9,6 +9,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
@@ -43,7 +44,7 @@ function step(n: number): string {
     return body;
 }
 
-let sandbox = "";
+let sandbox = UNINITIALIZED_DIR;
 let runtimeRoot = "";
 let binDir = "";
 

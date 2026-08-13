@@ -18,6 +18,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -39,7 +40,7 @@ function extractBlock(file: string, startsWith: string): string {
 }
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let npm: NpmStub;
 
 function sh(script: string): {out: string; code: number} {

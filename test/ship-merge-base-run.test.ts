@@ -35,6 +35,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -48,7 +49,7 @@ function extractMergeBash(): string {
     return m[1]!;
 }
 
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let remote = "";
 
 /** 在临时仓库里跑那段（把 <base> 换成真分支名）。 */

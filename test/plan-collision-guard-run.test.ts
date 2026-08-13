@@ -18,6 +18,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -36,7 +37,7 @@ function extractGuardBash(slugDir: string): string {
         .replace("~/.parax/projects/<slug>", slugDir);
 }
 
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let planDir = "";
 
 function git(args: string[]): string {

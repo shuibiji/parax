@@ -3,6 +3,7 @@ import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} fro
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PREFERENCE_HOOK = join(ROOT, "hosts", "claude", "hooks", "question-preference-hook");
@@ -10,7 +11,7 @@ const LOG_HOOK = join(ROOT, "hosts", "claude", "hooks", "question-log-hook");
 const HOOKS_CONFIG = join(ROOT, "hooks", "hooks.json");
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let state = "";
 const repoName = "hook-tests";
 const slug = `acme-${repoName}`;

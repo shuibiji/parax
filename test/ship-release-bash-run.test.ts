@@ -19,6 +19,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -40,7 +41,7 @@ function extractBlock(startsWith: string, replace: Array<[string, string]> = [])
     return blk;
 }
 
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let home = "";
 
 function git(args: string[], cwd = repo): string {

@@ -19,6 +19,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -38,7 +39,7 @@ function extractStatsBash(): string {
 }
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let slug = "";
 
 /** 完整终端结果。**只看 stdout 证明不了契约**：一段把诊断写进 stderr、或者

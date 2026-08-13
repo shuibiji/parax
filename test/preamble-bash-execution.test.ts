@@ -27,6 +27,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -44,7 +45,7 @@ function extractPreambleBash(skill: string): string {
 }
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let out = "";
 let status = 0;
 let npm: NpmStub;

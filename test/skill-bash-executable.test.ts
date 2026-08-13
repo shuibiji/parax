@@ -27,6 +27,7 @@ import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] as const;
@@ -47,7 +48,7 @@ function bashBlocks(skill: string): string[] {
 }
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 
 beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), "parax-bash-home-"));

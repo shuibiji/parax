@@ -30,6 +30,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -50,7 +51,7 @@ function extractAggregationBash(): string {
 const OBSERVE = '\necho "___OVERWRITE=$OVERWRITE"\necho "___AGG<<<"\nprintf %s "$AGG"\necho\necho "___>>>"\n';
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let slug = "";
 let branchKey = "";
 let head = "";

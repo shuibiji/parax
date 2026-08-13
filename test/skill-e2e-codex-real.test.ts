@@ -76,6 +76,7 @@ import {homedir, tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
@@ -442,7 +443,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
 
         const auth = isolatedCodexHome("parax-e2e-codexhost-");
         const authMtime = realAuthMtimeMs();
-        let repo = "";
+        let repo = UNINITIALIZED_DIR;
         try {
             // 按 hosts/codex.ts 的真实布局装:运行时根 <CODEX_HOME>/skills/parax 放
             // bin/lib/docs,生成的技能是它的同级兄弟 <CODEX_HOME>/skills/parax-*

@@ -39,6 +39,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -57,7 +58,7 @@ function extractSetupBash(): string {
 }
 
 let home = "";
-let workdir = "";
+let workdir = UNINITIALIZED_DIR;
 
 /** 把用户给的路径代进去真跑。返回完整终端结果 —— 只看 stdout 证明不了它有没有拦住。 */
 function runSetup(userPath: string): {status: number; stdout: string; stderr: string} {

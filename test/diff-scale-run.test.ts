@@ -23,6 +23,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -43,7 +44,7 @@ function extractDiffScaleBash(base: string): string {
     return lines.slice(start, end + 1).join("\n").replaceAll("<base>", base);
 }
 
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 
 function git(args: string[]): string {
     const p = Bun.spawnSync(["git", ...args], {

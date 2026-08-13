@@ -15,6 +15,7 @@ import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {explainingKeys, locate, repoBranchKeys} from "../bin/parax-plan-locate.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -115,7 +116,7 @@ describe("分堆：确定是我的 / 需要人来定", () => {
 });
 
 describe("命令行真跑：认得出仓库里的真实分支", () => {
-    let repo = "";
+    let repo = UNINITIALIZED_DIR;
     let dir = "";
 
     function git(args: string[]): string {

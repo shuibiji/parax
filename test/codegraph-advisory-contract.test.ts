@@ -44,6 +44,7 @@ import {RESOLVERS} from "../scripts/resolvers/index.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {getHostConfig} from "../hosts/index.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-codegraph.ts");
@@ -323,7 +324,7 @@ const RESOLVER_TEXT: readonly string[] = [
     "- Neither available → mark \"🟡 not obtained\"",
 ];
 
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let home = "";
 
 /** 跑真 CLI，返回退出码与解析后的 JSON。 */

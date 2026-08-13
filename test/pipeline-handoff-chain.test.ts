@@ -19,13 +19,14 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const LOCATE = join(ROOT, "bin", "parax-plan-locate.ts");
 const SLUG_BIN = join(ROOT, "bin", "parax-slug.ts");
 
 let home = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let projectDir = "";
 let slug = "";
 

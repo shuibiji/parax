@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-upgrade-check.ts");
@@ -9,7 +10,7 @@ const SOURCE = join(ROOT, "bin", "parax-upgrade-check.ts");
 let sandbox = "";
 let home = "";
 let stateRoot = "";
-let fixtureRoot = "";
+let fixtureRoot = UNINITIALIZED_DIR;
 let binDir = "";
 let npmLog = "";
 let bunLog = "";
