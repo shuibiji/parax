@@ -204,7 +204,7 @@ describe("命令行真跑：认得出仓库里的真实分支", () => {
 describe("两处静默选错的调用点已接上共享定位命令", () => {
     const read = (rel: string): string =>
         require("node:fs").readFileSync(join(ROOT, rel), "utf8") as string;
-    const SHIP_LOCATOR = "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts";
+    const SHIP_LOCATOR = "bun ${PARAX_ROOT}/bin/parax-plan-locate.ts";
     const STEP_1 = "## Step 1: Pre-flight";
     const STANDALONE_BRANCH = "- `SHIP_MODE=standalone`";
     const AUDIT_DISPATCH = "**Dispatch the pipeline audit as a subagent**";
@@ -345,7 +345,7 @@ describe("八处定位点全部走共享命令，不许再有裸 glob", () => {
 });
 
 describe("主链消费方的定位命令真在可执行块里", () => {
-    const COMMAND = "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts";
+    const COMMAND = "bun ${PARAX_ROOT}/bin/parax-plan-locate.ts";
     const CONSUMERS = [
         "skills/autoplan/SKILL.md",
         "skills/plan-case/SKILL.md",

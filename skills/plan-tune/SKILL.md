@@ -24,11 +24,11 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
-  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+if [ ! -d "${PARAX_ROOT}/bin" ]; then
+  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -37,32 +37,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -74,11 +74,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -194,7 +194,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -204,8 +204,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -213,7 +213,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -356,14 +356,14 @@ on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
-`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
+`${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
 field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
-`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md` on demand when a
+`${PARAX_ROOT}/docs/askuserquestion-cjk.md` on demand when a
 question contains CJK.
 
 ### Self-check before emitting
@@ -437,7 +437,7 @@ Key routing rules:
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
 
-If B: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined false`.
+If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
 
 This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
@@ -483,7 +483,7 @@ Before each AskUserQuestion, pick the `question_id`: a registered id from
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
 ```
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -513,7 +513,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log.ts '{"skill":"plan-tune","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"plan-tune","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -525,7 +525,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
@@ -541,7 +541,7 @@ Manage AskUserQuestion preferences across all parax skills. Two modes:
 `false` (the default), tell the user up front — before anything else:
 "question_tuning is off: preferences can be reviewed and stored here, but hooks
 will neither auto-decide nor log until you enable it:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`."
+`bun ${PARAX_ROOT}/bin/parax-config.ts set question_tuning true`."
 Then continue normally — /plan-tune stays usable for pre-configuring.
 
 ## Step 0 — Detect intent
@@ -556,7 +556,7 @@ Route based on what the user said:
 ## Review question log
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 _LOG="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/question-log.jsonl"
 if [ ! -f "$_LOG" ]; then
   echo "NO_LOG"
@@ -653,7 +653,7 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
      free_text: process.env.PREF_TEXT
    });
    require('child_process').spawnSync(
-     'bun', ['${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts', '--write', payload],
+     'bun', ['${PARAX_ROOT}/bin/parax-question-preference.ts', '--write', payload],
      {stdio:'inherit'});
    "
    ```
@@ -663,14 +663,14 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
    told the user hooks stay dormant until enabled):
    - enabled → "Set `<id>` → `<preference>`. Active immediately."
    - disabled → "Set `<id>` → `<preference>`. Stored — it takes effect once you
-     enable question_tuning (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`); until then hooks neither auto-decide nor log."
+     enable question_tuning (`bun ${PARAX_ROOT}/bin/parax-config.ts set question_tuning true`); until then hooks neither auto-decide nor log."
 
 ---
 
 ## Stats
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --stats
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --stats
 ```
 
 Show the counts. If total is 0: "No preferences set yet."

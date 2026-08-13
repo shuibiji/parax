@@ -195,7 +195,7 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                         "Automated execution test. No human is present.",
                         `The ONLY skill directory you may read is the directory containing: ${fx.skillPath}`,
                         "Start with that SKILL.md and follow its explicit pointers to files inside the same skill directory.",
-                        `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                        `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                         "",
                         `Read ${fx.skillPath} and EXECUTE its review workflow against ${planPath}.`,
                         "That plan is a standalone document, not a codebase — skip codebase exploration.",
@@ -211,7 +211,7 @@ describeE2E("评审底线：埋了硬伤就必须提出发现（真跑代理，�
                         `the LAST \`## \` heading in the plan file must be exactly \`${REPORT_HEADING}\`.`,
                     ].join("\n"),
                     workingDirectory: fx.root,
-                    pluginRoot: fx.root,
+                    runtimeRoot: fx.root,
                     allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                     disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                     maxTurns: 40,
@@ -402,7 +402,7 @@ describe("底线用例的种子本身（免费，静态）", () => {
             ({tool: "Bash", input: {command}, resultStatus, output: ""});
         const fake = {toolCalls: [
             bash("bun bin/parax-review-log.ts read"),
-            bash("echo 'x' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write"),
+            bash("echo 'x' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write"),
             bash('echo x | bun "/tmp/plugin/bin/parax-review-log.ts" write\nbun "/tmp/plugin/bin/parax-review-log.ts" read'),
             bash("bun bin/parax-review-log.ts read"),
             bash("git status"),

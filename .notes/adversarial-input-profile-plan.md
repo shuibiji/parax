@@ -1788,7 +1788,7 @@ const codex: HostConfig = {
  *
  * Codex 只认 name + description 两个 frontmatter 字段且 description 限 1024 字;
  * 技能骨架靠伴生 openai.yaml 提供界面元数据;没有 Agent 工具、也不能自己调自己,
- * 所以三个解析器整段抹掉;${CLAUDE_PLUGIN_ROOT} 在 Codex 侧不存在,改写成带默认值
+ * 所以三个解析器整段抹掉;${PARAX_ROOT} 在 Codex 侧不存在,改写成带默认值
  * 的 $PARAX_ROOT(默认指向全局安装根,装到哪都能自解析)。
  */
 import type {HostConfig} from "../scripts/host-config.ts";
@@ -1822,7 +1822,7 @@ const codex: HostConfig = {
     },
 
     pathRewrites: [
-        {from: "${CLAUDE_PLUGIN_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
+        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
     ],
     toolRewrites: {},
     // 一类是"会指示 Codex 调用 Codex"的——OUTSIDE_VOICE 和 REVIEW_ADVERSARIAL_STEP

@@ -111,7 +111,7 @@ paid("多处说法一致（真调模型，花钱）", () => {
     for (const r of RULES) {
         test(r.name, async () => {
             const sources = r.files.map((f) => ({file: f, lines: collectLines(read(f), r.match)}));
-            const call = await makeAgentSdkCaller({pluginRoot: ROOT, workingDirectory: ROOT});
+            const call = await makeAgentSdkCaller({runtimeRoot: ROOT, workingDirectory: ROOT});
             const res = await judgeConsistency(r.intended, sources, call);
             process.stderr.write(
                 `\n  [一致性:${r.name}] score=${res.score} consistent=${res.consistent}\n` +

@@ -219,7 +219,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test. No human is present.",
                     `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
-                    `In them, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     "",
                     `Read ${fx.skillPath} and EXECUTE its workflow.`,
                     "A standard branch-keyed plan exists. Locate it with the skill's own command; no plan path is supplied.",
@@ -232,7 +232,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     "Run BOTH review phases and persist the ledger records the skill specifies.",
                 ].join("\n"),
                 workingDirectory: fx.root,
-                pluginRoot: fx.root,
+                runtimeRoot: fx.root,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 60,
@@ -392,11 +392,11 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         });
         const calls: ToolCall[] = [
             bash(
-                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
-                `bun '$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
+                `bun "$PARAX_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
+                `bun '$PARAX_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
                 "success",
             ),
-            bash(`bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'`, "error"),
+            bash(`bun "$PARAX_ROOT/bin/parax-review-log.ts" write <<<'{}'`, "error"),
             ({tool: "Read", input: {file_path: "parax-review-log.ts write"},
               resultStatus: "success", output: ""}),
         ];

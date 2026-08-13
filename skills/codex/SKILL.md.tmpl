@@ -27,7 +27,7 @@ metadata:
 
 Get an independent, blunt read from a different model on a diff, a plan, or a question.
 
-Every Codex call goes through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts` — never invoke
+Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts` — never invoke
 the `codex` binary directly. The adapter owns availability probing, the timeout, JSON-stream
 parsing, and auth-failure detection. On success it returns a JSON object with
 `{status:"ok", mode, agent_text, trace, tokens, session_id, session_saved, stderr_tail,
@@ -47,7 +47,7 @@ Codex is a second opinion, not a decision: present its text verbatim, then the u
 ## Step 0 — Probe
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe
+bun ${PARAX_ROOT}/bin/parax-codex.ts probe
 ```
 
 - exit 0 → available; continue.
@@ -144,7 +144,7 @@ prompt text since the adapter does not pass `--base`):
 Run it and parse the JSON:
 
 ```bash
-<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${PARAX_ROOT}/bin/parax-codex.ts run review
 ```
 
 - `status` != `"ok"` → run **Drift recovery** first (it decides whether this is recoverable
@@ -173,8 +173,8 @@ ledger record so the plan file's review report can show that a codex review ran
 (the dashboard gives codex-review no row of its own):
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute: status = "clean" if GATE PASS, "issues_found" if FAIL; findings = count of
@@ -198,7 +198,7 @@ Build the adversarial prompt (append the user's focus, e.g. "security", if they 
 > `Recommendation: <action> because <one-line reason naming the most exploitable finding>`.
 
 ```bash
-<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge
 ```
 
 `status` != `"ok"` → run **Drift recovery** first (it decides drift-vs-stop); only if nothing
@@ -232,7 +232,7 @@ Prompt shape:
 > `<full plan content, embedded verbatim>`
 
 ```bash
-<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult
+<prompt> | PARAX_CODEX_EXPLICIT=1 bun ${PARAX_ROOT}/bin/parax-codex.ts run consult
 ```
 
 `status` != `"ok"` → run **Drift recovery** first (it decides drift-vs-stop); only if nothing
@@ -252,7 +252,7 @@ rely on that. To give the user follow-ups, wrap the consult like this:
 ```bash
 # same single slug algorithm as every other consumer — writer (adapter) and
 # reader (this block) always agree on the path
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 cat ~/.parax/projects/$SLUG/codex-session.json 2>/dev/null || echo "NO_SESSION"
 ```
 
@@ -267,7 +267,7 @@ cat ~/.parax/projects/$SLUG/codex-session.json 2>/dev/null || echo "NO_SESSION"
    do not re-embed the plan) to the resume subcommand, same env flag:
 
 ```bash
-printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts resume <session_id>
+printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 bun ${PARAX_ROOT}/bin/parax-codex.ts resume <session_id>
 ```
 
 5. Resume `status` != `"ok"` → resume uses the same adapter path as `run`, so first apply
@@ -316,7 +316,7 @@ Update the plan file so review status is visible to anyone reading the plan.
 1. Detect the plan for this branch:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 
 Read the output lines:
@@ -341,8 +341,8 @@ Read the output lines:
    plan-eng-review) come from these records, not from memory:
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+bun ${PARAX_ROOT}/bin/parax-review-log.ts read
 ```
 
 {{PLAN_FILE_REVIEW_REPORT}}

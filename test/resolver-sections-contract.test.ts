@@ -36,8 +36,8 @@ const flat = (s: string): string => s.replace(/\s+/g, " ");
 const ctx = (over: Partial<BuildContext> = {}): BuildContext => ({
     skillName: "review",
     tier: 2,
-    pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
-    binDir: "${CLAUDE_PLUGIN_ROOT}/bin/",
+    runtimeRootVar: "${PARAX_ROOT}",
+    binDir: "${PARAX_ROOT}/bin/",
     ...over,
 });
 

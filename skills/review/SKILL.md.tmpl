@@ -78,7 +78,7 @@ echo "BRANCH: $branch"
 # it would ALSO match branch `a-b`'s plan — and `ls -t | head -1` would then hand this
 # review another branch's plan as its acceptance bar, silently. Same call as
 # /implement Step 0.2; do not replace it with a glob.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently reviewing
@@ -150,7 +150,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
     either is absent, derive the boundary from the full plan body. A missing heading is not
     itself a violation.
-  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read\` → if a
+  - **Prior findings**: \`bun ${PARAX_ROOT}/bin/parax-review-log.ts read\` → if a
     plan-eng-review record exists whose `plan` field matches this plan's basename
     (legacy records without `plan`: match only when this branch has exactly one plan,
     warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
@@ -225,7 +225,7 @@ the user. (A boundary the plan never stated is not a violation to flag.)
 
 ### 2.3 Critical pass (inline)
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md`. **If the file cannot be read,
+Read `${PARAX_ROOT}/skills/review/checklist.md`. **If the file cannot be read,
 STOP and report the error.** Do not proceed without it — on a host that cannot dispatch
 subagents this pass is the only checklist coverage there is, so an unread checklist means
 no coverage at all. Inability to dispatch (Step 2.4) never licenses skipping this read.
@@ -289,7 +289,7 @@ that change behaviour use /tdd discipline; pipeline design holes fix the problem
 directly; standalone design holes surface as findings (no plan.md exists to edit — route to /plan).
 
 **AUTO-FIX or ASK** is decided by the Fix-First Heuristic in
-`${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
+`${PARAX_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
 is the single source for the criteria and for the critical-leans-ASK / informational-leans-
 AUTO-FIX defaults. This table says what review DOES with each:
 
@@ -408,7 +408,7 @@ downstream consumer reads.
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).

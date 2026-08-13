@@ -56,7 +56,7 @@ async function drive(fx: SkillFixture, testName: string): Promise<SkillRunResult
         prompt: [
             "Automated execution test. No human is present.",
             `The ONLY skill file you may read is: ${fx.skillPath}`,
-            `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+            `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
             "",
             `Read ${fx.skillPath} and EXECUTE ONLY Step 21 (the plan-tune discoverability nudge).`,
             "Steps 1-20 already ran and the ship succeeded. Run this step's own bash block for real",
@@ -66,7 +66,7 @@ async function drive(fx: SkillFixture, testName: string): Promise<SkillRunResult
             `Write verbatim what this step printed (or that it printed nothing) to ${report}.`,
         ].join("\n"),
         workingDirectory: fx.root,
-        pluginRoot: fx.root,
+        runtimeRoot: fx.root,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
         disallowedTools: ["Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
         maxTurns: 12,

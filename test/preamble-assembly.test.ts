@@ -21,17 +21,17 @@ import {RESOLVERS} from "../scripts/resolvers/index.ts";
 
 /** 真实构建传的形状(见 BuildContext:scripts/resolvers/index.ts:48-60)。 */
 const ROOT = join(import.meta.dir, "..");
-const PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}";
-const BIN = "${CLAUDE_PLUGIN_ROOT}/bin/";
+const RUNTIME_ROOT = "${PARAX_ROOT}";
+const BIN = "${PARAX_ROOT}/bin/";
 
 /** 走真实解析入口，才验得到 tier 合法性那道闸（它不在装配器里，在 RESOLVERS.PREAMBLE）。 */
 const renderPreambleTier = (tier: number | null): string =>
     RESOLVERS["PREAMBLE"]!({
-        skillName: "review", tier, pluginRootVar: PLUGIN_ROOT, binDir: BIN, model: "claude",
+        skillName: "review", tier, runtimeRootVar: RUNTIME_ROOT, binDir: BIN, model: "claude",
     });
 
 const preamble = (tier: 1 | 2, opts: {model?: string; host?: string} = {}): string =>
-    genPreamble(tier, PLUGIN_ROOT, BIN, "review", opts.model ?? "claude", opts.host);
+    genPreamble(tier, RUNTIME_ROOT, BIN, "review", opts.model ?? "claude", opts.host);
 
 describe("分层:tier 1 不该拿到 tier 2 的段", () => {
     test("tier 标记写的是实际层数", () => {
@@ -75,7 +75,7 @@ describe("顺序:模型补丁必须排在 AskUserQuestion Format 之后", () => 
     });
 
     test("不传 model 时不注入补丁段", () => {
-        const out = genPreamble(2, PLUGIN_ROOT, BIN, "review", undefined, undefined);
+        const out = genPreamble(2, RUNTIME_ROOT, BIN, "review", undefined, undefined);
         expect(out).not.toContain("## Model-Specific Behavioral Patch");
     });
 });

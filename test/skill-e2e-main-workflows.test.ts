@@ -108,7 +108,7 @@ async function execute(opts: {
     const result = await runSkill({
         prompt: opts.prompt(fx.root, fx.skillPath),
         workingDirectory: fx.root,
-        pluginRoot: fx.root,
+        runtimeRoot: fx.root,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", ...(opts.allowBash ? ["Bash"] : []), ...(opts.allowAgent ? ["Agent"] : [])],
         disallowedTools: ["AskUserQuestion", ...(!opts.allowBash ? ["Bash"] : []), ...(!opts.allowAgent ? ["Agent"] : [])],
         maxTurns: opts.maxTurns,

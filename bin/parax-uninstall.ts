@@ -1,31 +1,38 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview parax 卸载器:移除各宿主里装的技能,可选清全局状态。
+ * @fileoverview parax 自管安装卸载器。
  *
  * 用法:
- *   bun bin/parax-uninstall.ts               预览会删什么,然后要求确认
- *   bun bin/parax-uninstall.ts --force       不问直接删
- *   bun bin/parax-uninstall.ts --keep-state  删技能但保留 ~/.parax/ 数据
+ *   parax uninstall               预览后确认
+ *   parax uninstall --force       不问直接删
+ *   parax uninstall --keep-state  删除运行时、技能和 hooks，保留状态数据
  *
- * 删什么(按宿主配置驱动):
- *   ~/.claude/skills/parax-*   claude 宿主的每技能目录(setup.ts 建的)
- *   ~/.codex/skills/parax*     codex 宿主的技能链接 + 运行时根
- *   ~/.parax/                  全局状态(计划/账本/经验/配置)——--keep-state 保留
- *
- * 只认 parax- 前缀的条目:前缀是 setup 的构造约定,别人的技能不碰。
- * 卸载绝不中途崩(单条删除失败记下继续),与参照实现同姿势。
+ * 只删除能证明归 parax 所有的对象：自管运行时、指向自管/旧 parax 包的技能链接、
+ * 带 `_parax_source` 的 settings hook，以及 Codex 的 parax 运行时和生成技能链接。
+ * `parax-*` 前缀本身不是所有权。
  */
-import {existsSync, readdirSync, rmSync} from "node:fs";
-import {join} from "node:path";
+import {
+    copyFileSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    readlinkSync,
+    readdirSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {dirname, join, resolve} from "node:path";
 import {homedir} from "node:os";
-import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
+import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
-/** 接受的参数闭集。这条命令会删东西,未知参数必须挡下,不能默默当没看见。 */
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
-
+const HOOK_SOURCE = "parax-npm-setup";
 const ARGS = process.argv.slice(2);
-const UNKNOWN = ARGS.filter((a) => !(UNINSTALL_FLAGS as readonly string[]).includes(a));
+const UNKNOWN = ARGS.filter((arg) => !(UNINSTALL_FLAGS as readonly string[]).includes(arg));
+
 if (UNKNOWN.length > 0) {
     process.stderr.write(
         `parax-uninstall: unknown argument "${UNKNOWN[0]}" (accepts ${UNINSTALL_FLAGS.join(" | ")})\n`,
@@ -34,60 +41,203 @@ if (UNKNOWN.length > 0) {
 }
 if (ARGS.includes("--help") || ARGS.includes("-h")) {
     process.stdout.write(
-        "Usage: parax-uninstall [--force] [--keep-state]\n\n" +
+        "Usage: parax uninstall [--force] [--keep-state]\n\n" +
         "  --force       delete without the confirmation preview\n" +
-        "  --keep-state  leave the parax state directory in place\n",
+        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences\n",
     );
     process.exit(0);
 }
 
 const FORCE = ARGS.includes("--force");
 const KEEP_STATE = ARGS.includes("--keep-state");
-const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
+const HOME = homedir();
+const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(HOME, ".parax");
+const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(HOME, ".claude");
+const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
+const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
+const CLAUDE_RUNTIME = join(HOME, getHostConfig("claude").globalRoot);
+const CODEX_RUNTIME = join(HOME, getHostConfig("codex").globalRoot);
 
-/** 收集将要删除的路径(宿主技能目录里 parax- 前缀的条目 + 运行时根)。 */
+interface HookEntry {
+    _parax_source?: string;
+    [key: string]: unknown;
+}
+interface ClaudeSettings {
+    hooks?: Record<string, HookEntry[]>;
+    [key: string]: unknown;
+}
+
+function readPackageName(root: string): string | null {
+    try {
+        const value = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {name?: unknown};
+        return typeof value.name === "string" && ["parax", "parax-skills"].includes(value.name)
+            ? value.name
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function linkedSource(path: string): string | null {
+    try {
+        return lstatSync(path).isSymbolicLink()
+            ? resolve(dirname(path), readlinkSync(path))
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function isCurrentClaudeSkill(path: string): boolean {
+    const source = linkedSource(path);
+    const canonical = join(CLAUDE_RUNTIME, "claude-skills");
+    return source !== null && (source === canonical || source.startsWith(`${canonical}/`));
+}
+
+function isLegacyClaudeSkill(path: string): boolean {
+    const skillMd = join(path, "SKILL.md");
+    const source = linkedSource(skillMd);
+    if (!source) {
+        return false;
+    }
+    const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
+    return Boolean(match && readPackageName(match[1]!) !== null);
+}
+
+function isOwnedCodexSkill(path: string): boolean {
+    const source = linkedSource(path);
+    if (!source) {
+        return false;
+    }
+    const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
+    return Boolean(match && readPackageName(match[1]!) !== null);
+}
+
+function ownedClaudeSkills(): string[] {
+    if (!existsSync(CLAUDE_SKILLS_DIR)) {
+        return [];
+    }
+    return readdirSync(CLAUDE_SKILLS_DIR)
+        .filter((entry) => entry === "parax" || entry.startsWith("parax-"))
+        .map((entry) => join(CLAUDE_SKILLS_DIR, entry))
+        .filter((path) => isCurrentClaudeSkill(path) || isLegacyClaudeSkill(path));
+}
+
+function ownedCodexSkills(): string[] {
+    const parent = resolve(CODEX_RUNTIME, "..");
+    if (!existsSync(parent)) {
+        return [];
+    }
+    return readdirSync(parent)
+        .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
+        .map((entry) => join(parent, entry))
+        .filter(isOwnedCodexSkill);
+}
+
+function ownedHookCount(): number {
+    if (!existsSync(CLAUDE_SETTINGS)) {
+        return 0;
+    }
+    try {
+        const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as ClaudeSettings;
+        return Object.values(settings.hooks ?? {})
+            .flat()
+            .filter((entry) => entry?._parax_source === HOOK_SOURCE)
+            .length;
+    } catch {
+        return 0;
+    }
+}
+
+function removeOwnedHooks(): number {
+    if (!existsSync(CLAUDE_SETTINGS)) {
+        return 0;
+    }
+    let settings: ClaudeSettings;
+    try {
+        const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("settings root is not an object");
+        }
+        settings = parsed as ClaudeSettings;
+    } catch (error) {
+        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+        return 0;
+    }
+
+    const hooks = settings.hooks ?? {};
+    let removed = 0;
+    for (const event of Object.keys(hooks)) {
+        const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
+        const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
+        removed += entries.length - kept.length;
+        if (kept.length > 0) {
+            hooks[event] = kept;
+        } else {
+            delete hooks[event];
+        }
+    }
+    if (removed === 0) {
+        return 0;
+    }
+    if (Object.keys(hooks).length > 0) {
+        settings.hooks = hooks;
+    } else {
+        delete settings.hooks;
+    }
+
+    try {
+        copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
+        const tmp = `${CLAUDE_SETTINGS}.tmp`;
+        mkdirSync(dirname(tmp), {recursive: true});
+        writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", "utf8");
+        renameSync(tmp, CLAUDE_SETTINGS);
+        return removed;
+    } catch (error) {
+        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+        return 0;
+    }
+}
+
 function collectTargets(): string[] {
-    const targets: string[] = [];
-    for (const host of ALL_HOST_CONFIGS) {
-        // claude 形态:<globalRoot>/parax-* 每技能目录;codex 形态:globalRoot 本身是
-        // 运行时根(~/.codex/skills/parax),同级还有 parax-* 技能链接。两种统一按
-        // "globalRoot 的父目录下所有 parax* 条目"收——覆盖两种安装形态。
-        const skillsParent = host.name === "claude"
-            ? join(homedir(), host.globalRoot)
-            : join(homedir(), host.globalRoot, "..");
-        if (!existsSync(skillsParent)) {
-            continue;
-        }
-        for (const entry of readdirSync(skillsParent)) {
-            if (entry === "parax" || entry.startsWith("parax-")) {
-                targets.push(join(skillsParent, entry));
-            }
-        }
+    const targets = [
+        ...ownedClaudeSkills(),
+        ...ownedCodexSkills(),
+    ];
+    if (existsSync(CLAUDE_RUNTIME)) {
+        targets.push(CLAUDE_RUNTIME);
+    }
+    if (existsSync(CODEX_RUNTIME)) {
+        targets.push(CODEX_RUNTIME);
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         targets.push(STATE_DIR);
     }
-    return targets;
+    return [...new Set(targets)];
 }
 
 function main(): void {
-    // 配置的路径字段会拼进 rmSync 目标——先过校验,挡住 ./../ 遍历,不然坏配置能删到仓库外。
-    const cfgErrors = validateAllConfigs(ALL_HOST_CONFIGS);
-    if (cfgErrors.length > 0) {
-        for (const e of cfgErrors) {
-            console.error(`host-config: ${e}`);
+    const configErrors = validateAllConfigs(ALL_HOST_CONFIGS);
+    if (configErrors.length > 0) {
+        for (const error of configErrors) {
+            console.error(`host-config: ${error}`);
         }
         process.exit(1);
     }
+
     const targets = collectTargets();
-    if (targets.length === 0) {
+    const hookCount = ownedHookCount();
+    if (targets.length === 0 && hookCount === 0) {
         console.log("Nothing to remove — parax is not installed.");
         return;
     }
 
     console.log("This will remove parax from your system:");
-    for (const t of targets) {
-        console.log(`  ${t}`);
+    for (const target of targets) {
+        console.log(`  ${target}`);
+    }
+    if (hookCount > 0) {
+        console.log(`  ${hookCount} owned Claude settings hook entries`);
     }
 
     if (!FORCE) {
@@ -98,17 +248,16 @@ function main(): void {
         }
     }
 
-    const removed: string[] = [];
-    for (const t of targets) {
+    let removed = removeOwnedHooks();
+    for (const target of targets) {
         try {
-            rmSync(t, {recursive: true, force: true});
-            removed.push(t);
-        } catch (e) {
-            console.error(`  warning: could not remove ${t}: ${(e as Error).message}`);
+            rmSync(target, {recursive: true, force: true});
+            removed++;
+        } catch (error) {
+            console.error(`  warning: could not remove ${target}: ${(error as Error).message}`);
         }
     }
-
-    console.log(`Removed: ${removed.length} entries. parax uninstalled.`);
+    console.log(`Removed: ${removed} owned entries. parax uninstalled.`);
 }
 
 if (import.meta.main) {

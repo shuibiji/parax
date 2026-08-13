@@ -133,8 +133,8 @@ describe("★ 这段判定真的渲染进了每个消费方", () => {
         // 测试直接调 genReviewDashboard(),而构建走注册表。
         // 注册表若包一层(比如把 cases 那一关删掉再输出),这里对着"好函数"检查会一片绿。
         const viaRegistry = RESOLVERS["REVIEW_DASHBOARD"]!({
-            skillName: "ship", tier: 2, pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
-            binDir: "${CLAUDE_PLUGIN_ROOT}/bin/", model: "claude", hostName: "claude",
+            skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin/", model: "claude", hostName: "claude",
         });
         expect(viaRegistry, "注册表吐出来的和函数本身不一样 —— 中间被包了一层")
             .toBe(dashboard());

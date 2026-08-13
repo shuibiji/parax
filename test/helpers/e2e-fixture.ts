@@ -2,7 +2,7 @@
  * @fileoverview 给真跑代理造一次性的样例仓库。
  *
  * 关键约束(与 gstack 不同的地方):parax 的 STOP 指针写的是
- * `${CLAUDE_PLUGIN_ROOT}/skills/<技能>/sections/<段>.md` —— 绝对路径。
+ * `${PARAX_ROOT}/skills/<技能>/sections/<段>.md` —— 绝对路径。
  * gstack 的指针是相对的 `sections/<段>.md`,所以它把 SKILL.md 拷到临时目录任意位置
  * 都能解析;parax 不行。样例目录因此必须**镜像仓库布局**:
  *
@@ -10,7 +10,7 @@
  *     <样例根>/skills/<技能>/sections/*.md
  *     <样例根>/<其余样例文件>
  *
- * 然后把 CLAUDE_PLUGIN_ROOT 指向 <样例根>,指针就落在样例里,碰不到用户的真实安装。
+ * 然后把 PARAX_ROOT 指向 <样例根>,指针就落在样例里,碰不到用户的真实安装。
  *
  * 为什么不直接让代理读工作树里的真 skill:那样代理有可能写到仓库里去,
  * 而且拿不到"这次跑用的是哪一版"的确定性。拷贝一份是隔离,也是可重放。
@@ -22,7 +22,7 @@ import {spawnSync} from "node:child_process";
 import {countTools, EvalCollector, type EvalTier} from "./eval-store.ts";
 
 export interface SkillFixture {
-    /** 样例根,同时是 CLAUDE_PLUGIN_ROOT 与子进程 cwd */
+    /** 样例根,同时是 PARAX_ROOT 与子进程 cwd */
     root: string;
     /** 被测 skill 的 SKILL.md 绝对路径,提示词里钉死它 */
     skillPath: string;

@@ -28,7 +28,7 @@ Manage AskUserQuestion preferences across all parax skills. Two modes:
 `false` (the default), tell the user up front — before anything else:
 "question_tuning is off: preferences can be reviewed and stored here, but hooks
 will neither auto-decide nor log until you enable it:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`."
+`bun ${PARAX_ROOT}/bin/parax-config.ts set question_tuning true`."
 Then continue normally — /plan-tune stays usable for pre-configuring.
 
 ## Step 0 — Detect intent
@@ -43,7 +43,7 @@ Route based on what the user said:
 ## Review question log
 
 ```bash
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 _LOG="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/question-log.jsonl"
 if [ ! -f "$_LOG" ]; then
   echo "NO_LOG"
@@ -140,7 +140,7 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
      free_text: process.env.PREF_TEXT
    });
    require('child_process').spawnSync(
-     'bun', ['${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts', '--write', payload],
+     'bun', ['${PARAX_ROOT}/bin/parax-question-preference.ts', '--write', payload],
      {stdio:'inherit'});
    "
    ```
@@ -150,14 +150,14 @@ Otherwise present with counts and follow-rate. Highlight questions the user over
    told the user hooks stay dormant until enabled):
    - enabled → "Set `<id>` → `<preference>`. Active immediately."
    - disabled → "Set `<id>` → `<preference>`. Stored — it takes effect once you
-     enable question_tuning (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set question_tuning true`); until then hooks neither auto-decide nor log."
+     enable question_tuning (`bun ${PARAX_ROOT}/bin/parax-config.ts set question_tuning true`); until then hooks neither auto-decide nor log."
 
 ---
 
 ## Stats
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --stats
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --stats
 ```
 
 Show the counts. If total is 0: "No preferences set yet."

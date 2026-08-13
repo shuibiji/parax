@@ -54,7 +54,7 @@ conversation, use that exact path. Otherwise run the shared production locator:
 ```bash
 branch=$(git branch --show-current)
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 
 Interpret the result once:
@@ -235,7 +235,7 @@ stay agent judgment; the slot pick stays `parax-next-version`.
 1. **Classify state** — pure reader, never writes. Keep the JSON: step 3 needs three values
    out of it, and the queue basis differs per state.
    ```bash
-   CLASSIFY_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify --base <base>)
+   CLASSIFY_JSON=$(bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify --base <base>)
    echo "$CLASSIFY_JSON"
    STATE=$(echo "$CLASSIFY_JSON" | jq -r .state)
    BASE_VERSION=$(echo "$CLASSIFY_JSON" | jq -r .baseVersion)
@@ -272,7 +272,7 @@ stay agent judgment; the slot pick stays `parax-next-version`.
      *)              VERSION_FOR_QUEUE="$BASE_VERSION" ;;
    esac
    QUEUE_ERR=$(mktemp)
-   QUEUE_JSON=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>"$QUEUE_ERR")
+   QUEUE_JSON=$(bun ${PARAX_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>"$QUEUE_ERR")
    QUEUE_RC=$?
    [ "$QUEUE_RC" -eq 2 ] && { echo "BUG — next-version rejected its arguments:"; cat "$QUEUE_ERR"; }
    [ "$QUEUE_RC" -ne 0 ] && [ "$QUEUE_RC" -ne 2 ] && QUEUE_JSON='{"offline":true}'
@@ -293,7 +293,7 @@ stay agent judgment; the slot pick stays `parax-next-version`.
 
 4. **Write the bump** (FRESH, or an approved rebump):
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts write --version "$NEW_VERSION"
+   bun ${PARAX_ROOT}/bin/parax-version-bump.ts write --version "$NEW_VERSION"
    ```
    The CLI validates the 4-digit `MAJOR.MINOR.PATCH.MICRO` pattern and writes **both**
    VERSION and package.json. On a half-write (VERSION written, package.json failed) it
@@ -402,7 +402,7 @@ section below):** Any PR or MR you create OR update in the next step MUST have a
 that starts with `v$NEW_VERSION` (the version bumped in Step 12), in the format
 `v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
 prefix. Compute the correct title with the single source of truth helper:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "<current title>"`.
+`bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "<current title>"`.
 The full create/update procedure (idempotency, self-check) is in the section below.
 
 {{SECTION:pr-body}}
@@ -416,7 +416,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute from earlier steps:
@@ -437,7 +437,7 @@ non-blocking, marker-gated so it never re-fires.
 
 ```bash
 _NUDGE_MARKER="$HOME/.parax/.plan-tune-nudge-shown"
-_QT=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QT=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 if [ ! -f "$_NUDGE_MARKER" ] && [ "$_QT" = "false" ]; then
   echo ""
   echo "parax can learn from your AskUserQuestion answers. Run /plan-tune to opt in"

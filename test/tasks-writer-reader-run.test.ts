@@ -14,11 +14,10 @@
  * 真串起来才发现得了字段名对不上 —— 分别测两端时，两边各自用自己那套名字造数据，
  * 永远发现不了它们其实不是同一套。
  *
- * `parax-upgrade` 的 npm 身份闸也在这里跑一次:它是本轮新加的,只在散文里断言过措辞,
- * 没证明过那段 bash 真跑得起来。
+ * 同文件也从生成产物抽取 npm 身份闸的 bash 真跑，验证远端包身份不一致时拒绝升级。
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {npmStub, REAL_NPM_PARAX, type NpmStub} from "./helpers/npm-stub.ts";
+import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -46,10 +45,8 @@ let npm: NpmStub;
 function sh(script: string): {out: string; code: number} {
     const p = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
-        // **npm 走桩,不连 registry。** 下面那组身份闸用例会跑含 `npm view` 的散文 bash;
-        // 真去连的话单次就要 2-200 秒(实测),而用例超时是 5 秒 —— 网一慢整片红,
-        // 2026-08-03 就这样把 pre-push 堵死过。桩的回答用真 registry 上的实际值。
-        env: npm.env({...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        // 身份闸用例必须离线运行，避免测试结果受 registry 和网络状态影响。
+        env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}),
         stdout: "pipe", stderr: "pipe",
@@ -58,9 +55,7 @@ function sh(script: string): {out: string; code: number} {
 }
 
 beforeEach(() => {
-    // npm 上那个 `parax` 是**别人的包**,描述是 "> parallel exec";本项目从没发布到
-    // npm。身份闸要认出这一点并判 MISMATCH —— 桩就照真 registry 的实际回答给。
-    npm = npmStub(REAL_NPM_PARAX.description);
+    npm = npmStub(FOREIGN_NPM_PACKAGE.description);
     home = mkdtempSync(join(tmpdir(), "parax-tasks-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-tasks-repo-"));
     Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
@@ -207,28 +202,24 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
     });
 });
 
-describe("npm 身份闸：本轮新加的那段 bash 真跑得起来", () => {
-    test("跑出 MISMATCH（npm 上那个 parax 不是本项目）", () => {
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "# bun, not node");
+describe("npm 身份闸：生成的 bash 真跑得起来", () => {
+    test("远端 description 不一致时跑出 MISMATCH", () => {
+        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
         const {out} = sh(blk);
         expect(out).toBe("NPM_IDENTITY_MISMATCH");
-        // 桩若对任何参数都吐同一个值,上面那条证明不了 bash 真去问了 npm ——
-        // 换成查别的包、别的字段,照样 MISMATCH。所以要看它到底问了什么。
-        expect(npm.calls().join("\n"), "那段 bash 没真的执行 npm view parax description")
-            .toContain("view parax description");
+        const packageName = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
+        expect(npm.calls()).toContain(`view ${packageName} description`);
     });
 
-    test("用 bun 取本地 description，不依赖 node", () => {
-        // 这插件全靠 bun,装它的人未必有 node。node 缺失时 _WANT 会是空 →
-        // 永远 MISMATCH:fail-closed 是对的,但理由错了,提示会去怪 npm 名字。
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "# bun, not node");
+    test("用 bun 取本地 package.json，不依赖 node", () => {
+        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
         expect(blk).toContain("bun -e");
-        expect(blk, "又退回 node 了").not.toContain("node -p");
+        expect(blk).not.toContain("node -p");
     });
 
-    test("本地 description 取不到时也判 MISMATCH（fail-closed）", () => {
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "# bun, not node");
-        const {out} = sh(`CLAUDE_PLUGIN_ROOT=/nonexistent\n${blk}`);
-        expect(out, "取不到本地描述时竟然放行").toBe("NPM_IDENTITY_MISMATCH");
+    test("本地 package.json 取不到时也判 MISMATCH", () => {
+        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
+        const {out} = sh(`PARAX_ROOT=/nonexistent\n${blk}`);
+        expect(out).toBe("NPM_IDENTITY_MISMATCH");
     });
 });

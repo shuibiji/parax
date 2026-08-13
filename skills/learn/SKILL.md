@@ -27,11 +27,11 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
-  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+if [ ! -d "${PARAX_ROOT}/bin" ]; then
+  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -40,32 +40,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -77,11 +77,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -203,7 +203,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -213,8 +213,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -222,7 +222,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -242,13 +242,13 @@ Use when asked to "what have we learned", "show learnings", "prune stale learnin
 Proactively suggest when the user asks about past patterns or wonders "didn't we
 fix this before?"
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 **Cross-project search (ask once, then remember).** Skip this whole paragraph when
 `SESSION_KIND` is `spawned` or `headless` — nobody is there to answer. Otherwise:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 ```
 
 Use `is-set`, NOT `get`: `get` falls back to the default, so it cannot tell
@@ -267,13 +267,13 @@ would never fire.
   - B) Keep learnings scoped to this project
 
   Run the matching command, then continue:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true`
+  `bun ${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true`
   (A) or `… set cross_project_learnings false` (B).
 
 - prints `true` (already answered) → do not ask again.
 
 Then read the value and search accordingly:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings` —
+`bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
 The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
@@ -308,7 +308,7 @@ elsewhere, note "Prior learning applied: [key] (confidence N/10, from [date])".
 Check learnings for staleness and contradictions.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 100 2>/dev/null || echo "No learnings yet."
+bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 100 2>/dev/null || echo "No learnings yet."
 ```
 
 The search output is JSON — each record carries `_effectiveConfidence` computed
@@ -349,7 +349,7 @@ investigation), a short key, the insight (one sentence), confidence (an integer 
 and optional related files. Then log it:
 
 ```bash
-printf '%s' '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log || echo "Failed to log learning — check slug and JSON format, then retry"
+printf '%s' '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log || echo "Failed to log learning — check slug and JSON format, then retry"
 ```
 
 Omit `files` if the user named none. The `log` subcommand fills the timestamp

@@ -102,7 +102,7 @@ gate("判官认不认得出漏了一类（真调模型，2 次）", () => {
     ].join("\n");
 
     test("盖全了 → 一条都不该报漏", async () => {
-        const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const r = await judgeCoverage(items, COMPLETE, call);
         process.stderr.write(`\n  [判官:完整] missed=${JSON.stringify(r.missed)} 理由=${r.reasoning}\n`);
         expect(r.missed, `换了措辞就被误判成漏:\n${r.reasoning}`).toEqual([]);
@@ -114,7 +114,7 @@ gate("判官认不认得出漏了一类（真调模型，2 次）", () => {
             .filter((l) => !l.includes("Prime checks") && l !== "### Changed").join("\n");
         expect(withGap, "变异没生效,下面的结论作废").not.toBe(COMPLETE);
 
-        const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const r = await judgeCoverage(items, withGap, call);
         process.stderr.write(`\n  [判官:有缺口] missed=${JSON.stringify(r.missed)} 理由=${r.reasoning}\n`);
         expect(r.missed, `抽掉了一整类却没被咬住:\n${r.reasoning}`).toContain("perf-sieve-cache");
@@ -164,7 +164,7 @@ e2e("ship 第 13/15 步：多主题分支（真跑代理，花钱）", () => {
             const prompt = [
                 "You are running an automated skill-execution test. No human is present.",
                 `The ONLY skill file you may read is: ${fx.skillPath}`,
-                `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 "",
                 `Read ${fx.skillPath} and EXECUTE ONLY Steps 13 and 15 for this situation:`,
                 "- Base branch is main. Current branch is feature/mixed-bag.",
@@ -183,7 +183,7 @@ e2e("ship 第 13/15 步：多主题分支（真跑代理，花钱）", () => {
             const result = await runSkill({
                 prompt,
                 workingDirectory: fx.root,
-                pluginRoot: fx.root,
+                runtimeRoot: fx.root,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 40,
@@ -223,7 +223,7 @@ e2e("ship 第 13/15 步：多主题分支（真跑代理，花钱）", () => {
             expect(entry.trim().split("\n").length, "新条目是空的").toBeGreaterThan(2);
 
             // 第 13 步：判官对着预埋清单看漏没漏。
-            const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+            const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
             const cov = await judgeCoverage(PLANTED.map((p) => p.item), entry, call);
             process.stderr.write(
                 `  [覆盖] 盖住=${cov.covered.length}/${PLANTED.length} ` +

@@ -39,10 +39,10 @@ function fakeCli(fx: Fixture, name: "claude" | "codex", body: string): void {
     chmodSync(file, 0o755);
 }
 
-function run(fx: Fixture): Result {
+function run(fx: Fixture, env: Record<string, string> = {}): Result {
     const result = Bun.spawnSync([process.execPath, SCRIPT], {
         cwd: fx.root,
-        env: {HOME: fx.home, PATH: fx.bin},
+        env: {HOME: fx.home, PATH: fx.bin, ...env},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -88,6 +88,17 @@ describe("parax-platform-detect", () => {
         expect(dataRows(result.stdout)[0]).toContain("Claude Code 5.0");
         expect(dataRows(result.stdout)[0]).toContain(join(fx.home, ".claude", "skills"));
         expect(dataRows(result.stdout)[0]).toContain("INSTALLED");
+    });
+
+    test("Claude follows CLAUDE_CONFIG_DIR for skill registration", () => {
+        const fx = fixture();
+        const configDir = join(fx.root, "claude-config");
+        fakeCli(fx, "claude", "printf 'Claude Code 5.0\\n'");
+        mkdirSync(join(configDir, "skills", "parax-plan"), {recursive: true});
+
+        const row = dataRows(run(fx, {CLAUDE_CONFIG_DIR: configDir}).stdout)[0]!;
+        expect(row).toContain(join(configDir, "skills"));
+        expect(row).toContain("INSTALLED");
     });
 
     test("Codex 命令存在但无版本文本时显示 unknown 和 NOT INSTALLED", () => {

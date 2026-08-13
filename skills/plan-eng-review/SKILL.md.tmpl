@@ -53,7 +53,7 @@ each of its findings takes effect only when the user accepts it.
 # One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
 # `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
@@ -75,7 +75,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 
 3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
    dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
-   Read the ledger (`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`);
+   Read the ledger (`bun ${PARAX_ROOT}/bin/parax-review-log.ts read`);
    find the most recent `plan-review` record whose `plan` field matches the located
    plan's basename (legacy without `plan`: treat as matching only when this branch
    has exactly one plan — warn). Compare the record's `commit` against current HEAD
@@ -92,7 +92,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 5. **Scan the relevant codebase areas** the plan touches.
 
 6. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 

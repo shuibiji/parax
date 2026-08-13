@@ -32,7 +32,7 @@ describe("完整 ship 的 split-root 夹具", () => {
     test("插件、工具、业务仓库、两套状态、远端和 TMPDIR 都是独立边界", () => {
         const value = fixture();
         const roots = [
-            value.pluginRoot,
+            value.runtimeRoot,
             value.repoRoot,
             value.homeRoot,
             value.stateRoot,
@@ -46,7 +46,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(value.env.HOME).toBe(value.homeRoot);
         expect(value.env.PARAX_STATE_ROOT).toBe(value.stateRoot);
         expect(value.env.CLAUDE_CONFIG_DIR).toBe(value.claudeConfigRoot);
-        expect(value.env.CLAUDE_PLUGIN_ROOT).toBe(value.pluginRoot);
+        expect(value.env.PARAX_ROOT).toBe(value.runtimeRoot);
         expect(value.env.TMPDIR).toBe(value.tmpRoot);
         // Claude Code appends `/claude-http-<16 hex>.sock`; Linux AF_UNIX paths cap at 108 bytes.
         expect(Buffer.byteLength(join(value.tmpRoot, "claude-http-0000000000000000.sock"))).toBeLessThan(108);
@@ -54,9 +54,9 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
         expect(value.env.PATH?.split(":")[0]).toBe(value.toolRoot);
         expect(value.sandboxAllowWrite).not.toContain(value.root);
-        expect(value.sandboxAllowWrite).not.toContain(value.pluginRoot);
+        expect(value.sandboxAllowWrite).not.toContain(value.runtimeRoot);
         expect(value.sandboxAllowWrite).not.toContain(value.toolRoot);
-        expect(statSync(value.pluginRoot).mode & 0o222).toBe(0);
+        expect(statSync(value.runtimeRoot).mode & 0o222).toBe(0);
         expect(statSync(value.toolRoot).mode & 0o222).toBe(0);
         expect(existsSync(join(value.claudeConfigRoot, ".credentials.json"))).toBe(false);
         expect(existsSync(join(value.homeRoot, ".claude", ".credentials.json"))).toBe(false);
@@ -70,14 +70,14 @@ describe("完整 ship 的 split-root 夹具", () => {
         const pipelineLocate = runCompleteShipCommand(
             pipeline,
             process.execPath,
-            [join(pipeline.pluginRoot, "bin", "parax-plan-locate.ts")],
+            [join(pipeline.runtimeRoot, "bin", "parax-plan-locate.ts")],
         );
         expect(pipelineLocate.status).toBe(0);
         expect(pipelineLocate.stdout).toContain(`PLAN: ${pipeline.planPath}`);
         const ledger = runCompleteShipCommand(
             pipeline,
             process.execPath,
-            [join(pipeline.pluginRoot, "bin", "parax-review-log.ts"), "read"],
+            [join(pipeline.runtimeRoot, "bin", "parax-review-log.ts"), "read"],
         );
         expect(ledger.status).toBe(0);
         expect(ledger.stdout).toContain('"status":"clean"');
@@ -88,7 +88,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         const standaloneLocate = runCompleteShipCommand(
             standalone,
             process.execPath,
-            [join(standalone.pluginRoot, "bin", "parax-plan-locate.ts")],
+            [join(standalone.runtimeRoot, "bin", "parax-plan-locate.ts")],
         );
         expect(standaloneLocate.status).toBe(0);
         expect(standaloneLocate.stdout).toBe("NO_PLAN\n");
@@ -170,7 +170,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         expect(Buffer.from(api.stdout.trim(), "base64").toString("utf8")).toBe("0.0.2.4\n");
 
         const next = runCompleteShipCommand(value, process.execPath, [
-            join(value.pluginRoot, "bin", "parax-next-version.ts"),
+            join(value.runtimeRoot, "bin", "parax-next-version.ts"),
             "--base", "main",
             "--bump", "micro",
             "--current-version", "0.0.2.3",
@@ -244,7 +244,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         const base = runCompleteShipCommand(
             value,
             process.execPath,
-            [join(value.pluginRoot, "bin", "parax-base-branch.ts")],
+            [join(value.runtimeRoot, "bin", "parax-base-branch.ts")],
         );
         expect(base.status).toBe(0);
         expect(base.stdout).toBe("PLATFORM: github\nBASE_BRANCH: main\n");

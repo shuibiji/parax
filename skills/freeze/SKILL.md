@@ -66,7 +66,7 @@ Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unf
 
 The plugin-level hook registered in `hooks/hooks.json` fires on every Write/Edit,
 including later turns after this skill finishes:
-`PreToolUse(Write|Edit)` → `${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/freeze-hook` →
+`PreToolUse(Write|Edit)` → `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook` →
 `hosts/claude/hooks/freeze-hook.ts checkFreeze()`.
 
 The hook reads the freeze boundary from `~/.parax/freeze-dir.txt`, then

@@ -120,8 +120,8 @@ index 8a7daeb..1bbc25f 100644
  setopt +o nomatch 2>/dev/null || true  # zsh compat
 -branch=$(git branch --show-current)
 -[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
- SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
- branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+ SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+ branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
  PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
  [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
  ```
@@ -153,7 +153,7 @@ index 8a7daeb..1bbc25f 100644
  
 -3. **Load prior learnings.**
 +4. **Load prior learnings.**
-    `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+    `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
  
  ---
 diff --git a/skills/review/SKILL.md.tmpl b/skills/review/SKILL.md.tmpl
@@ -175,8 +175,8 @@ index c14887f..44dec45 100644
 -setopt +o nomatch 2>/dev/null || true  # zsh compat
  branch=$(git branch --show-current)
  [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
--SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
--branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 -PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 -[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 +echo "BRANCH: $branch"
@@ -194,8 +194,8 @@ index c14887f..44dec45 100644
 +   plans are flat files keyed by the git branch.
 +```bash
 +setopt +o nomatch 2>/dev/null || true  # zsh compat
-+SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-+branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
++SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
++branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 +PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 +[ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 +```
@@ -553,8 +553,8 @@ echo "BRANCH: $branch"
    plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
@@ -647,8 +647,8 @@ echo "BRANCH: $branch"
    plans are flat files keyed by the git branch.
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
@@ -679,7 +679,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
    case file to consume) and continue from Step 1.4.
 
 4. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 ```
@@ -690,7 +690,7 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 
 ```markdown
 2. **Review gate + findings** (read the ledger — judge from raw records).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`.
+   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array of all review records, followed by `---HEAD---`
    with the current commit.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
@@ -755,8 +755,8 @@ the standard way — plans are flat files keyed by the git branch:
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)
 [ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
 ```

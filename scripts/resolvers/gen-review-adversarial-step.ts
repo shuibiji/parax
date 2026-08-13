@@ -124,12 +124,12 @@ Subagent fails/times out → "Claude adversarial subagent unavailable, continuin
 
 ### Pass 2 — External Voice (Codex)
 
-**Master switch first (gates Pass 2 AND Pass 3).** \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews\` →
+**Master switch first (gates Pass 2 AND Pass 3).** \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` →
 \`disabled\` → skip BOTH Codex passes (Pass 2 and Pass 3 below); the Pass 1 Claude sweep is the
 whole review (single voice). Print "Codex off (codex_reviews disabled). Re-enable: \`parax-config set codex_reviews enabled\`."
 Otherwise:
 
-Probe: \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` → exit 0 = available,
+Probe: \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` → exit 0 = available,
 continue; exit != 0 = skip, single voice.
 
 When available, Codex reads the branch diff ITSELF. Do NOT include Pass 1 findings
@@ -154,7 +154,7 @@ No compliments — just the problems. End your output with ONE line in the canon
 Generic reasons like 'because it's safer' do not qualify; the reason must point to a
 specific finding or a no-fix rationale."
 
-\`<prompt> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge\`
+\`<prompt> | bun \${PARAX_ROOT}/bin/parax-codex.ts run challenge\`
 
 The output is JSON — extract \`agent_text\` and paste under \`EXTERNAL VOICE (codex):\`.
 All errors are non-blocking (probe already classified): auth failure / timeout /
@@ -163,7 +163,7 @@ empty response → note and fall back to single voice.
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
 (\`baseState: unresolvable\` or \`diffLines >= 200\` or the user override above) AND Codex available AND \`codex_reviews\` is not \`disabled\` (Pass 2 master switch):
-\`<filesystem boundary (same paragraph as Pass 2)> + <full diff context> | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review\`
+\`<filesystem boundary (same paragraph as Pass 2)> + <full diff context> | bun \${PARAX_ROOT}/bin/parax-codex.ts run review\`
 
 The boundary goes first here too — this pass pipes a raw diff, and without it Codex reads the installed harness files instead of the diff (same rule as Pass 2 and as \`skills/codex/SKILL.md\` "The boundary").
 
@@ -203,7 +203,7 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 \`\`\`bash
-echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 STATUS = "clean" if no findings across ALL passes, "issues_found" if any pass found

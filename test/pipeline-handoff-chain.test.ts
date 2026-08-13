@@ -471,7 +471,7 @@ describe("★ 计划交接：别的分支的计划不许被当成本分支的", 
                 .filter((l) => l.length > 0 && !l.startsWith("#"));
             expect(runnable, `${rel}: 找计划那一步没有真去调 bin/parax-plan-locate.ts —— ` +
                 "写在注释里或别处不算，站在 b 上会静默拿到 a-b 的计划当验收标准")
-                .toEqual(["bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts"]);
+                .toEqual(["bun ${PARAX_ROOT}/bin/parax-plan-locate.ts"]);
             // 只看**可执行行**：块里的注释正是在解释「为什么不能用 `*-<key>-plan-*.md`」，
             // 拿整块去匹配会把那句解释本身判成违规。
             expect(runnable.join("\n"),

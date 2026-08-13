@@ -1,25 +1,7 @@
 /**
- * @fileoverview 把 `npm` 换成 PATH 上的一个受控桩，让跑散文 bash 的测试不碰网络。
+ * @fileoverview 可记录调用参数的 npm 桩，用于离线执行散文中的 registry 检查。
  *
- * ## 为什么要有这个
- *
- * 好几段散文 bash 里有 `npm view parax …`（开场白的升级检查、`/parax-upgrade`
- * 的身份闸）。把那些 bash 抽出来真跑是对的 —— 只比字符串查不出语法正确但逻辑错的
- * 写法。但**真去连 registry** 有两个代价：
- *
- * 1. 慢且不稳。实测 `npm view parax description` 顺利时要 2.6 秒，而这些用例的
- *    超时是 5 秒；网一慢就整片红，跟改了什么无关。2026-08-03 就因为这个把
- *    pre-push 钩子堵死，四个提交推不上去。
- * 2. 判据挂在别人的包上。npm 上那个 `parax` 是无关的第三方包，它哪天改了描述、
- *    改了版本号，这边就无缘无故变色。
- *
- * 桩把这两条都消掉：行为判据照样是「那段 bash 真跑」，只是 npm 的回答由用例指定。
- *
- * ## 桩会把收到的 argv 记下来
- *
- * 这一条是必须的。桩若对任何参数都吐同一个值，判据就证明不了那段 bash 真的执行了
- * `npm view parax description` —— 换成查别的包、别的字段、甚至先 install 再校验，
- * 行为判据照样全绿。`npmCalls()` 让用例能断言它到底问了什么。
+ * 测试必须断言实际调用参数；否则查错包名、查错字段或先安装后校验都可能假绿。
  */
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -67,16 +49,10 @@ export function npmStub(output = "", exitCode = 0): NpmStub {
     };
 }
 
-/**
- * npm 上那个叫 `parax` 的包**不是本项目** —— 它是无关的第三方包。
- *
- * 这两个值是 2026-08-03 从真 registry 上抄下来的实际回答。本项目从没发布到 npm，
- * 靠 `.claude-plugin/marketplace.json` 装；所以「同名包存在且版本更高」这件事
- * 恰恰是**不能**当成有新版可升的。用例拿这两个值当桩的回答，就是在复现那个陷阱。
- */
-export const REAL_NPM_PARAX = {
-    description: "> parallel exec",
-    version: "1.6.0",
+/** 身份不匹配和远端版本较高的测试数据。 */
+export const FOREIGN_NPM_PACKAGE = {
+    description: "A different package",
+    version: "9.9.9",
 } as const;
 
 /** 建一个空目录当临时 HOME/仓库用，调用方自己删。 */

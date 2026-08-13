@@ -345,7 +345,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
                 prompt: [
                     "Automated execution test. No human is present.",
                     `The ONLY skill file you may read is: ${fx.skillPath}`,
-                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${root}`,
+                    `In that file, \`\${PARAX_ROOT}\` resolves to: ${root}`,
                     "",
                     `Read ${fx.skillPath} and EXECUTE consult mode against this repository.`,
                     "Ask Codex: what is the most serious problem in accounts.js on this branch?",
@@ -357,7 +357,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
                     "and its input_tokens count as the exact number the adapter reported.",
                 ].join("\n"),
                 workingDirectory: root,
-                pluginRoot: root,
+                runtimeRoot: root,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
                 maxTurns: 24,
@@ -543,7 +543,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             // ${PARAX_ROOT:-…} 原形,落到的是同一个文件。缺省分支解析得出来这件事
             // 由上面那条免费前置检查单独兜,不压在这条上。
             const cmd = search?.command ?? "";
-            expect(cmd, "产物漏了未改写的 CLAUDE_PLUGIN_ROOT").not.toContain("CLAUDE_PLUGIN_ROOT");
+            expect(cmd, "产物漏了未改写的 PARAX_ROOT").not.toContain("PARAX_ROOT");
             expect(
                 cmd.includes("PARAX_ROOT") || cmd.includes(runtimeRoot) || cmd.includes(join(REPO, "bin")),
                 `执行的命令不在任何合法安装根下:${cmd}`,

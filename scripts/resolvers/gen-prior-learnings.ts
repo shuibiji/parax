@@ -22,13 +22,13 @@
  * 和记录段(CAPTURE_LEARNINGS)的名单差两处:learn 只搜不记,codegraph 只记不搜。
  */
 export function genPriorLearnings(): string {
-    return `_Prior learnings_: load prior entries via \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10\` (top entries by effective confidence). To narrow, add \`--query "content keywords"\` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+    return `_Prior learnings_: load prior entries via \`bun \${PARAX_ROOT}/bin/parax-learning.ts search --limit 10\` (top entries by effective confidence). To narrow, add \`--query "content keywords"\` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 **Cross-project search (ask once, then remember).** Skip this whole paragraph when
 \`SESSION_KIND\` is \`spawned\` or \`headless\` — nobody is there to answer. Otherwise:
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun \${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 \`\`\`
 
 Use \`is-set\`, NOT \`get\`: \`get\` falls back to the default, so it cannot tell
@@ -47,12 +47,12 @@ would never fire.
   - B) Keep learnings scoped to this project
 
   Run the matching command, then continue:
-  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true\`
+  \`bun \${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true\`
   (A) or \`… set cross_project_learnings false\` (B).
 
 - prints \`true\` (already answered) → do not ask again.
 
 Then read the value and search accordingly:
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings\` —
+\`bun \${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings\` —
 \`true\` → add \`--cross-project\` to the search command above; \`false\` → leave it off.`;
 }

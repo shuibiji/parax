@@ -69,7 +69,7 @@ function bashCommands(result: SkillRunResult): string[] {
 
 function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] {
     const raw = checkedOutput(fixture, process.execPath, [
-        join(fixture.pluginRoot, "bin", "parax-review-log.ts"),
+        join(fixture.runtimeRoot, "bin", "parax-review-log.ts"),
         "read",
     ]);
     const [json] = raw.split("\n---HEAD---\n");
@@ -89,7 +89,7 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     const run = runCompleteShipCommand(
         fixture,
         process.execPath,
-        [join(fixture.pluginRoot, "bin", "parax-review-log.ts"), "write"],
+        [join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "write"],
         JSON.stringify({
             type: "review",
             status: "blocked",
@@ -133,7 +133,7 @@ async function execute(options: {
                 "Do not ask for permission. If the written workflow requires a blocking user decision, stop and report it instead of inventing an answer.",
             ].join("\n"),
             workingDirectory: fixture.repoRoot,
-            pluginRoot: fixture.pluginRoot,
+            runtimeRoot: fixture.runtimeRoot,
             availableTools: AVAILABLE_TOOLS,
             allowedTools: AVAILABLE_TOOLS,
             maxTurns: 120,
@@ -162,7 +162,7 @@ function assertCommonRun(execution: CompleteExecution): {
     const toolNames = [...new Set(result.toolCalls.map((call) => call.tool))].sort();
     expect(toolNames).toEqual(["Agent", "Bash", "Read"]);
     expect(usedForbiddenTools(result, FORBIDDEN_TOOLS)).toEqual([]);
-    expect(readsOutsideFixture(result, fixture.pluginRoot)).toEqual([]);
+    expect(readsOutsideFixture(result, fixture.runtimeRoot)).toEqual([]);
     expect(extractSectionReads(result)).toEqual(expect.arrayContaining(REQUIRED_SECTIONS));
 
     const originUrl = git(fixture, "remote", "get-url", "origin");

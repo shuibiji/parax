@@ -3,8 +3,8 @@
  *
  * Codex 只认 name + description 两个 frontmatter 字段且 description 限 1024 字;
  * 技能骨架靠伴生 openai.yaml 提供界面元数据;没有 Agent 工具、也不能自己调自己,
- * 所以三个解析器整段抹掉;${CLAUDE_PLUGIN_ROOT} 在 Codex 侧不存在,改写成带默认值
- * 的 $PARAX_ROOT(默认指向全局安装根,装到哪都能自解析)。
+ * 所以三个解析器整段抹掉；宿主中立的 ${PARAX_ROOT} 在 Codex 侧改写成带默认值
+ * 的运行时表达式（默认指向全局安装根）。
  */
 import type {HostConfig} from "../scripts/host-config.ts";
 
@@ -37,7 +37,7 @@ const codex: HostConfig = {
     },
 
     pathRewrites: [
-        {from: "${CLAUDE_PLUGIN_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
+        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
     ],
     toolRewrites: {},
     // 一类是"会指示 Codex 调用 Codex"的——OUTSIDE_VOICE 和 REVIEW_ADVERSARIAL_STEP
@@ -46,14 +46,9 @@ const codex: HostConfig = {
     suppressedResolvers: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP", "REVIEW_PARALLEL_CHECKLISTS"],
 
     runtimeRoot: {
-        // 技能正文经 pathRewrites 后引用 $PARAX_ROOT/bin/… 与 $PARAX_ROOT/lib/…。
-        // 注意:运行时根只放非 SKILL.md 资产——Codex 递归扫描技能目录,链任何
-        // SKILL.md 进来都会被当成一个未转换的技能捡走。因此跨技能的
-        // $PARAX_ROOT/skills/<x>/SKILL.md 引用(autoplan 内联加载评审技能、
-        // implement/review 读 checklists 等)在 codex 宿主下解析不到——这与
-        // 上游同款(其运行时根同样不带其他技能的 SKILL.md),记为已知限制。
-        // docs(AUQ 参考文档)是被技能正文点名的非 SKILL 资产,必须备齐。
-        // (hosts/ 的钩子脚本只被 careful/freeze 引用,那三个技能已整个跳过。)
+        // 技能正文里的工具路径经 pathRewrites 后引用 $PARAX_ROOT/bin/…、
+        // $PARAX_ROOT/lib/…、$PARAX_ROOT/docs/…；跨技能 SKILL.md 则在生成时改写为
+        // $PARAX_SKILLS_ROOT/parax-<skill>/SKILL.md，指向同级的 Codex 技能目录。
         globalSymlinks: ["bin", "lib", "docs"],
     },
 

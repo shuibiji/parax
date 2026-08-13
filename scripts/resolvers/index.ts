@@ -50,9 +50,9 @@ export interface BuildContext {
     skillName: string;
     /** frontmatter 的 preamble-tier;未声明 = null(PREAMBLE resolver 会拒)。 */
     tier: number | null;
-    /** ${CLAUDE_PLUGIN_ROOT} 的值,避免硬编码;供生成器注入到 bash 块中。 */
-    pluginRootVar: string;
-    /** bin/ 目录的绝对路径前缀,等价于 ${CLAUDE_PLUGIN_ROOT}/bin/。 */
+    /** ${PARAX_ROOT} 的宿主中立运行时根表达式，供生成器注入 bash 块。 */
+    runtimeRootVar: string;
+    /** bin/ 目录的路径前缀，等价于 ${PARAX_ROOT}/bin/。 */
     binDir: string;
     /** 模型 family(来自 --model CLI 参数,构建入口未传时默认 'claude');undefined 仅出现在直调 renderTemplate 的场景 → 不注入模型补丁段。 */
     model?: string;
@@ -137,5 +137,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.pluginRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
+    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
 }

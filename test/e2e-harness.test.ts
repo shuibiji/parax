@@ -156,7 +156,7 @@ describe("分段读取提取", () => {
 describe("parax 命令提取", () => {
     test("从 Bash 命令里挖出调用过的 parax 命令,去重排序", () => {
         const r = extractParaxCommands({toolCalls: [
-            {tool: "Bash", input: {command: "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-version-bump.ts classify"}},
+            {tool: "Bash", input: {command: "bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify"}},
             {tool: "Bash", input: {command: "bun /x/bin/parax-config.ts get codex_reviews"}},
             {tool: "Bash", input: {command: "bun /x/bin/parax-config.ts list"}},
         ]});
@@ -347,10 +347,10 @@ describe("隔离环境过滤", () => {
         expect(out["HOME"]).toBe("/home/operator");
     });
 
-    test("逃生口下 overrides 仍然生效(CLAUDE_PLUGIN_ROOT 靠这条通道进去)", () => {
+    test("逃生口下 overrides 仍然生效(PARAX_ROOT 靠这条通道进去)", () => {
         const contaminated = {...base, PARAX_EVALS_HERMETIC: "0"};
-        const out = buildHermeticEnv(contaminated, {}, {CLAUDE_PLUGIN_ROOT: "/tmp/fx"});
-        expect(out["CLAUDE_PLUGIN_ROOT"]).toBe("/tmp/fx");
+        const out = buildHermeticEnv(contaminated, {}, {PARAX_ROOT: "/tmp/fx"});
+        expect(out["PARAX_ROOT"]).toBe("/tmp/fx");
         expect(out["GH_TOKEN"]).toBe("secret");
     });
 

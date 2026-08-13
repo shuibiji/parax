@@ -166,14 +166,14 @@ on any \`*-split-*\` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
-\`\${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md\` on demand when N>4.
+\`\${PARAX_ROOT}/docs/askuserquestion-split.md\` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \\u-escape.** When any string
 field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as \`\\uXXXX\` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only \`\\n\`,
 \`\\t\`, \`\\"\`, \`\\\\\` remain allowed. Full rationale + worked example: read
-\`\${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md\` on demand when a
+\`\${PARAX_ROOT}/docs/askuserquestion-cjk.md\` on demand when a
 question contains CJK.
 
 ### Self-check before emitting

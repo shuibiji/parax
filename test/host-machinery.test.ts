@@ -113,9 +113,9 @@ Body text here.
         expect(externalSkillName("plan")).toBe("parax-plan");
         expect(externalSkillName("parax-upgrade")).toBe("parax-upgrade");
         const codex = getHostConfig("codex");
-        const rewritten = applyPathRewrites("run ${CLAUDE_PLUGIN_ROOT}/bin/x.ts now", codex);
-        expect(rewritten).not.toContain("CLAUDE_PLUGIN_ROOT");
-        expect(rewritten).toContain("PARAX_ROOT");
+        const rewritten = applyPathRewrites("run ${PARAX_ROOT}/bin/x.ts now", codex);
+        expect(rewritten).not.toContain("${PARAX_ROOT}/bin/x.ts");
+        expect(rewritten).toContain("PARAX_ROOT:-$HOME/.codex/skills/parax");
     });
 
     test("extractNameAndDescription 容忍多行 description 块", () => {
@@ -131,18 +131,18 @@ Body text here.
         }
     });
 
-    test("Claude 构建不受当前会话 CLAUDE_PLUGIN_ROOT 污染", () => {
-        const previous = process.env["CLAUDE_PLUGIN_ROOT"];
-        process.env["CLAUDE_PLUGIN_ROOT"] = "/tmp/unrelated-plugin";
+    test("Claude 构建不受当前会话 PARAX_ROOT 污染", () => {
+        const previous = process.env["PARAX_ROOT"];
+        process.env["PARAX_ROOT"] = "/tmp/unrelated-runtime";
         try {
             const out = renderTemplate("---\npreamble-tier: 1\n---\n{{PREAMBLE}}", "demo", getHostConfig("claude"));
-            expect(out).toContain("${CLAUDE_PLUGIN_ROOT}/bin/");
-            expect(out).not.toContain("/tmp/unrelated-plugin");
+            expect(out).toContain("${PARAX_ROOT}/bin/");
+            expect(out).not.toContain("/tmp/unrelated-runtime");
         } finally {
             if (previous === undefined) {
-                delete process.env["CLAUDE_PLUGIN_ROOT"];
+                delete process.env["PARAX_ROOT"];
             } else {
-                process.env["CLAUDE_PLUGIN_ROOT"] = previous;
+                process.env["PARAX_ROOT"] = previous;
             }
         }
     });
@@ -166,7 +166,8 @@ describe("外宿主端到端构建(真跑子进程)", () => {
         expect(existsSync(planMd)).toBe(true);
         const content = readFileSync(planMd, "utf8");
         expect(content).toContain("AUTO-GENERATED");
-        expect(content).not.toContain("CLAUDE_PLUGIN_ROOT");
+        expect(content).not.toContain("${PARAX_ROOT}/");
+        expect(content).toContain("${PARAX_ROOT:-$HOME/.codex/skills/parax}");
         expect(content).not.toContain("preamble-tier");
         expect(existsSync(join(ROOT, ".agents", "skills", "parax-plan", "agents", "openai.yaml"))).toBe(true);
         // codex 技能是 Claude 调 Codex 的壳,装进 Codex 即自己调自己——必须被跳过;

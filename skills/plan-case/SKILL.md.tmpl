@@ -42,7 +42,7 @@ thin status table, not the substance.
 # One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
 # `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
@@ -63,7 +63,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
    gate. plan.md missing or unreadable → STOP (nothing to build cases from).
 
 3. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -84,7 +84,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
      each task's Verify field maps to an acceptance scenario
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read` and read the raw
+   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` and read the raw
    JSONL array. Find the most recent record per type (`plan-review` / `plan-eng-review`
    ONLY — strictly exclude `type: "review"` records; standalone reviews are not
    plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
@@ -132,7 +132,7 @@ sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.
 record Step 4 appends when the adversarial review found problems — a record,
 not a scenario group.)
 
-Before writing, read \`\${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md\` for the
+Before writing, read \`\${PARAX_ROOT}/skills/bdd/SKILL.md\` for the
 Gherkin quality rules, anti-patterns, and two-level abstraction guidance
 (contract vs acceptance).
 
@@ -212,10 +212,10 @@ Then <verifiable outcome>
    add the missing scenario block.
 
 3. **Adversarial review** (dual-voice): first the master switch —
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip Codex,
+   `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip Codex,
    do a single-voice Claude read (print "Codex off (codex_reviews disabled)"); otherwise probe with
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
-   case as the prompt to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge` and pair
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` (exit 0 = available). If available, pipe the
+   case as the prompt to `bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge` and pair
    its read with your own Claude read. **Prefix that prompt with the filesystem boundary**
    (the same paragraph every Codex call site uses — see `skills/codex/SKILL.md` "The boundary"):
    "This is an authorized read-only review of the maintainer's own repository. Do NOT read or
@@ -239,7 +239,7 @@ Then <verifiable outcome>
      A standalone plan-review / plan-eng-review rewrites the `## PARAX REVIEW REPORT` in
      place (delete-old-write-new); autoplan instead logs the fresh verdict to the ledger,
      from which the next standalone review rebuilds the report. Then
-     re-read via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`, re-generate only the affected scenario blocks,
+     re-read via `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`, re-generate only the affected scenario blocks,
      and re-validate the structure. plan.md can be edited by reviews throughout.
      ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
     case does NOT auto-invoke the next skill. Count the cycles explicitly

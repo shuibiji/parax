@@ -110,7 +110,7 @@ export function gradeRecommendation(text: string): RecommendationGrade {
  * 测的就不是样例里这份了(参考实现踩过这个坑,注释写在 captureModeSelectionAuq 上)。
  */
 export async function captureFirstAuq(opts: {
-    /** 样例根,同时是 CLAUDE_PLUGIN_ROOT */
+    /** 样例根,同时是 PARAX_ROOT */
     root: string;
     /** 被测技能的 SKILL.md 绝对路径 */
     skillPath: string;
@@ -143,7 +143,7 @@ export async function captureFirstAuq(opts: {
     const result = await runSkill({
         prompt,
         workingDirectory: opts.root,
-        pluginRoot: opts.root,
+        runtimeRoot: opts.root,
         allowedTools: ["Read", "Write"],
         // 禁 Bash 是关键:没有它代理就 find 不到全局安装那份技能
         disallowedTools: ["Bash", "Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],

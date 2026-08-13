@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hosts/claude/hooks/question-preference-hook",
+            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/question-preference-hook",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hosts/claude/hooks/freeze-hook",
+            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/freeze-hook",
             "timeout": 5
           }
         ]
@@ -28,12 +28,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hosts/claude/hooks/question-log-hook",
+            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/question-log-hook",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
+            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
             "timeout": 5
           }
         ]
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
+            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
             "timeout": 5
           }
         ]

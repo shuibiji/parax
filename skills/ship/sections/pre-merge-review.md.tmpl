@@ -2,7 +2,7 @@
 
 Review the diff for structural issues that tests don't catch.
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md` (the inline pass — the same
+1. Read `${PARAX_ROOT}/skills/review/checklist.md` (the inline pass — the same
    file /review reads at its Step 2.3). If the file cannot be read, **STOP** and report
    the error. Never skip the pre-landing review because the checklist is unreadable.
 
@@ -49,7 +49,7 @@ Review the diff for structural issues that tests don't catch.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).

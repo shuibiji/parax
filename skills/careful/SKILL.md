@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/careful-hook"
+          command: "${PARAX_ROOT}/hosts/claude/hooks/careful-hook"
           statusMessage: "Checking for destructive commands..."
 metadata:
   version: "1.0.0"
@@ -35,7 +35,7 @@ debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
 The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/careful-hook`.
+`PreToolUse(Bash)` → `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`.
 It fires on every Bash command automatically — no need to keep the skill loaded.
 
 ## What's protected

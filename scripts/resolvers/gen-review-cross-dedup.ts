@@ -35,7 +35,7 @@ rather than presenting it as new.
 
 1. Read the machine ledger:
    \`\`\`bash
-   bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
+   bun \${PARAX_ROOT}/bin/parax-review-log.ts read
    \`\`\`
    Parse the JSON array output (the records before \`---HEAD---\`).
 

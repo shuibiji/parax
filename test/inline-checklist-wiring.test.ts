@@ -39,7 +39,7 @@ describe("内联清单接线", () => {
     test("review 与 ship 都指向这一份,且指针解析到真实文件", () => {
         for (const {name, file} of CONSUMERS) {
             const body = read(file);
-            const hits = [...body.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/(skills\/review\/checklist\.md)/g)];
+            const hits = [...body.matchAll(/\$\{PARAX_ROOT\}\/(skills\/review\/checklist\.md)/g)];
             expect(hits.length, `${name} 未指向共用清单`).toBeGreaterThan(0);
             for (const h of hits) {
                 expect(existsSync(join(ROOT, h[1]!)), `${name} 的指针指向不存在的文件: ${h[1]}`).toBe(true);

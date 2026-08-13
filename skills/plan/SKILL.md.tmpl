@@ -73,7 +73,7 @@ approving — never for a missing heading.
    The codebase is scanned in Step 1 via /codegraph.
 
 5. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
    If matched → "Prior learning applied: [key] (confidence N/10, from [date])".
 
 ### Check for an in-flight requirement
@@ -92,11 +92,11 @@ no such builtin and harmlessly skips it):
 
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
 # Collision guard: when two branches produce the same key, or one key is a suffix of the
 # other, the glob claims the other branch's plan as this branch's. Stop hard instead.
 COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  k=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$b")
   if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
     echo "$b"
   fi
@@ -294,12 +294,12 @@ Write this brief to a temp file — it is the ONLY input the gate sub-agent rece
 
 The gate runs as an independent adversarial check, dual-voice (Codex first, Claude sub-agent fallback):
 
-1. **Check the master switch, then probe.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
+1. **Check the master switch, then probe.** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`.
    If `disabled` → skip Codex entirely, jump to step 3 (the Claude sub-agent runs the gate); print
    "Codex is off (codex_reviews disabled) — running the gate with Claude." Otherwise
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
 2. **Codex available:** assemble the adversarial prompt. Write it to a temp file (`mktemp`).
-   Pipe it through the unified adapter: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+   Pipe it through the unified adapter: `bun ${PARAX_ROOT}/bin/parax-codex.ts run review`
    with a 300-second timeout. The adapter handles authentication, version check, and error
    classification. Prompt structure: "You receive a structured evidence brief about a
    proposed requirement. Your ONLY job is to prove it wrong. Attack along three axes. If you cannot falsify it, you MUST state what positive

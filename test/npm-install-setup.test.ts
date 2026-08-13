@@ -1,0 +1,328 @@
+/**
+ * @fileoverview npm tarball 安装后，Claude 端必须得到 npm 自管的完整运行时、
+ * 冲突安全的个人技能和 settings hooks；不依赖 Claude 官方插件安装。
+ *
+ * Tier: gate. Cost: free. Method: real `npm pack` + inert npm package installation +
+ * production setup subprocess + installed symlink/settings inspection. The reference setup tests and vercel-labs/skills
+ * use the same outer-edge method: run the production installer in a temporary HOME, then
+ * inspect and repair the installed artifacts rather than inferring behavior from source text.
+ *
+ * Isolation: HOME, CLAUDE_CONFIG_DIR, PARAX_STATE_ROOT, npm cache, cwd, and install prefix
+ * all live below one temporary directory. The only operation in the real checkout is
+ * `npm pack`; before/after HEAD, refs, and status must be byte-identical.
+ */
+import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {
+    chmodSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    readlinkSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {dirname, join, resolve} from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const OWNED_HOOK_SOURCE = "parax-npm-setup";
+
+type RunResult = {exitCode: number; stdout: string; stderr: string};
+type HookEntry = {
+    _parax_source?: string;
+    matcher?: string;
+    hooks?: Array<{type?: string; command?: string; timeout?: number}>;
+};
+type ClaudeSettings = {
+    theme?: string;
+    hooks?: Record<string, HookEntry[]>;
+};
+
+let sandbox = "";
+let home = "";
+let configDir = "";
+let stateRoot = "";
+let installRoot = "";
+let installedPackage = "";
+let runtimeRoot = "";
+let claudeInvocationMarker = "";
+let packedFiles: string[] = [];
+let settingsAfterInstall = "";
+let settingsAfterRepair = "";
+let packResult: RunResult;
+let installResult: RunResult;
+let setupResult: RunResult = {exitCode: -1, stdout: "", stderr: "setup did not run"};
+let collisionResult: RunResult = {exitCode: -1, stdout: "", stderr: "collision probe did not run"};
+let rerunResult: RunResult = {exitCode: -1, stdout: "", stderr: "repair setup did not run"};
+let beforeHead = "";
+let afterHead = "";
+let beforeRefs = "";
+let afterRefs = "";
+let beforeStatus = "";
+let afterStatus = "";
+
+function run(command: string[], cwd: string, env: Record<string, string> = {}): RunResult {
+    const p = Bun.spawnSync(command, {
+        cwd,
+        env: {...process.env, ...env},
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: p.exitCode,
+        stdout: p.stdout.toString(),
+        stderr: p.stderr.toString(),
+    };
+}
+
+function git(...args: string[]): string {
+    const r = run(["git", ...args], ROOT);
+    if (r.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
+    }
+    return r.stdout;
+}
+
+function isolatedEnv(): Record<string, string> {
+    return {
+        HOME: home,
+        CLAUDE_CONFIG_DIR: configDir,
+        PARAX_STATE_ROOT: stateRoot,
+        PATH: `${join(sandbox, "fake-bin")}:${process.env.PATH ?? ""}`,
+        XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
+        XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
+        npm_config_cache: join(sandbox, "npm-cache"),
+        npm_config_userconfig: join(sandbox, "npmrc"),
+        npm_config_update_notifier: "false",
+    };
+}
+
+function readSettings(): ClaudeSettings {
+    return JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as ClaudeSettings;
+}
+
+function ownedHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
+    const rows: Array<{event: string; entry: HookEntry}> = [];
+    for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
+        for (const entry of entries) {
+            if (entry._parax_source === OWNED_HOOK_SOURCE) {
+                rows.push({event, entry});
+            }
+        }
+    }
+    return rows;
+}
+
+beforeAll(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-install-"));
+    home = join(sandbox, "home");
+    configDir = join(home, ".claude");
+    stateRoot = join(sandbox, "state");
+    installRoot = join(sandbox, "npm-prefix");
+    runtimeRoot = join(home, ".parax", "runtime");
+    claudeInvocationMarker = join(sandbox, "claude-was-invoked");
+    const packDir = join(sandbox, "pack");
+    const installCwd = join(sandbox, "install-cwd");
+    const fakeBin = join(sandbox, "fake-bin");
+    for (const dir of [home, configDir, stateRoot, installRoot, packDir, installCwd, fakeBin]) {
+        mkdirSync(dir, {recursive: true});
+    }
+
+    const claudeStub = join(fakeBin, "claude");
+    writeFileSync(claudeStub, `#!/bin/sh\nprintf invoked > ${JSON.stringify(claudeInvocationMarker)}\nexit 97\n`);
+    chmodSync(claudeStub, 0o755);
+
+    const settings: ClaudeSettings = {
+        theme: "dark",
+        hooks: {
+            PreToolUse: [{
+                matcher: "Bash",
+                hooks: [{type: "command", command: "/opt/company/pre-tool", timeout: 9}],
+            }],
+            Stop: [{hooks: [{type: "command", command: "/opt/company/stop"}]}],
+        },
+    };
+    writeFileSync(join(configDir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
+
+    const personalSkills = join(configDir, "skills");
+    const legacyRoot = join(sandbox, "legacy-parax-source");
+    const legacySource = join(legacyRoot, "skills");
+    mkdirSync(legacyRoot, {recursive: true});
+    writeFileSync(join(legacyRoot, "package.json"), '{"name":"parax"}\n');
+    for (const [externalName, sourceName] of [
+        ["parax-plan", "plan"],
+        ["parax-parax-upgrade", "parax-upgrade"],
+    ] as const) {
+        const source = join(legacySource, sourceName, "SKILL.md");
+        const target = join(personalSkills, externalName, "SKILL.md");
+        mkdirSync(dirname(source), {recursive: true});
+        mkdirSync(dirname(target), {recursive: true});
+        writeFileSync(source, `---\nname: ${sourceName}\n---\n`);
+        symlinkSync(source, target);
+    }
+
+    const foreignRoot = join(sandbox, "foreign-source");
+    const foreignSkill = join(foreignRoot, "skills", "private", "SKILL.md");
+    mkdirSync(dirname(foreignSkill), {recursive: true});
+    writeFileSync(join(foreignRoot, "package.json"), '{"name":"another-package"}\n');
+    writeFileSync(foreignSkill, "---\nname: private\n---\n");
+    const foreignTarget = join(personalSkills, "parax-private", "SKILL.md");
+    mkdirSync(dirname(foreignTarget), {recursive: true});
+    symlinkSync(foreignSkill, foreignTarget);
+
+    const companySkill = join(personalSkills, "company-plan");
+    mkdirSync(companySkill, {recursive: true});
+    writeFileSync(join(companySkill, "SKILL.md"), "---\nname: company-plan\n---\n");
+
+    beforeHead = git("rev-parse", "HEAD");
+    beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+    beforeStatus = git("status", "--porcelain=v1");
+
+    packResult = run(["npm", "pack", "--json", "--pack-destination", packDir], ROOT, isolatedEnv());
+    if (packResult.exitCode !== 0) {
+        afterHead = git("rev-parse", "HEAD");
+        afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+        afterStatus = git("status", "--porcelain=v1");
+        return;
+    }
+
+    const packed = JSON.parse(packResult.stdout) as Array<{filename: string; files?: Array<{path: string}>}>;
+    packedFiles = (packed[0]?.files ?? []).map((file) => file.path);
+    const tarball = join(packDir, packed[0]!.filename);
+    installResult = run([
+        "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
+        "--ignore-scripts", tarball,
+    ], installCwd, isolatedEnv());
+    installedPackage = join(installRoot, "node_modules", "parax-skills");
+    const installedCli = join(installRoot, "node_modules", ".bin", "parax");
+
+    if (installResult.exitCode === 0 && existsSync(installedCli)) {
+        const expectedCollision = join(personalSkills, "parax-review");
+        mkdirSync(expectedCollision, {recursive: true});
+        writeFileSync(join(expectedCollision, "SKILL.md"), "---\nname: parax-review\n---\nforeign\n");
+        collisionResult = run([
+            installedCli, "setup", "--host", "claude", "--quiet",
+        ], installCwd, isolatedEnv());
+        rmSync(expectedCollision, {recursive: true, force: true});
+
+        setupResult = run([
+            installedCli, "setup", "--host", "claude", "--quiet",
+        ], installCwd, isolatedEnv());
+    }
+
+    if (setupResult.exitCode === 0) {
+        settingsAfterInstall = readFileSync(join(configDir, "settings.json"), "utf8");
+
+        // Destroy one runtime link and one registration. A normal setup rerun must repair both
+        // without duplicating hooks or changing unrelated settings.
+        unlinkSync(join(runtimeRoot, "bin"));
+        unlinkSync(join(configDir, "skills", "parax-plan"));
+        rerunResult = run([
+            installedCli, "setup", "--host", "claude", "--quiet",
+        ], installCwd, isolatedEnv());
+        settingsAfterRepair = readFileSync(join(configDir, "settings.json"), "utf8");
+    }
+
+    afterHead = git("rev-parse", "HEAD");
+    afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+    afterStatus = git("status", "--porcelain=v1");
+});
+
+afterAll(() => {
+    if (sandbox) {
+        rmSync(sandbox, {recursive: true, force: true});
+    }
+});
+
+describe("npm packaged installation configures Claude without the plugin system", () => {
+    test("the real tarball installs inertly, then the installed production CLI succeeds without invoking Claude", () => {
+        expect(packResult.exitCode, packResult.stderr).toBe(0);
+        expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
+        expect(collisionResult.exitCode).toBe(1);
+        expect(collisionResult.stderr).toContain("refusing to replace foreign Claude skill");
+        expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
+        expect(existsSync(claudeInvocationMarker), "setup invoked `claude plugin ...`").toBe(false);
+        expect(existsSync(join(installedPackage, "package.json"))).toBe(true);
+        expect(realpathSync(installedPackage).startsWith(realpathSync(sandbox))).toBe(true);
+        expect(realpathSync(installedPackage).startsWith(realpathSync(ROOT))).toBe(false);
+    });
+
+    test("the npm package contains no Claude plugin manifest", () => {
+        expect(packedFiles.some((path) => path.startsWith(".claude-plugin/"))).toBe(false);
+        expect(existsSync(join(installedPackage, ".claude-plugin"))).toBe(false);
+    });
+
+    test("explicit setup creates a complete stable runtime root and repairs missing links", () => {
+        expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
+        for (const asset of ["bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"]) {
+            const target = join(runtimeRoot, asset);
+            expect(lstatSync(target).isSymbolicLink(), `${asset} is not linked into the Claude runtime root`)
+                .toBe(true);
+            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(true);
+        }
+        expect(existsSync(join(runtimeRoot, ".parax-owned.json"))).toBe(true);
+    });
+
+    test("all Claude skills use collision-safe names and resolve sections from the installed package", () => {
+        const skillsDir = join(configDir, "skills");
+        const installed = readdirSync(skillsDir)
+            .filter((entry) => entry.startsWith("parax-") && entry !== "parax-private")
+            .sort();
+        expect(installed).toHaveLength(19);
+        expect(installed).toContain("parax-plan");
+        expect(installed).toContain("parax-review");
+        expect(installed).toContain("parax-upgrade");
+        expect(installed).not.toContain("parax-parax-upgrade");
+
+        for (const name of installed) {
+            const skillDir = join(skillsDir, name);
+            expect(lstatSync(skillDir).isSymbolicLink(), `${name} is not a canonical skill symlink`).toBe(true);
+            const canonical = resolve(dirname(skillDir), readlinkSync(skillDir));
+            expect(canonical.startsWith(join(runtimeRoot, "claude-skills"))).toBe(true);
+            const prose = readFileSync(join(skillDir, "SKILL.md"), "utf8");
+            expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));
+            expect(prose).not.toContain("PARAX_ROOT");
+        }
+        expect(existsSync(join(skillsDir, "parax-plan-eng-review", "sections", "review-sections.md")))
+            .toBe(true);
+    });
+
+    test("setup registers owned hooks and preserves unrelated Claude settings", () => {
+        const settings = readSettings();
+        expect(settings.theme).toBe("dark");
+        expect(settings.hooks?.Stop?.[0]?.hooks?.[0]?.command).toBe("/opt/company/stop");
+        expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
+
+        const owned = ownedHooks(settings);
+        expect(owned).toHaveLength(4);
+        expect(owned.map(({event}) => event).sort()).toEqual([
+            "PostToolUse", "PostToolUseFailure", "PreToolUse", "PreToolUse",
+        ]);
+        const commands = owned.flatMap(({entry}) => entry.hooks ?? []).map((hook) => hook.command ?? "");
+        expect(commands).toHaveLength(5);
+        for (const command of commands) {
+            expect(command).toContain(runtimeRoot);
+            expect(command).not.toContain("PARAX_ROOT");
+        }
+        expect(settingsAfterRepair).toBe(settingsAfterInstall);
+    });
+
+    test("migration replaces only old parax registrations and preserves foreign skills", () => {
+        const skillsDir = join(configDir, "skills");
+        expect(existsSync(join(skillsDir, "parax-parax-upgrade"))).toBe(false);
+        expect(existsSync(join(skillsDir, "company-plan", "SKILL.md"))).toBe(true);
+        expect(existsSync(join(skillsDir, "parax-private", "SKILL.md"))).toBe(true);
+    });
+
+    test("pack, install, and setup never mutate the real repository", () => {
+        expect(afterHead).toBe(beforeHead);
+        expect(afterRefs).toBe(beforeRefs);
+        expect(afterStatus).toBe(beforeStatus);
+    });
+});

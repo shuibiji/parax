@@ -130,7 +130,7 @@ user turns this off only by asking explicitly (`parax-config set codex_reviews d
 Run one challenge pass with an independent context. It scans everything — it is
 not a re-run of the prior steps. When unavailable, do not stop — continue.
 
-**Master switch first.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`.
+**Master switch first.** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`.
 If `disabled` → skip this ENTIRE section, Claude subagent included — disabled means
 no extra review step. Print "Outside voice skipped (codex_reviews disabled).
 Re-enable: `parax-config set codex_reviews enabled`." and move on to the next step.
@@ -139,7 +139,7 @@ voice automatically (standard step). Disable: `parax-config set codex_reviews di
 Then continue:
 
 **Choose one voice (run only one):**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` — parse the JSON output and
+`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` — parse the JSON output and
 branch on its `exitCode` field, NOT on `available` (`available` can still be
 `true` on a nonzero exit — e.g. a known-bad version):
 - `exitCode: 0` → Codex ready. Run the challenge.
@@ -187,7 +187,7 @@ branch on its `exitCode` field, NOT on `available` (`available` can still be
    its own JSON verdict (never killed mid-answer by the outer timeout):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
+bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
 rm -f <prompt-path>
 ```
 
@@ -269,11 +269,11 @@ if [ -z "$branch" ]; then
   echo "PLAN: DETACHED_HEAD"; exit 1
 fi
 user=$(git config user.name)
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 # Collision guard: equal keys, or one nested as a suffix of the other (a-b vs b — the
 # globs eat each other), cross-file two branches' plans. Stop before filing.
 COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$b")
+  k=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$b")
   if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
     echo "$b"
   fi
@@ -281,7 +281,7 @@ done)
 if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
   echo "KEY_COLLISION: $COLLIDING"; exit 1
 fi
-user_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$user")
+user_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"

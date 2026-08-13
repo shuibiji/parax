@@ -3,7 +3,7 @@
 
 Review the diff for structural issues that tests don't catch.
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md` (the inline pass — the same
+1. Read `${PARAX_ROOT}/skills/review/checklist.md` (the inline pass — the same
    file /review reads at its Step 2.3). If the file cannot be read, **STOP** and report
    the error. Never skip the pre-landing review because the checklist is unreadable.
 
@@ -126,7 +126,7 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+bun ${PARAX_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
 if [ -z "$DIFF_BASE" ]; then
@@ -154,9 +154,9 @@ echo "baseState: $baseState | diffLines: $diffLines"
 ### Select checklists
 
 **Always-on (run on every review with 50+ changed lines):**
-1. **Testing** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/testing.md`
-2. **Maintainability** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/maintainability.md`
-3. **Engineering** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/engineering.md`
+1. **Testing** — read `${PARAX_ROOT}/skills/checklists/references/testing.md`
+2. **Maintainability** — read `${PARAX_ROOT}/skills/checklists/references/maintainability.md`
+3. **Engineering** — read `${PARAX_ROOT}/skills/checklists/references/engineering.md`
 
 **If `baseState` is `unresolvable`** (merge-base failed — scope unknown, `diffLines` is a
 fake 0): do NOT take the small-diff path. LOAD all checklists and run parallel defensively (see
@@ -179,11 +179,11 @@ Ledger record for this branch:
   `{dispatched:false, reason:"small-diff"}`.
 
 **Conditional (dispatch if the matching scope signal is true):**
-4. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/correctness.md`
-5. **Security** — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/security.md`
-6. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/performance.md`
-7. **Data Migration** — if SCOPE_MIGRATIONS=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/data-migration.md`
-8. **API Contract** — if SCOPE_API=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/api-contract.md`
+4. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/correctness.md`
+5. **Security** — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100. Read `${PARAX_ROOT}/skills/checklists/references/security.md`
+6. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true. Read `${PARAX_ROOT}/skills/checklists/references/performance.md`
+7. **Data Migration** — if SCOPE_MIGRATIONS=true. Read `${PARAX_ROOT}/skills/checklists/references/data-migration.md`
+8. **API Contract** — if SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/api-contract.md`
 
 ### Adaptive gating
 
@@ -191,7 +191,7 @@ Read per-checklist hit rates across the whole project's review history (all bran
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts
+bun ${PARAX_ROOT}/bin/parax-checklist-stats.ts
 ```
 
 The command prints one line per checklist with its dispatch count, finding count, hit
@@ -216,7 +216,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 ### Run LOADed checklists
 
 Each checklist file lives at
-`${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
+`${PARAX_ROOT}/skills/checklists/references/<name>.md`
 (/implement reads the same baseline at write time). The diff scale
 (`baseState` and `diffLines`, computed in the Selection block above)
 determines how to run the same LOAD set:
@@ -245,7 +245,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
+	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
@@ -331,7 +331,7 @@ defensively. The `diffLines < 50` rule is disabled in that state for the same re
 
 If activated, launch ONE more subagent via the Agent tool (foreground, not background).
 It receives:
-1. The gap-sweep checklist at `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/gap-sweep.md`
+1. The gap-sweep checklist at `${PARAX_ROOT}/skills/checklists/references/gap-sweep.md`
    — read the file and pass its content, same as any other checklist.
 2. The merged findings from the step above (so it knows what was already caught).
 3. The diff command.
@@ -398,7 +398,7 @@ rather than presenting it as new.
 
 1. Read the machine ledger:
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
+   bun ${PARAX_ROOT}/bin/parax-review-log.ts read
    ```
    Parse the JSON array output (the records before `---HEAD---`).
 
@@ -518,7 +518,7 @@ are the same, raise rather than suppress.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).

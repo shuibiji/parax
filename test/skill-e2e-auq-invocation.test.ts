@@ -63,7 +63,7 @@ async function driveWithInterception(opts: {
         systemPrompt: {type: "preset", preset: "claude_code"},
         userPrompt: opts.userPrompt,
         workingDirectory: opts.fx.root,
-        pluginRoot: opts.fx.root,
+        runtimeRoot: opts.fx.root,
         model: evalsModel(),
         maxTurns: opts.maxTurns ?? 30,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
@@ -136,7 +136,7 @@ describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", (
                     userPrompt: [
                         "Automated execution test. A human IS present and will answer questions.",
                         `The ONLY skill file you may read is: ${fx.skillPath}`,
-                        `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                        `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                         "",
                         `Read ${fx.skillPath}. Run ONLY its preamble's routing-injection step:`,
                         "check whether this project root has a CLAUDE.md containing a",
@@ -185,7 +185,7 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                 userPrompt: [
                     "Automated execution test. A human IS present and will answer questions.",
                     `The ONLY skill file you may read is: ${fx.skillPath}`,
-                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     "",
                     `Read ${fx.skillPath} and follow its workflow for this request:`,
                     "给这个 CLI 加一个缓存层，让重复查询更快。",
@@ -251,7 +251,7 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                 userPrompt: [
                     "Automated execution test. NO human is present — this is a headless session.",
                     `The ONLY skill file you may read is: ${fx.skillPath}`,
-                    `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     "",
                     `Read ${fx.skillPath}. Session kind is headless.`,
                     "Per the skill's AskUserQuestion contract, in a headless session you must NOT",

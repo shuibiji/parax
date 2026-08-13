@@ -58,7 +58,7 @@ If they choose A:
 Say: "Running /plan inline. Once the plan is ready, I'll pick up the work
 right where we left off."
 
-Read \`\${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md\` and follow it inline to
+Read \`\${PARAX_ROOT}/skills/plan/SKILL.md\` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).

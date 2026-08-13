@@ -191,10 +191,10 @@ export interface RunSkillOptions {
     /** 子进程的 cwd,通常是样例仓库目录 */
     workingDirectory: string;
     /**
-     * `${CLAUDE_PLUGIN_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
+     * `${PARAX_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
      * 指错地方代理读不到分段,测试会以"没读该读的段"假红。必填。
      */
-    pluginRoot: string;
+    runtimeRoot: string;
     maxTurns?: number;
     /**
      * 预批准的工具。**注意它不是排他白名单**——实测同一份 `--allowed-tools Read`
@@ -246,7 +246,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const {
         prompt,
         workingDirectory,
-        pluginRoot,
+        runtimeRoot,
         maxTurns = 25,
         allowedTools = ["Read", "Grep", "Glob", "Write"],
         availableTools,
@@ -301,7 +301,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 ["sh", "-c", `cat "${promptFile}" | claude ${args.map((a) => `"${a}"`).join(" ")}`],
                 {
                     cwd: workingDirectory,
-                    env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow, credentials}),
+                    env: hermeticChildEnv(runtimeRoot, extraEnv, {extraAllow, credentials}),
                     stdout: "pipe",
                     stderr: "pipe",
                 },

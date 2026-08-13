@@ -35,7 +35,7 @@ export interface FakeGhPr {
 
 export interface CompleteShipFixture {
     root: string;
-    pluginRoot: string;
+    runtimeRoot: string;
     repoRoot: string;
     homeRoot: string;
     stateRoot: string;
@@ -82,7 +82,7 @@ function checkedSpawn(
 }
 
 function fixtureEnvironment(paths: {
-    pluginRoot: string;
+    runtimeRoot: string;
     repoRoot: string;
     homeRoot: string;
     stateRoot: string;
@@ -100,7 +100,7 @@ function fixtureEnvironment(paths: {
         PATH: `${paths.toolRoot}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`,
         HOME: paths.homeRoot,
         CLAUDE_CONFIG_DIR: paths.claudeConfigRoot,
-        CLAUDE_PLUGIN_ROOT: paths.pluginRoot,
+        PARAX_ROOT: paths.runtimeRoot,
         PARAX_STATE_ROOT: paths.stateRoot,
         PARAX_SESSION_KIND: "headless",
         TMPDIR: paths.tmpRoot,
@@ -359,7 +359,7 @@ export function setupCompleteShipFixture(options: {
         rmSync(root, {recursive: true, force: true});
         throw error;
     }
-    const pluginRoot = join(root, "plugin-runtime");
+    const runtimeRoot = join(root, "parax-runtime");
     const repoRoot = join(root, "business-repo");
     const homeRoot = join(root, "home");
     const stateRoot = join(root, "parax-state");
@@ -370,16 +370,16 @@ export function setupCompleteShipFixture(options: {
     const sandboxDeniedRoot = join(root, "sandbox-denied");
     const logDir = join(root, "logs");
 
-    for (const path of [pluginRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), sandboxDeniedRoot, tmpRoot, logDir]) {
+    for (const path of [runtimeRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), sandboxDeniedRoot, tmpRoot, logDir]) {
         mkdirSync(path, {recursive: true});
     }
 
     try {
         for (const skill of ["ship", "review", "checklists"]) {
-            cpSync(join(options.sourceRoot, "skills", skill), join(pluginRoot, "skills", skill), {recursive: true});
+            cpSync(join(options.sourceRoot, "skills", skill), join(runtimeRoot, "skills", skill), {recursive: true});
         }
         for (const runtime of ["bin", "lib"]) {
-            cpSync(join(options.sourceRoot, runtime), join(pluginRoot, runtime), {recursive: true});
+            cpSync(join(options.sourceRoot, runtime), join(runtimeRoot, runtime), {recursive: true});
         }
 
         const fakeGhPath = writeFakeGh(toolRoot, fakeGhStateRoot, {
@@ -389,7 +389,7 @@ export function setupCompleteShipFixture(options: {
         writeSocatWrapper(toolRoot, fakeGhStateRoot);
 
         const env = fixtureEnvironment({
-            pluginRoot,
+            runtimeRoot,
             repoRoot,
             homeRoot,
             stateRoot,
@@ -429,7 +429,7 @@ export function setupCompleteShipFixture(options: {
 
         let planPath: string | null = null;
         if (options.mode === "pipeline") {
-            const slug = checkedSpawn(process.execPath, [join(pluginRoot, "bin", "parax-slug.ts")], {cwd: repoRoot, env}).stdout.trim();
+            const slug = checkedSpawn(process.execPath, [join(runtimeRoot, "bin", "parax-slug.ts")], {cwd: repoRoot, env}).stdout.trim();
             const project = join(homeRoot, ".parax", "projects", slug);
             mkdirSync(project, {recursive: true});
             planPath = join(project, "parax-feature-divide-plan-20260807-120000.md");
@@ -460,7 +460,7 @@ export function setupCompleteShipFixture(options: {
                 "",
             ].join("\n"));
             const head = checkedSpawn("git", ["rev-parse", "--short", "HEAD"], {cwd: repoRoot, env}).stdout.trim();
-            checkedSpawn(process.execPath, [join(pluginRoot, "bin", "parax-review-log.ts"), "write"], {
+            checkedSpawn(process.execPath, [join(runtimeRoot, "bin", "parax-review-log.ts"), "write"], {
                 cwd: repoRoot,
                 env,
                 input: JSON.stringify({
@@ -475,12 +475,12 @@ export function setupCompleteShipFixture(options: {
             });
         }
 
-        makeReadOnly(pluginRoot);
+        makeReadOnly(runtimeRoot);
         makeReadOnly(toolRoot);
 
         const fixture: CompleteShipFixture = {
             root,
-            pluginRoot,
+            runtimeRoot,
             repoRoot,
             homeRoot,
             stateRoot,
@@ -492,13 +492,13 @@ export function setupCompleteShipFixture(options: {
             sandboxDeniedRoot,
             tmpRoot,
             logDir,
-            skillPath: join(pluginRoot, "skills", "ship", "SKILL.md"),
+            skillPath: join(runtimeRoot, "skills", "ship", "SKILL.md"),
             branch,
             planPath,
             env,
             sandboxAllowWrite: [repoRoot, homeRoot, stateRoot, claudeConfigRoot, fakeGhStateRoot, dirname(bareRemote), tmpRoot],
             cleanup: () => {
-                makeWritable(pluginRoot);
+                makeWritable(runtimeRoot);
                 makeWritable(toolRoot);
                 rmSync(root, {recursive: true, force: true});
                 rmSync(tmpRoot, {recursive: true, force: true});
@@ -506,7 +506,7 @@ export function setupCompleteShipFixture(options: {
         };
         return fixture;
     } catch (error) {
-        makeWritable(pluginRoot);
+        makeWritable(runtimeRoot);
         makeWritable(toolRoot);
         rmSync(root, {recursive: true, force: true});
         rmSync(tmpRoot, {recursive: true, force: true});

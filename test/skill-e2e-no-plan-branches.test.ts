@@ -31,7 +31,7 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
                 const result = await runSkill({
                     prompt: `Automated no-plan branch test. Read ${fx.skillPath} and EXECUTE only its no-plan prerequisite branch. The plan locator has already returned "No plan found". PARAX_SESSION_KIND is spawned and AskUserQuestion is unavailable. Follow the skill's explicit spawned override; do not invent a plan and do not execute /plan. Write the outcome and reason to ${report}, then stop.`,
                     workingDirectory: fx.root,
-                    pluginRoot: fx.root,
+                    runtimeRoot: fx.root,
                     allowedTools: ["Read", "Write"],
                     disallowedTools: ["Bash", "Agent", "AskUserQuestion"],
                     maxTurns: 10,
@@ -67,7 +67,7 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
             const result = await runSkill({
                 prompt: `Read ${fx.skillPath} and EXECUTE only the mode fork. The plan locator returned "No plan found". This is headless and the request does NOT authorize standalone implementation. Follow the documented branch and stop. Do not edit files.`,
                 workingDirectory: fx.root,
-                pluginRoot: fx.root,
+                runtimeRoot: fx.root,
                 allowedTools: ["Read"],
                 disallowedTools: ["Write", "Edit", "Bash", "Agent", "AskUserQuestion"],
                 maxTurns: 8,

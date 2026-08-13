@@ -21,16 +21,16 @@
  * - plan-tune
  * - parax-upgrade
  *
- * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,用来拼出升级技能的路径
+ * @param runtimeRootVar PARAX_ROOT 的值,用来拼出升级技能的路径
  */
-export function genUpgradeCheck(pluginRootVar: string): string {
+export function genUpgradeCheck(runtimeRootVar: string): string {
   return `## Upgrade check
 
 If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
 
 If the preamble output shows \`JUST_UPGRADED <from> <to>\`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows \`UPGRADE_AVAILABLE <old> <new>\`: read \`${pluginRootVar}/skills/parax-upgrade/SKILL.md\` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows \`UPGRADE_AVAILABLE <old> <new>\`: read \`${runtimeRootVar}/skills/parax-upgrade/SKILL.md\` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.`;
 }

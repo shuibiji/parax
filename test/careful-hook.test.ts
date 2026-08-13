@@ -29,7 +29,7 @@ describe("Claude careful hook wrapper", () => {
     test("skill frontmatter wires every Bash call to the real wrapper", () => {
         const skill = readFileSync(join(ROOT, "skills", "careful", "SKILL.md.tmpl"), "utf8");
         expect(skill).toContain('matcher: "Bash"');
-        expect(skill).toContain('command: "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/careful-hook"');
+        expect(skill).toContain('command: "${PARAX_ROOT}/hosts/claude/hooks/careful-hook"');
     });
 
     test("malformed JSON fails open with an empty hook result", () => {

@@ -1,54 +1,9 @@
 /**
- * @fileoverview /parax-upgrade 装包前那道「这个 npm 包真是我们吗」的检查 —— 现抽真跑。
+ * @fileoverview 从生成的 /parax-upgrade 产物提取 npm 身份检查并真跑。
  *
- * ## 这是供应链攻击面，不是格式检查
- *
- * 散文自己写着（`skills/parax-upgrade/SKILL.md:288-291`）：公开 registry 上的 `parax`
- * **是别人的一个无关包**（`> parallel exec`）；这个插件是从
- * `.claude-plugin/marketplace.json` 装的。照那个名字 `npm install -g` 下去，
- * 会把**一个陌生人的包装进用户的全局 npm**，而且什么都没升级。
- *
- * 自动升级那条路更要紧：`:237` 明写自动升级**只跳过提问，绝不跳过这道闸** ——
- * "installing a same-named stranger's package without asking is the worst version of
- * this failure."
- *
- * ## 已有覆盖，以及这一份补的是哪一半
- *
- * **它已经被跑过了** —— `test/tasks-writer-reader-run.test.ts:201-221` 抽同一段并执行，
- * 断言 MISMATCH、跑 `_WANT` 为空那条分支、钉 `bun -e` 不是 `node -p`。
- * （我一开始按 `NPM_IDENTITY_OK` 搜，判成"从没执行过" —— **错的**，那份只断言
- * MISMATCH，所以搜不到。按机制搜、不按某个串搜。）
- *
- * 关键差别、也是两份都要留着的理由：
- *
- *   `tasks-writer-reader-run.test.ts`  对着**真实的 npm registry** 跑 —— 那是唯一
- *                                       会因为线上那个同名包真的改了描述而变红的判据
- *   本文件                              对着**受控的假 npm** 跑 —— 真 registry 下永远
- *                                       只能观察到 MISMATCH 一种结果，OK 那条路径、
- *                                       断网、两边同时为空、近似描述，都只有桩才造得出
- *
- * 谁要是把前者当成"被新测试取代了"删掉，就删掉了唯一的线上校验。
- *
- * ## 上游没有这个攻击面
- *
- * gstack 从 git 仓库升级（`gstack-upgrade/SKILL.md:62-66` 按 `.git` 目录判安装类型），
- * 不走 npm，所以它没有、也不需要这道检查。按功能搜它全库
- * （`npm view` / `IDENTITY`）：零命中。这条不是对齐上游。
- *
- * ## 这道闸挡得住什么、挡不住什么（说清楚，不假装）
- *
- * 它比对的是**描述文本**。所以它挡得住：registry 上恰好同名的那个无关包
- * （`> parallel exec`）、断网、本地读不到、近似名。
- *
- * **挡不住**：那个包的作者把描述逐字抄成我们的。判据依据是"两串相等"，
- * 抄了就相等。真要挡住这一种，得比对发布者/来源（`npm view parax maintainers`
- * 之类），那是另一套东西，不在本轮范围内 —— 这里只把现有这道闸的行为钉死，
- * 并把它的边界写在这儿，免得下一个人以为它管得比实际宽。
- *
- * ## 手段：从产物抽 bash，喂假 npm 真跑
- *
- * 判据落在**行为**上：把 `npm` 换成一个受控的桩，逐条走四种真实情形，
- * 看它吐 MISMATCH 还是 OK。抽不到就抛 —— 散文改了形状要当场知道。
+ * Tier: gate. Cost: free. Method: controlled package.json + npm stub + extracted bash.
+ * The description check prevents accidental installation of a different package; it does not
+ * authenticate the publisher.
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -56,6 +11,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
+const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
 const skill = (): string => readFileSync(join(ROOT, "skills/parax-upgrade/SKILL.md"), "utf8");
 
 /** 从产物里抽那段身份检查。抽不到就抛。 */
@@ -88,10 +44,10 @@ function step(n: number): string {
 }
 
 let sandbox = "";
-let pluginRoot = "";
+let runtimeRoot = "";
 let binDir = "";
 
-/** 造一个假 npm：`npm view parax description` 打印指定内容，或按 exit 码失败。 */
+/** 造一个假 npm：`npm view <package> description` 打印指定内容，或按 exit 码失败。 */
 function stubNpm(output: string, exitCode = 0): void {
     const p = join(binDir, "npm");
     // **把 argv 记下来** —— 桩若对任何参数都吐同一个值,判据就证明不了那段 bash
@@ -108,16 +64,16 @@ function npmCalls(): string[] {
     try { return readFileSync(f, "utf8").split("\n").filter(Boolean); } catch { return []; }
 }
 
-/** 造插件目录里的 package.json。传 null 表示不建（模拟读不到）。 */
+/** 造运行根的 package.json。传 null 表示不建（模拟读不到）。 */
 function stubPackageJson(description: string | null): void {
-    const p = join(pluginRoot, "package.json");
+    const p = join(runtimeRoot, "package.json");
     if (description === null) { rmSync(p, {force: true}); return; }
-    writeFileSync(p, `${JSON.stringify({name: "parax", description}, null, 2)}\n`);
+    writeFileSync(p, `${JSON.stringify({name: PACKAGE_NAME, description}, null, 2)}\n`);
 }
 
 /** 跑抽出来那段，返回它打印的判定。 */
 function runIdentity(): string {
-    const script = extractIdentityBash().replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot);
+    const script = extractIdentityBash().replaceAll("${PARAX_ROOT}", runtimeRoot);
     const p = Bun.spawnSync(["bash", "-c", script], {
         cwd: sandbox,
         // 假 npm 放在 PATH 最前面；bun 仍用真的。
@@ -135,9 +91,9 @@ function runIdentity(): string {
 
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-upgrade-id-"));
-    pluginRoot = join(sandbox, "plugin");
+    runtimeRoot = join(sandbox, "runtime");
     binDir = join(sandbox, "bin");
-    mkdirSync(pluginRoot, {recursive: true});
+    mkdirSync(runtimeRoot, {recursive: true});
     mkdirSync(binDir, {recursive: true});
 });
 afterEach(() => { rmSync(sandbox, {recursive: true, force: true}); });
@@ -183,22 +139,21 @@ describe("装包前那道闸真的会拦", () => {
     });
 
     test("★ npm 打印了正确描述但非零退出 → 仍要 MISMATCH", () => {
-        // `$(cmd || echo "")` 会把命令**已经打印出来的** stdout 留在变量里 ——
-        // 实测过:这条路径原本放行。赋值的退出码就是命令的退出码,所以要
-        // `_GOT=$(...) || _GOT=""`。这是本轮在闸里修掉的真 bug。
+        // `$(cmd || echo "")` 会保留失败命令已经写出的 stdout；必须在赋值失败后
+        // 显式清空变量，否则失败的 registry 查询仍可能通过身份校验。
         stubPackageJson("The pipeline for AI-assisted delivery");
         stubNpm("The pipeline for AI-assisted delivery", 1);
         expect(runIdentity(), "npm 非零退出却因为它打印过正确描述而放行").toBe("NPM_IDENTITY_MISMATCH");
     });
 
-    test("★ 那段 bash 真的用 npm 查了 parax 的 description", () => {
+    test("★ 那段 bash 真的用 npm 查了本地包名的 description", () => {
         // 桩不记 argv 的话,把查询换成别的包/别的字段,行为判据全绿而闸在核对错的东西。
         stubPackageJson("The pipeline for AI-assisted delivery");
         stubNpm("The pipeline for AI-assisted delivery");
         runIdentity();
         expect(npmCalls(), "那段 bash 没有调用 npm").not.toEqual([]);
         expect(npmCalls().join("\n"), `npm 收到的参数不对: ${npmCalls().join(" | ")}`)
-            .toMatch(/^view parax description$/m);
+            .toMatch(new RegExp(`^view ${PACKAGE_NAME} description$`, "m"));
     });
 
     test("★ 校验期间绝不许执行 install", () => {
@@ -219,38 +174,36 @@ describe("装包前那道闸真的会拦", () => {
 
 describe("那段 bash 的形状不许退化", () => {
     test("★ 用 bun 取本地描述，不是 node", () => {
-        // 散文注释写明了理由:插件依赖 bun,机器上没有 node 时用 node 会让 _WANT 恒空,
+        // 运行根由 bun 执行；改用 node 会让仅安装 bun 的机器把 _WANT 留空,
         // 于是这道闸永远 MISMATCH,而人会去怪 npm 名字,不会想到是运行时缺失。
         const b = extractIdentityBash();
         // **行首不许有 `#`** —— 留一行注释掉的 bun 赋值、真正执行的换成 node,
         // 正则照样匹配,而只有 bun 的机器上就崩了。
-        expect(b, "改用 node 取本地描述了,或那行被注释掉了")
-            .toMatch(/^\s*_WANT=\$\(bun -e/m);
+        expect(b, "没有用 bun 读取本地包名")
+            .toMatch(/^\s*_WANT_NAME=\$\(bun -e/m);
+        expect(b, "没有用 bun 读取本地描述")
+            .toMatch(/^\s*_WANT_DESC=\$\(bun -e/m);
         expect(b, "出现了用 node 取描述的行").not.toMatch(/^\s*_WANT=\$\(node /m);
-        expect(b, "不再从插件目录的 package.json 取")
-            .toMatch(/require\('\$\{CLAUDE_PLUGIN_ROOT\}\/package\.json'\)\.description/);
+        expect(b, "不再从运行根的 package.json 取")
+            .toMatch(/require\('\$\{PARAX_ROOT\}\/package\.json'\)\.description/);
     });
 
     test("★ 空值前置检查还在", () => {
-        // `[ -z "$_WANT" ] ||` 这一半没了的话,两边同时失败会被判成"相等"而放行。
+        // 包名或描述为空、或远端描述不一致，都必须拒绝安装。
         expect(extractIdentityBash(), "空值前置检查没了")
-            .toMatch(/if \[ -z "\$_WANT" \] \|\| \[ "\$_WANT" != "\$_GOT" \]/);
+            .toMatch(/if \[ -z "\$_WANT_NAME" \] \|\| \[ -z "\$_WANT_DESC" \] \|\| \[ "\$_WANT_DESC" != "\$_GOT_DESC" \]/);
     });
 
-    test("★ 查的包名与装的包名必须是同一个", () => {
-        // 实测:把 `npm view parax description` 改成 `npm view parallel description`,
-        // 15 条判据全绿 —— 闸在核对 A 包,而下面装的是 B 包,正是这道闸要防的事。
+    test("★ 查的包名与装的包名都来自本地 package.json", () => {
         const b = extractIdentityBash();
-        expect(b, "查的不是 parax 了").toMatch(/npm view parax description/);
-        // **每一处都要查** —— 产物里 `npm install -g parax@latest` 出现两次
-        // (:237 的散文提及 + :312 的真命令)。只查"文件里有"的话,改掉其中一处
-        // 另一处还在,判据不响。实测过。
-        // 剥掉尾随的反引号/句号 —— 散文提及那处写成 `npm install -g parax@latest`。
-        const installs = [...skill().matchAll(/npm install -g ([^\s`.,)]+)/g)].map((m) => m[1]!);
-        expect(installs.length, `安装命令出现 ${installs.length} 处,预期 2`).toBe(2);
-        for (const pkg of installs) {
-            expect(pkg, `装的包名与闸核对的对不上: ${pkg}`).toBe("parax@latest");
-        }
+        expect(b, "没有从 package.json 读取包名")
+            .toMatch(/require\('\$\{PARAX_ROOT\}\/package\.json'\)\.name/);
+        expect(b, "npm view 没有使用读取出的包名")
+            .toMatch(/npm view "\$_WANT_NAME" description/);
+        expect(skill(), "npm install 没有使用同一个包名")
+            .toMatch(/npm install -g "\$_WANT_NAME@latest"/);
+        expect(skill(), "升级散文仍写死发布名")
+            .not.toContain("parax-skills@latest");
     });
 
     test("两个出口都在，且 OK 那条不是被抽取器保证的", () => {
@@ -332,16 +285,13 @@ describe("散文把后果和归属写清了", () => {
         return s3;
     };
 
-    test("★ 点名了 registry 上那个同名包是别人的", () => {
-        // 不点名的话,这道闸看起来只是"多余的谨慎",很容易被当成噪音删掉。
-        expect(spec(), "没说清 registry 上的 parax 是无关包")
-            .toMatch(/`parax` on the\s*public registry is an unrelated package/);
-        expect(spec(), "没说清这个插件从哪装").toMatch(/\.claude-plugin\/marketplace\.json/);
+    test("★ 说明包名和描述都从已安装的 package.json 读取", () => {
+        expect(spec()).toMatch(/Read both the\s*package name and description from the installed package/);
+        expect(spec()).toMatch(/remote description must match before any install runs/);
     });
 
-    test("★ 写清了装错的后果", () => {
-        expect(spec(), "没说清装错会怎样")
-            .toMatch(/put a stranger's package\s*into the user's global npm and upgrade nothing/);
+    test("★ 说明身份无法确认时不会安装", () => {
+        expect(spec()).toMatch(/registry package identity could not be confirmed, so no upgrade was attempted/);
     });
 
     test("★ MISMATCH 时是 STOP，不是警告", () => {
@@ -350,12 +300,9 @@ describe("散文把后果和归属写清了", () => {
     });
 
     test("★ 自动升级只跳过问，绝不跳过这道闸", () => {
-        // 这是最容易被"优化"掉的一条:既然自动了,顺手把检查也自动过掉。
         const t = skill();
         expect(t, "自动升级与身份闸的关系没写清")
             .toMatch(/auto-upgrade skips the \*question\*, never the identity gate/);
-        expect(t, "没说清为什么不能跳")
-            .toMatch(/installing a same-named stranger's package without asking is the worst version of this failure/);
         expect(t, "没说清自动升级时这道闸仍然跑")
             .toMatch(/Step 3's npm-identity check still runs and still stops the install/);
     });

@@ -7,7 +7,7 @@ Review the branch diff for the issues listed below. Be specific — cite `file:l
 **Two-pass review:**
 - **Pass 1 (CRITICAL):** Run SQL & Data Safety, Race Conditions, LLM Output Trust Boundary, Shell Injection, and Enum Completeness first. Highest severity.
 - **Pass 2 (INFORMATIONAL):** Run remaining categories below. Lower severity but still actioned.
-- **Dimension categories (covered by the dimension checklists, NOT this checklist):** Test Gaps, Dead Code, Magic Numbers, Correctness, Engineering Judgment, Performance, Data Migration, API Contract, Crypto & Entropy. See `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/` for these.
+- **Dimension categories (covered by the dimension checklists, NOT this checklist):** Test Gaps, Dead Code, Magic Numbers, Correctness, Engineering Judgment, Performance, Data Migration, API Contract, Crypto & Entropy. See `${PARAX_ROOT}/skills/checklists/references/` for these.
 
 All findings get action via Fix-First Review: obvious mechanical fixes are applied automatically,
 genuinely ambiguous issues are batched into a single user question.

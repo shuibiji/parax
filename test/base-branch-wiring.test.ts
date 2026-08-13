@@ -78,7 +78,7 @@ describe("探测段自己的合同", () => {
         expect(withDetect.length).toBeGreaterThan(1);
         for (const rel of withDetect) {
             expect(read(rel), `${rel} 的探测段没走 bin`).toContain(
-                `bun \${CLAUDE_PLUGIN_ROOT}/${DETECT_CALL}`,
+                `bun \${PARAX_ROOT}/${DETECT_CALL}`,
             );
         }
     });

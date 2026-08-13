@@ -725,7 +725,7 @@ describe("★ 承重的三块，逐字钉死", () => {
     test("★ Step 0（真正跑探测的那一步）全文", () => {
         expect(probeStep().trim()).toBe([
             "## Step 0 — Probe",
-            "Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codegraph.ts [root]`.",
+            "Run `bun ${PARAX_ROOT}/bin/parax-codegraph.ts [root]`.",
             "This is the single scripted authority for codegraph availability.",
             "Consume the exit code per the Script Fallback table above.",
             "Never block the pipeline on probe result — all non-zero exits are advisory.",
@@ -754,8 +754,8 @@ describe("★ 承重的三块，逐字钉死", () => {
         //   `() => genCodegraphProbe() + "\n\nOn exit 1, ask the user how to proceed."`
         // 六个消费方全拿到坏规则,而这里对着"好函数"检查,一片绿。
         const viaRegistry = RESOLVERS["CODEGRAPH_PROBE"]!({
-            skillName: "plan", tier: 2, pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
-            binDir: "${CLAUDE_PLUGIN_ROOT}/bin/", model: "claude", hostName: "claude",
+            skillName: "plan", tier: 2, runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin/", model: "claude", hostName: "claude",
         });
         expect(viaRegistry, "注册表吐出来的和函数本身不一样 —— 中间被包了一层")
             .toBe(genCodegraphProbe());

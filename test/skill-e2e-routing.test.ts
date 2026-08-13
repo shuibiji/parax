@@ -78,7 +78,7 @@ async function route(root: string, intent: string, testName: string): Promise<Sk
     const result = await runSkill({
         prompt: intent,
         workingDirectory: root,
-        pluginRoot: root,
+        runtimeRoot: root,
         allowedTools: ["Read", "Glob", "Grep", "Skill"],
         disallowedTools: ["Bash", "Agent", "Write", "Edit", "AskUserQuestion"],
         maxTurns: 8,

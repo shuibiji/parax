@@ -65,8 +65,8 @@ Compute run identifiers once, then repeat ONE \`jq -nc\` invocation per task:
 \`\`\`bash
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
-BRANCH=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
-SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+BRANCH=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+SLUG=$(bun \${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 TASKS_DIR="$HOME/.parax/projects/$SLUG"
 mkdir -p "$TASKS_DIR"
 TASKS_FILE="$TASKS_DIR/tasks-${phase}-$(date +%Y%m%d-%H%M%S).jsonl"
@@ -123,10 +123,10 @@ export function genTasksSectionAggregate(): string {
    write raw JSON into plan.md. Run:
 
 \`\`\`bash
-BRANCH_KEY=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
 # SLUG must be recomputed here — shell state does not persist across Bash calls, so
 # the preamble's $SLUG is not visible in this block. Do not simplify this away.
-SLUG=$(bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+SLUG=$(bun \${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 # Commit window: last 5 commits on this branch — drops task lists left behind by
 # stale standalone runs whose commit is no longer near HEAD.
 COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\\n' '|' | sed 's/|$//')

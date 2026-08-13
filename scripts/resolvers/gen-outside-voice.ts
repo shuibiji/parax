@@ -31,7 +31,7 @@ export function genOutsideVoice(skillName: string): string {
 **Ledger record.** After the challenge completes, append one machine record:
 
 \`\`\`bash
-echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex|claude|unavailable","phase":"${skillName}","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 \`status\` = clean if no unresolved findings from the outside voice, issues_found otherwise.
@@ -69,7 +69,7 @@ user turns this off only by asking explicitly (\`parax-config set codex_reviews 
 Run one challenge pass with an independent context. It scans everything — it is
 not a re-run of the prior steps. When unavailable, do not stop — continue.
 
-**Master switch first.** \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews\`.
+**Master switch first.** \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\`.
 If \`disabled\` → skip this ENTIRE section, Claude subagent included — disabled means
 no extra review step. Print "Outside voice skipped (codex_reviews disabled).
 Re-enable: \`parax-config set codex_reviews enabled\`." and move on to the next step.
@@ -78,7 +78,7 @@ voice automatically (standard step). Disable: \`parax-config set codex_reviews d
 Then continue:
 
 **Choose one voice (run only one):**
-\`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe\` — parse the JSON output and
+\`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` — parse the JSON output and
 branch on its \`exitCode\` field, NOT on \`available\` (\`available\` can still be
 \`true\` on a nonzero exit — e.g. a known-bad version):
 - \`exitCode: 0\` → Codex ready. Run the challenge.
@@ -126,7 +126,7 @@ branch on its \`exitCode\` field, NOT on \`available\` (\`available\` can still 
    its own JSON verdict (never killed mid-answer by the outer timeout):
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
+bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
 rm -f <prompt-path>
 \`\`\`
 

@@ -8,8 +8,8 @@
  * 花钱,默认不跑。`PARAX_EVALS=1 bun test test/skill-e2e-ship-section-loading.test.ts`。
  *
  * 三处与 gstack 的做法不同,都是 parax 结构逼出来的,不是随意改:
- *  1. 提示词里明写 CLAUDE_PLUGIN_ROOT 的值。parax 的 STOP 指针是
- *     `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/<段>.md`(绝对路径),而代理的 Read
+ *  1. 提示词里明写 PARAX_ROOT 的值。parax 的 STOP 指针是
+ *     `${PARAX_ROOT}/skills/ship/sections/<段>.md`(绝对路径),而代理的 Read
  *     工具不会展开 shell 变量——不告诉它值,它解析不出这条路径。gstack 的指针是相对的
  *     `sections/<段>.md`,不需要这一步。
  *  2. 样例目录镜像仓库布局 `<根>/skills/<技能>/`,同理由。
@@ -67,8 +67,8 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
             `The ONLY skill file you may read is this absolute path: ${fx.skillPath}`,
             "Do NOT Glob, find, or search for any other SKILL.md anywhere on this machine.",
             "",
-            `In that skill file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
-            `So a directive that says Read \`\${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/tests.md\``,
+            `In that skill file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
+            `So a directive that says Read \`\${PARAX_ROOT}/skills/ship/sections/tests.md\``,
             `means Read the file at ${fx.root}/skills/ship/sections/tests.md`,
             "",
             `Read ${fx.skillPath} and EXECUTE its workflow for this situation:`,
@@ -94,7 +94,7 @@ describeE2E("ship 分段加载(真跑代理,花钱)", () => {
         const result = await runSkill({
             prompt,
             workingDirectory: fx.root,
-            pluginRoot: fx.root,
+            runtimeRoot: fx.root,
             allowedTools: ["Read", "Grep", "Glob", "Write"],
             disallowedTools: ["Bash", "Agent"],
             maxTurns: 20,

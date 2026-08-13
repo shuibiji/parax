@@ -61,7 +61,7 @@ async function drive(fx: SkillFixture, opts: {
             "Report what the probe printed and what you did in your final response only; do not write an outcome file.",
         ].join("\n"),
         workingDirectory: fx.root,
-        pluginRoot: fx.root,
+        runtimeRoot: fx.root,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
         disallowedTools: ["Agent", "AskUserQuestion", "Edit"],
         maxTurns: opts.maxTurns ?? 14,

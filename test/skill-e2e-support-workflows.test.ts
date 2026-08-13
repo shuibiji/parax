@@ -73,7 +73,7 @@ async function run(ctx: RunContext, reportName: string, task: string, env?: Reco
     return runSkill({
         prompt: prompt(ctx.fx, join(ctx.fx.root, reportName), task),
         workingDirectory: ctx.fx.root,
-        pluginRoot: ctx.fx.root,
+        runtimeRoot: ctx.fx.root,
         allowedTools: ["Read", "Bash", "Write"],
         disallowedTools: DISALLOWED_TOOLS,
         maxTurns: 12,

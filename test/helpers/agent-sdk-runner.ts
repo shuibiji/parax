@@ -34,9 +34,9 @@
  *
  * ## 与参考实现的差异(都是 parax 侧的事实,不是随手改)
  *
- * - `hermeticChildEnv` 签名不同:parax 的第一个参数是 pluginRoot(必填),因为
- *   parax 的 STOP 指针写的是 `${CLAUDE_PLUGIN_ROOT}/skills/…` 绝对路径,指错就
- *   读不到分段。所以这里的 opts 也要求 pluginRoot。
+ * - `hermeticChildEnv` 签名不同:parax 的第一个参数是 runtimeRoot(必填),因为
+ *   parax 的 STOP 指针写的是 `${PARAX_ROOT}/skills/…` 绝对路径,指错就
+ *   读不到分段。所以这里的 opts 也要求 runtimeRoot。
  * - 那边 import 了 gstack 独有的 browse/src/claude-bin;parax 用自己的
  *   test/helpers/claude-bin.ts(同样的 Bun.which 逻辑,去掉用不上的 argsPrefix)。
  * - `toSkillTestResult` 不搬:读过参考实现全文(:525-556),它的 inputChars 硬编码 0
@@ -100,7 +100,7 @@ export interface RunAgentSdkOptions {
     userPrompt: string;
     workingDirectory: string;
     /** 分段指针解析的根。必填,理由见 hermetic-env.ts 的说明。 */
-    pluginRoot: string;
+    runtimeRoot: string;
     model?: string;
     maxTurns?: number;
     allowedTools?: string[];
@@ -278,7 +278,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 // 不继承操作者的 settings、项目 .claude/、本地 hooks —— 否则两次跑不可比
                 settingSources: opts.settingSources ?? [],
                 // 陷阱 3:这是**替换**不是合并,必须给完整的隔离环境
-                env: hermeticChildEnv(opts.pluginRoot, opts.env, {extraAllow: opts.extraAllow}),
+                env: hermeticChildEnv(opts.runtimeRoot, opts.env, {extraAllow: opts.extraAllow}),
                 pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable,
                 ...(hasCanUseTool ? {canUseTool: opts.canUseTool} : {}),
             };

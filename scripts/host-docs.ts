@@ -216,6 +216,16 @@ policy:
 `;
 }
 
+/** 把跨技能 SKILL.md 引用改成宿主实际安装的同级技能目录。 */
+export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig): string {
+    const skillsRoot = hostConfig.globalRoot.split("/").slice(0, -1).join("/");
+    return content.replace(
+        /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md/g,
+        (_match, skill: string) =>
+            `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${externalSkillName(skill)}/SKILL.md`,
+    );
+}
+
 /** 按宿主配置做字面路径替换(顺序执行,replaceAll)。工具名替换由构建器渲染时做。 */
 export function applyPathRewrites(content: string, hostConfig: HostConfig): string {
     let result = content;

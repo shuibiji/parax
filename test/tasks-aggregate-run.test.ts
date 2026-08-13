@@ -28,7 +28,7 @@ function aggregateBash(): string {
     const out = genTasksSectionAggregate();
     const m = out.match(/```bash\n([\s\S]*?)\n```/);
     if (!m) { throw new Error("聚合段里找不到 bash 围栏块 —— 判据锚点变了"); }
-    return m[1]!.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, ROOT);
+    return m[1]!.replace(/\$\{PARAX_ROOT\}/g, ROOT);
 }
 
 function git(...args: string[]): string {

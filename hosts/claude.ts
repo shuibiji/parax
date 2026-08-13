@@ -1,9 +1,9 @@
 /**
- * @fileoverview claude 宿主配置(基准宿主)。
+ * @fileoverview Claude Code 宿主配置。
  *
- * parax 在 Claude 上以插件形态运行(CLAUDE_PLUGIN_ROOT 由 Claude Code 提供),
- * 另有 setup.ts 的 symlink 安装路。基准宿主的内容变换全部恒等:不抹解析器、
- * 不改路径、不改工具名——保证产物与单宿主时代完全一致。
+ * npm 包由显式 setup 建立 ~/.parax/runtime，并把 collision-safe 的 parax-* 技能
+ * 注册到个人 skills 目录。模板保留宿主中立的 ${PARAX_ROOT}；安装器把 Claude
+ * canonical skill 固化到实际运行时根，不依赖官方插件环境变量。
  */
 import type {HostConfig} from "../scripts/host-config.ts";
 
@@ -13,13 +13,12 @@ const claude: HostConfig = {
     cliCommand: "claude",
     cliAliases: [],
 
-    globalRoot: ".claude/skills",
+    globalRoot: ".parax/runtime",
     localSkillRoot: ".claude/skills",
     hostSubdir: ".claude",
     usesEnvVars: false,
 
     frontmatter: {
-        // 恒等:parax 的 frontmatter 本来就是给 Claude 写的,不剥不加。
         mode: "denylist",
         stripFields: [],
         descriptionLimit: null,
@@ -35,9 +34,7 @@ const claude: HostConfig = {
     suppressedResolvers: [],
 
     runtimeRoot: {
-        // 插件路径下运行时资产由 CLAUDE_PLUGIN_ROOT 解析,symlink 安装不搬运行时
-        // 资产(bin 调用仍指向源仓库)。显式空名单。
-        globalSymlinks: [],
+        globalSymlinks: ["bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"],
     },
 
     install: {

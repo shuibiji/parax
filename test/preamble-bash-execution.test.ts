@@ -8,7 +8,7 @@
  *
  * ## 为什么必须真跑
  *
- * 本轮已经栽过两次"语法对、跑起来啥也没干"：
+ * 真跑用例要覆盖字符串断言看不到的运行时失效：
  *  - `skills/codex/SKILL.md:799` 的 `rm -f …/$SLUG/…`：`$SLUG` 跨不了 bash 块，
  *    路径塌成 `projects//x.json`，`rm -f` 退出码 0 而文件还在
  *  - 本文件写出来时抓到的 `UPGRADE_AVAILABLE`（见末尾那一组）
@@ -26,7 +26,7 @@
  * `homedir()`（`lib/jsonl-store.ts:56`），不隔离会写坏操作者真配置（旧账里犯过一次）。
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {npmStub, REAL_NPM_PARAX, type NpmStub} from "./helpers/npm-stub.ts";
+import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -50,12 +50,8 @@ let status = 0;
 let npm: NpmStub;
 
 beforeAll(() => {
-    // **npm 走桩,不连 registry。** 开场白那段 bash 里有 `npm view parax version`;
-    // 真去连的话这个 beforeAll 会跑 2-200 秒(实测),而 hook 超时是 5 秒 ——
-    // 网一慢整个文件红,跟改了什么无关,2026-08-03 就这样把 pre-push 堵死过。
-    // 桩的回答用真 registry 上的实际值:npm 上那个 parax 是**别人的包**,
-    // 版本 1.6.0 高于本项目 —— 下面那组用例要的正是"别把它当成新版"。
-    npm = npmStub(REAL_NPM_PARAX.version);
+    // npm 走桩，避免测试结果受 registry 和网络状态影响。
+    npm = npmStub(FOREIGN_NPM_PACKAGE.version);
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
     Bun.spawnSync(["git", "init", "-q"], {cwd: repo});
@@ -65,7 +61,7 @@ beforeAll(() => {
     });
     const p = Bun.spawnSync(["bash", "-c", extractPreambleBash("review")], {
         cwd: repo,
-        env: npm.env({...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax")}),
         stdout: "pipe",
         stderr: "pipe",
@@ -155,7 +151,7 @@ describe("跑出来的取值都在合法集内", () => {
     });
 
     test("REPO_ROOT 指向真的 git 根,不是空串", () => {
-        // 空串时子代理会继承插件仓库当 cwd,解析不了计划里的相对路径
+        // 空串时子代理会继承 parax 运行根当 cwd,解析不了计划里的相对路径
         // (gen-preamble-bash.ts 里那句注释说的就是这个)。
         expect(echoed("REPO_ROOT")).toBe(repo);
     });
@@ -166,20 +162,11 @@ describe("跑出来的取值都在合法集内", () => {
 });
 
 describe("升级检测不许拿别人的同名包当新版本", () => {
-    /**
-     * 这一组是写这份测试时**真跑**抓出来的：npm 上叫 `parax` 的包是别人的
-     * （`description` 是 `> parallel exec`），而本项目从没发布到 npm，靠
-     * `.claude-plugin/marketplace.json` 装。`npm view parax version` 拿回 1.6.0，
-     * 而本地是 0.1.0.0 —— 于是 `UPGRADE_AVAILABLE` 恒成立，每次跑任何技能都提示升级；
-     * 用户一同意（或 `AUTO_UPGRADE=true` 时根本不问）就
-     * `npm install -g parax@latest`，把一个无关的包装进全局，而插件一点没升。
-     *
-     * 比字符串永远查不出这条 —— 那行 `npm view` 语法完全正确。
-     */
+    /** 身份校验失败时，即使远端版本更高也不能报告可升级。 */
     test("跑出来的输出里没有假的 UPGRADE_AVAILABLE", () => {
         expect(
             out,
-            "开场白报了有新版可升。若本项目仍未发布到 npm,这是把同名陌生包当成了新版 —— " +
+            "开场白报了有新版可升。若远端身份与本地包不符,这是把陌生包当成了新版 —— " +
                 "见 bin/parax-upgrade-check.ts 的 remoteVersion 身份校验。",
         ).not.toContain("UPGRADE_AVAILABLE");
     });

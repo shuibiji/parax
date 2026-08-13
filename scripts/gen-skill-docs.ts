@@ -27,6 +27,7 @@ import {getHostConfig} from "../hosts/index.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
+    rewriteCrossSkillPaths,
     extractHookSafetyProse,
     externalSkillName,
     extractNameAndDescription,
@@ -84,15 +85,14 @@ export function renderTemplate(
     skillName: string,
     host: HostConfig = getHostConfig("claude"),
 ): string {
-    // 构建产物必须可搬迁。这里若读取当前进程的 CLAUDE_PLUGIN_ROOT，在另一个
-    // Claude 插件会话里构建 parax，就会把那个插件的绝对路径烤进所有 SKILL.md。
-    // 外宿主需要不同路径时，由 host.pathRewrites 在渲染后统一改写。
-    const pluginRootVar = "${CLAUDE_PLUGIN_ROOT}";
+    // 构建产物必须可搬迁：技能只写宿主中立的 PARAX_ROOT；setup 再把 Claude
+    // 产物固化为 npm 自管运行时根，其他宿主由 host.pathRewrites 改成自己的默认值。
+    const runtimeRootVar = "${PARAX_ROOT}";
     const ctx: BuildContext = {
         skillName,
         tier: readTier(tmpl),
-        pluginRootVar,
-        binDir: `${pluginRootVar}/bin/`,
+        runtimeRootVar,
+        binDir: `${runtimeRootVar}/bin/`,
         model: MODEL_VALUE,
         hostName: host.name,
     };
@@ -181,6 +181,7 @@ function buildExternalSkill(
 ): {extName: string; files: GeneratedFile[]} {
     const tmplContent = readFileSync(tmplPath, "utf8");
     let content = renderTemplate(tmplContent, dirName, host);
+    content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
 
     // 先取安全提示再变换 frontmatter(变换会把 hooks 字段剥掉)

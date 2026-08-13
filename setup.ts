@@ -1,20 +1,32 @@
 /**
- * @fileoverview parax 安装器:把技能装进宿主的技能目录。
+ * @fileoverview parax 安装器：由显式 `parax setup` / `npx parax-skills setup` 调用，
+ * 把 npm 包注册到目标宿主；安装 npm 包本身不改用户配置。
  *
  * 用法: bun setup.ts [--host claude|codex|auto] [--quiet]
- *   claude(默认): skills/ 下各技能 symlink 到 ~/.claude/skills/parax-{name}/
- *                  (真目录 + SKILL.md 链接;分段技能连 sections/ 一起链——
- *                  运行时指针要 Read sections/<id>.md,不链就 404)。
- *   codex:        先按 codex 宿主构建(产物进 .agents/skills/parax-*),再建
- *                  ~/.codex/skills/parax 运行时根(bin/lib/清单文件),最后把
- *                  生成的技能目录整体 symlink 进 ~/.codex/skills/。
- *   auto:         探测哪些宿主的 CLI 在 PATH 上,逐个安装;一个都没有则装 claude。
+ *   claude(默认): 建 ~/.parax/runtime 运行时根，把 19 个 parax-* 技能链接到
+ *                  ~/.claude/skills，并把 parax 自有 hooks 合并进 settings.json。
+ *   codex:        按 codex 宿主构建 .agents/skills/parax-*，建立运行时根，再把
+ *                  生成的技能目录整体链接到 ~/.codex/skills。
+ *   auto:         探测 PATH 上已有的宿主 CLI，逐个安装；一个都没有则装 claude。
  *
- * 宿主差异全部来自 hosts/*.ts 配置(路径、前缀、链接方式、运行时资产名单),
- * 本文件只是执行机器——加新宿主填配置表,这里不用改。
+ * 机制参考：gstack 的真实 setup/relink/settings-hook，以及 vercel-labs/skills 的
+ * canonical copy → agent symlink、显式宿主选择、重跑修复。parax 不复制它们的业务。
  */
-import {existsSync, lstatSync, readdirSync, readFileSync, symlinkSync, mkdirSync, unlinkSync, rmSync} from "node:fs";
-import {join} from "node:path";
+import {
+    copyFileSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    readlinkSync,
+    readdirSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
+import {dirname, join, resolve} from "node:path";
 import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
 import type {HostConfig} from "./scripts/host-config.ts";
@@ -24,6 +36,35 @@ import {externalSkillName} from "./scripts/host-docs.ts";
 
 const REPO_ROOT = import.meta.dirname!;
 const SKILLS_DIR = join(REPO_ROOT, "skills");
+const CLAUDE_RUNTIME_ROOT = join(homedir(), ".parax", "runtime");
+const CLAUDE_SKILLS_DIR = join(
+    process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
+    "skills",
+);
+const CLAUDE_SETTINGS = join(
+    process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
+    "settings.json",
+);
+const HOOK_SOURCE = "parax-npm-setup";
+const CLAUDE_RUNTIME_ASSETS = [
+    "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json",
+] as const;
+
+interface HookCommand {
+    type: string;
+    command: string;
+    timeout?: number;
+}
+interface HookEntry {
+    _parax_source?: string;
+    matcher?: string;
+    hooks?: HookCommand[];
+    [key: string]: unknown;
+}
+interface ClaudeSettings {
+    hooks?: Record<string, HookEntry[]>;
+    [key: string]: unknown;
+}
 
 let QUIET = false;
 function log(msg: string): void {
@@ -32,10 +73,11 @@ function log(msg: string): void {
     }
 }
 
-/** 覆盖式建链:目标已存在(链接或文件)先删再链。 */
+/** 覆盖式建链：只替换目标路径本身，不沿链接删除源。 */
 function linkForce(src: string, dst: string): void {
+    mkdirSync(dirname(dst), {recursive: true});
     try {
-        unlinkSync(dst);
+        rmSync(dst, {recursive: true, force: true});
     } catch { /* 不存在即略过 */ }
     symlinkSync(src, dst);
 }
@@ -46,52 +88,195 @@ function cliOnPath(cmd: string): boolean {
     return r.status === 0;
 }
 
-/** claude 宿主:每个技能建真目录 + SKILL.md 链接;分段技能连 sections/ 一起链。 */
-function installClaude(host: HostConfig): void {
-    const targetRoot = join(homedir(), host.globalRoot);
-    mkdirSync(targetRoot, {recursive: true});
-    const prefix = host.install.prefixable ? "parax-" : "";
-
-    let linked = 0;
-    for (const entry of readdirSync(SKILLS_DIR)) {
-        const skillDir = join(SKILLS_DIR, entry);
-        const skillMd = join(skillDir, "SKILL.md");
-        if (!existsSync(skillMd)) {
-            continue;
-        }
-
-        // 读 frontmatter name: 字段,失败回退目录名
-        const raw = readFileSync(skillMd, "utf8");
-        const m = raw.match(/^name:\s*(.+)$/m);
-        const skillName = m ? m[1]!.trim().replace(/\s+/g, "") : entry;
-
-        const targetDir = join(targetRoot, `${prefix}${skillName}`);
-        // 目标若是历史遗留的目录级 symlink,先摘掉再建真目录——否则 mkdirSync 会
-        // 顺着链接进到别的目录,后面的 unlink/rm 就删到别人家里去了。
-        try {
-            if (lstatSync(targetDir).isSymbolicLink()) {
-                unlinkSync(targetDir);
-            }
-        } catch { /* 不存在即略过 */ }
-        mkdirSync(targetDir, {recursive: true});
-        linkForce(skillMd, join(targetDir, "SKILL.md"));
-
-        // 分段技能:sections/ 整目录链接,运行时 "Read sections/<id>.md" 才解析得到
-        const sectionsDir = join(skillDir, "sections");
-        const targetSections = join(targetDir, "sections");
-        if (existsSync(sectionsDir)) {
-            rmSync(targetSections, {recursive: true, force: true});
-            linkForce(sectionsDir, targetSections);
-        }
-        linked++;
+function readPackageName(root: string): string | null {
+    try {
+        const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {name?: unknown};
+        return typeof pkg.name === "string" && ["parax", "parax-skills"].includes(pkg.name)
+            ? pkg.name
+            : null;
+    } catch {
+        return null;
     }
-
-    log(`parax: linked ${linked} skills into ${targetRoot}/${prefix}*/`);
 }
 
-/** codex 宿主:构建产物 → 运行时根(bin/lib/清单文件)→ 生成技能目录整体链接。 */
+/** 旧 setup 的技能只在源 package 确认是 parax 时才算自有；前缀本身不是所有权。 */
+function isLegacyParaxSkill(skillDir: string): boolean {
+    const skillMd = join(skillDir, "SKILL.md");
+    try {
+        if (!lstatSync(skillMd).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(skillMd), readlinkSync(skillMd));
+        const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
+        return Boolean(match && readPackageName(match[1]!) !== null);
+    } catch {
+        return false;
+    }
+}
+
+function isCurrentParaxSkill(skillDir: string): boolean {
+    try {
+        if (!lstatSync(skillDir).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
+        const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
+        return source === canonical || source.startsWith(`${canonical}/`);
+    } catch {
+        return false;
+    }
+}
+
+function removeOwnedClaudeSkills(expected = new Set<string>()): void {
+    if (!existsSync(CLAUDE_SKILLS_DIR)) {
+        return;
+    }
+    for (const entry of readdirSync(CLAUDE_SKILLS_DIR)) {
+        if (!(entry === "parax" || entry.startsWith("parax-")) || expected.has(entry)) {
+            continue;
+        }
+        const target = join(CLAUDE_SKILLS_DIR, entry);
+        if (isCurrentParaxSkill(target) || isLegacyParaxSkill(target)) {
+            rmSync(target, {recursive: true, force: true});
+        }
+    }
+}
+
+/** 只在目标不存在或确属 parax 时建链；同名外来技能不能被安装器静默覆盖。 */
+function linkOwnedSkill(src: string, dst: string): void {
+    if (existsSync(dst) && !isCurrentParaxSkill(dst) && !isLegacyParaxSkill(dst)) {
+        throw new Error(
+            `refusing to replace foreign Claude skill at ${dst}; move it or choose a different install location`,
+        );
+    }
+    linkForce(src, dst);
+}
+
+function rewriteClaudeSkill(source: string, externalName: string): string {
+    let content = source.split("${PARAX_ROOT}").join(CLAUDE_RUNTIME_ROOT);
+    content = content.replace(/^name:\s*[^\n]+$/m, `name: ${externalName}`);
+    return content;
+}
+
+function installClaudeSkills(): number {
+    const canonicalRoot = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
+    mkdirSync(canonicalRoot, {recursive: true});
+    mkdirSync(CLAUDE_SKILLS_DIR, {recursive: true});
+
+    const expected = new Set<string>();
+    let linked = 0;
+    for (const entry of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
+        if (!entry.isDirectory() || !existsSync(join(SKILLS_DIR, entry.name, "SKILL.md"))) {
+            continue;
+        }
+        const externalName = externalSkillName(entry.name);
+        expected.add(externalName);
+        const canonical = join(canonicalRoot, externalName);
+        rmSync(canonical, {recursive: true, force: true});
+        mkdirSync(canonical, {recursive: true});
+        writeFileSync(
+            join(canonical, "SKILL.md"),
+            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, entry.name, "SKILL.md"), "utf8"), externalName),
+            "utf8",
+        );
+        const sections = join(SKILLS_DIR, entry.name, "sections");
+        if (existsSync(sections)) {
+            for (const file of readdirSync(sections)) {
+                if (!file.endsWith(".md") || file.endsWith(".md.tmpl")) {
+                    continue;
+                }
+                const target = join(canonical, "sections", file);
+                mkdirSync(dirname(target), {recursive: true});
+                writeFileSync(
+                    target,
+                    rewriteClaudeSkill(readFileSync(join(sections, file), "utf8"), externalName),
+                    "utf8",
+                );
+            }
+        }
+        linkOwnedSkill(canonical, join(CLAUDE_SKILLS_DIR, externalName));
+        linked++;
+    }
+    removeOwnedClaudeSkills(expected);
+    return linked;
+}
+
+function readSettings(): ClaudeSettings {
+    if (!existsSync(CLAUDE_SETTINGS)) {
+        return {};
+    }
+    const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`${CLAUDE_SETTINGS} must contain a JSON object`);
+    }
+    return parsed as ClaudeSettings;
+}
+
+function writeSettings(settings: ClaudeSettings): void {
+    mkdirSync(dirname(CLAUDE_SETTINGS), {recursive: true});
+    if (existsSync(CLAUDE_SETTINGS)) {
+        copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
+    }
+    const tmp = `${CLAUDE_SETTINGS}.tmp`;
+    writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", "utf8");
+    renameSync(tmp, CLAUDE_SETTINGS);
+}
+
+function desiredClaudeHooks(): Record<string, HookEntry[]> {
+    const source = JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8")) as {
+        hooks: Record<string, HookEntry[]>;
+    };
+    const result: Record<string, HookEntry[]> = {};
+    for (const [event, entries] of Object.entries(source.hooks)) {
+        result[event] = entries.map((entry) => ({
+            ...entry,
+            _parax_source: HOOK_SOURCE,
+            hooks: (entry.hooks ?? []).map((hook) => ({
+                ...hook,
+                command: hook.command.split("${PARAX_ROOT}").join(CLAUDE_RUNTIME_ROOT),
+            })),
+        }));
+    }
+    return result;
+}
+
+function installClaudeHooks(): void {
+    const settings = readSettings();
+    const hooks = settings.hooks ?? {};
+    for (const event of Object.keys(hooks)) {
+        hooks[event] = (hooks[event] ?? []).filter((entry) => entry._parax_source !== HOOK_SOURCE);
+        if (hooks[event]!.length === 0) {
+            delete hooks[event];
+        }
+    }
+    for (const [event, entries] of Object.entries(desiredClaudeHooks())) {
+        hooks[event] = [...(hooks[event] ?? []), ...entries];
+    }
+    settings.hooks = hooks;
+    writeSettings(settings);
+}
+
+function installClaude(): void {
+    mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
+    for (const asset of CLAUDE_RUNTIME_ASSETS) {
+        const source = join(REPO_ROOT, asset);
+        if (existsSync(source)) {
+            linkForce(source, join(CLAUDE_RUNTIME_ROOT, asset));
+        }
+    }
+    writeFileSync(
+        join(CLAUDE_RUNTIME_ROOT, ".parax-owned.json"),
+        JSON.stringify({package: "parax-skills", source: REPO_ROOT}, null, 2) + "\n",
+        "utf8",
+    );
+    const linked = installClaudeSkills();
+    installClaudeHooks();
+    log(`parax: linked ${linked} Claude skills into ${CLAUDE_SKILLS_DIR}`);
+    log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
+}
+
+/** codex 宿主：构建产物 → 运行时根 → 生成技能目录整体链接。 */
 function installCodex(host: HostConfig): void {
-    // 1) 按 codex 宿主构建(产物进 <hostSubdir>/skills/parax-*)
     log(`parax: building ${host.name} skills...`);
     const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
         cwd: REPO_ROOT,
@@ -103,7 +288,6 @@ function installCodex(host: HostConfig): void {
         process.exit(1);
     }
 
-    // 2) 运行时根:技能正文经路径改写后引用 $PARAX_ROOT/<asset>,这里备齐名单里的资产
     const runtimeRoot = join(homedir(), host.globalRoot);
     mkdirSync(runtimeRoot, {recursive: true});
     for (const asset of host.runtimeRoot.globalSymlinks) {
@@ -115,63 +299,56 @@ function installCodex(host: HostConfig): void {
     for (const [dir, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
         const targetDir = join(runtimeRoot, dir);
         mkdirSync(targetDir, {recursive: true});
-        for (const f of files) {
-            const src = join(REPO_ROOT, dir, f);
+        for (const file of files) {
+            const src = join(REPO_ROOT, dir, file);
             if (existsSync(src)) {
-                linkForce(src, join(targetDir, f));
+                linkForce(src, join(targetDir, file));
             }
         }
     }
 
-    // 3) 生成的技能目录整体链接进宿主技能目录(linkingStrategy: symlink-generated)
     const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
-    const hostSkills = join(homedir(), host.globalRoot, "..");
-
-    // 先清掉上次装的 parax-* 链接:技能进了 skipSkills(或改名)后,旧链接会
-    // 悬空——只加不减会让被跳过的技能阴魂不散。运行时根目录(basename(globalRoot))
-    // 不是技能,不碰。
+    const hostSkills = resolve(runtimeRoot, "..");
     const runtimeBase = host.globalRoot.split("/").pop();
     if (existsSync(hostSkills)) {
         for (const entry of readdirSync(hostSkills)) {
+            const target = join(hostSkills, entry);
             if (entry.startsWith("parax-") && entry !== runtimeBase) {
                 try {
-                    if (lstatSync(join(hostSkills, entry)).isSymbolicLink()) {
-                        unlinkSync(join(hostSkills, entry));
+                    if (lstatSync(target).isSymbolicLink()) {
+                        const source = resolve(dirname(target), readlinkSync(target));
+                        if (source === generatedDir || source.startsWith(`${generatedDir}/`)) {
+                            unlinkSync(target);
+                        }
                     }
-                } catch { /* 略过 */ }
+                } catch { /* 略过损坏或竞争删除的链接 */ }
             }
         }
     }
 
-    // 装法镜像 gen-skill-docs.ts 的技能选择:有 SKILL.md.tmpl、不在 skipSkills、
-    // (includeSkills 为空或被 include)——只装本次该生成的技能。旧技能被删(源目录没了)
-    // 或被移进 skipSkills 后,其残留产物(尸体)不在这份清单里、不会被装;所以构建期
-    // 不必 rm -rf 生成目录、也就没有破坏性删除。末尾 existsSync 是防御:该生成却缺
-    // 产物(构建部分失败)就跳过,不建悬空链接。
-    const SKIP_DIRS = new Set(["node_modules", ".git", "dist"]);
-    const gen = host.generation;
+    const skip = new Set(["node_modules", ".git", "dist"]);
+    const generation = host.generation;
     let linked = 0;
-    for (const dirent of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
-        const name = dirent.name;
-        if (!dirent.isDirectory() || name.startsWith(".") || SKIP_DIRS.has(name)) {
+    for (const entry of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
+        const name = entry.name;
+        if (!entry.isDirectory() || name.startsWith(".") || skip.has(name)) {
             continue;
         }
         if (!existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"))) {
             continue;
         }
-        if (gen.includeSkills?.length && !gen.includeSkills.includes(name)) {
+        if (generation.includeSkills?.length && !generation.includeSkills.includes(name)) {
             continue;
         }
-        if (gen.skipSkills?.includes(name)) {
+        if (generation.skipSkills?.includes(name)) {
             continue;
         }
-        const extName = externalSkillName(name);
-        const src = join(generatedDir, extName);
-        if (!existsSync(join(src, "SKILL.md"))) {
-            continue;
+        const externalName = externalSkillName(name);
+        const src = join(generatedDir, externalName);
+        if (existsSync(join(src, "SKILL.md"))) {
+            linkForce(src, join(hostSkills, externalName));
+            linked++;
         }
-        linkForce(src, join(hostSkills, extName));
-        linked++;
     }
 
     log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
@@ -180,7 +357,7 @@ function installCodex(host: HostConfig): void {
 
 function installFor(host: HostConfig): void {
     if (host.name === "claude") {
-        installClaude(host);
+        installClaude();
     } else if (host.name === "codex") {
         installCodex(host);
     } else {
@@ -191,35 +368,37 @@ function installFor(host: HostConfig): void {
 
 function main(): void {
     if (!existsSync(SKILLS_DIR)) {
-        console.error(`skills/ not found at ${SKILLS_DIR} — run from parax repo root`);
+        console.error(`skills/ not found at ${SKILLS_DIR} — reinstall the parax npm package`);
         process.exit(1);
     }
 
-    // 配置表先过校验——坏配置在装东西之前就死,不留半装状态
     const errors = validateAllConfigs(ALL_HOST_CONFIGS);
     if (errors.length > 0) {
-        for (const e of errors) {
-            console.error(`host-config: ${e}`);
+        for (const error of errors) {
+            console.error(`host-config: ${error}`);
         }
         process.exit(1);
     }
 
-    let hostArg = "claude";
+    let hostArg = process.env["PARAX_HOST"] ?? "claude";
     const argv = process.argv.slice(2);
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
-        if (a === "--host") {
+        const arg = argv[i];
+        if (arg === "--host") {
             hostArg = argv[++i] ?? "";
-        } else if (a?.startsWith("--host=")) {
-            hostArg = a.slice("--host=".length);
-        } else if (a === "-q" || a === "--quiet") {
+        } else if (arg?.startsWith("--host=")) {
+            hostArg = arg.slice("--host=".length);
+        } else if (arg === "-q" || arg === "--quiet") {
             QUIET = true;
+        } else {
+            console.error(`parax setup: unknown argument '${arg}'`);
+            process.exit(2);
         }
     }
 
     if (hostArg === "auto") {
-        const found = ALL_HOST_CONFIGS.filter((c) =>
-            [c.cliCommand, ...(c.cliAliases ?? [])].some(cliOnPath),
+        const found = ALL_HOST_CONFIGS.filter((config) =>
+            [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
         );
         const targets = found.length > 0 ? found : [getHostConfig("claude")];
         for (const host of targets) {
@@ -232,5 +411,10 @@ function main(): void {
 }
 
 if (import.meta.main) {
-    main();
+    try {
+        main();
+    } catch (error) {
+        console.error(`parax setup failed: ${(error as Error).message}`);
+        process.exit(1);
+    }
 }

@@ -15,7 +15,7 @@ import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {getHostConfig} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const BIN = "${CLAUDE_PLUGIN_ROOT}/bin/";
+const BIN = "${PARAX_ROOT}/bin/";
 const claude = (): string => genQuestionTuning("plan-tune", BIN, "claude");
 const codex = (): string => genQuestionTuning("plan-tune", BIN, "codex");
 
@@ -106,7 +106,7 @@ describe("codex 宿主的真实产物", () => {
  * 它们是最先被当成多余删掉的。
  */
 describe("★ 比 gstack 多出来的四条约束，不许被「对齐上游」删掉", () => {
-    const flat = genQuestionTuning("review", "${CLAUDE_PLUGIN_ROOT}/bin/", "claude")
+    const flat = genQuestionTuning("review", "${PARAX_ROOT}/bin/", "claude")
         .replace(/\s+/g, " ");
 
     test("★ 钩子是日志的唯一写入方，模型不许自己记已答问题", () => {

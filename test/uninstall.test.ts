@@ -1,142 +1,186 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
+/**
+ * Tier: gate. Cost: free. Method: synthetic owned/foreign symlink and settings
+ * layouts fed to the production uninstall subprocess, then filesystem inspection.
+ */
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin", "parax-uninstall.ts");
+const HOOK_SOURCE = "parax-npm-setup";
 
 let sandbox = "";
 let home = "";
+let configDir = "";
 let stateRoot = "";
 
 beforeEach(() => {
-  sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
-  home = join(sandbox, "home");
-  stateRoot = join(sandbox, "state");
-  mkdirSync(home, {recursive: true});
+    sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
+    home = join(sandbox, "home");
+    configDir = join(home, ".claude");
+    stateRoot = join(sandbox, "state");
+    mkdirSync(home, {recursive: true});
 });
 
 afterEach(() => {
-  rmSync(sandbox, {recursive: true, force: true});
+    rmSync(sandbox, {recursive: true, force: true});
 });
 
-function run(
-  args: string[] = [],
-  input?: string,
-): {exitCode: number; stdout: string; stderr: string} {
-  const p = Bun.spawnSync([process.execPath, BIN, ...args], {
-    cwd: ROOT,
-    env: {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot},
-    stdin: input === undefined ? undefined : Buffer.from(input),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return {
-    exitCode: p.exitCode,
-    stdout: p.stdout.toString(),
-    stderr: p.stderr.toString(),
-  };
+function run(args: string[] = [], input?: string) {
+    const result = Bun.spawnSync([process.execPath, BIN, ...args], {
+        cwd: ROOT,
+        env: {
+            ...process.env,
+            HOME: home,
+            CLAUDE_CONFIG_DIR: configDir,
+            PARAX_STATE_ROOT: stateRoot,
+        },
+        stdin: input === undefined ? undefined : Buffer.from(input),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
 }
 
-// 不标 Record<string, string>:noUncheckedIndexedAccess 下那样取出来全是
-// string | undefined,每个 paths.xxx 都要断言。让 TS 推出精确形状,键名也能查错。
+function symlinkDirectory(source: string, target: string): void {
+    mkdirSync(source, {recursive: true});
+    mkdirSync(dirname(target), {recursive: true});
+    symlinkSync(source, target);
+}
+
 function createLayout() {
-  const paths = {
-    claudeParax: join(home, ".claude", "skills", "parax-review"),
-    claudeRuntime: join(home, ".claude", "skills", "parax"),
-    claudeOther: join(home, ".claude", "skills", "other-tool"),
-    claudeSimilar: join(home, ".claude", "skills", "paraxical"),
-    codexParax: join(home, ".codex", "skills", "parax"),
-    codexSkill: join(home, ".codex", "skills", "parax-ship"),
-    codexOther: join(home, ".codex", "skills", "other-tool"),
-    state: stateRoot,
-  };
-  for (const p of Object.values(paths)) {
-    mkdirSync(p, {recursive: true});
-    writeFileSync(join(p, "sentinel"), p);
-  }
-  return paths;
+    const runtime = join(home, ".parax", "runtime");
+    const canonical = join(runtime, "claude-skills", "parax-review");
+    const claudeOwned = join(configDir, "skills", "parax-review");
+    const claudeForeign = join(configDir, "skills", "parax-private");
+    const claudeOther = join(configDir, "skills", "company-plan");
+    symlinkDirectory(canonical, claudeOwned);
+    mkdirSync(claudeForeign, {recursive: true});
+    writeFileSync(join(claudeForeign, "SKILL.md"), "foreign\n");
+    mkdirSync(claudeOther, {recursive: true});
+    writeFileSync(join(claudeOther, "SKILL.md"), "company\n");
+    writeFileSync(join(runtime, ".parax-owned.json"), "{}\n");
+
+    const packageRoot = join(sandbox, "package");
+    const generated = join(packageRoot, ".agents", "skills", "parax-ship");
+    const codexSkill = join(home, ".codex", "skills", "parax-ship");
+    const codexForeign = join(home, ".codex", "skills", "parax-private");
+    mkdirSync(packageRoot, {recursive: true});
+    writeFileSync(join(packageRoot, "package.json"), '{"name":"parax-skills"}\n');
+    symlinkDirectory(generated, codexSkill);
+    mkdirSync(codexForeign, {recursive: true});
+    writeFileSync(join(codexForeign, "SKILL.md"), "foreign\n");
+    const codexRuntime = join(home, ".codex", "skills", "parax");
+    mkdirSync(codexRuntime, {recursive: true});
+    writeFileSync(join(codexRuntime, "sentinel"), "runtime\n");
+
+    mkdirSync(stateRoot, {recursive: true});
+    writeFileSync(join(stateRoot, "sentinel"), "state\n");
+
+    mkdirSync(configDir, {recursive: true});
+    writeFileSync(join(configDir, "settings.json"), JSON.stringify({
+        theme: "dark",
+        hooks: {
+            PreToolUse: [
+                {_parax_source: HOOK_SOURCE, matcher: "Write|Edit", hooks: []},
+                {matcher: "Bash", hooks: [{type: "command", command: "/company/hook"}]},
+            ],
+            Stop: [{hooks: [{type: "command", command: "/company/stop"}]}],
+        },
+    }, null, 2) + "\n");
+
+    return {
+        runtime,
+        claudeOwned,
+        claudeForeign,
+        claudeOther,
+        codexRuntime,
+        codexSkill,
+        codexForeign,
+        state: stateRoot,
+        settings: join(configDir, "settings.json"),
+    };
 }
 
 describe("parax-uninstall", () => {
-  test("clean isolated HOME and state root report nothing to remove", () => {
-    const r = run(["--force"]);
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("Nothing to remove");
-  });
+    test("clean isolated HOME and state root report nothing to remove", () => {
+        const result = run(["--force"]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Nothing to remove");
+    });
 
-  test("without confirmation, previews absolute temp targets and removes nothing", () => {
-    const paths = createLayout();
-    const r = run([], "n\n");
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("This will remove parax from your system");
-    expect(r.stdout).toContain(paths.claudeParax);
-    expect(r.stdout).toContain(paths.codexParax);
-    expect(r.stdout).toContain(stateRoot);
-    expect(r.stdout).toContain("Aborted.");
-    for (const p of Object.values(paths)) {
-      expect(existsSync(p)).toBe(true);
-    }
-  });
+    test("without confirmation previews owned artifacts and removes nothing", () => {
+        const paths = createLayout();
+        const result = run([], "n\n");
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain(paths.runtime);
+        expect(result.stdout).toContain(paths.claudeOwned);
+        expect(result.stdout).toContain("1 owned Claude settings hook entries");
+        expect(result.stdout).toContain("Aborted.");
+        for (const path of Object.values(paths)) {
+            expect(existsSync(path)).toBe(true);
+        }
+    });
 
-  test("--force removes only parax-prefixed host entries and isolated state", () => {
-    const paths = createLayout();
-    const r = run(["--force"]);
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("parax uninstalled");
+    test("--force removes only owned runtime, links, hooks, and state", () => {
+        const paths = createLayout();
+        const result = run(["--force"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        for (const path of [paths.runtime, paths.claudeOwned, paths.codexRuntime, paths.codexSkill, paths.state]) {
+            expect(existsSync(path), `${path} survived`).toBe(false);
+        }
+        for (const path of [paths.claudeForeign, paths.claudeOther, paths.codexForeign]) {
+            expect(existsSync(path), `${path} was foreign`).toBe(true);
+        }
+        const settings = JSON.parse(readFileSync(paths.settings, "utf8")) as {
+            theme?: string;
+            hooks?: Record<string, Array<{_parax_source?: string; matcher?: string}>>;
+        };
+        expect(settings.theme).toBe("dark");
+        expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
+        expect(settings.hooks?.Stop).toHaveLength(1);
+        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
+            .toBe(false);
+    });
 
-    expect(existsSync(paths.claudeParax)).toBe(false);
-    expect(existsSync(paths.claudeRuntime)).toBe(false);
-    expect(existsSync(paths.codexParax)).toBe(false);
-    expect(existsSync(paths.codexSkill)).toBe(false);
-    expect(existsSync(paths.state)).toBe(false);
+    test("--keep-state still removes runtime while preserving PARAX_STATE_ROOT data", () => {
+        const paths = createLayout();
+        const result = run(["--force", "--keep-state"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(paths.runtime)).toBe(false);
+        expect(existsSync(paths.claudeOwned)).toBe(false);
+        expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
+    });
 
-    expect(existsSync(paths.claudeOther)).toBe(true);
-    expect(existsSync(paths.claudeSimilar)).toBe(true);
-    expect(existsSync(paths.codexOther)).toBe(true);
-  });
+    test("an unknown argument is rejected before anything is touched", () => {
+        const paths = createLayout();
+        const result = run(["--bogus"]);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('unknown argument "--bogus"');
+        expect(existsSync(paths.runtime)).toBe(true);
+        expect(existsSync(paths.claudeOwned)).toBe(true);
+    });
 
-  test("--keep-state removes host entries but preserves PARAX_STATE_ROOT", () => {
-    const paths = createLayout();
-    const r = run(["--force", "--keep-state"]);
-    expect(r.exitCode).toBe(0);
-    expect(existsSync(paths.claudeParax)).toBe(false);
-    expect(existsSync(paths.codexParax)).toBe(false);
-    expect(existsSync(paths.state)).toBe(true);
-    expect(existsSync(join(paths.state, "sentinel"))).toBe(true);
-  });
-
-  test("PARAX_STATE_ROOT takes precedence over HOME/.parax", () => {
-    const realByHome = join(home, ".parax");
-    mkdirSync(realByHome, {recursive: true});
-    writeFileSync(join(realByHome, "sentinel"), "keep");
-    mkdirSync(stateRoot, {recursive: true});
-    writeFileSync(join(stateRoot, "sentinel"), "remove");
-
-    expect(run(["--force"]).exitCode).toBe(0);
-    expect(existsSync(stateRoot)).toBe(false);
-    expect(existsSync(join(realByHome, "sentinel"))).toBe(true);
-  });
-
-  test("an unknown argument is rejected before anything is touched", () => {
-    const paths = createLayout();
-    const r = run(["--bogus"], "n\n");
-    expect(r.exitCode).toBe(2);
-    expect(r.stderr).toContain('unknown argument "--bogus"');
-    for (const p of Object.values(paths)) {
-      expect(existsSync(p)).toBe(true);
-    }
-  });
-
-  test("--help prints usage and deletes nothing", () => {
-    const paths = createLayout();
-    const r = run(["--help"], "");
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("Usage: parax-uninstall");
-    expect(r.stdout).toContain("--keep-state");
-    for (const p of Object.values(paths)) {
-      expect(existsSync(p)).toBe(true);
-    }
-  });
+    test("--help prints the explicit npm CLI form and deletes nothing", () => {
+        const paths = createLayout();
+        const result = run(["--help"]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Usage: parax uninstall");
+        expect(result.stdout).toContain("--keep-state");
+        expect(existsSync(paths.runtime)).toBe(true);
+    });
 });

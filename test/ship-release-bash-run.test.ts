@@ -56,7 +56,7 @@ function git(args: string[], cwd = repo): string {
 function sh(script: string): {out: string; code: number} {
     const p = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
-        env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        env: {...process.env, HOME: home, PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"},
         stdout: "pipe", stderr: "pipe",
@@ -87,7 +87,7 @@ describe("版本队列查询：退出码分三档，不许塌成两档", () => {
         return [
             'STATE=CLEAN CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0 BUMP_LEVEL=patch',
             fake,
-            blk.replace(/bun \$\{CLAUDE_PLUGIN_ROOT\}\/bin\/parax-next-version\.ts[^\n]*2>"\$QUEUE_ERR"/,
+            blk.replace(/bun \$\{PARAX_ROOT\}\/bin\/parax-next-version\.ts[^\n]*2>"\$QUEUE_ERR"/,
                 '_fake 2>"$QUEUE_ERR"'),
             'echo "___NEW=$NEW_VERSION"',
             'echo "___JSON=$QUEUE_JSON"',

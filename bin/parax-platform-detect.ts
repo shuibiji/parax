@@ -21,15 +21,22 @@ function cliVersion(cmd: string): string | null {
     return line || "unknown";
 }
 
-/** parax 装没装:技能父目录下有 parax/parax-* 条目才算(与卸载器同一把尺)。 */
+/** parax 装没装：Claude 查个人技能注册，其他宿主查全局技能父目录。 */
+function skillPath(host: HostConfig): string {
+    if (host.name === "claude") {
+        return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "skills");
+    }
+    return join(homedir(), host.globalRoot);
+}
+
 function paraxInstalled(host: HostConfig): boolean {
-    const skillsParent = host.name === "claude"
-        ? join(homedir(), host.globalRoot)
-        : join(homedir(), host.globalRoot, "..");
-    if (!existsSync(skillsParent)) {
+    const parent = host.name === "claude"
+        ? skillPath(host)
+        : join(skillPath(host), "..");
+    if (!existsSync(parent)) {
         return false;
     }
-    return readdirSync(skillsParent).some((e) => e === "parax" || e.startsWith("parax-"));
+    return readdirSync(parent).some((e) => e === "parax" || e.startsWith("parax-"));
 }
 
 function main(): void {
@@ -52,9 +59,9 @@ function main(): void {
         if (version === undefined) {
             continue; // CLI 不在 PATH 上——这台机器没装这个宿主
         }
-        const skillPath = join(homedir(), host.globalRoot);
+        const installedPath = skillPath(host);
         const installed = paraxInstalled(host) ? "INSTALLED" : "NOT INSTALLED";
-        console.log(`${col(host.name, 10)}${col(version ?? "unknown", 24)}${col(skillPath, 40)}${installed}`);
+        console.log(`${col(host.name, 10)}${col(version ?? "unknown", 24)}${col(installedPath, 40)}${installed}`);
     }
 }
 

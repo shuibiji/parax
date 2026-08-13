@@ -4,7 +4,7 @@
  * 只断言"渲染不空、没有残留占位符"是不够的：那样把 Codex 的段落剥离清空、或者把路径
  * 改写去掉，矩阵照样全绿。所以这里额外钉两件事，判据都从生产配置推导：
  *   1. 被 host 声明抑制的 resolver，它的真实产出必须在 Claude 版里出现、在该宿主版里消失；
- *   2. 外宿主的完整链路（渲染 + 路径改写）之后，不许再留 ${CLAUDE_PLUGIN_ROOT}。
+ *   2. 外宿主的完整链路（渲染 + 路径改写）之后，不许再留 ${PARAX_ROOT}。
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -30,8 +30,8 @@ function outputMarker(token: string, skill: string): string {
     const ctx: BuildContext = {
         skillName: skill,
         tier: 2,
-        pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
-        binDir: "${CLAUDE_PLUGIN_ROOT}/bin/",
+        runtimeRootVar: "${PARAX_ROOT}",
+        binDir: "${PARAX_ROOT}/bin/",
         model: "claude",
         hostName: "claude",
     };
@@ -86,14 +86,14 @@ describe("宿主抑制真的把段落剥掉了", () => {
 });
 
 describe("外宿主完整链路后不留 Claude 路径变量", () => {
-    test("codex:渲染 + 路径改写之后，${CLAUDE_PLUGIN_ROOT} 全部消失且换成 PARAX_ROOT", () => {
+    test("codex:渲染 + 路径改写之后，${PARAX_ROOT} 全部消失且换成 PARAX_ROOT", () => {
         const codex = getHostConfig("codex");
         let rewritten = 0;
         for (const rel of templates) {
             const rendered = renderTemplate(source(rel), skillOf(rel), codex);
             const final = applyPathRewrites(rendered, codex);
-            expect(final, `${rel} 改写后仍含 CLAUDE_PLUGIN_ROOT`).not.toContain("${CLAUDE_PLUGIN_ROOT}");
-            if (rendered.includes("${CLAUDE_PLUGIN_ROOT}")) {
+            expect(final, `${rel} 改写后仍含 PARAX_ROOT`).not.toContain("${PARAX_ROOT}");
+            if (rendered.includes("${PARAX_ROOT}")) {
                 rewritten++;
                 expect(final, `${rel} 改写后没有 PARAX_ROOT`).toContain("PARAX_ROOT");
             }

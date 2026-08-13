@@ -115,7 +115,7 @@ export function genSection(ctx: BuildContext, id?: string): string {
     const entry = findSection(ctx.skillName, id);
 
     if ((ctx.hostName ?? "claude") === "claude") {
-        const sectionPath = `${ctx.pluginRootVar}/skills/${ctx.skillName}/sections/${entry.file}`;
+        const sectionPath = `${ctx.runtimeRootVar}/skills/${ctx.skillName}/sections/${entry.file}`;
         return [
             `> **STOP.** Before ${entry.trigger}, Read \`${sectionPath}\` and execute it`,
             `> in full. Do not work from memory — that section is the source of truth for this step.`,

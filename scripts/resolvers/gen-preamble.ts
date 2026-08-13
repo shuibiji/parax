@@ -56,9 +56,9 @@ import { genModelOverlay } from "./preamble/gen-model-overlay.ts";
 import { genExplainPrompt } from "./preamble/gen-explain-prompt.ts";
 
 /** 组装 TIER1(全员底座)。bootstrap 和 voice 是通用桩,与 tier 无关;其余段保留 tier 参数供将来按层分输出。 */
-function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: string): string {
+function tier1(_tier: number, runtimeRootVar: string, binDir: string, model?: string): string {
   return [
-    genPreambleBash(pluginRootVar, binDir),
+    genPreambleBash(runtimeRootVar, binDir),
     genPlanMode(),
     genSlugSetup(),
     genModelOverlay(model),
@@ -66,7 +66,7 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
     genCompletionStatus(_tier),
     genSearchBeforeBuilding(),
     genFirstRunGuidance(),
-    genUpgradeCheck(pluginRootVar),
+    genUpgradeCheck(runtimeRootVar),
     genExplainPrompt(binDir),
     // 跟 tier2 同样过滤空段。今天只有模型补丁会返回空串(未传 --model 时),
     // 实测不产生空洞;但两档写法不一致本身是个坑 —— 将来哪段返回空串,
@@ -80,9 +80,9 @@ function tier1(_tier: number, pluginRootVar: string, binDir: string, model?: str
  * 补丁是从属偏好;顺序反了模型会把补丁当默认节奏,评审提问节奏退化。
  * 因此这里给 tier1 传 undefined 抑制其补丁位,在 AUQ 段之后单独注入。
  */
-function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
+function tier2(tier: number, runtimeRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
   return [
-    tier1(tier, pluginRootVar, binDir, undefined),
+    tier1(tier, runtimeRootVar, binDir, undefined),
     genAskUserFormat(),
     genModelOverlay(model),
     genRoutingInjection(tier, binDir),
@@ -98,10 +98,10 @@ function tier2(tier: number, pluginRootVar: string, binDir: string, skillName: s
  * 渲染 {{PREAMBLE}}:按 frontmatter preamble-tier 选层,每个段函数接收 tier,
  * 将来某段需按 tier 分输出时不必改组装器,缝在现成。
  * @param tier 1/2(合法性由注册表的 PREAMBLE resolver 把关,这里只选层)
- * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
+ * @param runtimeRootVar PARAX_ROOT 的值(来自 BuildContext),传入 bash 段避免硬编码
  * @param skillName skill 目录名,烘进 TIER2 提问日志调用的 skill 字段
  */
-export function genPreamble(tier: number, pluginRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
-  const body = tier === 2 ? tier2(tier, pluginRootVar, binDir, skillName, model, hostName) : tier1(tier, pluginRootVar, binDir, model);
+export function genPreamble(tier: number, runtimeRootVar: string, binDir: string, skillName: string, model?: string, hostName?: string): string {
+  const body = tier === 2 ? tier2(tier, runtimeRootVar, binDir, skillName, model, hostName) : tier1(tier, runtimeRootVar, binDir, model);
   return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

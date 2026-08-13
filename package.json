@@ -1,8 +1,11 @@
 {
-  "name": "parax",
+  "name": "parax-skills",
   "version": "0.1.0.0",
   "type": "module",
-  "description": "PRD-driven, gated, traceable Claude Code skills plugin.",
+  "description": "PRD-driven, gated, traceable agent skills for Claude Code and Codex.",
+  "bin": {
+    "parax": "bin/parax.ts"
+  },
   "files": [
     "skills/",
     "bin/",
@@ -17,7 +20,6 @@
     "eslint.config.mjs"
   ],
   "scripts": {
-    "postinstall": "bun setup.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "build": "bun scripts/gen-skill-docs.ts",

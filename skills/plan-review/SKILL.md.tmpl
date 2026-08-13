@@ -41,7 +41,7 @@ the authority — reviews edit it in place.
 # One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
 # `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
@@ -68,7 +68,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
    {{CODEGRAPH_PROBE}}
 
 4. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
    └─ Match found → "Prior learning applied: [key] (confidence N/10, from [date])."
 
 ---

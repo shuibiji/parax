@@ -39,8 +39,8 @@ afterAll(() => {
 const ctx = (opts: {skill?: string; host?: string} = {}): BuildContext => ({
     skillName: opts.skill ?? "ship",
     tier: 2,
-    pluginRootVar: "${CLAUDE_PLUGIN_ROOT}",
-    binDir: "${CLAUDE_PLUGIN_ROOT}/bin/",
+    runtimeRootVar: "${PARAX_ROOT}",
+    binDir: "${PARAX_ROOT}/bin/",
     hostName: opts.host,
 });
 
@@ -93,7 +93,7 @@ describe("claude 宿主:出指针,不内联", () => {
         const out = genSection(ctx(), REAL.id);
         expect(out).toContain("**STOP.**");
         expect(out).toContain(REAL.trigger);
-        expect(out).toContain(`\${CLAUDE_PLUGIN_ROOT}/skills/${REAL.skill}/sections/${REAL.file}`);
+        expect(out).toContain(`\${PARAX_ROOT}/skills/${REAL.skill}/sections/${REAL.file}`);
     });
 
     test("指针明说不许凭记忆做", () => {

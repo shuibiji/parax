@@ -5,7 +5,7 @@
  * 要不要提醒升级、存档该往哪个目录写。这些情况得先探出来。与其每段各探一遍,
  * 不如开头一次性全探完、echo 出来,后面的段直接读这些行。
  *
- * 探这些:插件装没装、项目标识(SLUG,决定存档路径)、这项目的 CLAUDE.md 里
+ * 探这些:运行根是否可用、项目标识(SLUG,决定存档路径)、这项目的 CLAUDE.md 里
  * 写没写路由、用户是不是拒绝过路由、回答详略偏好、有没有问过详略、提问调优
  * 开没开、会话是有人看着还是无人值守、版本有没有更新、是不是第一次跑。
  *
@@ -28,15 +28,15 @@
  * - learn
  * - parax-upgrade
  *
- * @param pluginRootVar CLAUDE_PLUGIN_ROOT 的值,避免在这里硬写变量名
+ * @param runtimeRootVar PARAX_ROOT 的值,避免在这里硬写变量名
  * @param binDir bin/ 目录的路径前缀,避免在 bash 里手拼路径
  */
-export function genPreambleBash(pluginRootVar: string, binDir: string): string {
+export function genPreambleBash(runtimeRootVar: string, binDir: string): string {
     return `## Preamble (run first)
 
 \`\`\`bash
-if [ ! -d "${pluginRootVar}/bin" ]; then
-  echo "ERROR: parax plugin not installed. ${pluginRootVar}/bin not found."
+if [ ! -d "${runtimeRootVar}/bin" ]; then
+  echo "ERROR: parax runtime not installed. ${runtimeRootVar}/bin not found."
 fi
 
 SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
@@ -66,7 +66,7 @@ _QUESTION_TUNING=$(bun ${binDir}parax-config.ts get question_tuning 2>/dev/null 
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 

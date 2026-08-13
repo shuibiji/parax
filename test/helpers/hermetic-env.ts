@@ -230,20 +230,20 @@ export function gcStaleHermeticDirs(dir: string = tmpdir()): void {
 /**
  * 运行器实际调的那个:过滤 process.env、把子进程指向隔离目录、最后应用单例覆盖。
  *
- * `pluginRoot` 必填且没有默认值:parax 的 STOP 指针写的是
- * `${CLAUDE_PLUGIN_ROOT}/skills/<名>/sections/<段>.md`(绝对路径,不是 gstack 那种
+ * `runtimeRoot` 必填且没有默认值:parax 的 STOP 指针写的是
+ * `${PARAX_ROOT}/skills/<名>/sections/<段>.md`(绝对路径,不是 gstack 那种
  * 相对路径),指错地方代理就读不到分段,测试会以"没读该读的段"假红。
  */
 export function hermeticChildEnv(
-    pluginRoot: string,
+    runtimeRoot: string,
     overrides?: Record<string, string | undefined>,
     opts?: HermeticEnvOpts,
 ): Record<string, string> {
     if (!isHermeticEnabled()) {
-        // 逃生口只还原**隔离**,不还原功能:CLAUDE_PLUGIN_ROOT 是路径解析的必需值,
+        // 逃生口只还原**隔离**,不还原功能:PARAX_ROOT 是路径解析的必需值,
         // 不是隔离旋钮,丢了它分段指针就解析不出来。所以走 overrides 通道
         // (逃生分支认 overrides,不认 hermeticVars),单个用例的覆盖仍然压得过它。
-        return buildHermeticEnv(process.env, {}, {CLAUDE_PLUGIN_ROOT: pluginRoot, ...overrides}, opts);
+        return buildHermeticEnv(process.env, {}, {PARAX_ROOT: runtimeRoot, ...overrides}, opts);
     }
     const dirs = getHermeticDirs(opts?.credentials);
     return buildHermeticEnv(
@@ -252,7 +252,7 @@ export function hermeticChildEnv(
             HOME: dirs.home,
             CLAUDE_CONFIG_DIR: dirs.configDir,
             PARAX_STATE_ROOT: dirs.stateRoot,
-            CLAUDE_PLUGIN_ROOT: pluginRoot,
+            PARAX_ROOT: runtimeRoot,
             // 无人值守:AUQ 失败时走 BLOCKED 分支,而不是输出一句没人看的散文提问。
             // 要验 interactive 回退的用例自己传 overrides 覆盖。
             PARAX_SESSION_KIND: "headless",

@@ -2,7 +2,7 @@
  * @fileoverview 任务发射/聚合两个占位符生成器的契约。
  * 抽取自原手抄段,底线是"逐字不改行为"——构建产物字节等价由 skill:check 新鲜度门 +
  * build 后 hash 对比守;这里锁生成器自身的关键不变量:下游读的字段/标题在、阶段名
- * 白名单挡拼错、${CLAUDE_PLUGIN_ROOT} 吐字面量(不被构建机环境提前插值)。
+ * 白名单挡拼错、${PARAX_ROOT} 吐字面量(不被构建机环境提前插值)。
  */
 import { describe, test, expect } from "bun:test";
 import { join } from "node:path";
@@ -38,8 +38,8 @@ describe("TASKS_SECTION_EMIT 生成器", () => {
     expect(out).toContain("tasks-plan-eng-review-$(date");
   });
 
-  test("${CLAUDE_PLUGIN_ROOT} 吐字面量(构建机设了该环境变量也不被提前替换)", () => {
-    expect(out).toContain("${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts");
+  test("${PARAX_ROOT} 吐字面量(构建机设了该环境变量也不被提前替换)", () => {
+    expect(out).toContain("${PARAX_ROOT}/bin/parax-slug.ts");
   });
 
   test("缺阶段名 → 抛错(不静默产出错文件)", () => {
@@ -88,8 +88,8 @@ describe("TASKS_SECTION_AGGREGATE 生成器", () => {
     expect(out).toContain("- Verify:");
   });
 
-  test("${CLAUDE_PLUGIN_ROOT} 吐字面量", () => {
-    expect(out).toContain("${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts");
+  test("${PARAX_ROOT} 吐字面量", () => {
+    expect(out).toContain("${PARAX_ROOT}/bin/parax-slug.ts");
   });
 });
 

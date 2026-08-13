@@ -35,7 +35,7 @@ function bashCommand(input: Record<string, unknown>): string | null {
  * 这次跑真正 Read 过的分段文件名,按首次读取顺序去重。
  *
  * 匹配的是路径里的 `/sections/<名>.md` 段,不是整条路径——parax 的 STOP 指针写的是
- * `${CLAUDE_PLUGIN_ROOT}/skills/<技能>/sections/<段>.md`,代理解析后的绝对路径
+ * `${PARAX_ROOT}/skills/<技能>/sections/<段>.md`,代理解析后的绝对路径
  * 前缀随样例目录变,只有这一段是稳定的。
  */
 export function extractSectionReads(result: TranscriptLike): string[] {

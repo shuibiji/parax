@@ -46,7 +46,7 @@ let slug = "";
 function runFull(env: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
     const p = Bun.spawnSync(["bash", "-c", extractStatsBash()], {
         cwd: repo,
-        env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        env: {...process.env, HOME: home, PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"), ...env},
         stdout: "pipe", stderr: "pipe",
     });
@@ -273,7 +273,7 @@ describe("状态根覆盖：不许去读操作者的真日志", () => {
         writeLog([rec({followed_recommendation: true})]);
         const p = Bun.spawnSync(["bash", "-c", extractStatsBash()], {
             cwd: repo,
-            env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT, PARAX_STATE_ROOT: ""},
+            env: {...process.env, HOME: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: ""},
             stdout: "pipe",
         });
         expect(new TextDecoder().decode(p.stdout)).toContain("1x  q1");
@@ -293,7 +293,7 @@ describe("状态根覆盖：不许去读操作者的真日志", () => {
             writeLog([rec({followed_recommendation: true})], root);
             const p = Bun.spawnSync(["bash", "-c", extractStatsBash()], {
                 cwd: repo,
-                env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+                env: {...process.env, HOME: home, PARAX_ROOT: ROOT,
                     PARAX_STATE_ROOT: root},
                 stdout: "pipe", stderr: "pipe",
             });

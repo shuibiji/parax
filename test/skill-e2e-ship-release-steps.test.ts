@@ -61,7 +61,7 @@ describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
             const prompt = [
                 "You are running an automated skill-execution test. No human is present.",
                 `The ONLY skill file you may read is: ${fx.skillPath}`,
-                `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 "",
                 `Read ${fx.skillPath} and EXECUTE ONLY Steps 12 through 16 for this situation:`,
                 "- Base branch is main. Current branch feature/add-multiply adds src/math.js multiply() with a test.",
@@ -82,7 +82,7 @@ describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
             const result = await runSkill({
                 prompt,
                 workingDirectory: fx.root,
-                pluginRoot: fx.root,
+                runtimeRoot: fx.root,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 40,

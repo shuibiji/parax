@@ -46,11 +46,11 @@ describe("契约检查会咬人", () => {
     test("控制组:全部写对的样例不报错", () => {
         const files = doc("ok.md", [
             "```bash",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review high",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level",
+            "bun ${PARAX_ROOT}/bin/parax-codex.ts run review high",
+            "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
             "```",
         ].join("\n"));
         expect(checkCommandContracts(root, files)).toEqual([]);
@@ -58,42 +58,42 @@ describe("契约检查会咬人", () => {
 
     test("子命令 CLI 不收 → 报出来", () => {
         const files = doc("badsub.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts reset explain_level\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts reset explain_level\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes("unknown subcommand") && x.includes("reset"))).toBe(true);
     });
 
     test("config 未知 key → 报出来(判据来自生产的 isKnownKey)", () => {
         const files = doc("badkey.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get nonexistent_key\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts get nonexistent_key\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes('unknown key "nonexistent_key"'))).toBe(true);
     });
 
     test("config 非法 value → 报出来(判据来自生产的 validateSet)", () => {
         const files = doc("badval.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level verbose\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts set explain_level verbose\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes("illegal value") && x.includes("verbose"))).toBe(true);
     });
 
     test("codex 推理档位不在生产闭集 → 报出来", () => {
         const files = doc("badeffort.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review turbo\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-codex.ts run review turbo\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes("invalid reasoning effort") && x.includes("turbo"))).toBe(true);
     });
 
     test("调了不存在的命令 → 报出来", () => {
         const files = doc("ghost.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-nosuchthing.ts run\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-nosuchthing.ts run\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes("调了不存在的命令"))).toBe(true);
     });
 
     test("bash 块里裸调用必须带子命令的命令 → 报出来", () => {
         const files = doc("bare.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts\n```");
         const f = checkCommandContracts(root, files);
         expect(f.some((x) => x.includes("unknown subcommand"))).toBe(true);
     });
@@ -102,21 +102,21 @@ describe("契约检查会咬人", () => {
 describe("刻意不报的几种情况(防守卫过度敏感)", () => {
     test("散文里裸提及命令名不算调用", () => {
         const files = doc("prose.md",
-            "Every Codex call goes through `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts` — never invoke it directly.");
+            "Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts` — never invoke it directly.");
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 
     test("question-preference 裸调用合法(生产的 case \"\" 明确支持)", () => {
         const files = doc("qpbare.md",
-            "```bash\nbun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-question-preference.ts\n```");
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 
     test("占位符参数不判(运行时才代入,静态无从判)", () => {
         const files = doc("ph.md", [
             "```bash",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get ${SOME_KEY}",
-            "bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts resume <session_id>",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts get ${SOME_KEY}",
+            "bun ${PARAX_ROOT}/bin/parax-codex.ts resume <session_id>",
             "```",
         ].join("\n"));
         expect(checkCommandContracts(root, files)).toEqual([]);
@@ -126,13 +126,13 @@ describe("刻意不报的几种情况(防守卫过度敏感)", () => {
         // 这是实测踩过的坑:`… get codex_reviews`. If `disabled` → …
         // 闭合反引号之后是散文,不截断的话句号会粘进 key、后半句会被当成档位。
         const files = doc("inline.md",
-            "**Master switch first.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip.");
+            "**Master switch first.** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip.");
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 
     test("行尾重定向与逻辑或不会被当成参数", () => {
         const files = doc("redir.md",
-            '```bash\nX=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")\n```');
+            '```bash\nX=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")\n```');
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 });

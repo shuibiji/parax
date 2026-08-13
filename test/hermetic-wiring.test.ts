@@ -85,7 +85,7 @@ describe("隔离接线绊线（免费，静态）", () => {
         // 但这个顺序一旦被调换就静默失守,不如在这里就禁掉。
         const src = read("test/helpers/hermetic-env.ts");
         const block = src.slice(src.indexOf("ALLOW_EXACT"), src.indexOf("ALLOW_PREFIXES"));
-        for (const key of ["HOME", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "CLAUDE_PLUGIN_ROOT"]) {
+        for (const key of ["HOME", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
             expect(new RegExp(`"${key}"`).test(block), `${key} 出现在 ALLOW_EXACT 白名单里`).toBe(false);
         }
     });
@@ -210,7 +210,7 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
         await expect(runSkill({
             prompt: "must not reach claude",
             workingDirectory: ROOT,
-            pluginRoot: ROOT,
+            runtimeRoot: ROOT,
             model: "claude-sonnet-5",
             sandbox: {allowWrite: ["relative-path-must-fail"]},
         })).rejects.toThrow("sandbox paths must be absolute: relative-path-must-fail");

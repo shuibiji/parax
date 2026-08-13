@@ -264,8 +264,8 @@ describe("定位计划:会话指定优先于扫盘", () => {
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
@@ -304,8 +304,8 @@ PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
 [ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLANS=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null)
 [ -n "$PLANS" ] && echo "$PLANS" || echo "No plan found"
 ```
@@ -363,10 +363,10 @@ Before reviewing code quality, check: **did they build what was requested — no
 that starts with `v$NEW_VERSION` (the version bumped in Step 12), in the format
 `v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
 prefix. Compute the correct title with the single source of truth helper:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "<current title>"`.
+`bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "<current title>"`.
 The full create/update procedure (idempotency, self-check) is in the section below.
 
-> **STOP.** Before creating or updating the PR/MR (Step 19), Read `${CLAUDE_PLUGIN_ROOT}/skills/ship/sections/pr-body.md` and execute it
+> **STOP.** Before creating or updating the PR/MR (Step 19), Read `${PARAX_ROOT}/skills/ship/sections/pr-body.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Step 20: Persist ship metrics
@@ -376,7 +376,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 ```
 
@@ -395,8 +395,8 @@ the standard way — plans are flat files keyed by the git branch:
 ```bash
 setopt +o nomatch 2>/dev/null || true  # zsh compat
 branch=$(git branch --show-current)
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$branch")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 PLAN=$(ls -t ~/.parax/projects/$SLUG/*-${branch_safe}-plan-*.md 2>/dev/null | head -1)
 [ -n "$PLAN" ] && echo "PLAN: $PLAN" || echo "No plan file detected"
 ```

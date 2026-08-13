@@ -60,7 +60,7 @@ function git(args: string[]): string {
 function runBlock(base = "main"): {state: string; lines: number} {
     const p = Bun.spawnSync(["bash", "-c", extractDiffScaleBash(base)], {
         cwd: repo,
-        env: {...process.env, CLAUDE_PLUGIN_ROOT: ROOT},
+        env: {...process.env, PARAX_ROOT: ROOT},
         stdout: "pipe",
         stderr: "pipe",
     });

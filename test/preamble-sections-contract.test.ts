@@ -24,10 +24,10 @@
 import {describe, expect, test} from "bun:test";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 
-const PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}";
-const BIN = "${CLAUDE_PLUGIN_ROOT}/bin/";
+const RUNTIME_ROOT = "${PARAX_ROOT}";
+const BIN = "${PARAX_ROOT}/bin/";
 const preamble = (tier: 1 | 2): string =>
-    genPreamble(tier, PLUGIN_ROOT, BIN, "review", "claude", undefined);
+    genPreamble(tier, RUNTIME_ROOT, BIN, "review", "claude", undefined);
 
 const T1 = preamble(1);
 const T2 = preamble(2);

@@ -70,7 +70,7 @@ const baseOpts = {
     systemPrompt: "" as const,
     userPrompt: "hi",
     workingDirectory: "/tmp",
-    pluginRoot: "/tmp/plugin",
+    runtimeRoot: "/tmp/plugin",
 };
 
 describe("SDK 运行器：正常路径", () => {
@@ -161,7 +161,7 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         expect(env["PATH"], "PATH 没进去，子进程找不到任何命令").toBeTruthy();
         expect(env["HOME"], "HOME 没被钉成隔离目录").toBeTruthy();
         expect(env["CLAUDE_CONFIG_DIR"], "配置目录没被隔离").toBeTruthy();
-        expect(env["CLAUDE_PLUGIN_ROOT"], "分段指针解析不了").toBe("/tmp/plugin");
+        expect(env["PARAX_ROOT"], "分段指针解析不了").toBe("/tmp/plugin");
         expect(env["PARAX_SESSION_KIND"]).toBe("headless");
         expect(Object.keys(env).length, "环境项太少，像是拼出来的而不是完整隔离环境")
             .toBeGreaterThan(5);

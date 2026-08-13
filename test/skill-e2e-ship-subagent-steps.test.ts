@@ -175,7 +175,7 @@ function skillReadScope(fx: Pick<SkillFixture, "root" | "skillPath">): string[] 
     return [
         `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
         `Read ${fx.skillPath} first, then follow every section pointer required by the requested step.`,
-        `In those files, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+        `In those files, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
     ];
 }
 
@@ -200,7 +200,7 @@ async function drive(fx: SkillFixture, opts: {
             `When done, write what each step found to ${join(fx.root, opts.report)}.`,
         ].join("\n"),
         workingDirectory: fx.root,
-        pluginRoot: fx.root,
+        runtimeRoot: fx.root,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
         disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch"],
         maxTurns: opts.maxTurns,

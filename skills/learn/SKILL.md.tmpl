@@ -69,7 +69,7 @@ elsewhere, note "Prior learning applied: [key] (confidence N/10, from [date])".
 Check learnings for staleness and contradictions.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 100 2>/dev/null || echo "No learnings yet."
+bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 100 2>/dev/null || echo "No learnings yet."
 ```
 
 The search output is JSON — each record carries `_effectiveConfidence` computed
@@ -110,7 +110,7 @@ investigation), a short key, the insight (one sentence), confidence (an integer 
 and optional related files. Then log it:
 
 ```bash
-printf '%s' '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log || echo "Failed to log learning — check slug and JSON format, then retry"
+printf '%s' '{"skill":"learn","type":"<type>","key":"<key>","insight":"<one sentence>","confidence":<N>,"source":"user-stated","files":["<related-file>"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log || echo "Failed to log learning — check slug and JSON format, then retry"
 ```
 
 Omit `files` if the user named none. The `log` subcommand fills the timestamp

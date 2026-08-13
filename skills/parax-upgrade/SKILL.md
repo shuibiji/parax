@@ -21,11 +21,11 @@ preamble-tier: 1
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
-  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+if [ ! -d "${PARAX_ROOT}/bin" ]; then
+  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -34,32 +34,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -71,11 +71,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -197,7 +197,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -207,8 +207,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -216,7 +216,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -238,7 +238,7 @@ result cached (`UP_TO_DATE`, 60 min), snoozed ("Not now"), or checks turned off
 **With no `UPGRADE_AVAILABLE` line, run a forced re-check first:**
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts --force
+bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --force
 ```
 
 `--force` deletes the cache and the snooze file, and overrides `update_check: false` —
@@ -254,7 +254,7 @@ that config.)
   silent exit covers registry unreachable or timed out, the npm-package identity
   check failing (Step 3), and an unparseable local or remote version. Say "no upgrade
   available; the remote version could not be confirmed if the registry was unreachable",
-  quote the local version from `${CLAUDE_PLUGIN_ROOT}/package.json`, and do NOT run
+  quote the local version from `${PARAX_ROOT}/package.json`, and do NOT run
   `npm install`.
 
 ---
@@ -268,11 +268,11 @@ and by the standalone branch above once it has resolved `{old}`/`{new}`.
 
 First, check if auto-upgrade is enabled:
 ```bash
-_AUTO=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || echo "false")
+_AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || echo "false")
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate; installing a same-named stranger's package without asking is the worst version of this failure. If `npm install -g parax@latest` fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate. If the npm install in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
@@ -282,7 +282,7 @@ echo "AUTO_UPGRADE=$_AUTO"
 
 **If "Always keep me up to date":**
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set auto_upgrade true
+bun ${PARAX_ROOT}/bin/parax-config.ts set auto_upgrade true
 ```
 Tell user: "Auto-upgrade enabled. Future updates will install automatically." Then proceed to Step 2.
 
@@ -308,9 +308,9 @@ Tell user the snooze duration: "Next reminder in 24h" (or 48h or 1 week, dependi
 
 **If "Never ask again":**
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check false
+bun ${PARAX_ROOT}/bin/parax-config.ts set update_check false
 ```
-Tell user: "Update checks disabled. Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
+Tell user: "Update checks disabled. Run `bun ${PARAX_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
 Continue with the current skill.
 
 ### Step 2: Save old version
@@ -323,34 +323,30 @@ OLD_VERSION="{old}"
 
 ### Step 3: Upgrade
 
-**Confirm the npm package is actually this project before installing.** `parax` on the
-public registry is an unrelated package (`> parallel exec`); this plugin installs from
-`.claude-plugin/marketplace.json`. Installing that name would put a stranger's package
-into the user's global npm and upgrade nothing.
+**Confirm the npm package is actually this project before installing.** Read both the
+package name and description from the installed package instead of duplicating either value
+in this skill; the remote description must match before any install runs.
 
 ```bash
-# bun, not node — the plugin requires bun; a missing node would make _WANT empty and
-# pin this check to MISMATCH forever, blaming the npm name for a missing runtime.
-_WANT=$(bun -e "console.log(require('${CLAUDE_PLUGIN_ROOT}/package.json').description)" 2>/dev/null || echo "")
-# `|| echo ""` keeps whatever the command already printed on stdout, so an npm that
-# prints the right description and THEN exits non-zero would pass this gate. The
-# assignment's exit status is the command's, so clear _GOT on failure instead.
-_GOT=$(npm view parax description 2>/dev/null) || _GOT=""
-if [ -z "$_WANT" ] || [ "$_WANT" != "$_GOT" ]; then
+_WANT_NAME=$(bun -e "console.log(require('${PARAX_ROOT}/package.json').name)" 2>/dev/null || echo "")
+_WANT_DESC=$(bun -e "console.log(require('${PARAX_ROOT}/package.json').description)" 2>/dev/null || echo "")
+_GOT_DESC=""
+if [ -n "$_WANT_NAME" ]; then
+  _GOT_DESC=$(npm view "$_WANT_NAME" description 2>/dev/null) || _GOT_DESC=""
+fi
+if [ -z "$_WANT_NAME" ] || [ -z "$_WANT_DESC" ] || [ "$_WANT_DESC" != "$_GOT_DESC" ]; then
   echo "NPM_IDENTITY_MISMATCH"
 else
   echo "NPM_IDENTITY_OK"
 fi
 ```
 
-- `NPM_IDENTITY_MISMATCH` → **STOP. Do NOT run npm install.** Tell the user: "The npm
-  package named `parax` is not this project, so there is no npm upgrade path. This plugin
-  updates through its marketplace entry — pull the repo, or re-add the plugin." This is the
-  current state: the project has never been published to npm.
+- `NPM_IDENTITY_MISMATCH` → **STOP. Do NOT run npm install.** Tell the user that the
+  registry package identity could not be confirmed, so no upgrade was attempted.
 - `NPM_IDENTITY_OK` → proceed:
 
 ```bash
-npm install -g parax@latest
+npm install -g "$_WANT_NAME@latest"
 ```
 
 If `npm install` fails, tell the user: "Upgrade failed. Check your npm setup and network, then run `/parax-upgrade` manually."

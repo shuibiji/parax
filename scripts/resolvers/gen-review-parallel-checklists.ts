@@ -91,10 +91,10 @@ export function genReviewParallelChecklists(consumer: string): string {
   const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
   const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
   const alwaysList = alwaysRules
-    .map((r, i) => `${i + 1}. **${r.display}** — read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/${r.name}.md\``)
+    .map((r, i) => `${i + 1}. **${r.display}** — read \`\${PARAX_ROOT}/skills/checklists/references/${r.name}.md\``)
     .join("\n");
   const conditionalList = conditionalRules
-    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** — if ${r.review}. Read \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/${r.name}.md\``)
+    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** — if ${r.review}. Read \`\${PARAX_ROOT}/skills/checklists/references/${r.name}.md\``)
     .join("\n");
   return `### Selection (rules, no script)
 
@@ -124,7 +124,7 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="\${TEST_FW}bun "
 echo "TEST_FW: \${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+bun \${PARAX_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
 if [ -z "$DIFF_BASE" ]; then
@@ -183,7 +183,7 @@ Read per-checklist hit rates across the whole project's review history (all bran
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 \`\`\`bash
-bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts
+bun \${PARAX_ROOT}/bin/parax-checklist-stats.ts
 \`\`\`
 
 The command prints one line per checklist with its dispatch count, finding count, hit
@@ -208,7 +208,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 ### Run LOADed checklists
 
 Each checklist file lives at
-\`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md\`
+\`\${PARAX_ROOT}/skills/checklists/references/<name>.md\`
 (/implement reads the same baseline at write time). The diff scale
 (\`baseState\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
@@ -237,7 +237,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  \`bun \${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5\`
+	  \`bun \${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5\`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
@@ -323,7 +323,7 @@ defensively. The \`diffLines < 50\` rule is disabled in that state for the same 
 
 If activated, launch ONE more subagent via the Agent tool (foreground, not background).
 It receives:
-1. The gap-sweep checklist at \`\${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/gap-sweep.md\`
+1. The gap-sweep checklist at \`\${PARAX_ROOT}/skills/checklists/references/gap-sweep.md\`
    — read the file and pass its content, same as any other checklist.
 2. The merged findings from the step above (so it knows what was already caught).
 3. The diff command.

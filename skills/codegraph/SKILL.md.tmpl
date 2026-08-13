@@ -151,7 +151,7 @@ Degrade paths:
 ---
 
 ## Step 0 — Probe
-Run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codegraph.ts [root]`.
+Run `bun ${PARAX_ROOT}/bin/parax-codegraph.ts [root]`.
 This is the single scripted authority for codegraph availability.
 Consume the exit code per the Script Fallback table above.
 Never block the pipeline on probe result — all non-zero exits are advisory.

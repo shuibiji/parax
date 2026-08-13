@@ -121,7 +121,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8"))).toMatchObject({
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
@@ -138,7 +138,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     writeHomeState("last-update-check", "{malformed");
     expect(run([], {FAKE_NPM_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
   });
 
   test("snooze suppresses a cached upgrade until the version changes or expires", () => {
@@ -174,7 +174,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     const r = run(["--force"], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax description", "view parax version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
     expect(existsSync(homeState("update-snoozed"))).toBe(false);
   });
 
@@ -243,7 +243,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
       .toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
     // 只看 stdout 是间接的:直接确认它真去打了 registry(身份先问 description,再问 version)。
     expect(invocations(npmLog), "输出对了但没真去查 —— 那是从别处拿到的数")
-      .toEqual(["view parax description", "view parax version"]);
+      .toEqual(["view parax-fixture description", "view parax-fixture version"]);
   });
 
   test("★ 失败缓存 10 分钟内保持沉默，不反复打 registry", () => {
@@ -263,7 +263,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
     expect(r.stdout.trim()).toBe("");
     // 身份都不对,连版本都不该去问 —— 省一次网络往返,也别让缓存记下别人的版本号。
-    expect(invocations(npmLog)).toEqual(["view parax description"]);
+    expect(invocations(npmLog)).toEqual(["view parax-fixture description"]);
   });
 
   test("远端 description 为空(未发布) → 不报升级", () => {

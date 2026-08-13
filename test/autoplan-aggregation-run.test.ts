@@ -58,7 +58,7 @@ let head = "";
 function sh(args: string[], cwd: string): string {
     const p = Bun.spawnSync(args, {
         cwd,
-        env: {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        env: {...process.env, HOME: home, PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"},
         stdout: "pipe",
@@ -107,7 +107,7 @@ function runBlock(opts: {hideJq?: boolean} = {}): {agg: string; overwrite: strin
     const env: Record<string, string> = {
         ...process.env as Record<string, string>,
         HOME: home,
-        CLAUDE_PLUGIN_ROOT: ROOT,
+        PARAX_ROOT: ROOT,
     };
     if (opts.hideJq === true) {
         // 造一个只含这块真正需要的命令的目录,**不含 jq**,然后把 PATH 换成只有它。
@@ -292,7 +292,7 @@ describe("覆写守卫：任何降级说明都保住原有内容", () => {
 describe("SLUG 必须在块内重算（散文注释明说不许简化掉）", () => {
     test("块里自己算 SLUG,不靠开场白传进来", () => {
         const blk = extractAggregationBash();
-        expect(blk).toMatch(/SLUG=\$\(bun \$\{CLAUDE_PLUGIN_ROOT\}\/bin\/parax-slug\.ts/);
+        expect(blk).toMatch(/SLUG=\$\(bun \$\{PARAX_ROOT\}\/bin\/parax-slug\.ts/);
         expect(blk).toMatch(/shell state does not persist across Bash calls/);
     });
 

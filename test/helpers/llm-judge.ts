@@ -182,7 +182,7 @@ export async function judgeRecommendation(
  * 用便宜模型、单轮、不给工具：判官只需读一段文字吐一个 JSON。
  */
 export async function makeAgentSdkCaller(opts: {
-    pluginRoot: string;
+    runtimeRoot: string;
     workingDirectory: string;
     model?: string;
 }): Promise<JudgeCaller> {
@@ -194,7 +194,7 @@ export async function makeAgentSdkCaller(opts: {
             systemPrompt: "You are a strict grader. Follow the rubric exactly and reply with only the requested JSON.",
             userPrompt: prompt,
             workingDirectory: opts.workingDirectory,
-            pluginRoot: opts.pluginRoot,
+            runtimeRoot: opts.runtimeRoot,
             model: opts.model ?? "claude-haiku-4-5-20251001",
             maxTurns: 1,
             allowedTools: [],
@@ -209,9 +209,8 @@ export async function makeAgentSdkCaller(opts: {
 // 同一条规则写在好几个文件里时，检查它们说的是不是同一套。
 //
 // **为什么需要模型**：前六类手段都能查"某句话在不在"，查不出"这两句话互相矛盾"。
-// 2026-08-01 的 9be14a8 就是这一类：跨轮去重那段说跳过的发现要带 fingerprint /
-// file / file_sha，而 /ship 自己的字段清单只列了 fingerprint / severity / action。
-// 两处都在、都通过了所有静态检查，但合起来是矛盾的 —— 模型照后一份写，记录就残缺。
+// 例如一处要求记录 fingerprint / file / file_sha，另一处只列 fingerprint / severity /
+// action；两处各自都能通过静态检查，合起来却给出不相容的字段契约。
 //
 // **做法照抄上游 `test/skill-llm-eval.test.ts:407-455`**，它有两处设计值得逐字保留：
 //

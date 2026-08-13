@@ -99,7 +99,7 @@ describe("★ 不含占位符的 bash 要真跑得起来", () => {
      * 升级检查把别人的同名包当成新版。两个都是比字符串永远查不出来的。
      */
     test("★ 六个阶段的可跑块，执行不报错", () => {
-        const env = {...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: ROOT,
+        const env = {...process.env, HOME: home, PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"};
         // `ship` 有一段是**探测**发布流水线配置（`ls .github/workflows | grep …`），

@@ -32,11 +32,11 @@ metadata:
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${CLAUDE_PLUGIN_ROOT}/bin" ]; then
-  echo "ERROR: parax plugin not installed. ${CLAUDE_PLUGIN_ROOT}/bin not found."
+if [ ! -d "${PARAX_ROOT}/bin" ]; then
+  echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
 fi
 
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
 mkdir -p ~/.parax/projects/"$SLUG"
@@ -45,32 +45,32 @@ HAS_ROUTING="no"
 if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
   HAS_ROUTING="yes"
 fi
-ROUTING_DECLINED=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
 _EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 # Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the plugin repo as cwd and can't resolve relative paths in the plan.
+# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
+_SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
@@ -82,11 +82,11 @@ echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
 if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
+  _FIRST_TASK=$(bun ${PARAX_ROOT}/bin/parax-first-task-detect.ts 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
 
-_UPGRADE_LINE=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
 # Plan-mode detection: Claude Code exposes plan mode via system reminders;
@@ -202,7 +202,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${CLAUDE_PLUGIN_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -212,8 +212,8 @@ If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KI
 > parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
+- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -221,7 +221,7 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 
@@ -364,14 +364,14 @@ on any `*-split-*` id, so split chains are never
 AUTO_DECIDE-eligible — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
-`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
+`${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
 field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
-`${CLAUDE_PLUGIN_ROOT}/docs/askuserquestion-cjk.md` on demand when a
+`${PARAX_ROOT}/docs/askuserquestion-cjk.md` on demand when a
 question contains CJK.
 
 ### Self-check before emitting
@@ -445,7 +445,7 @@ Key routing rules:
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
 
-If B: run `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set routing_declined false`.
+If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
 
 This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 ## Completeness
@@ -491,7 +491,7 @@ Before each AskUserQuestion, pick the `question_id`: a registered id from
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
 ```
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -521,7 +521,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-log.ts '{"skill":"review","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
+bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"review","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}' 2>/dev/null || true
 ```
 
 For two-way questions, offer once after the answer: "Tune this question?
@@ -533,7 +533,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun ${PARAX_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 ```
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
@@ -625,13 +625,13 @@ If **"Skip"**:
 - Continue with the workflow.
 - Note in output: "Pre-existing test failure skipped: <test-name>"
 
-_Prior learnings_: load prior entries via `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
+_Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. When one informs a step, note "Prior learning applied: [key] (confidence N/10, from [date])".
 
 **Cross-project search (ask once, then remember).** Skip this whole paragraph when
 `SESSION_KIND` is `spawned` or `headless` — nobody is there to answer. Otherwise:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 ```
 
 Use `is-set`, NOT `get`: `get` falls back to the default, so it cannot tell
@@ -650,13 +650,13 @@ would never fire.
   - B) Keep learnings scoped to this project
 
   Run the matching command, then continue:
-  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts set cross_project_learnings true`
+  `bun ${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true`
   (A) or `… set cross_project_learnings false` (B).
 
 - prints `true` (already answered) → do not ask again.
 
 Then read the value and search accordingly:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get cross_project_learnings` —
+`bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
 ## Detect platform and base branch
@@ -666,7 +666,7 @@ branch this work targets (the PR/MR target branch, or the repo's default branch
 when no PR/MR exists):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-base-branch.ts
+bun ${PARAX_ROOT}/bin/parax-base-branch.ts
 ```
 
 The command tries, in order: the open PR/MR's target branch (gh/glab), the
@@ -712,7 +712,7 @@ echo "BRANCH: $branch"
 # it would ALSO match branch `a-b`'s plan — and `ls -t | head -1` would then hand this
 # review another branch's plan as its acceptance bar, silently. Same call as
 # /implement Step 0.2; do not replace it with a glob.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently reviewing
@@ -817,7 +817,7 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
     either is absent, derive the boundary from the full plan body. A missing heading is not
     itself a violation.
-  - **Prior findings**: \`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read\` → if a
+  - **Prior findings**: \`bun ${PARAX_ROOT}/bin/parax-review-log.ts read\` → if a
     plan-eng-review record exists whose `plan` field matches this plan's basename
     (legacy records without `plan`: match only when this branch has exactly one plan,
     warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
@@ -1041,7 +1041,7 @@ not a stated commitment.
 - Item source is `plan` → log a learning so future sessions know this pattern occurred:
 
 ```bash
-printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
 
 Replace `<kebab-summary>` with a short kebab-case description of the gap.
@@ -1226,7 +1226,7 @@ the user. (A boundary the plan never stated is not a violation to flag.)
 
 ### 2.3 Critical pass (inline)
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md`. **If the file cannot be read,
+Read `${PARAX_ROOT}/skills/review/checklist.md`. **If the file cannot be read,
 STOP and report the error.** Do not proceed without it — on a host that cannot dispatch
 subagents this pass is the only checklist coverage there is, so an unread checklist means
 no coverage at all. Inability to dispatch (Step 2.4) never licenses skipping this read.
@@ -1269,7 +1269,7 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+bun ${PARAX_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
 if [ -z "$DIFF_BASE" ]; then
@@ -1297,9 +1297,9 @@ echo "baseState: $baseState | diffLines: $diffLines"
 ### Select checklists
 
 **Always-on (run on every review with 50+ changed lines):**
-1. **Testing** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/testing.md`
-2. **Maintainability** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/maintainability.md`
-3. **Engineering** — read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/engineering.md`
+1. **Testing** — read `${PARAX_ROOT}/skills/checklists/references/testing.md`
+2. **Maintainability** — read `${PARAX_ROOT}/skills/checklists/references/maintainability.md`
+3. **Engineering** — read `${PARAX_ROOT}/skills/checklists/references/engineering.md`
 
 **If `baseState` is `unresolvable`** (merge-base failed — scope unknown, `diffLines` is a
 fake 0): do NOT take the small-diff path. LOAD all checklists and run parallel defensively (see
@@ -1322,11 +1322,11 @@ Ledger record for this branch:
   `{dispatched:false, reason:"small-diff"}`.
 
 **Conditional (dispatch if the matching scope signal is true):**
-4. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/correctness.md`
-5. **Security** — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/security.md`
-6. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/performance.md`
-7. **Data Migration** — if SCOPE_MIGRATIONS=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/data-migration.md`
-8. **API Contract** — if SCOPE_API=true. Read `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/api-contract.md`
+4. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/correctness.md`
+5. **Security** — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100. Read `${PARAX_ROOT}/skills/checklists/references/security.md`
+6. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true. Read `${PARAX_ROOT}/skills/checklists/references/performance.md`
+7. **Data Migration** — if SCOPE_MIGRATIONS=true. Read `${PARAX_ROOT}/skills/checklists/references/data-migration.md`
+8. **API Contract** — if SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/api-contract.md`
 
 ### Adaptive gating
 
@@ -1334,7 +1334,7 @@ Read per-checklist hit rates across the whole project's review history (all bran
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-checklist-stats.ts
+bun ${PARAX_ROOT}/bin/parax-checklist-stats.ts
 ```
 
 The command prints one line per checklist with its dispatch count, finding count, hit
@@ -1359,7 +1359,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 ### Run LOADed checklists
 
 Each checklist file lives at
-`${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
+`${PARAX_ROOT}/skills/checklists/references/<name>.md`
 (/implement reads the same baseline at write time). The diff scale
 (`baseState` and `diffLines`, computed in the Selection block above)
 determines how to run the same LOAD set:
@@ -1388,7 +1388,7 @@ determines how to run the same LOAD set:
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
+	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
@@ -1474,7 +1474,7 @@ defensively. The `diffLines < 50` rule is disabled in that state for the same re
 
 If activated, launch ONE more subagent via the Agent tool (foreground, not background).
 It receives:
-1. The gap-sweep checklist at `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/gap-sweep.md`
+1. The gap-sweep checklist at `${PARAX_ROOT}/skills/checklists/references/gap-sweep.md`
    — read the file and pass its content, same as any other checklist.
 2. The merged findings from the step above (so it knows what was already caught).
 3. The diff command.
@@ -1543,7 +1543,7 @@ rather than presenting it as new.
 
 1. Read the machine ledger:
    ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read
+   bun ${PARAX_ROOT}/bin/parax-review-log.ts read
    ```
    Parse the JSON array output (the records before `---HEAD---`).
 
@@ -1759,7 +1759,7 @@ that change behaviour use /tdd discipline; pipeline design holes fix the problem
 directly; standalone design holes surface as findings (no plan.md exists to edit — route to /plan).
 
 **AUTO-FIX or ASK** is decided by the Fix-First Heuristic in
-`${CLAUDE_PLUGIN_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
+`${PARAX_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
 is the single source for the criteria and for the critical-leans-ASK / informational-leans-
 AUTO-FIX defaults. This table says what review DOES with each:
 
@@ -1910,12 +1910,12 @@ Subagent fails/times out → "Claude adversarial subagent unavailable, continuin
 
 ### Pass 2 — External Voice (Codex)
 
-**Master switch first (gates Pass 2 AND Pass 3).** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews` →
+**Master switch first (gates Pass 2 AND Pass 3).** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` →
 `disabled` → skip BOTH Codex passes (Pass 2 and Pass 3 below); the Pass 1 Claude sweep is the
 whole review (single voice). Print "Codex off (codex_reviews disabled). Re-enable: `parax-config set codex_reviews enabled`."
 Otherwise:
 
-Probe: `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` → exit 0 = available,
+Probe: `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` → exit 0 = available,
 continue; exit != 0 = skip, single voice.
 
 When available, Codex reads the branch diff ITSELF. Do NOT include Pass 1 findings
@@ -1940,7 +1940,7 @@ No compliments — just the problems. End your output with ONE line in the canon
 Generic reasons like 'because it's safer' do not qualify; the reason must point to a
 specific finding or a no-fix rationale."
 
-`<prompt> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run challenge`
+`<prompt> | bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge`
 
 The output is JSON — extract `agent_text` and paste under `EXTERNAL VOICE (codex):`.
 All errors are non-blocking (probe already classified): auth failure / timeout /
@@ -1949,7 +1949,7 @@ empty response → note and fall back to single voice.
 ### Pass 3 — Codex Structured Review (large diff or base unresolved)
 
 (`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
-`<filesystem boundary (same paragraph as Pass 2)> + <full diff context> | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run review`
+`<filesystem boundary (same paragraph as Pass 2)> + <full diff context> | bun ${PARAX_ROOT}/bin/parax-codex.ts run review`
 
 The boundary goes first here too — this pass pipes a raw diff, and without it Codex reads the installed harness files instead of the diff (same rule as Pass 2 and as `skills/codex/SKILL.md` "The boundary").
 
@@ -1989,7 +1989,7 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 ```bash
-echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<both|claude>","gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 STATUS = "clean" if no findings across ALL passes, "issues_found" if any pass found
@@ -2075,7 +2075,7 @@ downstream consumer reads.
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -2137,7 +2137,7 @@ Never commit, push, or create a PR from review — delivery is /ship's job.
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"review","files":["path/to/file"]}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"review","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session

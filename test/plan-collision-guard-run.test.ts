@@ -53,7 +53,7 @@ function git(args: string[]): string {
 function runGuard(): {out: string; code: number} {
     const p = Bun.spawnSync(["bash", "-c", extractGuardBash(planDir)], {
         cwd: repo,
-        env: {...process.env, CLAUDE_PLUGIN_ROOT: ROOT},
+        env: {...process.env, PARAX_ROOT: ROOT},
         stdout: "pipe", stderr: "pipe",
     });
     return {out: new TextDecoder().decode(p.stdout).trim(), code: p.exitCode ?? -1};
