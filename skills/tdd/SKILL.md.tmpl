@@ -68,7 +68,11 @@ Examples below show `npm test`, but never assume the runner. Read the project bu
 (package.json / pyproject.toml / Cargo.toml / go.mod / pom.xml / build.gradle) to determine the
 actual test command. Uncertain → ask. Never guess.
 
-If no test script exists in the build config and no `tests/` or `__tests__/` directory is found, the project has no test infrastructure. In that case: fall back to prose-native verification — "test" = the case-file scenario, "RED" = confirm by code inspection the criterion is not yet satisfied, "GREEN" = the criterion is satisfied (verified by /review). Still write automated tests IF the plan explicitly scoped adding a test framework.
+If no test script exists in the build config and no `tests/` or `__tests__/` directory is found,
+the project has no test infrastructure. Say plainly that this run is not TDD yet — code inspection
+is not RED, and /review is not GREEN. If the plan explicitly includes adding test infrastructure,
+set it up and then start with a real failing test. Otherwise ask the human partner whether to add
+that infrastructure now or proceed with explicitly labeled non-TDD case/review verification.
 
 ## Red-Green-Refactor
 

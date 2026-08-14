@@ -41,6 +41,8 @@
  * 红旗与核对项**逐条钉**，并钉住条数 —— 只查"某几条在"的话，删掉其余的不会红。
  *
  * **说清上限**：静态检查认不出不带关键词的改写。
+ *
+ * Tier: gate · Cost: free · Method: static generated-skill structure and literal contract guards.
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -161,6 +163,21 @@ describe("核对清单：八条一条不许少", () => {
 
     test("这道清单卡在「标记完成之前」", () => {
         expect(section(CHECK), "不再是完成前的闸").toMatch(/Before marking work complete:/);
+    });
+});
+
+describe("没有测试基础设施时不冒充 TDD", () => {
+    test("代码检查不叫 RED，/review 不叫 GREEN", () => {
+        const command = section("## Test Command");
+        expect(command).toContain("the project has no test infrastructure");
+        expect(command).toContain("this run is not TDD yet");
+        expect(command).toMatch(/code inspection\s+is not RED, and \/review is not GREEN/);
+    });
+
+    test("要么先建测试设施跑真实红灯，要么明确按非 TDD 验证", () => {
+        const command = section("## Test Command");
+        expect(command).toContain("set it up and then start with a real failing test");
+        expect(command).toContain("explicitly labeled non-TDD case/review verification");
     });
 });
 
