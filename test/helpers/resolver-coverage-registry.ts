@@ -145,6 +145,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
+        file: "scripts/resolvers/preamble/gen-context-recovery.ts",
+        exports: ["genContextRecovery", "isContextRecoverable"],
+        guards: ["test/context-recovery-wiring.test.ts"],
+        upstream: "compared",
+    },
+    {
         file: "scripts/resolvers/preamble/gen-explain-prompt.ts", exports: ["genExplainPrompt"],
         guards: ["test/preamble-sections-contract.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",

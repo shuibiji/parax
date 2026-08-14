@@ -49,6 +49,7 @@ import { genConfusionProtocol } from "./preamble/gen-confusion-protocol.ts";
 import { genFirstRunGuidance } from "./preamble/gen-first-run-guidance.ts";
 import { genUpgradeCheck } from "./preamble/gen-upgrade-check.ts";
 import { genContextHealth } from "./preamble/gen-context-health.ts";
+import { genContextRecovery } from "./preamble/gen-context-recovery.ts";
 import { genWritingStyle } from "./preamble/gen-writing-style.ts";
 import { genQuestionTuning } from "./preamble/gen-question-tuning.ts";
 import { genPlanMode } from "./preamble/gen-plan-mode.ts";
@@ -89,6 +90,7 @@ function tier2(tier: number, runtimeRootVar: string, binDir: string, skillName: 
     genCompleteness(),
     genConfusionProtocol(),
     genWritingStyle(),
+    genContextRecovery(skillName, runtimeRootVar),
     genContextHealth(),
     genQuestionTuning(skillName, binDir, hostName),
   ].filter(Boolean).join("\n");

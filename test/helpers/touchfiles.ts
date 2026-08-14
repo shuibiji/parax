@@ -161,6 +161,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-review-log.ts", "bin/parax-learning.ts",
     ],
 
+    // 上下文保存/恢复:两个直接 skill、公共发现段与项目 slug 都是同一条链。
+    "test/skill-e2e-context-checkpoint.test.ts": [
+        "skills/context-save/**", "skills/context-restore/**",
+        "scripts/resolvers/preamble/gen-context-recovery.ts",
+        "bin/parax-slug.ts",
+    ],
+
     // 支撑技能
     "test/skill-e2e-support-workflows.test.ts": [
         "skills/learn/**", "skills/plan-tune/**", "skills/codegraph/**",

@@ -49,7 +49,7 @@ export interface SkillCoverage {
 }
 
 /**
- * 19 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
+ * 21 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
  * 两种模式走的是不同的路。
  */
 export const SKILL_COVERAGE: SkillCoverage[] = [
@@ -156,6 +156,20 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     {
         skill: "unfreeze", mode: "n/a", kind: "static",
         reason: "解冻,同上",
+    },
+
+    // ── 上下文接力:免费层真跑 bash，付费层真写/真读 checkpoint ──
+    {
+        skill: "context-save", mode: "n/a", kind: "external",
+        reason: "免费测试执行生产 bash 并守格式/append-only/Git 零副作用;真代理测试验证按散文写出规范 checkpoint",
+        externalTest: "test/skill-e2e-context-checkpoint.test.ts",
+        tier: "gate",
+    },
+    {
+        skill: "context-restore", mode: "n/a", kind: "external",
+        reason: "免费测试守跨分支最新文件、HEAD 比较与不执行保存内容;真代理测试从另一工作区读回 save 产物",
+        externalTest: "test/skill-e2e-context-checkpoint.test.ts",
+        tier: "gate",
     },
 
     // ── CLI 门面:命令行为直接测，代理是否消费命令结果另跑隔离场景 ──

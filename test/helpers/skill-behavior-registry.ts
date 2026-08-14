@@ -33,7 +33,7 @@ export interface SkillBehaviorCoverage {
     observable: string;
 }
 
-/** 用户可以逐个直接调用的主流程 skill；consumer 证据不能替它们背书。 */
+/** 用户可以逐个直接调用的 skill；consumer 证据不能替它们背书。 */
 export const DIRECT_EXECUTION_SKILLS = [
     "plan",
     "autoplan",
@@ -43,6 +43,8 @@ export const DIRECT_EXECUTION_SKILLS = [
     "ship",
     "plan-review",
     "plan-eng-review",
+    "context-save",
+    "context-restore",
 ] as const;
 
 /** 同时有 pipeline/standalone 分流的 skill，两条路径都必须各有行为证据。 */
@@ -57,6 +59,22 @@ export const REQUIRED_PLAN_SKILLS = [
 ] as const;
 
 export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
+    {
+        skill: "context-save",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-context-checkpoint.test.ts",
+        testName: "save 写规范文件，代码变化后 restore 读回并提示原 skill，但不执行",
+        observable: "真代理读取 context-save 生产 skill，在隔离状态根写出带 branch/head/source_skill 与四段正文的 checkpoint，Git 状态不变",
+    },
+    {
+        skill: "context-restore",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-context-checkpoint.test.ts",
+        testName: "save 写规范文件，代码变化后 restore 读回并提示原 skill，但不执行",
+        observable: "真代理从另一隔离工作区直接执行 context-restore，读回 save 产物并报告 source_skill 与 HEAD 漂移，全程无写盘或跨 skill 调用",
+    },
     {
         skill: "plan",
         kind: "agent-e2e",
@@ -94,13 +112,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-autoplan-dual-voice.test.ts",
         testName: "Claude 子代理与 codex 通道都被真的叫起来",
         observable: "前台 Agent/Task 成功返回评审，生产适配器 run consult 成功返回非空正文；两路逐字引用同一个留存的 autoplan-voice-*.md 题面文件后才收工",
-    },
-    {
-        skill: "autoplan",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-autoplan-chain.test.ts",
-        testName: "Codex 已开启且可用时，Phase 1 的 Claude Agent 与 Codex adapter 都成功返回",
-        observable: "在 codex_reviews 已开启且 Codex 登录预检成功的分支，Phase 1 Claude Agent 返回非空评审；生产 Codex adapter 随后返回 status:\"ok\" 与非空 agent_text，且都发生在 Phase 2 派发前",
     },
     {
         skill: "autoplan",

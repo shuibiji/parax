@@ -158,7 +158,7 @@ describe("npm packaged installation selects Codex", () => {
         const skills = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
             .sort();
-        expect(skills).toHaveLength(14);
+        expect(skills).toHaveLength(16);
         expect(skills).toContain("parax-plan");
         expect(skills).toContain("parax-ship");
         for (const skipped of ["parax-codex", "parax-careful", "parax-freeze", "parax-unfreeze", "parax-plan-tune"]) {

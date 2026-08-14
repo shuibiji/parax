@@ -1,5 +1,5 @@
 /**
- * @fileoverview 开场白各段的合同 —— 12 个段此前零守卫。
+ * @fileoverview 开场白各段的合同 —— 13 个段此前零守卫。
  *
  * `preamble-assembly.test.ts` 守的是**组装入口**：分层、顺序、bash 块 echo 出的行、
  * 以及 Writing Style 三条。这份守的是**各段自己承诺的规矩**。
@@ -64,6 +64,7 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Completeness", 2],
     ["Confusion Protocol", 2],
     ["Writing Style", 2],
+    ["Context Recovery", 2],
     ["Context Health", 2],
     ["Question Tuning", 2],
 ];

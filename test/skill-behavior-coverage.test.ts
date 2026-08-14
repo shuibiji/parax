@@ -26,11 +26,11 @@ afterEach(() => {
 });
 
 describe("skill behavior coverage", () => {
-    test("盘上 19 个 skill 都登记到真实行为测试", () => {
+    test("盘上 21 个 skill 都登记到真实行为测试", () => {
         // 一个 skill 可以有多条（同一流程的不同阶段各有自己的观察点），
         // 所以数的是**去重后的 skill 数**，不是条目总数。
         const covered = new Set(SKILL_BEHAVIOR_COVERAGE.map((entry) => entry.skill));
-        expect(covered.size).toBe(19);
+        expect(covered.size).toBe(21);
         expect(validateSkillBehaviorCoverage(ROOT)).toEqual([]);
     });
 
