@@ -131,6 +131,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/**/SKILL.md",
     ],
 
+    // 跨阶段产物接力:plan-case 真写用例,implement 在同一夹具里自行定位并读取。
+    "test/skill-e2e-artifact-handoff.test.ts": [
+        "skills/plan-case/**", "skills/implement/**", "skills/bdd/**",
+        "skills/tdd/**", "skills/checklists/**",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "test/helpers/bdd-case-shape.ts",
+    ],
+
     // ship 的各步
     // 判官也要登记：它一改，覆盖判据的松紧就跟着变，而分数看不出来。
     "test/skill-e2e-ship-changelog-coverage.test.ts": [
@@ -138,9 +147,12 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
-    // ship 外发命令曾登记在这里（旧名 skill-e2e-ship-outward.test.ts）。它不起真代理，
-    // 已改名为 test/ship-outward-run.test.ts 归入免费门，每次 `bun run test` 都跑，
-    // 不再需要按改动挑。见该文件头「为什么不叫 skill-e2e-」。
+    // 真代理执行 ship 外发:本地 bare remote 收到 HEAD,fake gh 只允许开一次 PR。
+    "test/skill-e2e-ship-outward.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**",
+        "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-ship-mode-routing.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",

@@ -60,6 +60,12 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(statSync(value.toolRoot).mode & 0o222).toBe(0);
         expect(existsSync(join(value.claudeConfigRoot, ".credentials.json"))).toBe(false);
         expect(existsSync(join(value.homeRoot, ".claude", ".credentials.json"))).toBe(false);
+        const config = runCompleteShipCommand(value, process.execPath, [
+            join(value.runtimeRoot, "bin", "parax-config.ts"), "get", "codex_reviews",
+        ]);
+        expect(config.status).toBe(0);
+        expect(config.stdout, "配置若只写 PARAX_STATE_ROOT，parax-config 会静默读到默认 enabled")
+            .toBe("disabled");
     });
 
     test("pipeline 计划和 review ledger 在隔离 HOME，standalone 则真的 NO_PLAN", () => {

@@ -397,7 +397,10 @@ export function setupCompleteShipFixture(options: {
             toolRoot,
             tmpRoot,
         });
-        writeFileSync(join(stateRoot, "config.json"), '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n');
+        const config = '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n';
+        writeFileSync(join(stateRoot, "config.json"), config);
+        mkdirSync(join(homeRoot, ".parax"), {recursive: true});
+        writeFileSync(join(homeRoot, ".parax", "config.json"), config);
         writeFileSync(join(repoRoot, "VERSION"), `${BASE_VERSION}\n`);
         writeFileSync(join(repoRoot, "package.json"), `${JSON.stringify({
             name: "complete-ship-fixture",
