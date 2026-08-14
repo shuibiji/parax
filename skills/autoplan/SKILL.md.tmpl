@@ -135,7 +135,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 # One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
 # `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
 - `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
@@ -165,13 +165,13 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 
 {{CODEGRAPH_PROBE}}
 
-4. **Load prior learnings.** `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+4. **Load prior learnings.** `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 5. **Load every fixed phase from disk:**
-   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-eng-review/SKILL.md` (always)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/plan-case/SKILL.md` (always, after approval)
-   - `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` (always; plan-case's format authority)
+   - `${PARAX_ROOT}/skills/plan-review/SKILL.md` (always)
+   - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
+   - `${PARAX_ROOT}/skills/plan-case/SKILL.md` (always, after approval)
+   - `${PARAX_ROOT}/skills/bdd/SKILL.md` (always; plan-case's format authority)
 
    **Section skip list for review phases — when following plan-review /
    plan-eng-review inline, SKIP these (autoplan handles them itself):**
@@ -216,13 +216,16 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
 ## Phase 0.5 — Codex preflight (dual voice)
 
 Each phase gets a second, independent read. **Master switch first:**
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip the codex
+`bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`. If `disabled` → skip the codex
 voice for every phase, run single-voice (Claude subagent only), tag `[codex-disabled]`; print
 "Codex off (codex_reviews disabled). Re-enable: `parax-config set codex_reviews enabled`." Otherwise
 probe once:
-`bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts probe` (exit 0 = available).
+`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
+- A Codex invocation whose `status` is not `"ok"`, or whose `agent_text` is empty
+  (including auth failure or timeout) → proceed Claude-only; tag `[codex-unavailable]`;
+  record the missing voice as N/A; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
   tag `[subagent-unavailable]`. This is a quality bonus, not a gate; never blocks.
 
@@ -275,7 +278,7 @@ tiebreakers: P1 + P2).
   You have NOT seen any prior review. Challenge:
   premises stated or assumed? Right problem? Alternatives dismissed too fast?
   6-month regret? For each finding: what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${PARAX_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
 missing voice = N/A). When BOTH voices agree the user's stated direction should change
@@ -322,7 +325,7 @@ tiebreakers: P5 + P3).
   No prior review seen. Architecture sound? Coupling?
   Edge/error paths? Test gaps? Security surface? Hidden complexity? For each finding:
   what's wrong, severity, fix."
-- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-codex.ts run consult`.
+- **Codex voice:** pipe the same prompt (prefixed with the filesystem boundary instruction above) to `bun ${PARAX_ROOT}/bin/parax-codex.ts run consult`.
 
 Build the eng consensus table (same rules as Phase 1).
 
@@ -441,8 +444,8 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 ```
 # Substitute REAL counts and values from this run. Plan-review records are counts-only —
 # no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 (plan-eng-review line always written — Phase 2 always runs.) autoplan writes NO record
@@ -476,7 +479,7 @@ without fixing. `status` stays `issues_found` — the finding is real; this bloc
 records an audited acceptance that downstream can explain precisely.
 
 ```
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Load-bearing, not bookkeeping: `/implement` reads `risk_accepted` to distinguish an
@@ -492,8 +495,8 @@ The `type` marks it as an audit entry; `status` carries the phase's real verdict
 (`clean` / `issues_found`), matching every other record — it is NOT a status of its own.
 
 ```
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 `source` = which voice(s) actually ran. `consensus_confirmed` / `consensus_disagree` =
@@ -507,7 +510,7 @@ Only A or B from the Final Approval Gate reaches this phase. The two review reco
 already exist, so now turn the approved plan into its acceptance standard before any
 `/implement` handoff.
 
-Follow `${CLAUDE_PLUGIN_ROOT}/skills/plan-case/SKILL.md` at full depth, with only these
+Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md` at full depth, with only these
 orchestration skips:
 
 - Skip its Preamble, Step 0 locator, Prerequisite Skill Offer, prior-learning load,
@@ -515,7 +518,7 @@ orchestration skips:
   the plan, loaded learnings, ran both reviews, and writes the sourced case row below.
 - Use the exact plan path frozen in Phase 0; do not rerun the locator or substitute a
   different revision.
-- Read `${CLAUDE_PLUGIN_ROOT}/skills/bdd/SKILL.md` before writing. It remains the format
+- Read `${PARAX_ROOT}/skills/bdd/SKILL.md` before writing. It remains the format
   authority for flat `### S<n>` blocks with Given + When + Then.
 - Run plan-case Steps 2, 3, 4, and 4.5: write the standard
   `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`, walk every applicable plan source,
@@ -533,7 +536,7 @@ Given + When + Then. Missing/unreadable/invalid case → BLOCKED; do not recomme
 After validation, append the audit/provenance row:
 
 ```bash
-echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","via":"autoplan","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Use the actual basename, time, and short HEAD. Write exactly one row; `/implement` reads

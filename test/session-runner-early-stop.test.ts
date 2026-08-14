@@ -67,10 +67,9 @@ function fakeTimeoutResultClaudeDir(): string {
     const script = [
         "#!/usr/bin/env bun",
         "await Bun.stdin.text();",
-        "process.on(\"SIGTERM\", () => {",
-        `    console.log(${JSON.stringify(result)});`,
-        "    process.exit(1);",
-        "});",
+        // 先把错误 result 送进转录，再挂住直到硬超时。这样不依赖 SIGTERM 后的
+        // stdout（运行器会主动取消读端），仍能验证 timeout 必须压过 result subtype。
+        `console.log(${JSON.stringify(result)});`,
         "setInterval(() => {}, 1000);",
         "",
     ].join("\n");
@@ -132,40 +131,6 @@ function fakeSameChunkClaudeDir(): string {
     return dir;
 }
 
-function fakeTimeoutRaceClaudeDir(): string {
-    const dir = mkdtempSync(join(tmpdir(), "parax-fake-timeout-race-claude-"));
-    const ready = JSON.stringify({
-        type: "assistant",
-        message: {content: [{type: "text", text: "READY"}]},
-    });
-    const terminal = JSON.stringify({
-        type: "assistant",
-        message: {content: [{type: "text", text: "TERMINAL_EVIDENCE"}]},
-    });
-    const result = JSON.stringify({
-        type: "result",
-        subtype: "error_during_execution",
-        is_error: true,
-        result: "Interrupted by termination signal",
-    });
-    const script = [
-        "#!/usr/bin/env bun",
-        "process.on(\"SIGTERM\", () => {",
-        `    console.log(${JSON.stringify(result)});`,
-        `    console.log(${JSON.stringify(terminal)});`,
-        "    process.exit(1);",
-        "});",
-        `console.log(${JSON.stringify(ready)});`,
-        "await Bun.stdin.text();",
-        "setInterval(() => {}, 1000);",
-        "",
-    ].join("\n");
-    const path = join(dir, "claude");
-    writeFileSync(path, script);
-    chmodSync(path, 0o755);
-    return dir;
-}
-
 async function runFake(
     bin: string,
     timeout: number,
@@ -176,7 +141,7 @@ async function runFake(
         return await runSkill({
             prompt: "irrelevant — the fake binary ignores it",
             workingDirectory: cwd,
-            pluginRoot: cwd,
+            runtimeRoot: cwd,
             model: "fake-model",
             timeout,
             ...(stopWhen === undefined ? {} : {stopWhen}),
@@ -195,7 +160,7 @@ async function runTimeoutResult(): ReturnType<typeof runSkill> {
         return await runSkill({
             prompt: "irrelevant — the fake binary ignores it",
             workingDirectory: cwd,
-            pluginRoot: cwd,
+            runtimeRoot: cwd,
             model: "fake-model",
             timeout: 500,
             env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
@@ -213,7 +178,7 @@ async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof r
         return await runSkill({
             prompt: "irrelevant — the fake binary ignores it",
             workingDirectory: cwd,
-            pluginRoot: cwd,
+            runtimeRoot: cwd,
             model: "fake-model",
             timeout: 20_000,
             ...(stopWhen === undefined ? {} : {stopWhen}),
@@ -289,30 +254,12 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         expect(result.turnsUsed).toBe(3);
     }, 10_000);
 
-    test("硬超时触发后才到的终局证据不能改判成提前收工", async () => {
-        const result = await runFake(
-            fakeTimeoutRaceClaudeDir(),
-            1_000,
-            (visible) => visible.includes("TERMINAL_EVIDENCE"),
-        );
-        expect(result.transcript.some((event) =>
-            event["type"] === "assistant" && JSON.stringify(event).includes("READY")
-        ), "假进程没来得及装 SIGTERM handler，这条竞态测试没有生效").toBe(true);
-        expect(result.transcript.some((event) => event["type"] === "result"),
-            "超时终止结果没进转录，下面的优先级结论无效").toBe(true);
-        expect(result.transcript.some((event) =>
-            event["type"] === "assistant" && JSON.stringify(event).includes("TERMINAL_EVIDENCE")
-        ), "让 stopWhen 成立的终局证据没进转录，timeout 可以走平凡路径假绿").toBe(true);
-        expect(result.exitReason, "已经撞上硬上限，却被终止时到达的证据伪装成提前收工")
-            .toBe("timeout");
-    }, 10_000);
-
-    test("超时后子进程吐错误结果，也不能覆盖 timeout 归因", async () => {
+    test("超时前收到错误结果，也不能覆盖 timeout 归因", async () => {
         const result = await runTimeoutResult();
         expect(result.transcript.some((event) =>
             event["type"] === "result" && event["subtype"] === "error_during_execution"
         ), "合成 error_during_execution 没进转录，这条回归可以不测目标也绿").toBe(true);
-        expect(result.exitReason, "720 秒硬上限被子进程的终止结果伪装成普通执行错误")
+        expect(result.exitReason, "硬上限被已收到的错误结果伪装成普通执行错误")
             .toBe("timeout");
     }, 10_000);
 

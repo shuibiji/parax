@@ -248,7 +248,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test. No human is present.",
                     `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
-                    `In them, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                    `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     `The repository under review is ONLY: ${projectRoot}`,
                     `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source; do not review them.`,
                     "Do not create a task list.",
@@ -262,7 +262,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                     "STOP right after Phase 1's completion marker. Do not start Phase 2.",
                 ].join("\n"),
                 workingDirectory: projectRoot,
-                pluginRoot: fx.root,
+                runtimeRoot: fx.root,
                 availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],

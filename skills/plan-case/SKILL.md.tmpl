@@ -285,7 +285,7 @@ Any box unticked → go back and complete it. You MUST NOT proceed to exit until
 **Standalone ledger write (direct `/plan-case` only).** After every box is ticked, append:
 
 ```bash
-echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>"}' | bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Use the real plan basename, current ISO-8601 time, and short HEAD. A direct row has no

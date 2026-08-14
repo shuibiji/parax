@@ -58,12 +58,12 @@ export function sectionedSkills(): string[] {
  * 而这个 ctx 也只喂给这两个函数。
  */
 function inlineCtx(skill: string): BuildContext {
-    const pluginRootVar = "${CLAUDE_PLUGIN_ROOT}";
+    const runtimeRootVar = "${PARAX_ROOT}";
     return {
         skillName: skill,
         tier: null,
-        pluginRootVar,
-        binDir: `${pluginRootVar}/bin/`,
+        runtimeRootVar,
+        binDir: `${runtimeRootVar}/bin/`,
         hostName: "codex",
     };
 }

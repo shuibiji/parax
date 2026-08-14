@@ -72,7 +72,7 @@ echo "BRANCH: $branch"
 # as its own process, so the $branch from the block above does not reach here. It also
 # disambiguates: a raw glob on `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from
 # `{user-a}-{b}`, so on branch `b` it would also match branch `a-b`'s plan.
-bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
+bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
   Do not fall back to scanning — the user pointed at a specific file; silently building
@@ -110,7 +110,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
    check, no case file to consume) and continue from Step 1.4.
 
 4. **Load prior learnings.**
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-learning.ts search --limit 10`
+   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---
 
@@ -122,7 +122,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
    simply gives no guidance from that angle; it is not a blocker.
 
 2. **Review readiness + findings** (read the ledger — judge from raw records).
-   `bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read`.
+   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array of all review records, followed by `---HEAD---`
    with the current commit.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
@@ -187,15 +187,15 @@ bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts
    ledger value is untrusted text; the snippet below pipes the ledger straight into bun, so
    the ts never touches shell syntax:
 ```bash
-branch_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-SLUG=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
 CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
 # Locate through the shared command, not a raw glob: `*-<key>-plan-*.md` cannot tell
 # `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch `a-b`'s plan.
 # `| head -1` would then scope this staleness check to another branch's plan silently.
 # AMBIGUOUS lines are excluded here on purpose — a stale-check keyed to the wrong plan is
 # worse than no stale-check; the Step 0.2 locator already surfaced the ambiguity to the user.
-PLAN_LINES=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
+PLAN_LINES=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
 PLAN_BASE=$(printf '%s\n' "$PLAN_LINES" | head -1 | sed 's|^PLAN: ||' | xargs -r basename 2>/dev/null || true)
 PLAN_COUNT=$(printf '%s' "$PLAN_LINES" | grep -c . || true)
 if [ -f "$CASE" ]; then
@@ -207,7 +207,7 @@ if [ -f "$CASE" ]; then
   # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
   # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
   # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
-  TS_EPOCH=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
+  TS_EPOCH=$(bun ${PARAX_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
     const raw = await Bun.stdin.text();
     let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
     if (!Array.isArray(recs)) process.exit(0);
@@ -257,7 +257,7 @@ fi
   plan file against the current branch, BOTH sanitized through the same function so the
   comparison is exact:
   `current=$(git branch --show-current)`
-  `current_safe=$(bun ${CLAUDE_PLUGIN_ROOT}/bin/parax-slug.ts branch "$current")`
+  `current_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$current")`
   Mismatch → STOP (same invariant as Step 0's locate rule — no consent escape):
   the ledger and the case file are keyed to the CURRENT branch, so building a
   foreign plan here lands the records on the wrong requirement. "Plan is keyed
@@ -307,11 +307,11 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
 domain checklists /review audits against later (one source of truth, read at
 write-time and review-time), so building to them means the review finds less.
 Use the selection rules in
-`${CLAUDE_PLUGIN_ROOT}/skills/checklists/SKILL.md` (## The reference
+`${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
 files) to determine which domain checklists apply. Feed the plan's file list
 (from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
 against those rules; standalone mode has no plan — feed the expected touch-set
-instead (files implied by the user's request plus the current branch diff). Read each `${CLAUDE_PLUGIN_ROOT}/skills/checklists/references/<name>.md`
+instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain
 checklists (correctness, engineering, maintainability, testing, security,
 performance, data-migration, api-contract) as the safe default — better to over-read than

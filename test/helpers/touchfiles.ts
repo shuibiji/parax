@@ -141,6 +141,11 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",
     ],
+    "test/skill-e2e-ship-complete.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**",
+        "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
     // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。

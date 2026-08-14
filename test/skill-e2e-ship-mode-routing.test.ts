@@ -82,7 +82,7 @@ function git(fixture: CompleteShipFixture, ...args: string[]): string {
 
 function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] {
     const raw = checkedOutput(fixture, process.execPath, [
-        join(fixture.pluginRoot, "bin", "parax-review-log.ts"),
+        join(fixture.runtimeRoot, "bin", "parax-review-log.ts"),
         "read",
     ]);
     const [json] = raw.split("\n---HEAD---\n");
@@ -96,7 +96,7 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     const result = runCompleteShipCommand(
         fixture,
         process.execPath,
-        [join(fixture.pluginRoot, "bin", "parax-review-log.ts"), "write"],
+        [join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "write"],
         JSON.stringify({
             type: "review",
             status: "blocked",
@@ -167,7 +167,7 @@ async function execute(options: {skill: "ship"; mode: CompleteShipMode}): Promis
                 "Do not ask questions or invent an answer to a blocking decision.",
             ].join("\n"),
             workingDirectory: fixture.repoRoot,
-            pluginRoot: fixture.pluginRoot,
+            runtimeRoot: fixture.runtimeRoot,
             availableTools: AVAILABLE_TOOLS,
             allowedTools: AVAILABLE_TOOLS,
             maxTurns: 45,

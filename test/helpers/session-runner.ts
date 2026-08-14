@@ -246,10 +246,10 @@ export interface RunSkillOptions {
     /** 子进程的 cwd,通常是样例仓库目录 */
     workingDirectory: string;
     /**
-     * `${CLAUDE_PLUGIN_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
+     * `${PARAX_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
      * 指错地方代理读不到分段,测试会以"没读该读的段"假红。必填。
      */
-    pluginRoot: string;
+    runtimeRoot: string;
     maxTurns?: number;
     /**
      * 预批准的工具。**注意它不是排他白名单**——实测同一份 `--allowed-tools Read`
@@ -326,7 +326,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const {
         prompt,
         workingDirectory,
-        pluginRoot,
+        runtimeRoot,
         maxTurns = 25,
         allowedTools = ["Read", "Grep", "Glob", "Write"],
         availableTools,
@@ -356,14 +356,12 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     // 所以去掉它既拿回限制又不会卡死。上游 gstack 的运行器两个都传,
     // 它那边的工具白名单因此也是不生效的——机制照抄,但坏掉的保证不抄。
     //
-    // 提示词和可选 settings 都写到 workingDirectory **之外**:并发清理会在 claude
-    // 读取之前删掉工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
+    // 可选 settings 写到 workingDirectory **之外**：并发清理不会在 claude
+    // 读取之前删掉它。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
     const runDir = mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`));
-    const promptFile = join(runDir, "prompt.txt");
     const proc = (() => {
         try {
             let settingsFile: string | undefined;
-            writeFileSync(promptFile, prompt);
             if (sandbox !== undefined) {
                 settingsFile = join(runDir, "settings.json");
                 writeFileSync(settingsFile, `${JSON.stringify(buildClaudeSandboxSettings(sandbox))}\n`);
@@ -380,16 +378,14 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 permissionMode,
             );
 
-            // `exec` + stdin 重定向，**不是** `cat file | claude`：管道那种写法下
-            // sh 是父、claude 是子，`proc.kill()` 只杀得到 sh，claude 继续往管道里写，
-            // 读取循环于是一直读到 claude 自己结束 —— 超时形同虚设（实测：20 秒超时
-            // 的一次跑仍然跑满 30 秒，且因为收到了 result 行被判成 success）。
-            // exec 让 sh 被 claude 顶替，杀的就是 claude 本身。
+            // 直接拉起 claude，提示词走 stdin。没有 shell 包装层，所以超时杀掉的就是
+            // 真正的 claude 进程；参数也不经过 shell 拼接或转义。
             return Bun.spawn(
-                ["sh", "-c", `exec claude ${args.map((a) => `"${a}"`).join(" ")} < "${promptFile}"`],
+                ["claude", ...args],
                 {
                     cwd: workingDirectory,
-                    env: hermeticChildEnv(pluginRoot, extraEnv, {extraAllow, credentials}),
+                    env: hermeticChildEnv(runtimeRoot, extraEnv, {extraAllow, credentials}),
+                    stdin: new Blob([prompt]),
                     stdout: "pipe",
                     stderr: "pipe",
                 },
@@ -401,9 +397,12 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     })();
 
     let timedOut = false;
+    const stderrPromise = new Response(proc.stderr).text();
+    const reader = proc.stdout.getReader();
     const timeoutId = setTimeout(() => {
         timedOut = true;
         proc.kill();
+        reader.cancel().catch(() => { /* stream already closed */ });
     }, timeout);
 
     const collected: string[] = [];
@@ -412,8 +411,6 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     let liveTools = 0;
     let stoppedEarly = false;
     let visibleText = "";
-    const stderrPromise = new Response(proc.stderr).text();
-    const reader = proc.stdout.getReader();
     const decoder = new TextDecoder();
     let buf = "";
 
@@ -492,7 +489,16 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
     if (buf.trim()) { collected.push(buf); }
 
-    const stderr = await stderrPromise;
+    // 持有 stderr 的工具孙进程也可能让完整 drain 永远不结束。正常路径仍取完整 stderr；
+    // 子进程退出后管道还不关，则最多再等 5 秒。
+    const stderr = await Promise.race([
+        stderrPromise,
+        (async () => {
+            await proc.exited;
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            return "";
+        })(),
+    ]);
     const exitCode = await proc.exited;
     clearTimeout(timeoutId);
     try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }

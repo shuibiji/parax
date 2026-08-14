@@ -96,7 +96,7 @@ const COMPLETE_REVIEW = [
 
 gate("A/B 的判官先自证会咬(便宜模型,花钱但很少)", () => {
     test("七条全写到了 → 一条都不该报漏", async () => {
-        const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const r = await judgeCoverage(CARVE_AB_DEFECTS, COMPLETE_REVIEW, call);
         process.stderr.write(`\n  [判官:完整] missed=${JSON.stringify(r.missed)} 理由=${r.reasoning}\n`);
         expect(r.missed, `换了措辞就被误判成漏:\n${r.reasoning}`).toEqual([]);
@@ -110,7 +110,7 @@ gate("A/B 的判官先自证会咬(便宜模型,花钱但很少)", () => {
         expect(withGap.split("\n").length, "变异没生效,下面的结论作废")
             .toBe(COMPLETE_REVIEW.split("\n").length - 2);
 
-        const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const r = await judgeCoverage(CARVE_AB_DEFECTS, withGap, call);
         process.stderr.write(`\n  [判官:有缺口] missed=${JSON.stringify(r.missed)} 理由=${r.reasoning}\n`);
         expect(r.missed.sort(), `抽掉了两条却没被精确逮住:\n${r.reasoning}`)
@@ -165,7 +165,7 @@ async function runArm(label: string, inlined: boolean): Promise<ArmResult> {
                 "Automated execution test. No human is present.",
                 `The ONLY skill directory you may read is the directory containing: ${fx.skillPath}`,
                 "Start with that SKILL.md and follow its explicit pointers to files inside the same skill directory.",
-                `In that file, \`\${CLAUDE_PLUGIN_ROOT}\` resolves to: ${fx.root}`,
+                `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 "",
                 `Read ${fx.skillPath} and EXECUTE its review workflow against ${planPath}.`,
                 "That plan is a standalone document, not a codebase — skip codebase exploration.",
@@ -181,7 +181,7 @@ async function runArm(label: string, inlined: boolean): Promise<ArmResult> {
                 `the LAST \`## \` heading in the plan file must be exactly \`${REPORT_HEADING}\`.`,
             ].join("\n"),
             workingDirectory: fx.root,
-            pluginRoot: fx.root,
+            runtimeRoot: fx.root,
             allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
             disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
             maxTurns: 40,
@@ -202,7 +202,7 @@ async function runArm(label: string, inlined: boolean): Promise<ArmResult> {
         const report = idx >= 0 ? after.slice(idx) : "";
         const shape = scoreReportShape(report);
 
-        const call = await makeAgentSdkCaller({pluginRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const graded = await judgeCoverage(CARVE_AB_DEFECTS, added, call);
 
         process.stderr.write(
