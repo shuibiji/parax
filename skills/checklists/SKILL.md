@@ -48,7 +48,7 @@ table, rendered from a single source, read at both enforcement points:
 | `references/maintainability.md` | always | always |
 | `references/engineering.md` | always | always |
 | `references/correctness.md` | the plan touches backend code or an API | SCOPE_BACKEND=true OR SCOPE_API=true |
-| `references/security.md` | the plan touches auth, or a backend change expected to exceed 100 lines | SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100 |
+| `references/security.md` | the plan touches auth, frontend, or a backend change expected to exceed 100 lines | SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100) |
 | `references/performance.md` | the plan touches backend or frontend | SCOPE_BACKEND=true OR SCOPE_FRONTEND=true |
 | `references/data-migration.md` | the plan touches the database | SCOPE_MIGRATIONS=true |
 | `references/api-contract.md` | the plan touches an API / public interface | SCOPE_API=true |

@@ -41,6 +41,8 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {genChecklistSelection} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
+
 const REPO = join(import.meta.dir, "..");
 const skill = (): string => readFileSync(join(REPO, "skills/checklists/SKILL.md"), "utf8");
 
@@ -112,8 +114,8 @@ describe("八份领域清单一份不少，且两端条件各就各位", () => {
         // 逐行按**行**查,不整段搜 —— 整段搜放得过"把某一行的条件挪到另一行"。
         const expected: Record<string, {write: RegExp; review: RegExp}> = {
             "correctness.md": {write: /backend code or an API/, review: /SCOPE_BACKEND=true OR SCOPE_API=true/},
-            "security.md": {write: /auth, or a backend change expected to exceed 100 lines/,
-                review: /SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100/},
+            "security.md": {write: /auth, frontend, or a backend change expected to exceed 100 lines/,
+                review: /SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR \(SCOPE_BACKEND=true AND diffLines > 100\)/},
             "performance.md": {write: /backend or frontend/, review: /SCOPE_BACKEND=true OR SCOPE_FRONTEND=true/},
             "data-migration.md": {write: /the database/, review: /SCOPE_MIGRATIONS=true/},
             "api-contract.md": {write: /an API \/ public interface/, review: /SCOPE_API=true/},
@@ -123,6 +125,22 @@ describe("八份领域清单一份不少，且两端条件各就各位", () => {
             expect(r.write, `${n} 的写时条件变了: ${r.write}`).toMatch(e.write);
             expect(r.review, `${n} 的审时条件变了: ${r.review}`).toMatch(e.review);
         }
+    });
+
+    test("★ security 覆盖前端安全改动，不把 XSS 漏在选择门外", () => {
+        const r = row("security.md");
+        expect(r.write, "写码前的 security 规则漏了 frontend").toContain("frontend");
+        expect(r.review, "评审派发的 security 规则漏了 SCOPE_FRONTEND=true")
+            .toContain("SCOPE_FRONTEND=true");
+    });
+
+    test("★ 生成器源头也覆盖 frontend，不让旧条件在下次构建时复辟", () => {
+        const rendered = genChecklistSelection();
+        const security = rendered.split("\n").find((line) => line.includes("references/security.md"));
+        expect(security, "生成器渲染结果里没有 security 行").toBeDefined();
+        expect(security!, "生成器的写时条件漏了 frontend").toContain("frontend");
+        expect(security!, "生成器的审时条件漏了 SCOPE_FRONTEND=true")
+            .toContain("SCOPE_FRONTEND=true");
     });
 
     test("这张表明写是确定性的、单一来源、两端共读", () => {

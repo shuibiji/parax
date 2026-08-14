@@ -41,7 +41,7 @@ const CHECKLIST_SELECTION: ChecklistRule[] = [
   {name: "maintainability", display: "Maintainability", write: "always", review: "always"},
   {name: "engineering", display: "Engineering", write: "always", review: "always"},
   {name: "correctness", display: "Correctness", write: "the plan touches backend code or an API", review: "SCOPE_BACKEND=true OR SCOPE_API=true"},
-  {name: "security", display: "Security", write: "the plan touches auth, or a backend change expected to exceed 100 lines", review: "SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100"},
+  {name: "security", display: "Security", write: "the plan touches auth, frontend, or a backend change expected to exceed 100 lines", review: "SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100)"},
   {name: "performance", display: "Performance", write: "the plan touches backend or frontend", review: "SCOPE_BACKEND=true OR SCOPE_FRONTEND=true"},
   {name: "data-migration", display: "Data Migration", write: "the plan touches the database", review: "SCOPE_MIGRATIONS=true"},
   {name: "api-contract", display: "API Contract", write: "the plan touches an API / public interface", review: "SCOPE_API=true"},

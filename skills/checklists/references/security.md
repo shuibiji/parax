@@ -1,8 +1,9 @@
 # Security Checklist
 
-applies-to: write-time — the plan touches auth, or a backend change expected to
-exceed 100 lines; review-time — SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND
-diffLines > 100 (each item triggers only when the diff touches its scenario)
+applies-to: write-time — the plan touches auth, frontend, or a backend change expected to
+exceed 100 lines; review-time — SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR
+(SCOPE_BACKEND=true AND diffLines > 100) (each item triggers only when the diff touches
+its scenario)
 
 Language-agnostic security defects, grounded in OWASP Top 10:2025 and the 2025
 CWE Top 25. For each item whose scenario the diff touches, cite `file:line`.

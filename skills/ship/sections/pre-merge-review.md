@@ -180,7 +180,7 @@ Ledger record for this branch:
 
 **Conditional (dispatch if the matching scope signal is true):**
 4. **Correctness** — if SCOPE_BACKEND=true OR SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/correctness.md`
-5. **Security** — if SCOPE_AUTH=true, OR SCOPE_BACKEND=true AND diffLines > 100. Read `${PARAX_ROOT}/skills/checklists/references/security.md`
+5. **Security** — if SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100). Read `${PARAX_ROOT}/skills/checklists/references/security.md`
 6. **Performance** — if SCOPE_BACKEND=true OR SCOPE_FRONTEND=true. Read `${PARAX_ROOT}/skills/checklists/references/performance.md`
 7. **Data Migration** — if SCOPE_MIGRATIONS=true. Read `${PARAX_ROOT}/skills/checklists/references/data-migration.md`
 8. **API Contract** — if SCOPE_API=true. Read `${PARAX_ROOT}/skills/checklists/references/api-contract.md`
