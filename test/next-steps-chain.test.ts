@@ -123,20 +123,39 @@ describe("★ 推荐链：登记表 ↔ 散文，双向对账", () => {
     });
 });
 
-describe("★ 链尾：ship 之后要告诉用户下一步", () => {
+describe("★ 链尾：ship 是终点，没有下一步是设计如此", () => {
     /*
-     * 2026-08-06 实测：ship 是主链上**唯一没有 `## Next Steps` 段**的阶段。
-     * 其余每个流水线阶段都有。跑完 ship 用户被留在原地 ——
-     * 一整圈跑完了，没人告诉他"下一个需求回到 /plan"。
+     * ship 是主链上唯一没有 `## Next Steps` 段的阶段 —— **这不是欠账，是终点**。
      *
-     * 这一条目前是**已知欠账**，不是回归守卫：先钉住"它确实没有"，
-     * 补上之后把这条翻过来（改成断言它有），别让欠账悄悄留着。
+     * 这条判据此前写着"已知欠账，补上后请把这条翻过来"，理由是"流水线是个圈，
+     * 跑完该回到 /plan"。2026-08-08 查证参照实现后撤销那个说法：
+     *
+     *   - 参照实现的 ship 同样没有 Next Steps 段（它 54 个技能里只有
+     *     design-html / devex-review 两个有）；
+     *   - 它 ship 的收尾与本仓逐字同形：Important Rules 之后一句
+     *     "The goal is: user says `/ship`, next thing they see is the review + PR URL"
+     *     （上游那句多 "+ auto-synced docs"，本仓无文档发布业务故未移植）。
+     *
+     * 交付在平台上发生（PR 合并），技能链到 ship 为止。给它加一条"回到 /plan"
+     * 等于宣告本仓有个内部的"下一轮"状态 —— 本仓明确没有那个状态。
+     *
+     * 所以这条现在是**真回归守卫**：谁给 ship 加了下一步，它会拦住。
+     * 真要加（例如将来引入迭代循环），改的是 EXPECTED 与这段注释，不是绕过它。
      */
-    test("★ 已知欠账：ship 没有 Next Steps 段（补上后请把这条翻过来）", () => {
+    test("★ ship 没有 Next Steps 段 —— 它是链尾，不是断链", () => {
+        // 先证文件在、且确实是那个链尾形态。只断 hasNextSteps===false 是不够的：
+        // 文件不存在时它也返回 false，那样删掉 skills/ship/SKILL.md 这条照样绿。
+        const body = readFileSync(join(SKILLS, "ship", "SKILL.md"), "utf8");
+        expect(
+            body,
+            "ship 的链尾话术不见了 —— 先确认这还是那个终点技能，再谈它该不该有下一步",
+        ).toContain("next thing they see is the review + PR URL");
+
         expect(
             hasNextSteps("ship"),
-            "ship 现在有 Next Steps 段了 —— 好事。把这条测试改成断言它推荐 plan/learn，" +
-            "并从欠账里划掉。",
+            "ship 多了 Next Steps 段。ship 是流水线终点（交付在 PR 合并时发生），" +
+            "参照实现的 ship 同样没有这一段。若确实要引入迭代循环，" +
+            "把 ship 加进 EXPECTED 并改掉本段注释；不要只删这条断言。",
         ).toBe(false);
     });
 });
