@@ -230,7 +230,9 @@ describe("DEFER 要写盘 + 停手 —— 两个动作方向相反", () => {
         // 只记"推迟了"没用:下次还会原样再问一遍。要记什么条件能解封。
         const r = verdictRow("DEFER");
         // 只查文件名被提到是不够的:"Do not record to deferred.md; discard ..." 照样过。
-        expect(r, "没要求真写进 deferred.md").toMatch(/Record to `[^`]*deferred\.md`/);
+        expect(r, "没调用生产 writer").toContain("bun ${PARAX_ROOT}/bin/parax-deferred.ts write");
+        expect(r, "没说明 writer 会真写进 deferred.md")
+            .toContain("It writes `~/.parax/projects/<slug>/deferred.md`");
         expect(r, "没记原始需求").toMatch(/what the requirement was/);
         expect(r, "没记为什么现在不行").toMatch(/why now is wrong/);
         expect(r, "没记什么条件能解封 —— 少了它这条记录只是个墓碑")
