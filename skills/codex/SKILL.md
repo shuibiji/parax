@@ -779,10 +779,30 @@ rely on that. To give the user follow-ups, wrap the consult like this:
 # same single slug algorithm as every other consumer — writer (adapter) and
 # reader (this block) always agree on the path
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-cat ~/.parax/projects/$SLUG/codex-session.json 2>/dev/null || echo "NO_SESSION"
+SESSION_FILE="$HOME/.parax/projects/$SLUG/codex-session.json"
+if [ ! -f "$SESSION_FILE" ]; then
+  echo "NO_SESSION"
+elif bun -e '
+  const path = Bun.argv[1];
+  let value;
+  try { value = JSON.parse(await Bun.file(path).text()); } catch { process.exit(1); }
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const valid = value && typeof value === "object" && !Array.isArray(value)
+    && uuid.test(value.session_id)
+    && typeof value.branch === "string" && value.branch.length > 0
+    && typeof value.saved_at === "string" && !Number.isNaN(Date.parse(value.saved_at));
+  if (!valid) process.exit(1);
+  process.stdout.write(JSON.stringify(value) + "\n");
+' "$SESSION_FILE"; then
+  :
+else
+  rm -f "$SESSION_FILE"
+  echo "CORRUPT_SESSION"
+fi
 ```
 
-2. `NO_SESSION` → start fresh, no question. A record exists → AskUserQuestion:
+2. `NO_SESSION` or `CORRUPT_SESSION` → start fresh, no question. `CORRUPT_SESSION`
+   means the unreadable or incomplete pointer was removed before continuing. A valid record exists → AskUserQuestion:
    A) Start a new conversation (recommended — independent questions stay independent)
    B) Continue the saved one (Codex remembers that conversation's context) — show the
    record's `branch` and `saved_at`, and warn when its `branch` differs from the current one.
