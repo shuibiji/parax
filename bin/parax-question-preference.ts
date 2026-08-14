@@ -5,9 +5,10 @@
  * 另有 --read / --clear / --stats。偏好值闭集:always-ask | never-ask | ask-only-for-one-way。
  * 用法: bun parax-question-preference.ts <--check|--write|--read|--clear|--stats|--help> [参数...]
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isOneWayDoor } from "../scripts/one-way-doors.ts";
+import { withFileLock, writeFileAtomic } from "../lib/file-transaction.ts";
 import { slugify } from "./parax-slug.ts";
 import { getConfigValue } from "./parax-config.ts";
 
@@ -81,7 +82,7 @@ function prefFile(): string {
  */
 function ensureAndRead(file: string): Prefs {
   if (!existsSync(file)) {
-    writeFileSync(file, "{}\n");
+    writeFileAtomic(file, "{}\n");
   }
   let parsed: unknown;
   try {
@@ -104,7 +105,7 @@ function doCheck(qid: string, qsummary: string): void {
     return;
   }
   const file = prefFile();
-  const prefs = ensureAndRead(file);
+  const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
   // 同 doClear:绕开原型链,否则 constructor 之类的编号会取到函数、走进 default 分支
   // 打一句莫名其妙的 "unknown preference value: function Object()"。
   const pref = Object.hasOwn(prefs, qid) ? prefs[qid] : undefined;
@@ -184,9 +185,11 @@ function doWrite(input: string): void {
     }
   }
   const file = prefFile();
-  const prefs = ensureAndRead(file);
-  prefs[String(j.question_id)] = String(j.preference);
-  writeFileSync(file, JSON.stringify(prefs, null, 2));
+  withFileLock(file, "parax-question-preference", () => {
+    const prefs = ensureAndRead(file);
+    prefs[String(j.question_id)] = String(j.preference);
+    writeFileAtomic(file, JSON.stringify(prefs, null, 2));
+  });
   process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
   // 总开关关着时偏好照存不生效——写入成功后明说,不让 OK 谎称立即起效
   if (getConfigValue("question_tuning") !== "true") {
@@ -196,25 +199,36 @@ function doWrite(input: string): void {
 
 function doRead(): void {
   const file = prefFile();
-  if (!existsSync(file)) {
-    writeFileSync(file, "{}\n");
-  }
-  process.stdout.write(readFileSync(file, "utf8"));
+  const content = withFileLock(file, "parax-question-preference", () => {
+    if (!existsSync(file)) {
+      writeFileAtomic(file, "{}\n");
+    }
+    return readFileSync(file, "utf8");
+  });
+  process.stdout.write(content);
 }
 
 function doClear(qid: string): void {
   const file = prefFile();
   if (!qid) {
-    writeFileSync(file, "{}\n");
+    withFileLock(file, "parax-question-preference", () => {
+      writeFileAtomic(file, "{}\n");
+    });
     process.stdout.write("OK: cleared all preferences\n");
     return;
   }
-  const prefs = ensureAndRead(file);
-  // hasOwn 而非 !== undefined:偏好表是 JSON.parse 出来的普通对象,带 Object.prototype,
-  // --clear constructor 会取到原型上的函数、报"已清除"而实际什么都没删。
-  if (Object.hasOwn(prefs, qid)) {
+  const removed = withFileLock(file, "parax-question-preference", () => {
+    const prefs = ensureAndRead(file);
+    // hasOwn 而非 !== undefined:偏好表是 JSON.parse 出来的普通对象,带 Object.prototype,
+    // --clear constructor 会取到原型上的函数、报"已清除"而实际什么都没删。
+    if (!Object.hasOwn(prefs, qid)) {
+      return false;
+    }
     delete prefs[qid];
-    writeFileSync(file, JSON.stringify(prefs, null, 2));
+    writeFileAtomic(file, JSON.stringify(prefs, null, 2));
+    return true;
+  });
+  if (removed) {
     process.stdout.write(`OK: cleared ${qid}\n`);
   } else {
     process.stdout.write(`NOOP: no preference set for ${qid}\n`);
@@ -223,7 +237,7 @@ function doClear(qid: string): void {
 
 function doStats(): void {
   const file = prefFile();
-  const prefs = ensureAndRead(file);
+  const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
   const entries = Object.entries(prefs);
   const counts = { "always-ask": 0, "never-ask": 0, "ask-only-for-one-way": 0, other: 0 };
   for (const [, v] of entries) {

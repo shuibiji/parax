@@ -15,16 +15,14 @@ import {
     copyFileSync,
     existsSync,
     lstatSync,
-    mkdirSync,
     readFileSync,
     readlinkSync,
     readdirSync,
-    renameSync,
     rmSync,
-    writeFileSync,
 } from "node:fs";
 import {dirname, join, resolve} from "node:path";
 import {homedir} from "node:os";
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
@@ -153,46 +151,41 @@ function removeOwnedHooks(): number {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return 0;
     }
-    let settings: ClaudeSettings;
     try {
-        const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            throw new Error("settings root is not an object");
-        }
-        settings = parsed as ClaudeSettings;
-    } catch (error) {
-        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
-        return 0;
-    }
+        return withFileLock(CLAUDE_SETTINGS, "parax uninstall", () => {
+            if (!existsSync(CLAUDE_SETTINGS)) {
+                return 0;
+            }
+            const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                throw new Error("settings root is not an object");
+            }
+            const settings = parsed as ClaudeSettings;
+            const hooks = settings.hooks ?? {};
+            let removed = 0;
+            for (const event of Object.keys(hooks)) {
+                const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
+                const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
+                removed += entries.length - kept.length;
+                if (kept.length > 0) {
+                    hooks[event] = kept;
+                } else {
+                    delete hooks[event];
+                }
+            }
+            if (removed === 0) {
+                return 0;
+            }
+            if (Object.keys(hooks).length > 0) {
+                settings.hooks = hooks;
+            } else {
+                delete settings.hooks;
+            }
 
-    const hooks = settings.hooks ?? {};
-    let removed = 0;
-    for (const event of Object.keys(hooks)) {
-        const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
-        const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
-        removed += entries.length - kept.length;
-        if (kept.length > 0) {
-            hooks[event] = kept;
-        } else {
-            delete hooks[event];
-        }
-    }
-    if (removed === 0) {
-        return 0;
-    }
-    if (Object.keys(hooks).length > 0) {
-        settings.hooks = hooks;
-    } else {
-        delete settings.hooks;
-    }
-
-    try {
-        copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
-        const tmp = `${CLAUDE_SETTINGS}.tmp`;
-        mkdirSync(dirname(tmp), {recursive: true});
-        writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", "utf8");
-        renameSync(tmp, CLAUDE_SETTINGS);
-        return removed;
+            copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
+            writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+            return removed;
+        });
     } catch (error) {
         console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
         return 0;

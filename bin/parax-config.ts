@@ -6,7 +6,16 @@
  * 已知键的非法存储值(绕过 set 手工改文件才会出现)读取时告警并按未设处理。
  * 用法: bun parax-config.ts <get|set|list|is-set> [key] [value]
  */
-import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DATA_ROOT } from "./parax-slug.ts";
@@ -103,6 +112,112 @@ function configPath(): string {
   return `${DATA_ROOT}/config.json`;
 }
 
+const CONFIG_LOCK_RETRY_MS = 25;
+const CONFIG_LOCK_TIMEOUT_MS = 5_000;
+const CONFIG_LOCK_OWNER_GRACE_MS = 1_000;
+
+interface ConfigLockOwner {
+  pid: number;
+  token: string;
+  createdAt: number;
+}
+
+function readLockOwner(lockDir: string): ConfigLockOwner | null {
+  try {
+    const value = JSON.parse(readFileSync(`${lockDir}/owner.json`, "utf8")) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return null;
+    }
+    const owner = value as Partial<ConfigLockOwner>;
+    return Number.isInteger(owner.pid) && owner.pid! > 0
+      && typeof owner.token === "string" && owner.token.length > 0
+      && typeof owner.createdAt === "number" && Number.isFinite(owner.createdAt)
+      ? owner as ConfigLockOwner
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function invalidOwnerIsOld(lockDir: string): boolean {
+  try {
+    return Date.now() - statSync(lockDir).mtimeMs >= CONFIG_LOCK_OWNER_GRACE_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** 只允许一个竞争者回收旧锁;其余竞争者等待下一轮,不能误删刚接管的新锁。 */
+function reclaimStaleLock(lockDir: string): boolean {
+  const observed = readLockOwner(lockDir);
+  if (observed ? processIsAlive(observed.pid) : !invalidOwnerIsOld(lockDir)) {
+    return false;
+  }
+
+  const reclaimDir = `${lockDir}/reclaim`;
+  try {
+    mkdirSync(reclaimDir);
+  } catch {
+    return false;
+  }
+
+  const current = readLockOwner(lockDir);
+  if (current && processIsAlive(current.pid)) {
+    rmSync(reclaimDir, {recursive: true, force: true});
+    return false;
+  }
+  rmSync(lockDir, {recursive: true, force: true});
+  return true;
+}
+
+function withConfigLock(action: () => void): void {
+  const real = expand(configPath());
+  const lockDir = `${real}.lock`;
+  const token = `${process.pid}-${randomUUID()}`;
+  const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
+  mkdirSync(dirname(real), {recursive: true});
+
+  while (true) {
+    try {
+      mkdirSync(lockDir);
+      const owner: ConfigLockOwner = {pid: process.pid, token, createdAt: Date.now()};
+      try {
+        writeFileSync(`${lockDir}/owner.json`, `${JSON.stringify(owner)}\n`, "utf8");
+      } catch (error) {
+        rmSync(lockDir, {recursive: true, force: true});
+        throw error;
+      }
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+      reclaimStaleLock(lockDir);
+      if (Date.now() >= deadline) {
+        throw new Error(`config: timed out waiting for config lock ${lockDir}`);
+      }
+      Bun.sleepSync(CONFIG_LOCK_RETRY_MS);
+    }
+  }
+
+  try {
+    action();
+  } finally {
+    if (readLockOwner(lockDir)?.token === token) {
+      rmSync(lockDir, {recursive: true, force: true});
+    }
+  }
+}
+
 function loadStored(): Record<string, string> {
   const real = expand(configPath());
   if (!existsSync(real)) {
@@ -145,10 +260,13 @@ function loadStored(): Record<string, string> {
 
 function saveStored(stored: Record<string, string>): void {
   const real = expand(configPath());
+  const temp = `${real}.${process.pid}.${randomUUID()}.tmp`;
   try {
     mkdirSync(dirname(real), { recursive: true });
-    writeFileSync(real, JSON.stringify(stored, null, 2) + "\n", "utf8");
+    writeFileSync(temp, JSON.stringify(stored, null, 2) + "\n", "utf8");
+    renameSync(temp, real);
   } catch (e) {
+    rmSync(temp, {force: true});
     process.stderr.write(`[warn] config: cannot write ${real} — ${(e as Error).message}\n`);
     throw e;
   }
@@ -219,9 +337,11 @@ function dispatch(argv: readonly string[]): number {
       return 0;
     }
     case "set": {
-      const stored = loadStored();
-      stored[args.key] = args.value;
-      saveStored(stored);
+      withConfigLock(() => {
+        const stored = loadStored();
+        stored[args.key] = args.value;
+        saveStored(stored);
+      });
       return 0;
     }
     case "list": {

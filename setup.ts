@@ -20,7 +20,6 @@ import {
     readFileSync,
     readlinkSync,
     readdirSync,
-    renameSync,
     rmSync,
     symlinkSync,
     unlinkSync,
@@ -29,6 +28,7 @@ import {
 import {dirname, join, resolve} from "node:path";
 import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
+import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
 import type {HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
 import {validateAllConfigs} from "./scripts/host-config.ts";
@@ -217,9 +217,7 @@ function writeSettings(settings: ClaudeSettings): void {
     if (existsSync(CLAUDE_SETTINGS)) {
         copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
     }
-    const tmp = `${CLAUDE_SETTINGS}.tmp`;
-    writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", "utf8");
-    renameSync(tmp, CLAUDE_SETTINGS);
+    writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
 }
 
 function desiredClaudeHooks(): Record<string, HookEntry[]> {
@@ -241,19 +239,21 @@ function desiredClaudeHooks(): Record<string, HookEntry[]> {
 }
 
 function installClaudeHooks(): void {
-    const settings = readSettings();
-    const hooks = settings.hooks ?? {};
-    for (const event of Object.keys(hooks)) {
-        hooks[event] = (hooks[event] ?? []).filter((entry) => entry._parax_source !== HOOK_SOURCE);
-        if (hooks[event]!.length === 0) {
-            delete hooks[event];
+    withFileLock(CLAUDE_SETTINGS, "parax setup", () => {
+        const settings = readSettings();
+        const hooks = settings.hooks ?? {};
+        for (const event of Object.keys(hooks)) {
+            hooks[event] = (hooks[event] ?? []).filter((entry) => entry._parax_source !== HOOK_SOURCE);
+            if (hooks[event]!.length === 0) {
+                delete hooks[event];
+            }
         }
-    }
-    for (const [event, entries] of Object.entries(desiredClaudeHooks())) {
-        hooks[event] = [...(hooks[event] ?? []), ...entries];
-    }
-    settings.hooks = hooks;
-    writeSettings(settings);
+        for (const [event, entries] of Object.entries(desiredClaudeHooks())) {
+            hooks[event] = [...(hooks[event] ?? []), ...entries];
+        }
+        settings.hooks = hooks;
+        writeSettings(settings);
+    });
 }
 
 function installClaude(): void {

@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { hasInjection } from "../lib/jsonl-store.ts";
+import { withFileLock } from "../lib/file-transaction.ts";
 import { slugify } from "./parax-slug.ts";
 
 /** 落盘记录:原样透传的用户字段 + 本脚本补齐的 source/followed_recommendation/ts。 */
@@ -181,12 +182,16 @@ function main(): void {
   mkdirSync(dir, { recursive: true });
   const logFile = `${dir}/question-log.jsonl`;
 
-  if (isDuplicate(logFile, String(validated.source), validated.tool_use_id)) {
+  const duplicate = withFileLock(logFile, "parax-question-log", () => {
+    if (isDuplicate(logFile, String(validated.source), validated.tool_use_id)) {
+      return true;
+    }
+    appendFileSync(logFile, `${JSON.stringify(validated)}\n`);
+    return false;
+  });
+  if (duplicate) {
     process.stdout.write("DEDUP: skipped (duplicate source+tool_use_id)\n");
-    return;
   }
-
-  appendFileSync(logFile, `${JSON.stringify(validated)}\n`);
 }
 
 if (import.meta.main) {
