@@ -26,12 +26,15 @@
  * human judgment"），parax 是移植过来的 —— 但**它也没测**：同样四个串在它 `test/*.test.ts`
  * 里全部零命中。
  *
- * ## 双声那块不用抄，parax 已经更强
+ * ## 双声验证各守一件事
  *
- * gstack 有一份 parax 没有的 `test/skill-e2e-autoplan-dual-voice.test.ts`，验的是
- * "两个声音开口了没有"（`expect(claudeVoiceFired).toBe(true)` 等三条）。parax 的
- * `test/skill-e2e-autoplan-chain.test.ts` 验的是**派发先后、不许并排、两段追问语逐字不同**，
- * 比它细。所以这一块不是缺口，不补。
+ * gstack 的 `test/skill-e2e-autoplan-dual-voice.test.ts` 会观察真实 Agent，并接受
+ * “Codex 真调用”或“明确 unavailable”两条合法结果。parax 原来的
+ * `test/skill-e2e-autoplan-chain.test.ts` 只证明 Claude 子代理的派发先后；那轮夹具明确
+ * 关闭了 Codex，不能替 Codex 可用分支背书。现在同一文件另有 periodic 用例，专门在
+ * `codex_reviews` 已开启且登录预检成功的条件下，要求 Phase 1 Claude Agent 成功返回，
+ * 并要求生产 `parax-codex.ts` 返回 `status:"ok"` 与非空 `agent_text`。免费反面用例
+ * 分别守 available / disabled / unavailable 三条分支，Codex 只在 available 分支必需。
  *
  * ## 例外用白名单守
  *

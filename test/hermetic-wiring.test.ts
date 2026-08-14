@@ -196,10 +196,12 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
             .not.toContain("--settings");
     });
 
-    test("临时 prompt 与 settings 按一次运行共目录创建，并整棵清理", () => {
+    test("prompt 不落盘，settings 按一次运行建随机目录并整棵清理", () => {
         const src = read("test/helpers/session-runner.ts");
         expect(src).toContain("mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`))");
-        expect(src).toContain('const promptFile = join(runDir, "prompt.txt")');
+        expect(src).not.toContain('const promptFile = join(runDir, "prompt.txt")');
+        expect(src).toContain("stdin: new Blob([prompt])");
+        expect(src).toContain('["claude", ...args]');
         expect(src).toContain('join(runDir, "settings.json")');
         expect(src).toContain("rmSync(runDir, {recursive: true, force: true})");
     });

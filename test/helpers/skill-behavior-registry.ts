@@ -90,6 +90,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "autoplan",
         kind: "agent-e2e",
+        testFile: "test/skill-e2e-autoplan-chain.test.ts",
+        testName: "Codex 已开启且可用时，Phase 1 的 Claude Agent 与 Codex adapter 都成功返回",
+        observable: "在 codex_reviews 已开启且 Codex 登录预检成功的分支，Phase 1 Claude Agent 返回非空评审；生产 Codex adapter 随后返回 status:\"ok\" 与非空 agent_text，且都发生在 Phase 2 派发前",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
         mode: "missing-plan-blocked",
         testFile: "test/skill-e2e-exception-branches.test.ts",
         testName: "autoplan:NO_PLAN 时停止，不写业务产物",

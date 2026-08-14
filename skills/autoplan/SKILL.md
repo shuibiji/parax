@@ -835,6 +835,9 @@ probe once:
 `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` (exit 0 = available).
 - available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice.
 - unavailable (exit ≠ 0) → single-voice; tag `[codex-unavailable]`; never blocks.
+- A Codex invocation whose `status` is not `"ok"`, or whose `agent_text` is empty
+  (including auth failure or timeout) → proceed Claude-only; tag `[codex-unavailable]`;
+  record the missing voice as N/A; never blocks.
 - Claude subagent (Agent tool) fails or times out → proceed with codex-only voice;
   tag `[subagent-unavailable]`. This is a quality bonus, not a gate; never blocks.
 

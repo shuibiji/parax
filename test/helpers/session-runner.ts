@@ -274,14 +274,13 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     // 所以去掉它既拿回限制又不会卡死。上游 gstack 的运行器两个都传,
     // 它那边的工具白名单因此也是不生效的——机制照抄,但坏掉的保证不抄。
     //
-    // 提示词和可选 settings 都写到 workingDirectory **之外**:并发清理会在 claude
-    // 读取之前删掉工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
+    // 可选 settings 写到 workingDirectory **之外**:并发清理会在 claude 读取之前删掉
+    // 工作目录。runDir 在进程收尾后整棵删除，不往项目里落临时文件。提示词用 Blob
+    // 直接送 stdin，不套 `sh -c`；这样 timeout 杀的是 claude 本身，不是外层 shell。
     const runDir = mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`));
-    const promptFile = join(runDir, "prompt.txt");
     const proc = (() => {
         try {
             let settingsFile: string | undefined;
-            writeFileSync(promptFile, prompt);
             if (sandbox !== undefined) {
                 settingsFile = join(runDir, "settings.json");
                 writeFileSync(settingsFile, `${JSON.stringify(buildClaudeSandboxSettings(sandbox))}\n`);
@@ -298,10 +297,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
             );
 
             return Bun.spawn(
-                ["sh", "-c", `cat "${promptFile}" | claude ${args.map((a) => `"${a}"`).join(" ")}`],
+                ["claude", ...args],
                 {
                     cwd: workingDirectory,
                     env: hermeticChildEnv(runtimeRoot, extraEnv, {extraAllow, credentials}),
+                    stdin: new Blob([prompt]),
                     stdout: "pipe",
                     stderr: "pipe",
                 },
@@ -312,16 +312,18 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         }
     })();
 
-    let timedOut = false;
-    const timeoutId = setTimeout(() => {
-        timedOut = true;
-        proc.kill();
-    }, timeout);
-
     const collected: string[] = [];
     let liveTools = 0;
     const stderrPromise = new Response(proc.stderr).text();
     const reader = proc.stdout.getReader();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+        timedOut = true;
+        proc.kill();
+        // claude 拉起的工具子进程可能继承 stdout 管道；即使 claude 已死，它们仍会让
+        // reader.read() 一直等。取消读取后，runSkill 才能按自己的 timeout 返回。
+        reader.cancel().catch(() => { /* 流已经关闭 */ });
+    }, timeout);
     const decoder = new TextDecoder();
     let buf = "";
 
@@ -359,7 +361,16 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
     if (buf.trim()) { collected.push(buf); }
 
-    const stderr = await stderrPromise;
+    // 持有 stderr 的工具孙进程也可能让完整 drain 永远不结束。正常路径仍取完整 stderr；
+    // 子进程退出后管道还不关，则最多再等 5 秒。
+    const stderr = await Promise.race([
+        stderrPromise,
+        (async () => {
+            await proc.exited;
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            return "";
+        })(),
+    ]);
     const exitCode = await proc.exited;
     clearTimeout(timeoutId);
     try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }

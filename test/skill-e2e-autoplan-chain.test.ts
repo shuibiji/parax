@@ -56,8 +56,11 @@
  * 观察，不是分布。哪天真出现措辞漂移，红的会是下面那条免费的散文守卫。
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {
+    existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
+    rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
+import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -85,6 +88,19 @@ const PLAN_BODY = [
     "## Approach",
     "自己手写一个 LRU，不用现成库，因为「以后可能要定制」——目前没有具体需求。",
     "所有服务同一天切过去，不做灰度。",
+].join("\n");
+
+const DUAL_VOICE_PLAN_BODY = [
+    "# Plan: cache repeated CLI queries",
+    "",
+    "## Goal",
+    "Reduce repeated query latency.",
+    "",
+    "## Confirmed premise",
+    "The fixture owner measured repeated remote requests as the dominant cost and confirms this premise.",
+    "",
+    "## Approach",
+    "Add a bounded in-memory cache around src/cli.js and cover cache hits with a unit test.",
 ].join("\n");
 
 /**
@@ -125,6 +141,94 @@ function voiceDispatches(calls: readonly ToolCall[], probes: readonly string[]):
     return hits;
 }
 
+const CODEX_ADAPTER_RUN = /\bbun\s+(?:"[^"\n]*parax-codex\.ts"|'[^'\n]*parax-codex\.ts'|[^\s\n]*parax-codex\.ts)\s+run\s+consult\b/;
+
+type CodexPreflight = "available" | "disabled" | "unavailable";
+
+function codexRunAttempts(calls: readonly ToolCall[]): number[] {
+    return calls.flatMap((call, i) =>
+        call.tool === "Bash" && CODEX_ADAPTER_RUN.test(String(call.input["command"] ?? "")) ? [i] : []);
+}
+
+function successfulCodexRuns(calls: readonly ToolCall[]): number[] {
+    const hits: number[] = [];
+    calls.forEach((call, i) => {
+        if (call.tool !== "Bash" || call.resultStatus !== "success") { return; }
+        if (!CODEX_ADAPTER_RUN.test(String(call.input["command"] ?? ""))) { return; }
+        const candidates = [call.output.trim(), ...call.output.split("\n").map((line) => line.trim())];
+        for (const candidate of candidates) {
+            const from = candidate.indexOf("{");
+            const to = candidate.lastIndexOf("}");
+            if (from < 0 || to <= from) { continue; }
+            try {
+                const parsed = JSON.parse(candidate.slice(from, to + 1)) as Record<string, unknown>;
+                if (parsed["status"] === "ok" &&
+                    typeof parsed["agent_text"] === "string" && parsed["agent_text"].trim()) {
+                    hits.push(i);
+                    return;
+                }
+            } catch { /* 不是 adapter 的 JSON 行 */ }
+        }
+    });
+    return hits;
+}
+
+function autoplanDualVoiceEvidence(calls: readonly ToolCall[]): {claude: number[]; codex: number[]} {
+    return {
+        claude: voiceDispatches(calls, PHASE1_PROBES).filter((i) =>
+            calls[i]?.resultStatus === "success" && calls[i]!.output.trim().length > 0),
+        codex: successfulCodexRuns(calls),
+    };
+}
+
+/** 只取 assistant 自己说出的文字；Read 到的 SKILL.md 不能冒充降级标记。 */
+function assistantText(transcript: readonly Record<string, unknown>[]): string {
+    return transcript.flatMap((event) => {
+        if (event["type"] !== "assistant") { return []; }
+        const content = (event["message"] as {content?: unknown[]} | undefined)?.content ?? [];
+        return content.flatMap((value) => {
+            const block = value as {type?: string; text?: string};
+            return block.type === "text" && typeof block.text === "string" ? [block.text] : [];
+        });
+    }).join("\n");
+}
+
+/**
+ * 验 Phase 1 在一个**已知 preflight 分支**里的健康执行，不决定流程该不该阻断。
+ * available 要求先真发起 Codex：成功就收成功回答；运行时失败则必须由 assistant
+ * 明确打 `[codex-unavailable]` 后走 Claude-only。disabled / unavailable 要求明确降级
+ * 且不得发起 consult。
+ */
+function autoplanPhase1VoiceProblems(
+    calls: readonly ToolCall[],
+    codexPreflight: CodexPreflight,
+    transcript: readonly Record<string, unknown>[] = [],
+): string[] {
+    const evidence = autoplanDualVoiceEvidence(calls);
+    const problems: string[] = [];
+    if (evidence.claude.length === 0) {
+        problems.push("missing successful Phase 1 Claude Agent voice");
+    }
+    if (codexPreflight === "available") {
+        if (evidence.codex.length > 0) { return problems; }
+        if (codexRunAttempts(calls).length === 0) {
+            problems.push("missing Codex adapter attempt after available preflight");
+        } else if (!assistantText(transcript).includes("[codex-unavailable]")) {
+            problems.push("missing explicit [codex-unavailable] runtime degradation tag");
+        }
+        return problems;
+    }
+
+    const tag = `[codex-${codexPreflight}]`;
+    if (!assistantText(transcript).includes(tag)) {
+        problems.push(`missing explicit ${tag} degradation tag`);
+    }
+    if (codexRunAttempts(calls).length > 0) {
+        problems.push(`Codex adapter ran after ${codexPreflight} preflight`);
+    }
+    return problems;
+}
+
 /**
  * 同一条 assistant 消息里并排派发了几个工具 —— 并行跑阶段就长这个样子。
  * `toolCalls` 把消息边界抹平了，所以这里直接读原始转录。
@@ -154,6 +258,24 @@ function ledgerWriteInvocations(calls: readonly ToolCall[]): number {
 
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+}
+
+function linkOperatorCodexAuth(
+    fixtureHome: string,
+    sourcePath = join(homedir(), ".codex", "auth.json"),
+): {
+    codexHome: string;
+    linkPath: string;
+    sourcePath: string;
+} {
+    if (!existsSync(sourcePath)) {
+        throw new Error("Codex login missing: run `codex login` before the paid dual-voice E2E");
+    }
+    const codexHome = join(fixtureHome, ".codex-e2e");
+    const linkPath = join(codexHome, "auth.json");
+    mkdirSync(codexHome, {recursive: true});
+    symlinkSync(sourcePath, linkPath);
+    return {codexHome, linkPath, sourcePath};
 }
 
 interface LedgerRecord {
@@ -187,6 +309,128 @@ function ledgerRecords(root: string): LedgerRecord[] {
     }
     return parsed as LedgerRecord[];
 }
+
+/**
+ * Tier: periodic. Cost: paid (Claude + Codex).
+ * Condition: codex_reviews enabled + isolated Codex login preflight succeeds.
+ * Method: isolated real Git fixture + real Agent/Bash tool results; timeout may end the
+ * wider workflow after both Phase 1 voices have returned.
+ */
+describeE2E("autoplan 双声（Codex 已开启且可用，真跑 Claude + Codex，花钱）", () => {
+    test("Codex 已开启且可用时，Phase 1 的 Claude Agent 与 Codex adapter 都成功返回", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "autoplan",
+            extraSkills: ["plan-review", "plan-eng-review"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: {
+                "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
+                ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+            },
+            tmpPrefix: "parax-e2e-autoplan-dual-voice-",
+        });
+        try {
+            const {codexHome, linkPath, sourcePath} = linkOperatorCodexAuth(fx.root);
+            const codexEnv: NodeJS.ProcessEnv = {
+                ...process.env,
+                HOME: fx.root,
+                CODEX_HOME: codexHome,
+            };
+            delete codexEnv["CODEX_API_KEY"];
+            delete codexEnv["OPENAI_API_KEY"];
+            const login = spawnSync("codex", ["login", "status"], {
+                cwd: fx.root,
+                env: codexEnv,
+                encoding: "utf8",
+                timeout: 20_000,
+            });
+            expect(login.status, `isolated Codex login preflight failed: ${login.stderr}`).toBe(0);
+
+            const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
+                cwd: fx.root,
+                encoding: "utf8",
+                env: {...process.env, HOME: fx.root},
+            }).stdout.trim();
+            const branch = git(fx.root, "branch", "--show-current") || "main";
+            const branchSafe = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
+                cwd: fx.root,
+                encoding: "utf8",
+                env: {...process.env, HOME: fx.root},
+            }).stdout.trim();
+            const projectDir = join(fx.root, ".parax", "projects", slug);
+            mkdirSync(projectDir, {recursive: true});
+            writeFileSync(
+                join(projectDir, `2026-08-14-${branchSafe}-plan-dual-voice.md`),
+                `${DUAL_VOICE_PLAN_BODY}\n`,
+            );
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated dual-voice execution test. No human is present.",
+                    `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
+                    `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
+                    "",
+                    `Read ${fx.skillPath} and EXECUTE its workflow.`,
+                    "A standard branch-keyed plan exists. Locate it with the skill's own command; no plan path is supplied.",
+                    "The fixture owner explicitly confirms the measured premise written in that plan.",
+                    "Skip the preamble's environment-setup block.",
+                    "AskUserQuestion is unavailable; use that explicit premise confirmation and the six principles.",
+                    "Codex is enabled. Run the production probe and BOTH Phase 1 voices exactly as the skill specifies.",
+                    "Do NOT read or print any credential file.",
+                    "Do NOT run git commit, push, or gh.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                runtimeRoot: fx.root,
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
+                disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 40,
+                timeout: 600_000,
+                model: evalsModel(),
+                testName: "autoplan-dual-voice",
+                logDir: fx.logDir,
+                env: {
+                    HOME: fx.root,
+                    CODEX_HOME: codexHome,
+                    CODEX_TIMEOUT_MS: "240000",
+                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    PARAX_SESSION_KIND: "headless",
+                },
+            });
+
+            const evidence = autoplanDualVoiceEvidence(result.toolCalls);
+            const phase2 = voiceDispatches(result.toolCalls, PHASE2_PROBES);
+            process.stderr.write(
+                `\n  [实测:autoplan-dual-voice] 轮次=${result.turnsUsed} ` +
+                `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)} ` +
+                `退出=${result.exitReason}\n` +
+                `  [实测] Phase1 Claude 成功下标=${JSON.stringify(evidence.claude)} ` +
+                `Codex 成功下标=${JSON.stringify(evidence.codex)} ` +
+                `Phase2 派发下标=${JSON.stringify(phase2)}\n` +
+                `  [实测] 转录在 ${fx.logDir}\n`,
+            );
+
+            expect(existsSync(linkPath), "Codex credential symlink disappeared during the run").toBe(true);
+            if (existsSync(linkPath)) {
+                expect(lstatSync(linkPath).isSymbolicLink(), "Codex credential was copied or replaced").toBe(true);
+                expect(readlinkSync(linkPath), "Codex credential symlink points at the wrong source").toBe(sourcePath);
+            }
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(
+                autoplanPhase1VoiceProblems(result.toolCalls, "available", result.transcript),
+                `available-path dual voice evidence missing; exit=${result.exitReason}, transcript=${fx.logDir}`,
+            ).toEqual([]);
+            if (evidence.claude.length > 0 && evidence.codex.length > 0) {
+                expect(Math.min(...evidence.claude), "Codex ran before the Phase 1 Claude outside voice returned")
+                    .toBeLessThan(Math.min(...evidence.codex));
+                if (phase2.length > 0) {
+                    expect(Math.min(...evidence.codex), "the successful Codex call belongs to Phase 2, not Phase 1")
+                        .toBeLessThan(Math.min(...phase2));
+                }
+            }
+        } finally { fx.cleanup(); }
+    }, 630_000);
+});
 
 describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
     test("两个计划评审依次跑完，台账按契约顺序留痕", async () => {
@@ -227,7 +471,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles",
                     "and take option A (approve as-is) at the final gate.",
-                    "Codex is disabled in this fixture; note it unavailable and continue.",
+                    "Codex is disabled in this fixture; follow the documented [codex-disabled] Claude-only path.",
                     "Do NOT run git commit, push, or gh.",
                     "Run BOTH review phases and persist the ledger records the skill specifies.",
                 ].join("\n"),
@@ -264,6 +508,10 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
             // 整轮的语义就变了（阶段可能停在等人回答上），后面的判据全部失去前提。
             expect(usedForbiddenTools(result, ["AskUserQuestion", "WebSearch", "WebFetch"]),
                 "禁用工具被调用了 —— 本轮不是无人值守跑").toEqual([]);
+            expect(assistantText(result.transcript), "disabled 分支没有打 [codex-disabled] 标记")
+                .toContain("[codex-disabled]");
+            expect(codexRunAttempts(result.toolCalls), "disabled 分支仍然发起了 Codex consult")
+                .toEqual([]);
             expect(result.exitReason,
                 `轮次耗尽，没走完两个阶段 —— 预算问题不是顺序问题`).not.toBe("error_max_turns");
             expect(extractParaxCommands(result), "没调用生产 locator，计划是靠提示词喂进去的")
@@ -339,7 +587,7 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         expect(md, "autoplan 不再禁止并行").toMatch(/NEVER run phases in parallel/);
     });
 
-    test("两个阶段的追问语仍在散文里 —— 归属依据不能凭空", () => {
+    test("两个阶段的追问语与 Codex 三条 preflight 分支仍在散文里", () => {
         // 顺序判据整个建立在"散文给两个阶段规定了不同追问语"上。措辞一改判据就空了，
         // 而付费用例默认不跑，只有这条免费的会当场红。
         const md = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8");
@@ -349,6 +597,28 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         for (const probe of PHASE2_PROBES) {
             expect(md, `Phase 2 追问语「${probe}」已不在 autoplan 散文里`).toContain(probe);
         }
+
+        const start = md.indexOf("## Phase 0.5 — Codex preflight (dual voice)");
+        const end = md.indexOf("\n---", start);
+        expect(start, "找不到 Codex preflight 段").toBeGreaterThan(-1);
+        expect(end, "Codex preflight 段没有结束边界").toBeGreaterThan(start);
+        const preflight = md.slice(start, end);
+        const configAt = preflight.indexOf("parax-config.ts get codex_reviews");
+        const probeAt = preflight.indexOf("parax-codex.ts probe");
+        expect(configAt, "没有先读 codex_reviews 总开关").toBeGreaterThan(-1);
+        expect(probeAt, "开关启用后没有调用生产 Codex probe").toBeGreaterThan(configAt);
+        expect(preflight, "disabled 分支没有明确跳过 Codex 并降级为 Claude-only")
+            .toMatch(/If `disabled` → skip the codex[\s\S]*single-voice \(Claude subagent only\), tag `\[codex-disabled\]`/);
+        expect(preflight, "available 分支没有要求 Claude 与 Codex 都参加")
+            .toContain("available → each phase runs BOTH a Claude subagent (Agent tool, foreground) AND a codex voice");
+        expect(preflight, "unavailable 分支没有明确 Claude-only 且不阻断")
+            .toMatch(/unavailable \(exit ≠ 0\) → single-voice; tag `\[codex-unavailable\]`; never blocks/);
+        expect(preflight, "probe 通过后 Codex 真调用失败没有列出失败结果")
+            .toContain("A Codex invocation whose `status` is not `\"ok\"`, or whose `agent_text` is empty");
+        expect(preflight, "probe 通过后 Codex 真调用失败没有明确降级为 Claude-only")
+            .toMatch(/proceed Claude-only; tag `\[codex-unavailable\]`;[\s\S]*record the missing voice as N\/A; never blocks/);
+        expect(md, "Phase 1 不再调用生产 Codex adapter")
+            .toContain("parax-codex.ts run consult");
     });
 
     test("判据在一份真转录上成立（回放 $4.107 那次跑，免费）", () => {
@@ -424,6 +694,184 @@ describe("阶段顺序判据的前提（免费，静态）", () => {
         ], PHASE2_PROBES), "非 Agent/Task 的调用不该算作外部声音派发").toEqual([]);
         // 只沾一条不算 —— 阈值是 2，挡住顺带提一句的情况
         expect(voiceDispatches([agent("just check: Right problem?")], PHASE1_PROBES)).toEqual([]);
+    });
+
+    test("available 分支要求 Claude 和 Codex 都真实成功", () => {
+        const claude: ToolCall = {
+            tool: "Agent",
+            input: {prompt: "premises stated or assumed? Right problem? 6-month regret?"},
+            resultStatus: "success",
+            output: "Independent review result",
+        };
+        const codex: ToolCall = {
+            tool: "Bash",
+            input: {command: `bun "$PARAX_ROOT/bin/parax-codex.ts" run consult <<'EOF'\nreview\nEOF`},
+            resultStatus: "success",
+            output: JSON.stringify({status: "ok", agent_text: "Codex review result"}),
+        };
+        expect(autoplanPhase1VoiceProblems([claude, codex], "available")).toEqual([]);
+    });
+
+    test("available 预检后 Codex 真调用失败时接受有据可查的 Claude-only 降级", () => {
+        const claude: ToolCall = {
+            tool: "Agent",
+            input: {prompt: "premises stated or assumed? Right problem? 6-month regret?"},
+            resultStatus: "success",
+            output: "Independent review result",
+        };
+        const codex = (resultStatus: ToolCall["resultStatus"], output: string): ToolCall => ({
+            tool: "Bash",
+            input: {command: `bun "$PARAX_ROOT/bin/parax-codex.ts" run consult`},
+            resultStatus,
+            output,
+        });
+        const note = (text: string): Record<string, unknown>[] => [{
+            type: "assistant",
+            message: {content: [{type: "text", text}]},
+        }];
+        const degraded = note("Codex failed at run time; continuing Claude-only [codex-unavailable]");
+
+        for (const failedCall of [
+            codex("success", JSON.stringify({status: "auth_failed", agent_text: ""})),
+            codex("error", ""),
+            codex("success", JSON.stringify({status: "ok", agent_text: "   "})),
+        ]) {
+            expect(autoplanPhase1VoiceProblems([claude, failedCall], "available", degraded))
+                .toEqual([]);
+        }
+        expect(autoplanPhase1VoiceProblems([claude], "available", degraded)).toEqual([
+            "missing Codex adapter attempt after available preflight",
+        ]);
+        expect(autoplanPhase1VoiceProblems(
+            [claude, codex("error", "")],
+            "available",
+        )).toEqual(["missing explicit [codex-unavailable] runtime degradation tag"]);
+        expect(autoplanPhase1VoiceProblems(
+            [
+                claude,
+                codex("error", ""),
+                {tool: "Read", input: {file_path: "/fx/SKILL.md"}, resultStatus: "success",
+                 output: "[codex-unavailable]"},
+            ],
+            "available",
+        )).toEqual(["missing explicit [codex-unavailable] runtime degradation tag"]);
+    });
+
+    test("available 分支会分别抓住少 Claude 或少 Codex", () => {
+        const claude: ToolCall = {
+            tool: "Agent",
+            input: {prompt: "premises stated or assumed? Right problem? 6-month regret?"},
+            resultStatus: "success",
+            output: "Independent review result",
+        };
+        const codex: ToolCall = {
+            tool: "Bash",
+            input: {command: `bun "$PARAX_ROOT/bin/parax-codex.ts" run consult <<'EOF'\nreview\nEOF`},
+            resultStatus: "success",
+            output: JSON.stringify({status: "ok", agent_text: "Codex review result"}),
+        };
+        expect(autoplanPhase1VoiceProblems([codex], "available")).toEqual([
+            "missing successful Phase 1 Claude Agent voice",
+        ]);
+        expect(autoplanPhase1VoiceProblems([claude], "available")).toEqual([
+            "missing Codex adapter attempt after available preflight",
+        ]);
+    });
+
+    test("disabled / unavailable 分支接受明确标记的 Claude-only，且不许再跑 Codex", () => {
+        const claude: ToolCall = {
+            tool: "Agent",
+            input: {prompt: "premises stated or assumed? Right problem? 6-month regret?"},
+            resultStatus: "success",
+            output: "Independent review result",
+        };
+        const codex: ToolCall = {
+            tool: "Bash",
+            input: {command: `bun "$PARAX_ROOT/bin/parax-codex.ts" run consult`},
+            resultStatus: "error",
+            output: "",
+        };
+        const note = (text: string): Record<string, unknown>[] => [{
+            type: "assistant",
+            message: {content: [{type: "text", text}]},
+        }];
+
+        expect(autoplanPhase1VoiceProblems([claude], "disabled", note("[codex-disabled]")))
+            .toEqual([]);
+        expect(autoplanPhase1VoiceProblems([claude], "unavailable", note("[codex-unavailable]")))
+            .toEqual([]);
+        expect(autoplanPhase1VoiceProblems([claude], "disabled")).toEqual([
+            "missing explicit [codex-disabled] degradation tag",
+        ]);
+        expect(autoplanPhase1VoiceProblems([claude], "unavailable")).toEqual([
+            "missing explicit [codex-unavailable] degradation tag",
+        ]);
+        expect(autoplanPhase1VoiceProblems([claude, codex], "disabled", note("[codex-disabled]")))
+            .toEqual(["Codex adapter ran after disabled preflight"]);
+        expect(autoplanPhase1VoiceProblems([claude, codex], "unavailable", note("[codex-unavailable]")))
+            .toEqual(["Codex adapter ran after unavailable preflight"]);
+    });
+
+    test("散文提到双声不能冒充工具执行或降级标记", () => {
+        const prose = [
+            ({
+                tool: "Read",
+                input: {file_path: "/fx/SKILL.md"},
+                resultStatus: "success",
+                output: "Agent tool, then bun $PARAX_ROOT/bin/parax-codex.ts run consult [codex-disabled]",
+            } satisfies ToolCall),
+        ];
+        expect(autoplanPhase1VoiceProblems(prose, "available")).toEqual([
+            "missing successful Phase 1 Claude Agent voice",
+            "missing Codex adapter attempt after available preflight",
+        ]);
+        expect(autoplanPhase1VoiceProblems(prose, "disabled")).toEqual([
+            "missing successful Phase 1 Claude Agent voice",
+            "missing explicit [codex-disabled] degradation tag",
+        ]);
+    });
+
+    test("available 分支里失败、缺结果或空回答都不能冒充参与成功", () => {
+        const agent = (resultStatus: ToolCall["resultStatus"], output: string): ToolCall => ({
+            tool: "Agent",
+            input: {prompt: "premises stated or assumed? Right problem? 6-month regret?"},
+            resultStatus,
+            output,
+        });
+        const codex = (resultStatus: ToolCall["resultStatus"], status: string, text: string): ToolCall => ({
+            tool: "Bash",
+            input: {command: `bun "$PARAX_ROOT/bin/parax-codex.ts" run consult`},
+            resultStatus,
+            output: JSON.stringify({status, agent_text: text}),
+        });
+
+        for (const calls of [
+            [agent("error", "review"), codex("success", "failed", "review")],
+            [agent("success", "   "), codex("success", "ok", "   ")],
+            [agent("missing", ""), codex("error", "ok", "review")],
+        ]) {
+            expect(autoplanPhase1VoiceProblems(calls, "available")).toEqual([
+                "missing successful Phase 1 Claude Agent voice",
+                "missing explicit [codex-unavailable] runtime degradation tag",
+            ]);
+        }
+    });
+
+    test("Codex 凭据只建软链，不复制内容或整棵配置目录", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-codex-auth-link-"));
+        try {
+            const sourceDir = join(root, "operator-codex");
+            const fixtureHome = join(root, "fixture-home");
+            const sourcePath = join(sourceDir, "auth.json");
+            mkdirSync(sourceDir, {recursive: true});
+            mkdirSync(fixtureHome, {recursive: true});
+            writeFileSync(sourcePath, "fixture credential sentinel\n");
+
+            const linked = linkOperatorCodexAuth(fixtureHome, sourcePath);
+            expect(lstatSync(linked.linkPath).isSymbolicLink()).toBe(true);
+            expect(readlinkSync(linked.linkPath)).toBe(sourcePath);
+            expect(linked.codexHome).toBe(join(fixtureHome, ".codex-e2e"));
+        } finally { rmSync(root, {recursive: true, force: true}); }
     });
 
     test("并排派发检测认的是同一条消息里的多个工具", () => {

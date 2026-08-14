@@ -66,10 +66,10 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
 
-    // autoplan 阶段顺序:两个评审依次跑完,台账按契约留痕
+    // autoplan 阶段顺序 + Codex 就绪分支双声:两个评审依次跑完,并观察真实 Claude/Codex 结果
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
     ],
 
     // 评审底线:埋了硬伤必须提出发现
