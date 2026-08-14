@@ -813,7 +813,11 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   as if it did not exist.**
 - **Pipeline mode** (plan.md found):
   - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`
-    (if present — the behaviours it must satisfy).
+    (if present — the behaviours it must satisfy). Before using an existing file, run
+    `bun ${PARAX_ROOT}/bin/parax-case-validate.ts "<case-path>"` with its real path.
+    `INVALID_CASE` / `UNREADABLE_CASE` → STOP: name the damaged or partial file and tell the
+    user to re-run `/plan-case`; do not emit `cases`, do not approve, and do not silently treat
+    the broken artifact as absent.
   - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
     either is absent, derive the boundary from the full plan body. A missing heading is not
     itself a violation.

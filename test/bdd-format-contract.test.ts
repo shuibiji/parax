@@ -1,54 +1,12 @@
 /**
- * @fileoverview /bdd 的「机器形状」契约 —— 此前零专属测试。
+ * @fileoverview /bdd machine-shape contract shared by /plan-case, /implement, and /review.
  *
- * ## 这份契约撑着下游三样东西
+ * Tier: gate · Cost: free · Method: static prose guards plus synthetic inputs through the production validator.
  *
- * `skills/bdd/SKILL.md` 的 `## Format contract (our machine shape — do not change)` 规定
- * 用例文件长什么样。它不是风格建议：
- *
- *   `/plan-case`  照它产出 `{branch_safe}-plan-case.md`
- *   `/implement`  照它逐条建、并产出逐场景覆盖表
- *   `/review`     台账 `cases` 字段的 `id` 直接引里面的 `S<n>`（见 skills/review/SKILL.md 第 4 步）
- *
- * 形状散掉，上面三样一起散 —— 而且不会报错，只会各按各的理解走。
- *
- * ## 现状：没有专属测试，且既有那条 E2E 判据太松
- *
- * 此前碰 `/bdd` 的测试有四份，但**没有一份查这份契约本身**（按路径搜只找得到前两份，
- * 后两份按键名引它 —— 又一次"按机制搜不按措辞搜"）：
- *
- *   `test/skill-check-freshness.test.ts`    产物与模板是否同步
- *   `test/skill-e2e-main-workflows.test.ts` 提示词里让代理读它，并检查产出（判据太松，见下）
- *   `test/parity-baseline.test.ts:73`       `bdd: ["Given", "When", "Then"]` —— 三个词在不在，
- *                                            外加一条字节数下限
- *   `test/build-idempotency.test.ts:80`     把 `skills/bdd` 拷出去重建，验幂等
- *
- * 契约里 `FLAT sequence` / `no validator exists` / `Cross-Model Perspective` 三条
- * 在 `test/*.test.ts` 里**零命中**。
- *
- * 那条真产出用例文件的付费用例只查两件事（`:172-173`）：
- *
- *   /### S\d+/                      —— 有编号块
- *   /Given[\s\S]*When[\s\S]*Then/   —— **整篇**匹配
- *
- * 第二条是整篇的。实测确认它放行两种明显违约的文件：
- *
- *   三个场景各只有一个关键词（S1 只有 Given、S2 只有 When、S3 只有 Then）→ 过
- *   用 `## Group A` 分组（契约明写 no `##` grouping）              → 过
- *
- * 所以这一轮做两件事：把契约逐条钉住，并给那条 E2E 换上真校验器
- * （`test/helpers/bdd-case-shape.ts`）。
- *
- * ## gstack 没有这个技能
- *
- * `~/.cache/parax-gstack-ref/bdd` 不存在。它的 `/spec` 里 `scenario` 一次都不出现
- * （更早查过）。所以这份不是对齐上游。
- *
- * ## 「没有校验器」那句是实话，不是缺陷
- *
- * 契约自己写着 "Structure check (LLM-read, not script-enforced — no validator exists)"。
- * 产品侧确实没有 —— 用例是散文 Gherkin，没有运行器，那是有意的。
- * 这里加的校验器在**测试侧**，用来验产物，不改变产品行为。
+ * Static assertions pin the literal format contract. Behavioral cases feed valid and invalid Markdown
+ * into `lib/bdd-case-shape.ts`, including fenced examples and triple-quoted docstrings. The paid
+ * main-workflow test imports the same function through `test/helpers/bdd-case-shape.ts`, so it cannot
+ * silently use a test-only validator that differs from production.
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -113,30 +71,22 @@ describe("契约里那几条规矩还在", () => {
             .toMatch(/The case file IS the\s*acceptance standard — there is no separate numbered criteria list/);
     });
 
-    test("★ `S<n>:` 是约定不是强制 —— 这句要留着", () => {
-        // 不写清的话,下游会去卡编号格式,把一份内容合格的用例判成不合格。
-        // 这也是本轮那个校验器**不查编号**的依据。
+    test("★ `S<n>:` is a convention, not a validator requirement", () => {
         const s = contract();
-        expect(s, "没说清 S<n> 只是约定")
-            .toMatch(/the structure check below accepts\s*any `### ` heading followed by Given\/When\/Then/);
-        expect(s, "「任何 ### 标题都算」那句没了(注意产物里反引号可能转义)")
-            .toMatch(/any \\?`### \\?` heading counts/);
-        // 产物里这几个反引号是**转义的**(`\\``) —— 散文源里带反斜杠,生成时原样保留。
-        // 写成裸反引号会匹配不上,而错误信息只会说"这句没了",指错方向。
-        expect(s, "没重申编号不强制").toMatch(/the \\?`S<n>:\\?` form is a convention, not enforced/);
+        expect(s, "production validator no longer accepts arbitrary ### headings")
+            .toMatch(/validator accepts any `### ` heading/);
+        expect(s, "the numbering convention became an enforced requirement")
+            .toMatch(/`S<n>:`\s*form is a convention, not enforced/i);
     });
 
-    test("★ 「结构检查不查分组」不许被读成「允许分组」", () => {
-        // 原文曾是 "`##` groups are not enforced." —— 与上面 "no `##` grouping" 直接矛盾:
-        // 一句禁止、一句读起来像许可。/plan-case 完全可以照后者产出分组,
-        // 而本轮新加的校验器会把它判成不合格,于是一次真代理跑会硬失败在一份
-        // 按契约另一半写出来的文件上。已改成说清"这道检查不看分组,但禁令仍然成立"。
+    test("★ machine validation rejects grouping without replacing semantic review", () => {
         const s = contract();
-        expect(s, "又冒出「分组不强制」这种读起来像许可的说法")
-            .not.toMatch(/groups are not enforced/);
-        expect(s, "没说清「这道检查不看分组」与「禁令仍成立」是两回事")
-            .toMatch(/That check does not look at grouping — but the FLAT rule above still stands/);
-        expect(s, "没重申分组是被禁止的").toMatch(/grouping is forbidden, it is simply not what this particular check verifies/);
+        expect(s, "grouping prohibition disappeared")
+            .toMatch(/grouping remains forbidden/);
+        expect(s, "machine validator is not wired into the contract")
+            .toContain("parax-case-validate.ts");
+        expect(s, "machine validation is claiming to judge semantic quality")
+            .toMatch(/Semantic quality remains LLM-judged/);
     });
 
     test("★ 覆盖面那四类都点了名", () => {
@@ -148,11 +98,11 @@ describe("契约里那几条规矩还在", () => {
         }
     });
 
-    test("★ 诚实交代产品侧没有校验器", () => {
-        // 这句是实话,不是缺陷:用例是散文 Gherkin,没有运行器。删掉它的话,
-        // 下一个人会以为有个校验器在兜底,于是把形状检查省掉。
-        expect(contract(), "「没有校验器」这句实话被删了")
-            .toMatch(/Structure check \(LLM-read, not script-enforced — no validator exists\)/);
+    test("★ contract names the production validator and its semantic boundary", () => {
+        const s = contract();
+        expect(s).toContain("bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-case.md>");
+        expect(s).toContain("Semantic quality remains LLM-judged");
+        expect(s).not.toContain("no validator exists");
     });
 
     test("覆盖面是自查目标，不是强制的 `##` 标题", () => {
@@ -172,6 +122,8 @@ describe("校验器：契约里每一条都真能查出来", () => {
         "### 用户登录失败\nGiven a\nWhen b\nThen c\n",
         // 加粗写法也认
         "### S1: x\n**Given** a\n**When** b\n**Then** c\n",
+        // 一个场景可陈述多个同阶段的可观察结果
+        "### S1: x\nGiven a\nWhen b\nThen c\nThen d\n",
     ];
     for (const [i, t] of ok.entries()) {
         test(`合格的第 ${i + 1} 种不该被误报`, () => {

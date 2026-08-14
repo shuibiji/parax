@@ -52,11 +52,14 @@ Each scenario is:
   any `### ` heading followed by Given/When/Then),
 - containing `Given` / `When` / `Then` in strict order.
 
-Structure check (LLM-read, not script-enforced — no validator exists): verify the
-title line, that at least one \`### \` block exists (any \`### \` heading counts;
-the \`S<n>:\` form is a convention, not enforced), and Given/When/Then per block.
-That check does not look at grouping — but the FLAT rule above still stands:
-\`##\` grouping is forbidden, it is simply not what this particular check verifies.
+Machine shape is script-enforced by
+`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-case.md>`: it checks that at
+least one `### ` scenario exists, each scenario contains Given/When/Then in strict order,
+`##` grouping is absent, and the optional trailing `## Cross-Model Perspective` record is
+well placed. Semantic quality remains LLM-judged: verify the title, the abstraction level,
+that each Then is observable, and that the scenarios cover the requirement. The `S<n>:`
+form is a convention, not enforced. The validator accepts any `### ` heading; that does not
+relax the FLAT rule — grouping remains forbidden.
 
 ## Guiding principles (universal)
 

@@ -71,6 +71,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case/**", "skills/bdd/**",
         "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "test/helpers/bdd-case-shape.ts",
     ],
 
     // autoplan 双声:两个通道都被真的叫起来。只跑到 Phase 1 派发就收工,
@@ -108,10 +110,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/plan-eng-review/**", "skills/plan-review/**",
         "skills/implement/**", "skills/review/**", "skills/bdd/**",
         "skills/tdd/**", "skills/checklists/**",
+        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "test/helpers/bdd-case-shape.ts",
     ],
     "test/skill-e2e-pipeline-gates.test.ts": [
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
         "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
     ],
     "test/skill-e2e-no-plan-branches.test.ts": ["skills/implement/**", "skills/plan/**"],
     "test/skill-e2e-exception-branches.test.ts": [

@@ -713,7 +713,7 @@ The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (th
 \`branch_safe\` from the plan check above), written flat in the project dir
 \`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
 collide across branches. **No grouping** — case are a flat
-sequence of \`### S<n>\` blocks. Each block has exactly Given + When + Then.
+sequence of \`### S<n>\` blocks. Each block contains Given, When, and Then in order.
 (The one \`## \` heading the file may carry is the trailing \`## Cross-Model Perspective\`
 record Step 4 appends when the adversarial review found problems — a record,
 not a scenario group.)
@@ -865,6 +865,21 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
    A clean review writes NOTHING — never an empty section (same rule as plan.md's
    `## Cross-Model Perspective`). This section is a record, not a scenario group;
    the scenarios stay the file's first and main content.
+
+5. **Validate the final file with the production machine-shape checker.** Do this after
+   any `## Cross-Model Perspective` append, so the validator sees the exact artifact handed
+   to `/implement` and `/review`:
+
+   ```bash
+   SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
+   branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
+   CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
+   bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE"
+   ```
+
+   `VALID_CASE` → continue. `INVALID_CASE` / `UNREADABLE_CASE` → repair the file and run
+   the same validator once more. A second failure → BLOCKED: report the path and validator
+   output, and do not enter the completion gate or write a clean ledger row.
 
 ---
 

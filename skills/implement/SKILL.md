@@ -805,7 +805,11 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
      plan actually states and never fabricate their content.
 
 3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
-   examples that drive the build. Absent in pipeline mode → strongly recommend `/plan-case`
+   examples that drive the build. Before treating an existing file as an acceptance standard, run
+   `bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE"` after the path is assigned below.
+   `INVALID_CASE` / `UNREADABLE_CASE` → STOP: report the named file as a damaged or partial
+   artifact and tell the user to re-run `/plan-case`; do not silently downgrade it to "no case"
+   and do not build against incomplete scenarios. Absent in pipeline mode → strongly recommend `/plan-case`
    before implementation: it turns the reviewed plan's behaviors, failure modes, and task
    Verify fields into the acceptance standard. Ask once:
    A) Run `/plan-case` first (recommended)
@@ -833,6 +837,7 @@ PLAN_LINES=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLA
 PLAN_BASE=$(printf '%s\n' "$PLAN_LINES" | head -1 | sed 's|^PLAN: ||' | xargs -r basename 2>/dev/null || true)
 PLAN_COUNT=$(printf '%s' "$PLAN_LINES" | grep -c . || true)
 if [ -f "$CASE" ]; then
+  bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE" || exit $?
   CASE_MTIME=$(stat -c %Y "$CASE" 2>/dev/null || stat -f %m "$CASE")   # GNU || BSD
   # Latest plan-eng-review ts → epoch seconds, read PROGRAMMATICALLY from the ledger
   # (bun behaves identically on Linux/macOS). Same selection rule as the Review gate in
