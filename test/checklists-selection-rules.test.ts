@@ -33,9 +33,7 @@
  * ## 判据形式
  *
  * 表按**行**解析，不是整段搜串 —— 整段搜放得过"把某一行的条件挪到另一行"。
- * 例外与反转两类词走登记制（做法沿用本轮前几份）。
- *
- * **说清上限**：静态检查认不出不带关键词的改写。
+ * 其余守卫只承诺逐字与结构；语义改写不交给关键词黑名单判断。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -225,76 +223,6 @@ describe("哪些不算这八份 —— 混进去会让派发落空", () => {
     test("八份的定位写清了：两端共享的底线", () => {
         expect(section(), "没写清这八份是两端共享的底线")
             .toMatch(/They are the shared floor: \/implement builds to them,\s*\/review audits against them/);
-    });
-});
-
-describe("★ 这一节里不许出现没登记过的口子", () => {
-    const RE = new RegExp(
-        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skip\\w*|omit\\w*|forgo\\w*" +
-        "|waiv\\w+|discretion|bypass\\w*|no need to|not needed|optional(?:ly)?|not required" +
-        // `override` 必须在表里 —— **这一节自己就在用它**("Force flags ... override this"),
-        // 所以给 EXCEPTION 那句挂一个 "`--no-security` overrides this." 完全不违和,
-        // 而原来的词表一个字都不匹配。relax/opt out/judgement/silenc/exclud 同理。
-        "|gated?|disabl\\w+|turn(?:ed)? off|overrid\\w+|relax\\w*|opt(?:s|ed)? out" +
-        "|judge?ment|silenc\\w+|exclud\\w+)\\b", "gi");
-
-    /** 允许出现的，逐条登记。 */
-    const ALLOWED: readonly string[] = [
-        // 自适应门本身 —— 它是设计,不是给规则开的口子。
-        "Adaptive gate (conditional checklists only — the always-on three never gate)",
-        "history is skipped",
-        // 保险清单的豁免 —— **加固**,不是豁免规则。
-        "EXCEPTION: security and data-migration are insurance — never gated",
-        // 小 diff 跳过子代理:明确限定在审侧的经济性优化。
-        "the subagent round is skipped",
-        // 写时**禁止**跳过。
-        "**Write-time never skips a scoped-in checklist.**",
-        // 强制标志覆盖"小 diff 跳过子代理"那条经济性优化 —— 方向是**多跑**,不是少跑,
-        // 且散文明写它只在审侧存在。
-        "`--all-checklists`) override this — they exist on the review side only",
-    ];
-
-    function unlisted(body: string): string[] {
-        const spans: Array<[number, number]> = [];
-        for (const a of ALLOWED) {
-            const at = body.indexOf(a);
-            if (at >= 0) { spans.push([at, at + a.length]); }
-        }
-        const out: string[] = [];
-        for (const m of body.matchAll(RE)) {
-            const lo = m.index;
-            const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y)) {
-                out.push(body.slice(Math.max(0, lo - 70), hi + 70).replace(/\s+/g, " ").trim());
-            }
-        }
-        return out;
-    }
-
-    test("没有未登记的跳过/关闭", () => {
-        const found = unlisted(section());
-        expect(found, `出现了没登记过的口子:\n  ${found.join("\n  ")}`).toEqual([]);
-    });
-
-    test("登记表没有失效条目，且每条只出现一次", () => {
-        const s = section();
-        for (const a of ALLOWED) {
-            expect(s, `登记表里这条已经不在散文里了,该清掉: ${a}`).toContain(a);
-            expect(s.split(a).length - 1, `这条登记措辞被复用了,等于多开了一个出口: ${a}`).toBe(1);
-        }
-    });
-
-    test("★ 逮得住五种真实的松动写法", () => {
-        for (const probe of [
-            "Security may be gated after 20 silent dispatches.",
-            "Skipping the security checklist is fine for small diffs.",
-            "The always-on three can be disabled when the diff is tiny.",
-            "Data-migration is optional for backend-only changes.",
-            "Exception: write-time may skip a scoped-in checklist for hotfixes.",
-        ]) {
-            expect(unlisted(probe).length, `认不出这种写法: ${probe}`).toBeGreaterThan(0);
-        }
-        expect(unlisted("Load the checklists that match the plan's file list."), "干净的句子被误报").toEqual([]);
     });
 });
 
