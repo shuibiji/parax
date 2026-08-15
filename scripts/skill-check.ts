@@ -70,7 +70,7 @@ const bins = readdirSync(join(ROOT, "bin")).filter((f) => f.endsWith(".ts")).len
 
 process.stdout.write(`  [${built ? "✓" : "✗"}] build\n`);
 process.stdout.write(
-    `  [${stale ? "✗" : "✓"}] generated skills in sync with .tmpl` +
+    `  [${stale ? "✗" : "✓"}] generated docs and llms.txt in sync with .tmpl` +
     `${stale ? " — 过期清单与对应 PARAX_HOST 构建命令见上方 dry-run 输出" : ""}\n`,
 );
 process.stdout.write(`  skills: ${skills} | bin commands: ${bins}\n`);

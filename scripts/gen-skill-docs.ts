@@ -16,7 +16,7 @@
  * tier 写成什么都不会有人管。)
  *
  * 哪些目录算 skill 是动态发现的:skills/ 下面哪个目录有 SKILL.md.tmpl,哪个就是。
- * 不需要在别处登记一份名单。
+ * 不需要在别处登记一份名单；同一批模板的 frontmatter 也生成包根目录的 llms.txt。
  *
  * 跑法:bun run build,或者 bun run test 那条链会带着跑。开发工具,不进产物。
  */
@@ -37,6 +37,7 @@ import {
 } from "./host-docs.ts";
 import {RESOLVERS, type BuildContext} from "./resolvers/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
+import {generateLlmsTxt} from "./gen-llms-txt.ts";
 
 /**
  * --dry-run:渲染到内存,与盘上的产物逐字节比,**一个文件都不写**;有差异 exit 1。
@@ -219,6 +220,10 @@ function buildExternalSkill(
 function main(): void {
     // 目标 host:默认 claude;PARAX_HOST 指定其他 host 时按其配置变换。
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
+    const repoRoot = join(import.meta.dir, "..");
+    // llms.txt 是宿主中立的能力索引:始终从原始模板 frontmatter 生成，不能读取
+    // Claude/Codex 各自变换后的产物，否则最后运行的宿主会改写这份共享文件。
+    const llms = generateLlmsTxt({root: repoRoot, strict: true});
     // 动态技能发现:跳过隐藏目录与 node_modules/.git/dist,且只认真正含 SKILL.md.tmpl 的目录 —
     // 少了这两道,skills/ 下任何无 tmpl 的目录(或点开头目录)都会让 readFileSync 抛 ENOENT 而崩。
     const SKIP = new Set(["node_modules", ".git", "dist"]);
@@ -228,7 +233,6 @@ function main(): void {
     // 非 claude 宿主:产物路由到宿主生成目录(如 .agents/skills/parax-*),绝不
     // 覆盖 skills/ 下的正式产物——那是 claude 宿主的、进 git 的镜像。
     if (host.name !== "claude") {
-        const repoRoot = join(import.meta.dir, "..");
         // 校验配置:buildExternalSkill 会把产物写进 <hostSubdir>/skills/——先挡住
         // hostSubdir 里的 ./../ 遍历(否则 PARAX_HOST=x bun build 能写到仓库外)。
         const cfgErrors = validateHostConfig(host);
@@ -255,6 +259,8 @@ function main(): void {
             const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
             if (onDisk !== content) { stale.push(rel); }
         };
+
+        emit({path: join(repoRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
 
         let built = 0;
         for (const d of dirs) {
@@ -297,12 +303,12 @@ function main(): void {
                 return;
             }
             console.log(
-                `dry-run: ${built} ${host.name} skills (${expectedFiles} files) 全部与模板一致`,
+                `dry-run: ${built} ${host.name} skills (${expectedFiles} files including llms.txt) 全部与模板一致`,
             );
             return;
         }
 
-        console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/`);
+        console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/ + llms.txt`);
         return;
     }
 
@@ -320,6 +326,8 @@ function main(): void {
         const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
         if (onDisk !== content) { stale.push(rel); }
     };
+
+    emit(join(repoRoot, "llms.txt"), llms.content, "llms.txt");
 
     for (const d of dirs) {
         const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
@@ -349,15 +357,15 @@ function main(): void {
 
     if (DRY_RUN) {
         if (stale.length > 0) {
-            console.error(`stale (${stale.length}/${built + sections}) — on-disk docs were not built from the current templates; run bun run build:`);
+            console.error(`stale (${stale.length}/${built + sections + 1}) — on-disk docs were not built from the current templates; run bun run build:`);
             for (const p of stale) { console.error(`  ${p}`); }
             process.exitCode = 1;
             return;
         }
-        console.log(`dry-run: ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} 全部与模板一致`);
+        console.log(`dry-run: ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt 全部与模板一致`);
         return;
     }
-    console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""}`);
+    console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt`);
 }
 
 if (import.meta.main) {

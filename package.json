@@ -15,6 +15,7 @@
     "lib/",
     "model-overlays/",
     "scripts/",
+    "llms.txt",
     "setup.ts",
     "tsconfig.json",
     "eslint.config.mjs"
