@@ -59,6 +59,11 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
+        file: "scripts/resolvers/gen-autoplan-voice-rules.ts", exports: ["genAutoplanVoiceRules"],
+        guards: ["test/codex-agent-generation.test.ts"],
+        upstream: "compared",
+    },
+    {
         file: "scripts/resolvers/gen-base-branch-detect.ts", exports: ["genBaseBranchDetect"],
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "compared",
@@ -83,6 +88,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {file: "scripts/resolvers/gen-exit-plan-mode-gate.ts", exports: ["genExitPlanModeGate"], guards: ["test/exit-plan-mode-gate.test.ts"], upstream: "compared"},
     {
+        file: "scripts/resolvers/gen-implementation-parallelism-advisory.ts",
+        exports: ["genImplementationParallelismAdvisory"],
+        guards: ["test/codex-agent-generation.test.ts"],
+        upstream: "compared",
+    },
+    {
         file: "scripts/resolvers/gen-outside-voice.ts", exports: ["genOutsideVoice"],
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "compared",
@@ -90,6 +101,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-parax-review-log.ts", exports: ["genParaxReviewLog"],
         guards: ["test/resolver-sections-contract.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-plan-falsification-gate.ts",
+        exports: ["genPlanFalsificationGate", "genPlanGateUnavailable"],
+        guards: ["test/codex-agent-generation.test.ts"],
         upstream: "compared",
     },
     {
@@ -113,10 +130,15 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-cross-dedup.ts", exports: ["genReviewCrossDedup"], guards: ["test/cross-dedup-contract.test.ts", "test/prose-guards-negative.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-dashboard.ts", exports: ["genReviewDashboard"], guards: ["test/clearance-cases-gate.test.ts"], upstream: "compared"},
-    {file: "scripts/resolvers/gen-review-parallel-checklists.ts", exports: ["genChecklistSelection", "genReviewParallelChecklists"], guards: ["test/quality-score-formula.test.ts", "test/ship-version-step.test.ts"], upstream: "compared"},
+    {file: "scripts/resolvers/gen-review-parallel-checklists.ts", exports: ["genChecklistSelection", "genReviewParallelChecklists"], guards: ["test/quality-score-formula.test.ts", "test/ship-version-step.test.ts", "test/codex-agent-generation.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-scope-drift.ts", exports: ["genReviewScopeDrift"], guards: ["test/scope-drift-contract.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-suppressions.ts", exports: ["genReviewSuppressions"], guards: ["test/review-noise-floor.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-sections.ts", exports: ["genSection", "genSectionIndex"], guards: ["test/sections-resolver.test.ts"], upstream: "compared"},
+    {
+        file: "scripts/resolvers/gen-ship-subagent-protocol.ts", exports: ["genShipSubagentProtocol"],
+        guards: ["test/codex-agent-generation.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/auq-format-checks.test.ts"], upstream: "compared"},

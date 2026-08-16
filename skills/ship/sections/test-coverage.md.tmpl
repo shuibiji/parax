@@ -1,8 +1,6 @@
 ## Step 7: Test Coverage Audit
 
-**Dispatch this step as a subagent** using the Agent tool with
-`subagent_type: "general-purpose"`. The subagent runs the coverage audit in a fresh
-context window — the parent only sees the conclusion, not intermediate file reads.
+{{SHIP_SUBAGENT_PROTOCOL:coverage-dispatch}}
 
 **Subagent prompt:** Pass the following instructions, with `<base>` substituted:
 
@@ -72,7 +70,7 @@ context window — the parent only sees the conclusion, not intermediate file re
 > (no other text after it):
 > `{"coverage_pct":N,"gaps":N,"diagram":"<full markdown coverage diagram for PR body>","tests_added":["path",...]}`
 
-**Parent processing:**
+{{SHIP_SUBAGENT_PROTOCOL:coverage-collect}}**Parent processing:**
 
 1. Read the subagent's final output. Parse the LAST line as JSON.
 2. Store `coverage_pct` (for Step 20 metrics), `gaps` (user summary), `tests_added`.

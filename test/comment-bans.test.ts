@@ -25,6 +25,17 @@ describe("注释三禁", () => {
         expect(offenders).toEqual([]);
     });
 
+    test("Markdown 星号不算块注释，真正的块注释正文仍受检查", () => {
+        const templateLiteral = [
+            "const text = `",
+            "**Phase 1 outputs:**",
+            "`;",
+        ].join("\n");
+        expect(commentBanHits(templateLiteral)).toEqual([]);
+        expect(commentBanHits(["/*", " * Phase 1", " */"].join("\n")))
+            .toEqual(["* Phase 1"]);
+    });
+
     test("模板 .tmpl 正文无外部引用 / 历史痕迹", () => {
         const TMPL_BANS = COMMENT_BANS.slice(0, 2);
         const skillsDir = join(ROOT, "skills");

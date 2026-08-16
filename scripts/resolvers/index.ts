@@ -43,6 +43,13 @@ import {genCaptureLearnings} from "./gen-capture-learnings.ts";
 import {genSection, genSectionIndex} from "./gen-sections.ts";
 import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
 import {genTasksSectionEmit, genTasksSectionAggregate} from "./gen-tasks-section.ts";
+import {genAutoplanVoiceRules} from "./gen-autoplan-voice-rules.ts";
+import {
+    genPlanFalsificationGate,
+    genPlanGateUnavailable,
+} from "./gen-plan-falsification-gate.ts";
+import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
+import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -74,6 +81,16 @@ export const RESOLVERS: Record<string, Resolver> = {
     PRIOR_LEARNINGS: () => genPriorLearnings(),
     /** 外部第二意见的派发逻辑和 prompt 组装。 */
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
+    /** autoplan 的跨模型规则:Claude 跑双声,Codex 明确降级为单宿主评审。 */
+    AUTOPLAN_VOICE_RULES: (ctx, arg) => genAutoplanVoiceRules(ctx, arg),
+    /** plan 的反证检查:按宿主选择跨模型检查或明确标记的单宿主降级。 */
+    PLAN_FALSIFICATION_GATE: (ctx) => genPlanFalsificationGate(ctx),
+    PLAN_GATE_UNAVAILABLE: (ctx) => genPlanGateUnavailable(ctx),
+    /** ship 的独立审计派发与结果等待协议。 */
+    SHIP_SUBAGENT_PROTOCOL: (ctx, arg) => genShipSubagentProtocol(ctx, arg),
+    /** plan-eng-review 只产出宿主支持的并行工作区建议。 */
+    IMPLEMENTATION_PARALLELISM_ADVISORY: (ctx) =>
+        genImplementationParallelismAdvisory(ctx),
     /** 缺前置产物时的提议:当场跑 /plan 接着评审,或干净停下。 */
     BENEFITS_FROM: () => genBenefitsFrom(),
     /** 反证(证伪):拿外部证据质疑方案/用例/选型;与 preamble 的 search-before-building(证据)成对。 */
@@ -111,7 +128,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 跨评审发现的去重:指纹匹配跳过已处理项。 */
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /** 并行清单审查的派发逻辑和质量门。 */
-    REVIEW_PARALLEL_CHECKLISTS: (ctx) => genReviewParallelChecklists(ctx.skillName),
+    REVIEW_PARALLEL_CHECKLISTS: (ctx) =>
+        genReviewParallelChecklists(ctx.skillName, ctx.hostName ?? "claude"),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
     /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */

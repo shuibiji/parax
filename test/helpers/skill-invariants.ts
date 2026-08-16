@@ -104,15 +104,28 @@ export function missingRequiredCalls(
 /** 扫一份源码的注释行,返回命中三禁的注释(只看注释,不看代码 / 字符串字面量)。 */
 export function commentBanHits(text: string): string[] {
     const hits: string[] = [];
+    let inBlockComment = false;
     for (const raw of text.split("\n")) {
         const t = raw.trim();
         let comment = "";
-        if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) {
-            comment = t; // 整行注释
+        if (inBlockComment) {
+            comment = t;
+            if (t.includes("*/")) {
+                inBlockComment = false;
+            }
+        } else if (t.startsWith("//")) {
+            comment = t;
+        } else if (t.startsWith("/*")) {
+            comment = t;
+            inBlockComment = !t.includes("*/");
         } else {
-            const i = raw.indexOf("//");
-            if (i >= 0) {
-                comment = raw.slice(i); // 行尾注释
+            const blockIndex = raw.indexOf("/*");
+            const lineIndex = raw.indexOf("//");
+            if (blockIndex >= 0 && (lineIndex < 0 || blockIndex < lineIndex)) {
+                comment = raw.slice(blockIndex);
+                inBlockComment = !comment.includes("*/");
+            } else if (lineIndex >= 0) {
+                comment = raw.slice(lineIndex);
             }
         }
         if (!comment) {

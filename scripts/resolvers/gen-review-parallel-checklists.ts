@@ -78,7 +78,10 @@ const STEP_REFS = new Map<string, StepRefs>([
   ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
 ]);
 
-export function genReviewParallelChecklists(consumer: string): string {
+export function genReviewParallelChecklists(
+  consumer: string,
+  hostName = "claude",
+): string {
   const steps = STEP_REFS.get(consumer);
   if (!steps) {
     throw new Error(
@@ -88,6 +91,54 @@ export function genReviewParallelChecklists(consumer: string): string {
       `another skill's.`,
     );
   }
+  const codex = hostName === "codex";
+  const parallelDispatch = codex
+    ? `- **\`diffLines >= 50\`** (base resolved) → parallel: call \`spawn_agent\` once per
+  LOADed checklist. Pass the complete per-checklist prompt below as \`message\`, set
+  \`fork_context: false\`, and save each returned id under its checklist name. Dispatch
+  every selected checklist before waiting for results.
+
+  **Agent configuration:**
+  - Each agent starts with fresh context and no prior review bias. Do NOT include the
+    ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
+    the agent applies its checklist independently.
+  - If any checklist agent fails or times out, log and continue; partial results beat none.
+    Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT
+    \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`
+    : `- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
+  checklist subagents in one message (multiple Agent tool calls, foreground).
+
+  **Subagent configuration:**
+  - Use \`subagent_type: "general-purpose"\`
+  - Do NOT use \`run_in_background\` — all checklists must complete before merge
+  - Each subagent has fresh context — no prior review bias. Do NOT include the
+    ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
+    the subagent applies its checklist independently.
+  - If any checklist subagent fails or times out, log and continue; partial results beat none.
+    Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
+  const parallelCollection = codex
+    ? `  After dispatching every LOADed checklist agent, call \`wait_agent\` with all saved ids
+  in \`targets\` and \`timeout_ms: 300000\`. A call may return only the first completed
+  target, so remove terminal ids and wait again for the rest. Do not merge findings until
+  every id is terminal. Treat failed or cancelled agents as \`reason:"error"\`; if a wait
+  times out while an agent is still active, wait again instead of busy-polling.
+
+`
+    : "";
+  const gapDispatch = codex
+    ? `If activated, call \`spawn_agent\` once for the gap sweep. Pass the complete prompt
+below as \`message\`, set \`fork_context: false\`, and save the returned id as
+\`GAP_SWEEP_AGENT_ID\`. It receives:`
+    : `If activated, launch ONE more subagent via the Agent tool (foreground, not background).
+It receives:`;
+  const gapCollection = codex
+    ? `Call \`wait_agent\` with \`targets: [GAP_SWEEP_AGENT_ID]\` and
+\`timeout_ms: 300000\` before merging. If the wait times out while the agent is still active,
+wait again instead of busy-polling. Use only its terminal output; a failed or cancelled agent
+follows the failure rule below.
+
+`
+    : "";
   const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
   const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
   const alwaysList = alwaysRules
@@ -223,17 +274,7 @@ determines how to run the same LOAD set:
 - **\`diffLines < 50\`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
   full checklist, check every item against the diff, cite file:line. No subagents.
-- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
-  checklist subagents in one message (multiple Agent tool calls, foreground).
-
-  **Subagent configuration:**
-  - Use \`subagent_type: "general-purpose"\`
-  - Do NOT use \`run_in_background\` — all checklists must complete before merge
-  - Each subagent has fresh context — no prior review bias. Do NOT include the
-    ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
-    the subagent applies its checklist independently.
-  - If any checklist subagent fails or times out, log and continue; partial results beat none.
-    Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch
+${parallelDispatch}
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
@@ -268,7 +309,7 @@ determines how to run the same LOAD set:
   Subagent fails/times out → log and continue; partial results beat none. Record it
   \`{dispatched:false, reason:"error"}\` (see Record hit rates) — never \`dispatched:true, findings:0\`.
 
-### Merge findings
+${parallelCollection}### Merge findings
 
 1. Parse each checklist's JSON lines; skip \`NO FINDINGS\` and non-JSON lines.
 2. Compute each finding's fingerprint — the cross-review dedup step reads these back
@@ -321,8 +362,7 @@ Selection block), so \`0 > 200\` is false and the sweep would never fire — pre
 one case where the scope is unknown and Selection has already decided to LOAD everything
 defensively. The \`diffLines < 50\` rule is disabled in that state for the same reason.
 
-If activated, launch ONE more subagent via the Agent tool (foreground, not background).
-It receives:
+${gapDispatch}
 1. The gap-sweep checklist at \`\${PARAX_ROOT}/skills/checklists/references/gap-sweep.md\`
    — read the file and pass its content, same as any other checklist.
 2. The merged findings from the step above (so it knows what was already caught).
@@ -347,7 +387,7 @@ If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 
 CHECKLIST: {gap-sweep.md content}"
 
-Merge its findings into the findings list before Fix-First, using the same fingerprint
+${gapCollection}Merge its findings into the findings list before Fix-First, using the same fingerprint
 and confidence rules as the checklist round. Gap-sweep findings are tagged
 \`"checklist":"gap-sweep"\`.
 

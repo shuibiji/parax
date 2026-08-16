@@ -174,7 +174,7 @@ interface GeneratedFile {
  * 写盘与 dry-run 比较由调用方统一做,避免某种产物漏过新鲜度判据。
  * 外宿主不产 sections/ 文件——SECTION 解析器对非 claude 宿主直接内联,主文件即全集。
  */
-function buildExternalSkill(
+export function buildExternalSkill(
     host: HostConfig,
     dirName: string,
     tmplPath: string,

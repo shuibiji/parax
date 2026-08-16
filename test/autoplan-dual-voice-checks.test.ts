@@ -1,6 +1,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {
     PHASE1_PROBES,
     PHASE2_PROBES,
@@ -36,11 +37,18 @@ describe("autoplan dual-voice checks", () => {
     });
 
     test("both voices must read one byte-identical prompt file", () => {
-        for (const relativePath of [
-            "skills/autoplan/SKILL.md.tmpl",
-            "skills/autoplan/SKILL.md",
-        ]) {
-            const skill = readFileSync(join(REPO, relativePath), "utf8");
+        const resolverOutput = genAutoplanVoiceRules({
+            skillName: "autoplan",
+            tier: 2,
+            runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin",
+            hostName: "claude",
+        }, "setup");
+        const generatedSkill = readFileSync(
+            join(REPO, "skills/autoplan/SKILL.md"),
+            "utf8",
+        );
+        for (const skill of [resolverOutput, generatedSkill]) {
             expect(skill).toContain("one byte-identical shared prompt file");
             expect(skill).toContain(
                 "Do not reconstruct or paraphrase the prompt for either voice",

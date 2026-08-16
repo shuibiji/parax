@@ -1,9 +1,9 @@
 /**
  * @fileoverview 宿主边界的黑盒测试,两个方向都管。
  *
- * 一个方向:codex 宿主拿不到 Agent 工具,也不该被指示去调用 Codex 自己。构建 codex 版时
- * 这几个宏必须渲染成空,否则产出的手册会让它执行不存在的动作。这里钉死:
- * claude 版有的段落,codex 版必须没有;而两边共有的段落不能被误伤。
+ * 一个方向:Codex 宿主不能把本地 Codex 冒充外部声音,所以调用 Codex 自己的段落必须
+ * 抹掉；同模型的并行清单仍要生成,但使用 Codex 原生代理参数。这里同时钉死该删的段落、
+ * 该保留的段落和两种宿主各自的代理语法。
  *
  * 另一个方向:生成器同时服务两个宿主,只改一边很容易漏到另一边。落盘的 claude 产物
  * 里不许出现任何 codex 侧的路径或措辞 —— 那种漏出去不会报错,只会让 claude 用户
@@ -22,15 +22,22 @@ const claude = () => renderTemplate(REVIEW_TMPL, "review", getHostConfig("claude
 const codex = () => renderTemplate(REVIEW_TMPL, "review", getHostConfig("codex"));
 
 describe("codex 宿主宏剥离", () => {
-    test("清单派发段在 claude 版里有,在 codex 版里没有", () => {
-        // 派清单子代理靠 Agent 工具,codex 没有这个工具。
-        expect(claude()).toContain("### Selection (rules, no script)");
-        expect(codex()).not.toContain("### Selection (rules, no script)");
+    test("清单派发段按宿主生成各自支持的代理语法", () => {
+        const claudeOut = claude();
+        const codexOut = codex();
+        expect(claudeOut).toContain("### Selection (rules, no script)");
+        expect(claudeOut).toContain('subagent_type: "general-purpose"');
+        expect(codexOut).toContain("### Selection (rules, no script)");
+        expect(codexOut).toContain("spawn_agent");
+        expect(codexOut).toContain("wait_agent");
+        expect(codexOut).toContain("fork_context: false");
     });
 
-    test("codex 版里没有任何'起子代理'的指令", () => {
+    test("codex 清单段没有 Claude 的代理参数", () => {
         const out = codex();
         expect(out).not.toContain("subagent_type");
+        expect(out).not.toContain("run_in_background");
+        expect(out).not.toContain('isolation: "worktree"');
         expect(out).not.toContain("Agent tool call");
     });
 
@@ -48,11 +55,9 @@ describe("codex 宿主宏剥离", () => {
         expect(codex()).not.toContain("{{");
     });
 
-    test("被剥离时 2.4 那条必选框给了 N/A 出口,否则 codex 版永远过不了裁决闸", () => {
-        // 段落没了,但审计清单还要求打勾——不给出口就是死锁。
-        const out = codex();
-        expect(out).toContain("2.4 Quality checklists");
-        expect(out).toContain("tick this box N/A");
+    test("并行清单不再列入 codex 的 suppressedResolvers", () => {
+        expect(getHostConfig("codex").suppressedResolvers)
+            .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
     });
 
     test("非清单类的段落不被误伤:范围漂移、完成度审计、跨轮去重都还在", () => {

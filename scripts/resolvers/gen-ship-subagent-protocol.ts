@@ -1,0 +1,52 @@
+import type {BuildContext} from "./index.ts";
+
+const CLAUDE_FRAGMENTS: Record<string, string> = {
+    "coverage-dispatch": `**Dispatch this step as a subagent** using the Agent tool with
+\`subagent_type: "general-purpose"\`. The subagent runs the coverage audit in a fresh
+context window — the parent only sees the conclusion, not intermediate file reads.`,
+    "coverage-collect": "",
+    "completion-standalone": "do **not** call an Agent for Step 8",
+    "completion-dispatch": `**Dispatch the pipeline audit as a subagent** using the Agent tool with
+\`subagent_type: "general-purpose"\`. The subagent reads the plan file and every referenced
+code file in its own fresh context; the parent gets only the conclusion. Do NOT run it inline —
+the plan plus the files it names would crowd the parent context for the ten steps that follow.`,
+    "completion-collect": "",
+};
+
+const CODEX_FRAGMENTS: Record<string, string> = {
+    "coverage-dispatch": `**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
+\`message\` and set \`fork_context: false\` so the audit starts without the parent's prior
+conclusions. Save the returned id as \`COVERAGE_AGENT_ID\`. The parent sees only the final
+conclusion, not intermediate file reads.`,
+    "coverage-collect": `**Collect the audit result before parent processing.** Call \`wait_agent\` with
+\`targets: [COVERAGE_AGENT_ID]\` and \`timeout_ms: 300000\`. If the wait times out while the
+task is still active, wait again instead of busy-polling. Use only the terminal output below.
+A failed or cancelled task follows the fallback after Parent processing.
+
+`,
+    "completion-standalone": "do **not** call `spawn_agent` for Step 8",
+    "completion-dispatch": `**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
+below as \`message\` and set \`fork_context: false\` so the audit starts without the parent's
+prior conclusions. Save the returned id as \`PLAN_AUDIT_AGENT_ID\`. Do NOT run it inline —
+the plan plus the files it names would crowd the parent context for the ten steps that follow.`,
+    "completion-collect": `**Collect the audit result before parent processing.** Call \`wait_agent\` with
+\`targets: [PLAN_AUDIT_AGENT_ID]\` and \`timeout_ms: 300000\`. If the wait times out while the
+task is still active, wait again instead of busy-polling. Use only the terminal output below.
+A failed or cancelled task follows the fallback after Parent processing.
+
+`,
+};
+
+export function genShipSubagentProtocol(ctx: BuildContext, fragment?: string): string {
+    if (!fragment) {
+        throw new Error("SHIP_SUBAGENT_PROTOCOL requires a fragment name");
+    }
+    const fragments = (ctx.hostName ?? "claude") === "codex"
+        ? CODEX_FRAGMENTS
+        : CLAUDE_FRAGMENTS;
+    const value = fragments[fragment];
+    if (value === undefined) {
+        throw new Error(`unknown SHIP_SUBAGENT_PROTOCOL fragment "${fragment}"`);
+    }
+    return value;
+}

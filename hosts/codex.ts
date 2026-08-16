@@ -2,8 +2,8 @@
  * @fileoverview codex 宿主配置(OpenAI Codex CLI)。
  *
  * Codex 只认 name + description 两个 frontmatter 字段且 description 限 1024 字;
- * 技能骨架靠伴生 openai.yaml 提供界面元数据;没有 Agent 工具、也不能自己调自己,
- * 所以三个解析器整段抹掉；宿主中立的 ${PARAX_ROOT} 在 Codex 侧改写成带默认值
+ * 技能骨架靠伴生 openai.yaml 提供界面元数据;跨模型外部声音和调用自身的
+ * 评审步骤按 resolver 裁剪;宿主中立的 ${PARAX_ROOT} 在 Codex 侧改写成带默认值
  * 的运行时表达式（默认指向全局安装根）。
  */
 import type {HostConfig} from "../scripts/host-config.ts";
@@ -44,10 +44,8 @@ const codex: HostConfig = {
         {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
     ],
     toolRewrites: {},
-    // 一类是"会指示 Codex 调用 Codex"的——OUTSIDE_VOICE 和 REVIEW_ADVERSARIAL_STEP
-    // (后者的 Pass 2/3 走 Codex);一类是"依赖 Agent 工具起子代理"的——
-    // REVIEW_PARALLEL_CHECKLISTS,Codex 宿主没有 Agent 工具。
-    suppressedResolvers: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP", "REVIEW_PARALLEL_CHECKLISTS"],
+    // 这两段都要求 Codex 调用 Codex 充当外部声音；在 Codex 宿主里整段省略。
+    suppressedResolvers: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP"],
 
     runtimeRoot: {
         // 技能正文里的工具和静态资源路径经 pathRewrites 后引用
