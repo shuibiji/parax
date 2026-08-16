@@ -76,7 +76,12 @@ export function readRepo(root: string): RepoFacts {
 // 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. slug" 这种提及骗到。
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
     /** 基础设置类 bin,供 CLI 直接使用,不通过 skill 模板调用。 */
-    const INFRA_BINS = new Set(["parax-config", "parax-platform-detect", "parax-uninstall"]);
+    const INFRA_BINS = new Set([
+        "parax-config",
+        "parax-doctor",
+        "parax-platform-detect",
+        "parax-uninstall",
+    ]);
     return binNames.filter((name) => !INFRA_BINS.has(name) && !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 

@@ -1,9 +1,13 @@
 /**
- * @fileoverview 宿主宏剥离的黑盒测试。
+ * @fileoverview 宿主边界的黑盒测试,两个方向都管。
  *
- * codex 宿主拿不到 Agent 工具,也不该被指示去调用 Codex 自己。构建 codex 版时
+ * 一个方向:codex 宿主拿不到 Agent 工具,也不该被指示去调用 Codex 自己。构建 codex 版时
  * 这几个宏必须渲染成空,否则产出的手册会让它执行不存在的动作。这里钉死:
  * claude 版有的段落,codex 版必须没有;而两边共有的段落不能被误伤。
+ *
+ * 另一个方向:生成器同时服务两个宿主,只改一边很容易漏到另一边。落盘的 claude 产物
+ * 里不许出现任何 codex 侧的路径或措辞 —— 那种漏出去不会报错,只会让 claude 用户
+ * 拿到一份指向不存在路径的手册。
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -56,5 +60,41 @@ describe("codex 宿主宏剥离", () => {
         expect(out).toContain("Scope Drift Detection");
         expect(out).toContain("Completion Audit");
         expect(out).toContain("Cross-review dedup");
+    });
+});
+
+describe("落盘的 claude 产物不许沾 codex 侧内容", () => {
+    const claudeDocs = [...new Bun.Glob("skills/*/SKILL.md").scanSync({cwd: ROOT})]
+        .map((rel) => ({skill: rel.split("/")[1]!, body: readFileSync(join(ROOT, rel), "utf8")}));
+
+    /** codex 专属的路径与措辞。逐字登记,不认改写 —— 语义变体交评审。 */
+    const CODEX_ONLY = [
+        ".agents/skills",
+        "PARAX_ROOT:-$HOME/.codex",
+        "PARAX_SKILLS_ROOT:-$HOME/.codex",
+        // codex 版提问调优段落独有的开场白
+        "no hooks on this host",
+    ];
+
+    test("有产物可查 —— 防 glob 写错时整个 describe 空转成绿", () => {
+        expect(claudeDocs.length).toBeGreaterThan(15);
+    });
+
+    test("每份 claude 产物都不含 codex 的路径或措辞", () => {
+        for (const {skill, body} of claudeDocs) {
+            for (const phrase of CODEX_ONLY) {
+                expect(body, `${skill} 混进了 codex 侧的「${phrase}」`).not.toContain(phrase);
+            }
+        }
+    });
+
+    test("claude 侧依赖钩子的指令还在 —— 防改 codex 时把两边一起削了", () => {
+        // 上一条只证明"没多出东西"。这条证明"该有的没被顺手删掉":
+        // 两条一起才拦得住"把 claude 分支也改成 codex 那套"这种漏改。
+        const withTuning = claudeDocs.filter(({body}) => body.includes("## Question Tuning"));
+        expect(withTuning.length, "claude 侧一份带提问调优的产物都没有").toBeGreaterThan(0);
+        for (const {skill, body} of withTuning) {
+            expect(body, `${skill} 的钩子执法指令没了`).toContain("PostToolUse hook");
+        }
     });
 });

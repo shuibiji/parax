@@ -28,7 +28,7 @@ beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
-    stateRoot = join(sandbox, "state");
+    stateRoot = join(sandbox, "parax-state");
     mkdirSync(home, {recursive: true});
 });
 
@@ -36,14 +36,14 @@ afterEach(() => {
     rmSync(sandbox, {recursive: true, force: true});
 });
 
-function run(args: string[] = [], input?: string) {
+function run(args: string[] = [], input?: string, targetStateRoot = stateRoot) {
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
         env: {
             ...process.env,
             HOME: home,
             CLAUDE_CONFIG_DIR: configDir,
-            PARAX_STATE_ROOT: stateRoot,
+            PARAX_STATE_ROOT: targetStateRoot,
         },
         stdin: input === undefined ? undefined : Buffer.from(input),
         stdout: "pipe",
@@ -73,7 +73,10 @@ function createLayout() {
     writeFileSync(join(claudeForeign, "SKILL.md"), "foreign\n");
     mkdirSync(claudeOther, {recursive: true});
     writeFileSync(join(claudeOther, "SKILL.md"), "company\n");
-    writeFileSync(join(runtime, ".parax-owned.json"), "{}\n");
+    writeFileSync(
+        join(runtime, ".parax-owned.json"),
+        '{"package":"parax-skills"}\n',
+    );
 
     const packageRoot = join(sandbox, "package");
     const generated = join(packageRoot, ".agents", "skills", "parax-ship");
@@ -87,6 +90,10 @@ function createLayout() {
     const codexRuntime = join(home, ".codex", "skills", "parax");
     mkdirSync(codexRuntime, {recursive: true});
     writeFileSync(join(codexRuntime, "sentinel"), "runtime\n");
+    writeFileSync(
+        join(codexRuntime, ".parax-owned.json"),
+        '{"package":"parax-skills"}\n',
+    );
 
     mkdirSync(stateRoot, {recursive: true});
     writeFileSync(join(stateRoot, "sentinel"), "state\n");
@@ -155,6 +162,16 @@ describe("parax-uninstall", () => {
         expect(settings.hooks?.Stop).toHaveLength(1);
         expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
             .toBe(false);
+    });
+
+    test("rejects a state root that contains HOME before deleting anything", () => {
+        const paths = createLayout();
+        const result = run(["--force"], undefined, sandbox);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("unsafe PARAX_STATE_ROOT");
+        for (const path of [paths.runtime, paths.claudeOwned, paths.state, paths.settings]) {
+            expect(existsSync(path), `${path} was touched before state-root rejection`).toBe(true);
+        }
     });
 
     test("--keep-state still removes runtime while preserving PARAX_STATE_ROOT data", () => {

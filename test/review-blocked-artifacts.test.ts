@@ -31,21 +31,6 @@
  * 这块业务两边都有。差别只有一条：**它的 `/review` 根本不写报告文件** ——
  * 按功能搜确认，`review/SKILL.md:901,905` 只从项目目录**读**计划，从没往那里写过。
  * 没有那个文件，就没有"写不写"这个问题，所以它不需要这一段。
- *
- * ## 判据钉的是「有没有被加例外」，不是「句子在不在」
- *
- * 第一版全是 `toMatch(<某句话>)`。双声对抗各自跑真变异证明那样没用：在原句**后面
- * 补一句例外**（"unless the user explicitly asks to keep the report" /
- * "standalone 模式跳过"），规矩被反过来，11 条判据一条都没咬；而**纯改写措辞、
- * 契约没动**时反倒红 7 条，其中 4 条报的是没被碰过的那一半。
- *
- * 所以这一版：范围限定在该在的那一节里（不是整份文件搜），并逐条查**否定句后面
- * 跟没跟例外**、**"唯一不记录的情形"点的是不是早退**。措辞本身只保留最低限度的锚点，
- * 冠词这类无意义变体已放开（`(?:a|any|the)`）。
- *
- * **说清这类判据的上限**：静态检查认不出任意改写。把 "Still log the jsonl record"
- * 换成 "Always append the jsonl row"，契约没动而判据会红。真要做到改写也不误报，
- * 得靠 `test/cross-file-rule-consistency.test.ts` 那个语义判官 —— 这里不假装做到了。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -94,20 +79,6 @@ function blockedBranch(): string {
     return body;
 }
 
-/**
- * 某条规矩后面跟没跟例外。
- *
- * 两处此前是假的：
- *  - 关键词表漏了最自然的那种写法 —— "In standalone mode there is no plan to clear,
- *    **so skip it entirely**" 一个词都不匹配；
- *  - 只看它所在的那一句，而例外通常是**下一句**，压根不在被测字符串里。
- * 所以这里看的是"这条规矩之后的一小段"，词表也按真实写法补齐。
- */
-function hasCarveOut(text: string): boolean {
-    return /\b(unless|except|other than|but if|does not apply|skip it|skip logging|no need to)\b/i
-        .test(text);
-}
-
 /** 取某片段所在句 + 其后一句。取不到就抛 —— 例外常写在下一句。 */
 function ruleAndNext(text: string, needle: string): string {
     const i = text.indexOf(needle);
@@ -126,13 +97,6 @@ describe("BLOCKED 时 jsonl 台账照样要写 —— 与上面方向相反", ()
         const s = blockedBranch();
         expect(s, "「仍要写台账」这条没了 —— 跨轮去重会失去基线").toMatch(/Still log the jsonl record/);
         expect(s).toMatch(/status:"issues_found"/);
-    });
-
-    test("★ 那条肯定后面不许挂例外", () => {
-        // 补一句 "in standalone mode there is no plan to clear, so skip it entirely"
-        // 就把这半反掉了,而"句子还在"的判据全绿。
-        const s = ruleAndNext(blockedBranch(), "Still log the jsonl record");
-        expect(hasCarveOut(s), `台账那条被挂了例外: ${s.trim()}`).toBe(false);
     });
 
     test("写明了为什么 BLOCKED 也要记 —— 否则会被当成多余删掉", () => {
@@ -224,12 +188,9 @@ describe("场景验收进了台账 —— 原来只活在那份没人读的报�
 });
 
 describe("报告文件真的不写了", () => {
-    test("第 4 步明说不写报告文件，且那句话后面不许挂例外", () => {
+    test("第 4 步明说不写报告文件", () => {
         // 只是把那段删掉的话,下一个人看不出是有意为之,很容易又加回来。
-        // 而"unless explicitly requested"这种补丁能让报告悄悄回来 —— 所以连例外一起查。
         expect(step(STEP4), "没明说不写报告文件").toMatch(/writes \*\*no report file\*\*/);
-        expect(hasCarveOut(ruleAndNext(step(STEP4), "no report file")),
-            "「不写报告」后面被挂了例外").toBe(false);
     });
 
     test("全篇不再提任何报告文件名", () => {

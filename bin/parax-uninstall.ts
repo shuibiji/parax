@@ -20,9 +20,13 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {dirname, join, resolve} from "node:path";
+import {basename, dirname, join, resolve, sep} from "node:path";
 import {homedir} from "node:os";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {
+    isOwnedRuntime,
+    readParaxPackageName,
+} from "../lib/runtime-ownership.ts";
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
@@ -53,8 +57,10 @@ const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(HOME, ".parax");
 const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(HOME, ".claude");
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
 const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
-const CLAUDE_RUNTIME = join(HOME, getHostConfig("claude").globalRoot);
-const CODEX_RUNTIME = join(HOME, getHostConfig("codex").globalRoot);
+const CLAUDE_HOST = getHostConfig("claude");
+const CODEX_HOST = getHostConfig("codex");
+const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
+const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
 
 interface HookEntry {
     _parax_source?: string;
@@ -63,17 +69,6 @@ interface HookEntry {
 interface ClaudeSettings {
     hooks?: Record<string, HookEntry[]>;
     [key: string]: unknown;
-}
-
-function readPackageName(root: string): string | null {
-    try {
-        const value = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {name?: unknown};
-        return typeof value.name === "string" && ["parax", "parax-skills"].includes(value.name)
-            ? value.name
-            : null;
-    } catch {
-        return null;
-    }
 }
 
 function linkedSource(path: string): string | null {
@@ -89,7 +84,9 @@ function linkedSource(path: string): string | null {
 function isCurrentClaudeSkill(path: string): boolean {
     const source = linkedSource(path);
     const canonical = join(CLAUDE_RUNTIME, "claude-skills");
-    return source !== null && (source === canonical || source.startsWith(`${canonical}/`));
+    return source !== null
+        && isOwnedRuntime(CLAUDE_HOST)
+        && (source === canonical || source.startsWith(`${canonical}/`));
 }
 
 function isLegacyClaudeSkill(path: string): boolean {
@@ -99,7 +96,7 @@ function isLegacyClaudeSkill(path: string): boolean {
         return false;
     }
     const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
-    return Boolean(match && readPackageName(match[1]!) !== null);
+    return Boolean(match && readParaxPackageName(match[1]!) !== null);
 }
 
 function isOwnedCodexSkill(path: string): boolean {
@@ -107,8 +104,15 @@ function isOwnedCodexSkill(path: string): boolean {
     if (!source) {
         return false;
     }
+    const canonical = join(CODEX_RUNTIME, "codex-skills");
+    if (
+        isOwnedRuntime(CODEX_HOST)
+        && (source === canonical || source.startsWith(`${canonical}/`))
+    ) {
+        return true;
+    }
     const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
-    return Boolean(match && readPackageName(match[1]!) !== null);
+    return Boolean(match && readParaxPackageName(match[1]!) !== null);
 }
 
 function ownedClaudeSkills(): string[] {
@@ -151,44 +155,63 @@ function removeOwnedHooks(): number {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return 0;
     }
-    try {
-        return withFileLock(CLAUDE_SETTINGS, "parax uninstall", () => {
-            if (!existsSync(CLAUDE_SETTINGS)) {
-                return 0;
-            }
-            const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
-            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                throw new Error("settings root is not an object");
-            }
-            const settings = parsed as ClaudeSettings;
-            const hooks = settings.hooks ?? {};
-            let removed = 0;
-            for (const event of Object.keys(hooks)) {
-                const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
-                const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
-                removed += entries.length - kept.length;
-                if (kept.length > 0) {
-                    hooks[event] = kept;
-                } else {
-                    delete hooks[event];
-                }
-            }
-            if (removed === 0) {
-                return 0;
-            }
-            if (Object.keys(hooks).length > 0) {
-                settings.hooks = hooks;
+    return withFileLock(CLAUDE_SETTINGS, "parax uninstall", () => {
+        if (!existsSync(CLAUDE_SETTINGS)) {
+            return 0;
+        }
+        const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("settings root is not an object");
+        }
+        const settings = parsed as ClaudeSettings;
+        const hooks = settings.hooks ?? {};
+        let removed = 0;
+        for (const event of Object.keys(hooks)) {
+            const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
+            const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
+            removed += entries.length - kept.length;
+            if (kept.length > 0) {
+                hooks[event] = kept;
             } else {
-                delete settings.hooks;
+                delete hooks[event];
             }
+        }
+        if (removed === 0) {
+            return 0;
+        }
+        if (Object.keys(hooks).length > 0) {
+            settings.hooks = hooks;
+        } else {
+            delete settings.hooks;
+        }
 
-            copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
-            writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
-            return removed;
-        });
-    } catch (error) {
-        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
-        return 0;
+        copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
+        writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+        return removed;
+    });
+}
+
+function pathContains(parent: string, child: string): boolean {
+    return child === parent || child.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
+}
+
+function assertSafeStateRoot(): void {
+    const target = resolve(STATE_DIR);
+    const parent = dirname(target);
+    const paraxNamed = /^\.?parax(?:$|[-_.])/.test(basename(target));
+    const protectedPaths = [
+        resolve(HOME),
+        resolve(CLAUDE_CONFIG_DIR),
+        resolve(process.cwd()),
+    ];
+    if (
+        !paraxNamed
+        || dirname(parent) === parent
+        || protectedPaths.some((path) => pathContains(target, path))
+    ) {
+        throw new Error(
+            `unsafe PARAX_STATE_ROOT ${target}; use --keep-state and remove that path manually`,
+        );
     }
 }
 
@@ -197,13 +220,14 @@ function collectTargets(): string[] {
         ...ownedClaudeSkills(),
         ...ownedCodexSkills(),
     ];
-    if (existsSync(CLAUDE_RUNTIME)) {
+    if (isOwnedRuntime(CLAUDE_HOST)) {
         targets.push(CLAUDE_RUNTIME);
     }
-    if (existsSync(CODEX_RUNTIME)) {
+    if (isOwnedRuntime(CODEX_HOST)) {
         targets.push(CODEX_RUNTIME);
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
+        assertSafeStateRoot();
         targets.push(STATE_DIR);
     }
     return [...new Set(targets)];
@@ -241,18 +265,38 @@ function main(): void {
         }
     }
 
-    let removed = removeOwnedHooks();
+    let removed = 0;
+    let failed = 0;
+    try {
+        removed += removeOwnedHooks();
+    } catch (error) {
+        failed++;
+        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+    }
     for (const target of targets) {
         try {
             rmSync(target, {recursive: true, force: true});
             removed++;
         } catch (error) {
+            failed++;
             console.error(`  warning: could not remove ${target}: ${(error as Error).message}`);
         }
+    }
+    if (failed > 0) {
+        console.error(
+            `Removed: ${removed} owned entries. parax uninstall incomplete: ${failed} operation(s) failed.`,
+        );
+        process.exitCode = 1;
+        return;
     }
     console.log(`Removed: ${removed} owned entries. parax uninstalled.`);
 }
 
 if (import.meta.main) {
-    main();
+    try {
+        main();
+    } catch (error) {
+        console.error(`parax uninstall failed: ${(error as Error).message}`);
+        process.exit(1);
+    }
 }

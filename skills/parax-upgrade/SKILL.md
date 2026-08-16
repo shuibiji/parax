@@ -273,7 +273,7 @@ _AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || ec
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate. If the npm install in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate. If the npm install or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
@@ -347,10 +347,25 @@ fi
 - `NPM_IDENTITY_OK` → proceed:
 
 ```bash
-npm install -g "$_WANT_NAME@latest"
+if ! npm install -g "$_WANT_NAME@latest"; then
+  echo "PARAX_INSTALL_FAILED"
+  exit 1
+fi
+_NPM_ROOT=$(npm root -g 2>/dev/null || echo "")
+_NEW_SETUP="$_NPM_ROOT/$_WANT_NAME/setup.ts"
+if [ -z "$_NPM_ROOT" ] || [ ! -f "$_NEW_SETUP" ] || ! bun "$_NEW_SETUP" --repair --quiet; then
+  echo "PARAX_HOST_REPAIR_FAILED"
+  exit 1
+fi
+echo "PARAX_UPGRADE_OK"
 ```
 
-If `npm install` fails, tell the user: "Upgrade failed. Check your npm setup and network, then run `/parax-upgrade` manually."
+- `PARAX_INSTALL_FAILED` → **STOP. Do not run Step 4.** Tell the user: "Upgrade failed.
+  Check your npm setup and network, then run `/parax-upgrade` manually."
+- `PARAX_HOST_REPAIR_FAILED` → the npm package was replaced, but the previously installed
+  host integrations were not refreshed. **STOP. Do not run Step 4.** Tell the user to run
+  `npx parax-skills setup --repair`, then retry `/parax-upgrade`.
+- `PARAX_UPGRADE_OK` → proceed to Step 4.
 
 ### Step 4: Write marker + clear cache
 

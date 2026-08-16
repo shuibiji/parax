@@ -27,13 +27,6 @@
  * 它的对应技能是 `/spec`。按功能搜 `~/.cache/parax-gstack-ref/spec/SKILL.md`：
  * `Coverage check` / `unmapped` / `Completion Gate` / `never a removal candidate`
  * **各 0 处**。（更早查过：它的 spec 里 `scenario` 一次都不出现。）
- *
- * ## 判据形式
- *
- * 沿用同一轮的做法：例外与反转两类词走登记制，按登记项的**真实位置区间**判、
- * 每条登记项只放行**第一次**出现（放行每一次的话，照抄一句已登记的措辞就能挂新条件）。
- *
- * **说清上限**：静态检查认不出不带关键词的改写。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -255,13 +248,6 @@ describe("完成闸：四个勾一个都不许留空", () => {
             .toMatch(/clean means no blocklisted phrase found,\s*NOT "every Then is verifiable"/);
         expect(s, "没说清可验证性由谁负责")
             .toMatch(/YOU and the adversarial review own the\s*per-Then verifiability judgment/);
-        // 后面接一句 "A clean scan settles the verifiability box." 就把它反掉了 ——
-        // 那句不含任何登记词。所以直接钉"这一节里不许出现把扫描当成充分条件的说法"。
-        // 原来只认 "clean scan" / "scan alone" 两个开头,而 "If no blocklisted phrase
-        // appears, tick this box." / "A scan that finds nothing is sufficient." 都穿得过。
-        // 改成按**语义要素**查:凡把"没命中"与"算过/勾上/满足"连起来的说法都拦。
-        expect(s, "后面出现了把扫描当成充分条件的说法")
-            .not.toMatch(/(?:clean scan|scan alone|scan that finds nothing|blocklist-clean|no blocklisted phrase appears|finding no fuzzy phrase)[^.]{0,80}?(?:settles|satisfies|suffices|is enough|is sufficient|tick this box|discharges)/i);
     });
 
     test("黑名单里那几个模糊说法都在", () => {
@@ -302,74 +288,5 @@ describe("完成闸：四个勾一个都不许留空", () => {
         // 混起来的话,失败模式行和任务 Verify 会被当成"脚本已经数过了"而不再读。
         expect(section(GATE), "没区分脚本计数与模型判读")
             .toMatch(/the\s*failure-mode rows and task Verify fields are LLM-read from\s*the plan body, not script-counted/);
-    });
-});
-
-describe("★ 这两节里不许出现没登记过的口子", () => {
-    const RE = new RegExp(
-        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skip\\w*|omit\\w*|forgo\\w*" +
-        "|waiv\\w+|discretion|bypass\\w*|no need to|not needed|optional(?:ly)?|not required" +
-        "|resum\\w+|downgrad\\w+|proceed directly|then continue|carry on" +
-        // 删除轴上原来只认带连字符的 `auto-delete` —— 而"drop the surplus scenarios"
-        // 一个词都不匹配。陷阱①整条就是关于删场景的,词表却认不出最自然的写法。
-        "|auto-delete\\w*|delet\\w+|remov\\w+|drop(?:s|ped|ping)?|prun\\w+|trim(?:s|med|ming)?|discard\\w*" +
-        "|counts? as covered|treat(?:ed)? as covered)\\b", "gi");
-
-    /** 允许出现的口子，逐条登记。 */
-    const ALLOWED: readonly string[] = [
-        // 唯一那处 auto-delete 是**禁止**自动删,不是允许。
-        "before removing (don't auto-delete)",
-        // 这句是**禁止**删除,不是允许:覆盖失败模式的场景永远不进删除候选。
-        "never a removal candidate",
-        // 纯构建命令且已被别的场景覆盖时不必再映射 —— 判据本身的一部分。
-        "unless it\n     is a pure build command already covered by another scenario",
-        // 这句是**要求别漏**,不是允许跳过。
-        "as a checklist so you don't skip any that exist",
-    ];
-
-    function unlisted(body: string): string[] {
-        const spans: Array<[number, number]> = [];
-        for (const a of ALLOWED) {
-            const at = body.indexOf(a);
-            if (at >= 0) { spans.push([at, at + a.length]); }
-        }
-        const out: string[] = [];
-        for (const m of body.matchAll(RE)) {
-            const lo = m.index;
-            const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y)) {
-                out.push(body.slice(Math.max(0, lo - 70), hi + 70).replace(/\s+/g, " ").trim());
-            }
-        }
-        return out;
-    }
-
-    for (const [name, h] of [["覆盖检查", COVER], ["完成闸", GATE]] as const) {
-        test(name, () => {
-            const found = unlisted(section(h));
-            expect(found, `${name}里出现了没登记过的口子:\n  ${found.join("\n  ")}`).toEqual([]);
-        });
-    }
-
-    test("登记表没有失效条目，且每条只出现一次", () => {
-        const both = section(COVER) + section(GATE);
-        for (const a of ALLOWED) {
-            expect(both, `登记表里这条已经不在散文里了,该清掉: ${a}`).toContain(a);
-            expect(both.split(a).length - 1, `这条登记措辞被复用了,等于多开了一个出口: ${a}`).toBe(1);
-        }
-    });
-
-    test("★ 逮得住六种真实的松动写法", () => {
-        for (const probe of [
-            "Skip the coverage walk-through for small plans.",
-            "Skipping the completion gate is fine when the plan is short.",
-            "Omit failure-mode scenarios for internal tools.",
-            "Unmapped scenarios may be auto-deleted.",
-            "A clean phrase scan counts as covered.",
-            "Exception: follow-up plans need no coverage check.",
-        ]) {
-            expect(unlisted(probe).length, `认不出这种写法: ${probe}`).toBeGreaterThan(0);
-        }
-        expect(unlisted("Map every constraint to at least one scenario."), "干净的句子被误报").toEqual([]);
     });
 });

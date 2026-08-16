@@ -11,8 +11,10 @@ const [command, ...args] = process.argv.slice(2);
 
 function usage(): never {
     process.stdout.write(
-        "Usage: parax <setup|uninstall> [options]\n\n" +
-        "  setup [--host claude|codex|auto] [--quiet]\n" +
+        "Usage: parax <setup|config|doctor|uninstall> [options]\n\n" +
+        "  setup [--host claude|codex|both|auto | --repair] [--quiet]\n" +
+        "  config [list|defaults|get <key>|set <key> <value>]\n" +
+        "  doctor\n" +
         "  uninstall [--force] [--keep-state]\n",
     );
     process.exit(command ? 2 : 0);
@@ -20,9 +22,13 @@ function usage(): never {
 
 const entry = command === "setup"
     ? join(ROOT, "setup.ts")
-    : command === "uninstall"
-        ? join(ROOT, "bin", "parax-uninstall.ts")
-        : null;
+    : command === "config"
+        ? join(ROOT, "bin", "parax-config.ts")
+        : command === "doctor"
+            ? join(ROOT, "bin", "parax-doctor.ts")
+            : command === "uninstall"
+                ? join(ROOT, "bin", "parax-uninstall.ts")
+                : null;
 
 if (!entry) {
     usage();

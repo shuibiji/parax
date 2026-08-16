@@ -8,6 +8,7 @@
 import {describe, expect, test} from "bun:test";
 import {parseConfigArgv} from "../bin/parax-config.ts";
 import {parseCodexArgv} from "../bin/parax-codex.ts";
+import {parseCodexSessionImportArgv} from "../bin/parax-codex-session-import.ts";
 import {parseLearningArgv} from "../bin/parax-learning.ts";
 import {parseReviewLogArgv} from "../bin/parax-review-log.ts";
 import {parseQuestionPreferenceArgv} from "../bin/parax-question-preference.ts";
@@ -18,11 +19,12 @@ const ok = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(
 const bad = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(false);
 
 describe("config argv", () => {
-    test("文档形状:get/set/is-set/list", () => {
+    test("文档形状:get/set/is-set/list/defaults", () => {
         ok(parseConfigArgv(["get", "codex_reviews"]));
         ok(parseConfigArgv(["set", "explain_level", "terse"]));
         ok(parseConfigArgv(["is-set", "explain_level"]));
         ok(parseConfigArgv(["list"]));
+        ok(parseConfigArgv(["defaults"]));
     });
 
     test("缺 key/value 与闭集外值拒绝", () => {
@@ -65,6 +67,29 @@ describe("codex argv", () => {
             ok: true,
             value: {cmd: "run", mode: "custom-mode", effort: "low", ignoredArgs: ["extra"]},
         });
+    });
+});
+
+describe("codex session import argv", () => {
+    test("文档形状:无参取最新、显式文件、since 与 help", () => {
+        expect(parseCodexSessionImportArgv([])).toEqual({ok: true, value: {mode: "latest"}});
+        expect(parseCodexSessionImportArgv(["rollout.jsonl"])).toEqual({
+            ok: true,
+            value: {mode: "explicit", path: "rollout.jsonl"},
+        });
+        expect(parseCodexSessionImportArgv(["--since", "2026-08-16T00:00:00Z"])).toEqual({
+            ok: true,
+            value: {mode: "since", sinceMs: Date.parse("2026-08-16T00:00:00Z")},
+        });
+        expect(parseCodexSessionImportArgv(["--help"])).toEqual({ok: true, value: {mode: "help"}});
+    });
+
+    test("缺 since 值、坏时间、未知 flag 与多余位置参数拒绝", () => {
+        bad(parseCodexSessionImportArgv(["--since"]));
+        bad(parseCodexSessionImportArgv(["--since", "not-a-timestamp"]));
+        bad(parseCodexSessionImportArgv(["--bogus"]));
+        bad(parseCodexSessionImportArgv(["rollout.jsonl", "extra"]));
+        bad(parseCodexSessionImportArgv(["--help", "extra"]));
     });
 });
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * @fileoverview 把一次 AskUserQuestion 事件校验后追加进项目提问日志(question-log.jsonl)。
- * 全字段校验 + 注入过滤 + 按 source+tool_use_id 去重(扫最近 100 行),仅追加不改写。
+ * 全字段校验 + 注入过滤。有 question_event_id 时跨来源扫描完整日志去重；
+ * 没有时按 source+tool_use_id 扫最近 100 行。仅追加，不改写。
  * 校验失败一律 stderr 报错 + exit 1;去重命中打印提示 + exit 0(不重复落盘)。
  * 用法: bun parax-question-log.ts '<JSON payload>'
  */
@@ -14,10 +15,18 @@ import { slugify } from "./parax-slug.ts";
 /** 落盘记录:原样透传的用户字段 + 本脚本补齐的 source/followed_recommendation/ts。 */
 type LogRecord = Record<string, unknown>;
 
-const ALLOWED_SOURCES = ["agent", "hook", "auq-other", "auto-decided"];
+const ALLOWED_SOURCES = [
+    "agent",
+    "hook",
+    "auq-other",
+    "auto-decided",
+    "codex-import-marker",
+    "codex-import-pattern",
+];
 const ALLOWED_CATEGORIES = ["approval", "clarification", "routing", "cherry-pick", "feedback-loop"];
 const ALLOWED_DOORS = ["one-way", "two-way"];
 const KEBAB = /^[a-z0-9-]+$/;
+const QUESTION_EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** 校验失败:统一前缀 stderr,退出码 1。返回类型 never 让 TS 知道其后代码不可达。 */
 function fail(msg: string): never {
@@ -43,28 +52,38 @@ function stripRec(s: unknown): string {
 }
 
 /**
- * 去重:tool_use_id 缺失则不判重;否则扫日志最近 100 行,
- * 命中相同 source:tool_use_id 即视为重复。
+ * 有 question_event_id 时跨来源扫描完整日志;否则沿用最近 100 行的
+ * source + tool_use_id 去重。完整扫描保证补录隔很久运行也能认出同一次提问。
  */
-function isDuplicate(logFile: string, source: string, toolUseId: unknown): boolean {
-  if (!toolUseId) {
+function isDuplicate(
+  logFile: string,
+  source: string,
+  toolUseId: unknown,
+  questionEventId: unknown,
+): boolean {
+  if (!questionEventId && !toolUseId) {
     return false;
   }
   if (!existsSync(logFile)) {
     return false;
   }
-  const want = `${source}:${toolUseId}`;
-  // 去重是尽力而为:文件读不了就当无重复继续追加,不让去重故障挡住落盘
   let lines: string[];
   try {
-    lines = readFileSync(logFile, "utf8").trim().split("\n").slice(-100);
+    lines = readFileSync(logFile, "utf8").trim().split("\n");
+    if (!questionEventId) {
+      lines = lines.slice(-100);
+    }
   } catch {
     return false;
   }
+  const wantTool = toolUseId ? `${source}:${toolUseId}` : "";
   for (const ln of lines) {
     try {
       const p = JSON.parse(ln) as Record<string, unknown>;
-      if (p.source && p.tool_use_id && `${p.source}:${p.tool_use_id}` === want) {
+      if (questionEventId && p.question_event_id === questionEventId) {
+        return true;
+      }
+      if (wantTool && p.source && p.tool_use_id && `${p.source}:${p.tool_use_id}` === wantTool) {
         return true;
       }
     } catch {
@@ -94,6 +113,12 @@ function validate(j: LogRecord): LogRecord {
     if (typeof j.tool_use_id !== "string" || j.tool_use_id.length > 128) {
       fail("tool_use_id must be string <=128 chars");
     }
+  }
+  if (j.question_event_id !== undefined) {
+    if (typeof j.question_event_id !== "string" || !QUESTION_EVENT_ID.test(j.question_event_id)) {
+      fail("question_event_id must be a UUID v4");
+    }
+    j.question_event_id = j.question_event_id.toLowerCase();
   }
   if (j.free_text !== undefined) {
     if (typeof j.free_text !== "string") {
@@ -183,14 +208,19 @@ function main(): void {
   const logFile = `${dir}/question-log.jsonl`;
 
   const duplicate = withFileLock(logFile, "parax-question-log", () => {
-    if (isDuplicate(logFile, String(validated.source), validated.tool_use_id)) {
+    if (isDuplicate(
+      logFile,
+      String(validated.source),
+      validated.tool_use_id,
+      validated.question_event_id,
+    )) {
       return true;
     }
     appendFileSync(logFile, `${JSON.stringify(validated)}\n`);
     return false;
   });
   if (duplicate) {
-    process.stdout.write("DEDUP: skipped (duplicate source+tool_use_id)\n");
+    process.stdout.write("DEDUP: skipped (duplicate question event)\n");
   }
 }
 

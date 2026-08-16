@@ -1,0 +1,155 @@
+/**
+ * @fileoverview One-shot npx setup must leave a durable installation after npm deletes its cache.
+ *
+ * Tier: gate. Cost: free. Method: real npm tarball + real npx package execution in an isolated
+ * HOME/cache, assert the package really lived under npm's _npx cache, delete that cache, then run
+ * the installed runtime and resolve both hosts' skill links. Checkout HEAD, refs, and status stay
+ * byte-identical.
+ */
+import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {
+    existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
+type Result = {exitCode: number; stdout: string; stderr: string};
+
+let sandbox = "";
+let home = "";
+let npmCache = UNINITIALIZED_DIR;
+let npxResult: Result = {exitCode: -1, stdout: "", stderr: "npx did not run"};
+let runtimeProbe: Result = {exitCode: -1, stdout: "", stderr: "runtime probe did not run"};
+let cachedPackages: string[] = [];
+let beforeHead = "";
+let afterHead = "";
+let beforeRefs = "";
+let afterRefs = "";
+let beforeStatus = "";
+let afterStatus = "";
+
+function run(command: string[], cwd: string): Result {
+    const child = Bun.spawnSync(command, {
+        cwd,
+        env: {
+            ...process.env,
+            HOME: home,
+            CLAUDE_CONFIG_DIR: join(home, ".claude"),
+            PARAX_STATE_ROOT: join(home, ".parax"),
+            XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
+            XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
+            npm_config_cache: npmCache,
+            npm_config_userconfig: join(sandbox, "npmrc"),
+            npm_config_update_notifier: "false",
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
+}
+
+function git(...args: string[]): string {
+    const child = Bun.spawnSync(["git", ...args], {cwd: ROOT, stdout: "pipe", stderr: "pipe"});
+    if (child.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${child.stderr.toString()}`);
+    }
+    return child.stdout.toString();
+}
+
+beforeAll(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-npx-durability-"));
+    home = join(sandbox, "home");
+    npmCache = join(sandbox, "npm-cache");
+    const packDir = join(sandbox, "pack");
+    const cwd = join(sandbox, "cwd");
+    for (const dir of [home, npmCache, packDir, cwd]) {
+        mkdirSync(dir, {recursive: true});
+    }
+
+    beforeHead = git("rev-parse", "HEAD");
+    beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+    beforeStatus = git("status", "--porcelain=v1");
+
+    const pack = run(["npm", "pack", "--json", "--pack-destination", packDir], ROOT);
+    if (pack.exitCode !== 0) {
+        npxResult = pack;
+        return;
+    }
+    const filename = (JSON.parse(pack.stdout) as Array<{filename: string}>)[0]!.filename;
+    const tarball = join(packDir, filename);
+    npxResult = run([
+        "npx", "--yes", `--package=${tarball}`, "parax", "setup", "--host", "both", "--quiet",
+    ], cwd);
+    if (npxResult.exitCode !== 0) {
+        return;
+    }
+
+    cachedPackages = [
+        ...new Bun.Glob(`_npx/*/node_modules/${PACKAGE_NAME}/package.json`).scanSync({cwd: npmCache}),
+    ];
+    rmSync(npmCache, {recursive: true, force: true});
+
+    runtimeProbe = run([
+        process.execPath,
+        join(home, ".parax", "runtime", "bin", "parax-config.ts"),
+        "get",
+        "update_check",
+    ], cwd);
+
+    afterHead = git("rev-parse", "HEAD");
+    afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+    afterStatus = git("status", "--porcelain=v1");
+}, PACK_INSTALL_TIMEOUT_MS);
+
+afterAll(() => {
+    if (sandbox) {
+        rmSync(sandbox, {recursive: true, force: true});
+    }
+});
+
+describe("npx setup survives one-shot package cleanup", () => {
+    test("the setup source really came from npm's disposable _npx cache", () => {
+        expect(npxResult.exitCode, `${npxResult.stdout}\n${npxResult.stderr}`).toBe(0);
+        expect(cachedPackages.length).toBeGreaterThan(0);
+        expect(existsSync(npmCache)).toBe(false);
+    });
+
+    test("ownership markers do not retain the deleted _npx source path", () => {
+        for (const marker of [
+            join(home, ".parax", "runtime", ".parax-owned.json"),
+            join(home, ".codex", "skills", "parax", ".parax-owned.json"),
+        ]) {
+            const parsed = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
+            expect(parsed.package).toBe(PACKAGE_NAME);
+            expect(parsed).not.toHaveProperty("source");
+        }
+    });
+
+    test("the copied runtime still executes after the _npx cache is deleted", () => {
+        expect(runtimeProbe.exitCode, `${runtimeProbe.stdout}\n${runtimeProbe.stderr}`).toBe(0);
+        expect(runtimeProbe.stdout).toBe("true");
+    });
+
+    test("Claude and Codex skill links still resolve inside durable runtime roots", () => {
+        const claudeSkill = join(home, ".claude", "skills", "parax-plan", "SKILL.md");
+        const codexSkill = join(home, ".codex", "skills", "parax-plan", "SKILL.md");
+        expect(existsSync(claudeSkill)).toBe(true);
+        expect(existsSync(codexSkill)).toBe(true);
+        expect(realpathSync(claudeSkill).startsWith(realpathSync(home))).toBe(true);
+        expect(realpathSync(codexSkill).startsWith(realpathSync(home))).toBe(true);
+    });
+
+    test("the npx setup chain never mutates checkout HEAD, refs, or status", () => {
+        expect(afterHead).toBe(beforeHead);
+        expect(afterRefs).toBe(beforeRefs);
+        expect(afterStatus).toBe(beforeStatus);
+    });
+});

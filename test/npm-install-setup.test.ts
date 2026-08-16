@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
+import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const OWNED_HOOK_SOURCE = "parax-npm-setup";
@@ -219,12 +220,12 @@ beforeAll(() => {
     if (setupResult.exitCode === 0) {
         settingsAfterInstall = readFileSync(join(configDir, "settings.json"), "utf8");
 
-        // Destroy one runtime link and one registration. A normal setup rerun must repair both
+        // Destroy one copied runtime asset and one registration. A normal setup rerun must repair both
         // without duplicating hooks or changing unrelated settings.
-        unlinkSync(join(runtimeRoot, "bin"));
+        rmSync(join(runtimeRoot, "bin"), {recursive: true, force: true});
         unlinkSync(join(configDir, "skills", "parax-plan"));
         rerunResult = run([
-            installedCli, "setup", "--host", "claude", "--quiet",
+            installedCli, "setup", "--host", "claude",
         ], installCwd, isolatedEnv());
         settingsAfterRepair = readFileSync(join(configDir, "settings.json"), "utf8");
     }
@@ -232,7 +233,7 @@ beforeAll(() => {
     afterHead = git("rev-parse", "HEAD");
     afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     afterStatus = git("status", "--porcelain=v1");
-});
+}, PACK_INSTALL_TIMEOUT_MS);
 
 afterAll(() => {
     if (sandbox) {
@@ -258,15 +259,22 @@ describe("npm packaged installation configures Claude without the plugin system"
         expect(existsSync(join(installedPackage, ".claude-plugin"))).toBe(false);
     });
 
-    test("explicit setup creates a complete stable runtime root and repairs missing links", () => {
+    test("explicit setup creates a complete durable runtime root and repairs missing assets", () => {
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         for (const asset of ["bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"]) {
             const target = join(runtimeRoot, asset);
-            expect(lstatSync(target).isSymbolicLink(), `${asset} is not linked into the Claude runtime root`)
-                .toBe(true);
-            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(true);
+            expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
+                .toBe(false);
+            expect(realpathSync(target).startsWith(realpathSync(runtimeRoot))).toBe(true);
+            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
         }
         expect(existsSync(join(runtimeRoot, ".parax-owned.json"))).toBe(true);
+    });
+
+    test("setup points to safe defaults and the public config editor instead of asking every setting", () => {
+        expect(rerunResult.stdout).toContain("parax config defaults");
+        expect(rerunResult.stdout).toContain("parax config");
+        expect(rerunResult.stdout).not.toContain("routing_declined");
     });
 
     test("all Claude skills use collision-safe names and resolve sections from the installed package", () => {

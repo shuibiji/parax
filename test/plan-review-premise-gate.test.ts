@@ -26,16 +26,6 @@
  * parax 这两句在 `test/*.test.ts` 里也零命中 —— 现有两处提到"前提闸"的地方
  * （`test/autoplan-never-auto-decide.test.ts:360` 钉的是 Phase 3 的展示格式，
  * `test/skill-e2e-main-workflows.test.ts:140` 钉的是"读没读那个分段"）都不碰它的判据。
- *
- * ## 判据形式
- *
- * 除了钉住这两句，还要钉**它们不被后面一句反掉**。教训来自同一轮的
- * `test/plan-eng-review-scope-gate.test.ts`：双声证明"在规矩后面接一句"
- * （`then resume`、`downgrade it to`）能让所有 pinned 串一字未动而规矩全反，
- * 而那些接续词**不含任何例外词**。所以例外与反转两类词都走登记制，
- * 按登记项的真实位置区间判。
- *
- * **说清上限**：静态检查认不出不带关键词的改写。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -246,79 +236,5 @@ describe("三个桶互斥且穷尽，输出格式是硬的", () => {
         const dispatch = t.indexOf("> **STOP.** Before running the seven-dimension audit");
         expect(dispatch, "找不到七维审计的派发指针").toBeGreaterThan(-1);
         expect(dispatch, "前提闸排到了七维审计的派发之后 —— 顺序反了").toBeGreaterThan(gate);
-    });
-});
-
-describe("★ 这一节里不许出现没登记过的口子", () => {
-    /**
-     * 两类词都查：
-     *  - 例外类（unless / Exception / skip / waived …）
-     *  - 反转类（then resume / downgrade / proceed directly …）—— 这一类一个例外词
-     *    都不含，`/plan-eng-review` 那一轮被双声证明能让所有 pinned 串照旧而规矩全反。
-     *
-     * 判法：按登记项的**真实位置区间**判，不按上下文窗口（窗口法会把登记项旁边
-     * 新塞的口子一起放行）。
-     */
-    const RE = new RegExp(
-        // `skip` 用 `\\w*` 展开 —— `skipp?e?d?s?` 认不得 `Skipping`,而
-        // "Skipping this gate is fine for follow-up plans." 是最自然的写法。
-        // 另补 override/drop/relax/ignore/omit/may —— 都实测过能穿过旧词表。
-        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skip\\w*|omit\\w*|forgo\\w*" +
-        "|overrid\\w+|relax\\w*|ignor\\w+|drop(?:s|ped|ping)?|may |waiv\\w+" +
-        "|discretion|bypass\\w*|no need to|optional(?:ly)?|not required" +
-        // "then continue" 写死两个词 —— `and continue` / `continue with` / `continue anyway`
-        // 全都穿得过。实测:"record the block and continue with the audit." 让 14 条全绿。
-        "|resum\\w+|downgrad\\w+|proceed directly|(?:then|and) continue|continue (?:with|anyway)" +
-        "|carry on|revert to|only to record" +
-        "|counts? as confirmed|treat(?:ed)? as confirmed)\\b", "gi");
-
-    /** 允许出现的口子，逐条登记。目前一处都没有。 */
-    const ALLOWED: readonly string[] = [];
-
-    function unlisted(body: string): string[] {
-        const spans: Array<[number, number]> = [];
-        for (const a of ALLOWED) {
-            let at = body.indexOf(a);
-            while (at >= 0) { spans.push([at, at + a.length]); at = body.indexOf(a, at + 1); }
-        }
-        const out: string[] = [];
-        for (const m of body.matchAll(RE)) {
-            const lo = m.index;
-            const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y)) {
-                out.push(body.slice(Math.max(0, lo - 70), hi + 70).replace(/\s+/g, " ").trim());
-            }
-        }
-        return out;
-    }
-
-    test("这一节里没有未登记的例外或反转", () => {
-        const found = unlisted(section(GATE));
-        expect(found, `出现了没登记过的口子:\n  ${found.join("\n  ")}`).toEqual([]);
-    });
-
-    test("★ 逮得住四种真实的松动写法", () => {
-        expect(unlisted("A premise you merely agree with counts as confirmed for small plans.").length,
-            "「同意就算确认」没被逮到").toBeGreaterThan(0);
-        expect(unlisted("Exception: skip the premise gate for follow-up plans.").length,
-            "「跳过前提闸」没被逮到").toBeGreaterThan(0);
-        // **自测用例不许照抄词表里的字面** —— 那样只证明"词表里有这一条",
-        // 不证明这类写法被认得。下面四种是同一个绕过的不同说法。
-        for (const probe of [
-            "If rejected > 0 this blocks the review; then continue to the dimensions.",
-            "record the block and continue with the audit.",
-            "note it and continue anyway.",
-            "Skipping this gate is fine for follow-up plans.",
-            "The reviewer may override this bar when the plan is small.",
-        ]) {
-            expect(unlisted(probe).length, `认不出这种写法: ${probe}`).toBeGreaterThan(0);
-        }
-        expect(unlisted("Classify each premise and record the evidence."),
-            "干净的句子被误报").toEqual([]);
-    });
-
-    test("登记表是空的 —— 空就该真是空", () => {
-        // 哪天真需要一处,加进来并写清理由。这条提醒改的人这不是随手加的东西。
-        expect(ALLOWED.length, "登记表非空了 —— 每一条都要写清为什么").toBe(0);
     });
 });

@@ -29,11 +29,15 @@ const codex: HostConfig = {
     generation: {
         generateMetadata: true,
         metadataFormat: "openai.yaml",
+        // 跳过的判据是"钩子拿走之后还剩什么"。
         // codex 技能是"Claude 调 Codex 当第二意见"的壳,装进 Codex 就成了自己调自己。
-        // careful/freeze/unfreeze/plan-tune 的全部价值是 Claude 的 PreToolUse/
-        // PostToolUse 钩子;Codex 没有钩子机制,发过去只剩"自动拦截/自动执法"的
-        // 假承诺——宁缺勿谎,整个跳过。(plan-tune 配的偏好也靠钩子执法,同理。)
-        skipSkills: ["codex", "careful", "freeze", "unfreeze", "plan-tune"],
+        // careful/freeze/unfreeze 的执法点是拦住模型自己的动作,靠 PreToolUse 拦截实现;
+        // Codex 没有钩子机制,frontmatter 又只保留 name/description,钩子声明整段被剥——
+        // 剩下零,发过去就是一句做不到的承诺。
+        // plan-tune 不在此列:它底下是 bin/parax-question-preference.ts 与
+        // bin/parax-question-log.ts,模型自己就能调,钩子只保证"忘了也照样执行"。
+        // 剩下打折,不是零,所以照发。
+        skipSkills: ["codex", "careful", "freeze", "unfreeze"],
     },
 
     pathRewrites: [
@@ -46,10 +50,11 @@ const codex: HostConfig = {
     suppressedResolvers: ["OUTSIDE_VOICE", "REVIEW_ADVERSARIAL_STEP", "REVIEW_PARALLEL_CHECKLISTS"],
 
     runtimeRoot: {
-        // 技能正文里的工具路径经 pathRewrites 后引用 $PARAX_ROOT/bin/…、
-        // $PARAX_ROOT/lib/…、$PARAX_ROOT/docs/…；跨技能 SKILL.md 则在生成时改写为
-        // $PARAX_SKILLS_ROOT/parax-<skill>/SKILL.md，指向同级的 Codex 技能目录。
-        globalSymlinks: ["bin", "lib", "docs"],
+        // 技能正文里的工具和静态资源路径经 pathRewrites 后引用
+        // $PARAX_ROOT/bin/…、$PARAX_ROOT/lib/…、$PARAX_ROOT/docs/…、$PARAX_ROOT/skills/…；
+        // 跨技能 SKILL.md 则在生成时改写为 $PARAX_SKILLS_ROOT/parax-<skill>/SKILL.md，
+        // 指向同级的 Codex 技能目录。
+        globalSymlinks: ["bin", "lib", "docs", "skills"],
     },
 
     install: {

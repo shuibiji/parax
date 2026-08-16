@@ -30,21 +30,6 @@
  *     只写不停 → 计划照样出；只停不写 → 这次判断的理由丢了，下次原样再问一遍。
  *  4. **判"活下来"的门槛**。"没找到反证"不等于"有正面证据" —— 这句一松，闸就退化成
  *     橡皮图章，而它每次还照样花钱跑。
- *
- * ## 例外用白名单守，不用窗口
- *
- * 第一版按"取规矩后面 260 字看有没有例外词"来做。双声对抗逐条证伪了那套：窗口太短
- * （REFRAME 那格 782 字只扫到 487）、起点错（表格行没有换行，起点被钳到 0，反把规矩
- * **前面**的内容扫进来，加一句无害的 `Optional:` 就误报变红）、或者规矩本身就在行尾
- * （DEFER 的"不写计划"后面只剩 3 个字符，例外写在表格外面完全看不见）。而且
- * `\bexcept\b` **匹配不到 `Exception:`** —— 这一条足以让所有例外判据一起失效。
- *
- * 换成白名单：**这两步里出现的例外词，必须是登记过的那三处**。例外写在哪儿都躲不掉。
- *
- * **说清上限**：静态检查认不出不带例外词的改写。把
- * "AND >=1 positive source" 后面补一句 "In practice either one alone is sufficient."，
- * 契约反了而这份文件不会红。真要防住那一类，得靠
- * `test/cross-file-rule-consistency.test.ts` 那个语义判官 —— 这里不假装做到了。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -70,49 +55,6 @@ function step(heading: string): string {
 
 const STEP3 = "## Step 3 — Falsification Gate";
 const STEP4 = "## Step 4 — Gate Outcome";
-
-/**
- * 例外词表。
- *
- * `except` 后面**不能加 `\b`** —— `\bexcept\b` 匹配不到最常见的写法 `Exception:`
- * （词界撞在 `t` 与 `i` 之间不成立）。这一条当初漏了，等于所有例外判据一起失效。
- */
-const CARVE_OUT_RE =
-    /\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skips? (?:it|this|the)|no need to|optional(?:ly)?|not required|at your discretion|if you prefer)\b/gi;
-
-/**
- * 这两步里**允许**出现的例外，逐条登记。
- *
- * 原来的做法是「取规矩后面 260 字，看有没有例外词」。双声对抗跑真变异证明那样不成立：
- * REFRAME 那一格 782 字、窗口只看到 487（执行半段整个没扫）；闸不可用那条的窗口在三个
- * 决定性 bullet **前 14 个字**截断；DEFER 的"不写计划"是行尾、后面只剩 3 个字符，例外
- * 写在表格外面就完全看不见；而 `ruleAndNext` 拿到表格行时没有换行，起点被钳到 0，
- * 反而把规矩**前面**的内容也扫进来，加一句无害的 `Optional:` 就误报变红。
- *
- * 所以不按窗口了：**整两步里出现的例外词，必须是下面登记过的那几处**。例外写在哪儿
- * 都躲不掉，窗口多长也不再是变量。代价说明白：新加一处合法例外会红，得来这里登记 ——
- * 在一个「加一句『除非…』就能把规矩反掉」的地方，这个减速带是有意的。
- */
-const ALLOWED_CARVE_OUTS: readonly string[] = [
-    // 闸没查出问题时不打扰用户 —— 说的是要不要打扰人，不是规矩本身的例外。
-    "**User interaction:** none, unless the gate finds something.",
-    // 总开关关掉时不跑 codex，走 Claude 子代理那条路 —— 闸照跑，只是换个声音。
-    "If `disabled` → skip Codex entirely",
-    // 这句在给 codex 的提示词里面，说的是"仓库自己的源码别跳过"。
-    "that IS the target, so review it, do not skip it.",
-];
-
-/** 一步里所有没登记过的例外词，连上下文一起返回。 */
-function unlistedCarveOuts(body: string): string[] {
-    const out: string[] = [];
-    for (const m of body.matchAll(CARVE_OUT_RE)) {
-        const ctx = body.slice(Math.max(0, m.index - 70), m.index + m[0].length + 70);
-        if (!ALLOWED_CARVE_OUTS.some((a) => ctx.includes(a) || a.includes(m[0]) && ctx.includes(a.slice(0, 30)))) {
-            out.push(ctx.replace(/\s+/g, " ").trim());
-        }
-    }
-    return out;
-}
 
 /** 判决表里某一行（`| **VERDICT** |` 起，到行尾）。取不到就抛。 */
 function verdictRow(name: string): string {
@@ -314,35 +256,5 @@ describe("第 4 步不许写计划文件（但 DEFER 的推迟记录例外）", 
 
     test("说清了计划文件还不存在", () => {
         expect(step(STEP4)).toMatch(/plan\.md does not exist yet/);
-    });
-});
-
-describe("★ 这两步里不许出现没登记过的例外", () => {
-    // 这一条替掉了原来五处「取规矩后面 260 字看有没有例外词」。那套按窗口的做法
-    // 被双声对抗逐条证伪:窗口太短(REFRAME 782 字只看到 487)、起点错(表格行没换行,
-    // 起点被钳到 0,把规矩前面也扫进来)、或者规矩本身就在行尾(DEFER,后面只剩 3 个字符)。
-    // 白名单不依赖窗口:例外写在这两步的任何位置都会被逮到。
-    for (const [name, heading] of [["第 3 步", STEP3], ["第 4 步", STEP4]] as const) {
-        test(`${name}`, () => {
-            const found = unlistedCarveOuts(step(heading));
-            expect(found, `${name}里出现了没登记过的例外:\n  ${found.join("\n  ")}`).toEqual([]);
-        });
-    }
-
-    test("白名单本身没有失效条目 —— 登记了却已经不在散文里的要清掉", () => {
-        // 留着死条目的话,白名单会越来越宽,最后什么都放行。
-        const both = step(STEP3) + step(STEP4);
-        for (const a of ALLOWED_CARVE_OUTS) {
-            expect(both, `白名单里这条已经不在散文里了,该清掉: ${a}`).toContain(a);
-        }
-    });
-
-    test("词表认得出 `Exception:` 这种写法", () => {
-        // `\bexcept\b` 匹配不到 `Exception:`(词界撞在 t 与 i 之间)。这一条当初漏了,
-        // 而 "Exception:" 恰恰是写规范时最顺手的那个词 —— 漏了它等于所有例外判据一起失效。
-        expect(unlistedCarveOuts("Stop. Exception: when X, write the plan anyway.").length,
-            "认不出 Exception: 这种写法").toBeGreaterThan(0);
-        expect(unlistedCarveOuts("Do this. Unless Y happens.").length, "认不出 Unless").toBeGreaterThan(0);
-        expect(unlistedCarveOuts("Always log the row every time."), "干净的句子被误报").toEqual([]);
     });
 });

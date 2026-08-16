@@ -133,6 +133,40 @@ describe("parax-question-log", () => {
     expect(readFileSync(file, "utf8").split("\n").filter(Boolean)).toHaveLength(3);
   });
 
+  test("deduplicates question_event_id across sources and the full log", () => {
+    const eventId = "11111111-1111-4111-8111-111111111111";
+    const otherEventId = "22222222-2222-4222-8222-222222222222";
+    expect(run(validPayload({source: "agent", question_event_id: eventId})).exitCode).toBe(0);
+    const file = join(projectDir(), "question-log.jsonl");
+    const filler = Array.from({length: 101}, (_, index) => JSON.stringify({
+      skill: "ship",
+      question_id: `filler-${index}`,
+      question_summary: `Filler ${index}`,
+      user_choice: "continue",
+      source: "agent",
+    })).join("\n");
+    writeFileSync(file, `${readFileSync(file, "utf8")}${filler}\n`, "utf8");
+
+    const duplicate = run(validPayload({
+      source: "codex-import-marker",
+      tool_use_id: "codex:session:1",
+      question_event_id: eventId,
+    }));
+    expect(duplicate.exitCode).toBe(0);
+    expect(duplicate.stdout).toContain("DEDUP");
+    expect(readFileSync(file, "utf8").split("\n").filter(Boolean)).toHaveLength(102);
+
+    expect(run(validPayload({
+      source: "codex-import-marker",
+      tool_use_id: "codex:session:2",
+      question_event_id: otherEventId,
+    })).exitCode).toBe(0);
+    expect(records().at(-1)).toMatchObject({
+      question_id: "ship-test-failure-triage",
+      question_event_id: otherEventId,
+    });
+  });
+
   test("rejects missing, malformed, and non-object JSON without creating a project bucket", () => {
     for (const payload of [undefined, "{not-json", "null", "[]", '"text"', "42"]) {
       const r = run(payload);
@@ -155,6 +189,8 @@ describe("parax-question-log", () => {
       {options_count: 0},
       {options_count: 2.5},
       {tool_use_id: 42},
+      {question_event_id: ["11111111-1111-4111-8111-111111111111"]},
+      {question_event_id: "not-a-uuid"},
       {free_text: ["text"]},
       {recommended: {choice: "fix-now"}},
       {session_id: 42},

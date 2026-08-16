@@ -1,0 +1,408 @@
+/**
+ * @fileoverview `parax doctor` must diagnose the installed npm-managed runtime from the
+ * filesystem without changing it.
+ *
+ * Tier: gate. Cost: free. Method: real `npm pack` + inert npm install + production
+ * setup/doctor subprocesses in an isolated HOME. Faults are injected into the installed
+ * runtime, canonical copies, host links, generated metadata, ownership marker, and settings.
+ */
+import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readlinkSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const OWNED_HOOK_SOURCE = "parax-npm-setup";
+type Result = {exitCode: number; stdout: string; stderr: string};
+type Fixture = {
+    root: string;
+    home: string;
+    configDir: string;
+    cwd: string;
+};
+type HookEntry = {_parax_source?: string; [key: string]: unknown};
+type Settings = {hooks?: Record<string, HookEntry[]>; [key: string]: unknown};
+
+let sandbox = "";
+let installRoot = "";
+let installedCli = "";
+let packageVersion = "";
+let packResult: Result = {exitCode: -1, stdout: "", stderr: "pack did not run"};
+let installResult: Result = {exitCode: -1, stdout: "", stderr: "install did not run"};
+let inertInstallArtifacts: string[] = [];
+let installedPackageScripts: Record<string, unknown> = {};
+let beforeHead = "";
+let beforeRefs = "";
+let beforeStatus = "";
+
+function run(
+    command: string[],
+    cwd: string,
+    env: Record<string, string> = {},
+): Result {
+    const child = Bun.spawnSync(command, {
+        cwd,
+        env: {...process.env, ...env},
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
+}
+
+function git(...args: string[]): string {
+    const result = run(["git", ...args], ROOT);
+    if (result.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+    }
+    return result.stdout;
+}
+
+function fixture(name: string): Fixture {
+    const root = join(sandbox, "fixtures", name);
+    const home = join(root, "home");
+    const configDir = join(home, ".claude");
+    const cwd = join(root, "cwd");
+    for (const dir of [home, configDir, cwd]) {
+        mkdirSync(dir, {recursive: true});
+    }
+    return {root, home, configDir, cwd};
+}
+
+function isolatedEnv(value: Fixture): Record<string, string> {
+    return {
+        HOME: value.home,
+        CLAUDE_CONFIG_DIR: value.configDir,
+        PARAX_STATE_ROOT: join(value.root, "parax-state"),
+        XDG_CACHE_HOME: join(value.root, "xdg-cache"),
+        XDG_CONFIG_HOME: join(value.root, "xdg-config"),
+        npm_config_cache: join(value.root, "npm-cache"),
+        npm_config_userconfig: join(value.root, "npmrc"),
+        npm_config_update_notifier: "false",
+    };
+}
+
+function parax(value: Fixture, ...args: string[]): Result {
+    return run([installedCli, ...args], value.cwd, isolatedEnv(value));
+}
+
+function setup(value: Fixture, host: "claude" | "codex" | "both"): Result {
+    return parax(value, "setup", "--host", host, "--quiet");
+}
+
+function snapshotTree(root: string): string[] {
+    if (!existsSync(root)) {
+        return [];
+    }
+    const rows: string[] = [];
+    const visit = (path: string, relative: string): void => {
+        const stat = lstatSync(path);
+        if (stat.isSymbolicLink()) {
+            rows.push(`link ${relative} -> ${readlinkSync(path)}`);
+            return;
+        }
+        if (stat.isDirectory()) {
+            rows.push(`dir ${relative}`);
+            for (const entry of readdirSync(path).sort()) {
+                visit(join(path, entry), relative ? join(relative, entry) : entry);
+            }
+            return;
+        }
+        rows.push(`file ${relative}\n${readFileSync(path, "utf8")}`);
+    };
+    visit(root, "");
+    return rows;
+}
+
+function doctorWithoutWrites(value: Fixture): Result {
+    const before = snapshotTree(value.root);
+    const result = parax(value, "doctor");
+    expect(snapshotTree(value.root), "doctor changed the installation it inspected")
+        .toEqual(before);
+    return result;
+}
+
+function output(result: Result): string {
+    return `${result.stdout}\n${result.stderr}`;
+}
+
+beforeAll(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-doctor-"));
+    installRoot = join(sandbox, "npm-prefix");
+    const packDir = join(sandbox, "pack");
+    const installCwd = join(sandbox, "install-cwd");
+    for (const dir of [installRoot, packDir, installCwd]) {
+        mkdirSync(dir, {recursive: true});
+    }
+
+    packageVersion = (JSON.parse(
+        readFileSync(join(ROOT, "package.json"), "utf8"),
+    ) as {version: string}).version;
+    beforeHead = git("rev-parse", "HEAD");
+    beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
+    beforeStatus = git("status", "--porcelain=v1");
+
+    const env = {
+        HOME: join(sandbox, "pack-home"),
+        npm_config_cache: join(sandbox, "pack-cache"),
+        npm_config_userconfig: join(sandbox, "npmrc"),
+        npm_config_update_notifier: "false",
+    };
+    mkdirSync(env.HOME, {recursive: true});
+    packResult = run(
+        ["npm", "pack", "--json", "--pack-destination", packDir],
+        ROOT,
+        env,
+    );
+    if (packResult.exitCode !== 0) {
+        return;
+    }
+    const filename = (JSON.parse(packResult.stdout) as Array<{filename: string}>)[0]!.filename;
+    installResult = run([
+        "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
+        join(packDir, filename),
+    ], installCwd, env);
+    inertInstallArtifacts = [".parax", ".claude", ".codex"]
+        .filter((entry) => existsSync(join(env.HOME, entry)));
+    if (installResult.exitCode === 0) {
+        const installedMetadata = JSON.parse(readFileSync(
+            join(installRoot, "node_modules", "parax-skills", "package.json"),
+            "utf8",
+        )) as {scripts?: Record<string, unknown>};
+        installedPackageScripts = installedMetadata.scripts ?? {};
+    }
+    installedCli = join(installRoot, "node_modules", ".bin", "parax");
+}, PACK_INSTALL_TIMEOUT_MS);
+
+afterAll(() => {
+    try {
+        expect(git("rev-parse", "HEAD")).toBe(beforeHead);
+        expect(git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"))
+            .toBe(beforeRefs);
+        expect(git("status", "--porcelain=v1")).toBe(beforeStatus);
+    } finally {
+        if (sandbox) {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    }
+});
+
+describe("npm packaged parax doctor", () => {
+    test("the real package installs inertly and doctor reports a clean not-installed state", () => {
+        expect(packResult.exitCode, packResult.stderr).toBe(0);
+        expect(installResult.exitCode, output(installResult)).toBe(0);
+        expect(installedPackageScripts).not.toHaveProperty("postinstall");
+        expect(inertInstallArtifacts).toEqual([]);
+        const value = fixture("not-installed");
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode, output(result)).toBe(0);
+        expect(result.stdout).toContain(`parax-skills ${packageVersion}`);
+        expect(result.stdout).toContain("Installed hosts: none");
+        expect(result.stdout).toContain("NOT INSTALLED");
+        expect(result.stdout).toContain("parax setup --host");
+    });
+
+    test("reports a healthy Claude installation with version, assets, skills, and hooks", () => {
+        const value = fixture("healthy-claude");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode, output(result)).toBe(0);
+        expect(result.stdout).toContain("Installed hosts: claude");
+        expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
+        expect(result.stdout).toContain("runtime assets 7/7");
+        expect(result.stdout).toContain("skills 21/21");
+        expect(result.stdout).toContain("hooks 4/4");
+        expect(result.stdout).toContain("HEALTHY");
+    });
+
+    test("reports a healthy Codex installation and checks generated metadata", () => {
+        const value = fixture("healthy-codex");
+        const installed = setup(value, "codex");
+        expect(installed.exitCode, output(installed)).toBe(0);
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode, output(result)).toBe(0);
+        expect(result.stdout).toContain("Installed hosts: codex");
+        expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
+        expect(result.stdout).toContain("runtime assets 4/4");
+        expect(result.stdout).toContain("skills 17/17");
+        expect(result.stdout).toContain("generated artifacts 17/17");
+        expect(result.stdout).toContain("HEALTHY");
+    });
+
+    test("reports both selected hosts as one healthy installation", () => {
+        const value = fixture("healthy-both");
+        const installed = setup(value, "both");
+        expect(installed.exitCode, output(installed)).toBe(0);
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode, output(result)).toBe(0);
+        expect(result.stdout).toContain("Installed hosts: claude, codex");
+        expect(result.stdout).toContain("Claude Code runtime");
+        expect(result.stdout).toContain("OpenAI Codex CLI runtime");
+        expect(result.stdout).toContain("HEALTHY");
+    });
+
+    test("finds stale version, missing assets, canonical files, metadata, links, and hooks", () => {
+        const value = fixture("repairable-damage");
+        const installed = setup(value, "both");
+        expect(installed.exitCode, output(installed)).toBe(0);
+
+        const claudeRuntime = join(value.home, ".parax", "runtime");
+        const codexRuntime = join(value.home, ".codex", "skills", "parax");
+        const markerPath = join(claudeRuntime, ".parax-owned.json");
+        const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>;
+        marker.version = "0.0.0.0";
+        writeFileSync(markerPath, JSON.stringify(marker, null, 2) + "\n");
+        rmSync(join(claudeRuntime, "bin"), {recursive: true, force: true});
+        rmSync(
+            join(claudeRuntime, "claude-skills", "parax-plan", "SKILL.md"),
+            {force: true},
+        );
+        rmSync(
+            join(codexRuntime, "codex-skills", "parax-review", "agents", "openai.yaml"),
+            {force: true},
+        );
+        const codexPlan = join(value.home, ".codex", "skills", "parax-plan");
+        unlinkSync(codexPlan);
+        symlinkSync(join(value.root, "missing-canonical-plan"), codexPlan);
+
+        const settingsPath = join(value.configDir, "settings.json");
+        const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Settings;
+        for (const event of Object.keys(settings.hooks ?? {})) {
+            const entries = settings.hooks?.[event] ?? [];
+            const index = entries.findIndex((entry) => entry._parax_source === OWNED_HOOK_SOURCE);
+            if (index >= 0) {
+                entries.splice(index, 1);
+                break;
+            }
+        }
+        writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+
+        const result = doctorWithoutWrites(value);
+        const text = output(result);
+
+        expect(result.exitCode).toBe(1);
+        expect(text).toContain("version 0.0.0.0");
+        expect(text).toContain("runtime asset missing: bin");
+        expect(text).toContain("canonical skill missing: parax-plan/SKILL.md");
+        expect(text).toContain("generated artifact missing: parax-review/agents/openai.yaml");
+        expect(text).toContain("skill link broken: parax-plan");
+        expect(text).toContain("Claude hook missing");
+        expect(text).toContain("Repair: parax setup --repair");
+        expect(text).toContain("UNHEALTHY");
+    });
+
+    test("reports a legacy ownership marker as repairable instead of healthy", () => {
+        const value = fixture("legacy-marker");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        writeFileSync(
+            join(value.home, ".parax", "runtime", ".parax-owned.json"),
+            '{"package":"parax-skills"}\n',
+        );
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode).toBe(1);
+        expect(output(result)).toContain("ownership marker missing version or host");
+        expect(output(result)).toContain("Repair: parax setup --repair");
+    });
+
+    test("fails closed on an invalid marker instead of claiming a copied runtime is owned", () => {
+        const value = fixture("invalid-marker");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        writeFileSync(
+            join(value.home, ".parax", "runtime", ".parax-owned.json"),
+            "not json\n",
+        );
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode).toBe(1);
+        expect(output(result)).toContain("unverified Claude Code runtime");
+        expect(output(result)).toContain("ownership marker is invalid");
+        expect(output(result)).not.toContain("Repair: parax setup --repair");
+    });
+
+    test("reports remnants as partial after an owned runtime disappears", () => {
+        const value = fixture("partial-claude");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        rmSync(join(value.home, ".parax", "runtime"), {recursive: true, force: true});
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode).toBe(1);
+        expect(output(result)).toContain("partial Claude Code installation");
+        expect(output(result)).toContain("owned hooks remain without an owned runtime");
+        expect(output(result)).toContain("skill links remain without an owned runtime");
+    });
+
+    test("reports unreadable Claude settings for an installed Claude host", () => {
+        const value = fixture("invalid-settings");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        writeFileSync(join(value.configDir, "settings.json"), "not json\n");
+
+        const result = doctorWithoutWrites(value);
+
+        expect(result.exitCode).toBe(1);
+        expect(output(result)).toContain("Claude settings are invalid JSON");
+        expect(output(result)).not.toContain("hooks 4/4");
+    });
+
+    test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {
+        const sibling = fixture("foreign-sibling");
+        mkdirSync(join(sibling.configDir, "skills", "parax-private"), {recursive: true});
+        writeFileSync(
+            join(sibling.configDir, "skills", "parax-private", "SKILL.md"),
+            "---\nname: parax-private\n---\n",
+        );
+        const siblingResult = doctorWithoutWrites(sibling);
+        expect(siblingResult.exitCode, output(siblingResult)).toBe(0);
+        expect(output(siblingResult)).toContain("NOT INSTALLED");
+        expect(output(siblingResult)).not.toContain("foreign skill conflict");
+
+        const conflict = fixture("foreign-conflict");
+        mkdirSync(join(conflict.configDir, "skills", "parax-plan"), {recursive: true});
+        writeFileSync(
+            join(conflict.configDir, "skills", "parax-plan", "SKILL.md"),
+            "---\nname: parax-plan\n---\nforeign\n",
+        );
+        mkdirSync(join(conflict.home, ".parax", "runtime"), {recursive: true});
+        writeFileSync(join(conflict.home, ".parax", "runtime", "foreign.txt"), "foreign\n");
+
+        const conflictResult = doctorWithoutWrites(conflict);
+
+        expect(conflictResult.exitCode).toBe(1);
+        expect(output(conflictResult)).toContain("unverified Claude Code runtime");
+        expect(output(conflictResult)).toContain("foreign skill conflict: parax-plan");
+        expect(output(conflictResult)).not.toContain("Repair: parax setup --repair");
+    });
+});

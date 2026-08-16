@@ -2,18 +2,22 @@
  * @fileoverview parax 安装器：由显式 `parax setup` / `npx parax-skills setup` 调用，
  * 把 npm 包注册到目标宿主；安装 npm 包本身不改用户配置。
  *
- * 用法: bun setup.ts [--host claude|codex|auto] [--quiet]
- *   claude(默认): 建 ~/.parax/runtime 运行时根，把 19 个 parax-* 技能链接到
- *                  ~/.claude/skills，并把 parax 自有 hooks 合并进 settings.json。
- *   codex:        按 codex 宿主构建 .agents/skills/parax-*，建立运行时根，再把
- *                  生成的技能目录整体链接到 ~/.codex/skills。
- *   auto:         探测 PATH 上已有的宿主 CLI，逐个安装；一个都没有则装 claude。
+ * 用法: bun setup.ts [--host claude|codex|both|auto] [--repair] [--quiet]
+ *   无 --host:      交互选择 Claude、Codex 或两者；非交互环境必须显式传 --host。
+ *   claude:         建 ~/.parax/runtime 运行时根，把全部 parax-* 技能链接到
+ *                   ~/.claude/skills，并把 parax 自有 hooks 合并进 settings.json。
+ *   codex:          按 codex 宿主构建 .agents/skills/parax-*，建立运行时根，再把
+ *                   该宿主支持的全部技能目录链接到 ~/.codex/skills。
+ *   both:           同时安装 Claude 与 Codex。
+ *   auto:           探测 PATH 上已有的宿主 CLI，逐个安装；一个都没有则报错。
+ *   repair:         只重建已有且能证明归 parax 所有的宿主安装。
  *
  * 机制参考：gstack 的真实 setup/relink/settings-hook，以及 vercel-labs/skills 的
  * canonical copy → agent symlink、显式宿主选择、重跑修复。parax 不复制它们的业务。
  */
 import {
     copyFileSync,
+    cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -29,14 +33,28 @@ import {dirname, join, resolve} from "node:path";
 import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
+import {
+    isOwnedRuntime,
+    pathEntryExists,
+    readParaxPackageName,
+    runtimeRoot,
+    writeRuntimeOwnership,
+} from "./lib/runtime-ownership.ts";
 import type {HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
 import {validateAllConfigs} from "./scripts/host-config.ts";
 import {externalSkillName} from "./scripts/host-docs.ts";
+import {
+    promptForHosts,
+    promptForQuestionTuning,
+    type SetupHostChoice,
+} from "./lib/interactive-prompts.ts";
+import {isConfigValueSet, setConfigValue} from "./bin/parax-config.ts";
 
 const REPO_ROOT = import.meta.dirname!;
 const SKILLS_DIR = join(REPO_ROOT, "skills");
-const CLAUDE_RUNTIME_ROOT = join(homedir(), ".parax", "runtime");
+const CLAUDE_HOST = getHostConfig("claude");
+const CLAUDE_RUNTIME_ROOT = join(homedir(), CLAUDE_HOST.globalRoot);
 const CLAUDE_SKILLS_DIR = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "skills",
@@ -82,21 +100,57 @@ function linkForce(src: string, dst: string): void {
     symlinkSync(src, dst);
 }
 
+/** 覆盖式复制：运行时不能继续依赖可能被 npm 清理的 npx 缓存。 */
+function copyForce(src: string, dst: string): void {
+    mkdirSync(dirname(dst), {recursive: true});
+    rmSync(dst, {recursive: true, force: true});
+    cpSync(src, dst, {recursive: true, force: true, dereference: true});
+}
+
+function assertRuntimeAvailable(host: HostConfig): void {
+    const root = runtimeRoot(host);
+    if (pathEntryExists(root) && !isOwnedRuntime(host)) {
+        throw new Error(
+            `refusing to replace foreign ${host.name} runtime at ${root}; move it before setup`,
+        );
+    }
+}
+
+function installableClaudeSkills(): Array<{name: string; externalName: string}> {
+    return readdirSync(SKILLS_DIR, {withFileTypes: true})
+        .filter((entry) =>
+            entry.isDirectory()
+            && existsSync(join(SKILLS_DIR, entry.name, "SKILL.md")),
+        )
+        .map((entry) => ({
+            name: entry.name,
+            externalName: externalSkillName(entry.name),
+        }));
+}
+
+function installableCodexSkills(host: HostConfig): Array<{name: string; externalName: string}> {
+    const skip = new Set(["node_modules", ".git", "dist"]);
+    const generation = host.generation;
+    return readdirSync(SKILLS_DIR, {withFileTypes: true})
+        .filter((entry) => {
+            const name = entry.name;
+            return entry.isDirectory()
+                && !name.startsWith(".")
+                && !skip.has(name)
+                && existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"))
+                && (!generation.includeSkills?.length || generation.includeSkills.includes(name))
+                && !generation.skipSkills?.includes(name);
+        })
+        .map((entry) => ({
+            name: entry.name,
+            externalName: externalSkillName(entry.name),
+        }));
+}
+
 /** CLI 在不在 PATH 上(宿主探测)。 */
 function cliOnPath(cmd: string): boolean {
     const r = spawnSync("sh", ["-c", `command -v ${cmd}`], {stdio: "ignore"});
     return r.status === 0;
-}
-
-function readPackageName(root: string): string | null {
-    try {
-        const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {name?: unknown};
-        return typeof pkg.name === "string" && ["parax", "parax-skills"].includes(pkg.name)
-            ? pkg.name
-            : null;
-    } catch {
-        return null;
-    }
 }
 
 /** 旧 setup 的技能只在源 package 确认是 parax 时才算自有；前缀本身不是所有权。 */
@@ -108,7 +162,7 @@ function isLegacyParaxSkill(skillDir: string): boolean {
         }
         const source = resolve(dirname(skillMd), readlinkSync(skillMd));
         const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
-        return Boolean(match && readPackageName(match[1]!) !== null);
+        return Boolean(match && readParaxPackageName(match[1]!) !== null);
     } catch {
         return false;
     }
@@ -121,7 +175,8 @@ function isCurrentParaxSkill(skillDir: string): boolean {
         }
         const source = resolve(dirname(skillDir), readlinkSync(skillDir));
         const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
-        return source === canonical || source.startsWith(`${canonical}/`);
+        return isOwnedRuntime(CLAUDE_HOST)
+            && (source === canonical || source.startsWith(`${canonical}/`));
     } catch {
         return false;
     }
@@ -144,12 +199,84 @@ function removeOwnedClaudeSkills(expected = new Set<string>()): void {
 
 /** 只在目标不存在或确属 parax 时建链；同名外来技能不能被安装器静默覆盖。 */
 function linkOwnedSkill(src: string, dst: string): void {
-    if (existsSync(dst) && !isCurrentParaxSkill(dst) && !isLegacyParaxSkill(dst)) {
+    if (pathEntryExists(dst) && !isCurrentParaxSkill(dst) && !isLegacyParaxSkill(dst)) {
         throw new Error(
             `refusing to replace foreign Claude skill at ${dst}; move it or choose a different install location`,
         );
     }
     linkForce(src, dst);
+}
+
+function isCurrentCodexSkill(skillDir: string, host: HostConfig): boolean {
+    try {
+        if (!lstatSync(skillDir).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
+        const canonical = join(runtimeRoot(host), "codex-skills");
+        return isOwnedRuntime(host)
+            && (source === canonical || source.startsWith(`${canonical}/`));
+    } catch {
+        return false;
+    }
+}
+
+function isLegacyCodexSkill(skillDir: string): boolean {
+    try {
+        if (!lstatSync(skillDir).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
+        const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
+        return Boolean(match && readParaxPackageName(match[1]!) !== null);
+    } catch {
+        return false;
+    }
+}
+
+function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
+    if (
+        pathEntryExists(dst)
+        && !isCurrentCodexSkill(dst, host)
+        && !isLegacyCodexSkill(dst)
+    ) {
+        throw new Error(
+            `refusing to replace foreign Codex skill at ${dst}; move it before setup`,
+        );
+    }
+    linkForce(src, dst);
+}
+
+function assertSkillsAvailable(host: HostConfig): void {
+    if (host.name === "claude") {
+        for (const {externalName} of installableClaudeSkills()) {
+            const target = join(CLAUDE_SKILLS_DIR, externalName);
+            if (
+                pathEntryExists(target)
+                && !isCurrentParaxSkill(target)
+                && !isLegacyParaxSkill(target)
+            ) {
+                throw new Error(
+                    `refusing to replace foreign Claude skill at ${target}; move it before setup`,
+                );
+            }
+        }
+        return;
+    }
+
+    const hostSkills = resolve(runtimeRoot(host), "..");
+    for (const {externalName} of installableCodexSkills(host)) {
+        const target = join(hostSkills, externalName);
+        if (
+            pathEntryExists(target)
+            && !isCurrentCodexSkill(target, host)
+            && !isLegacyCodexSkill(target)
+        ) {
+            throw new Error(
+                `refusing to replace foreign Codex skill at ${target}; move it before setup`,
+            );
+        }
+    }
 }
 
 function rewriteClaudeSkill(source: string, externalName: string): string {
@@ -165,21 +292,17 @@ function installClaudeSkills(): number {
 
     const expected = new Set<string>();
     let linked = 0;
-    for (const entry of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
-        if (!entry.isDirectory() || !existsSync(join(SKILLS_DIR, entry.name, "SKILL.md"))) {
-            continue;
-        }
-        const externalName = externalSkillName(entry.name);
+    for (const {name, externalName} of installableClaudeSkills()) {
         expected.add(externalName);
         const canonical = join(canonicalRoot, externalName);
         rmSync(canonical, {recursive: true, force: true});
         mkdirSync(canonical, {recursive: true});
         writeFileSync(
             join(canonical, "SKILL.md"),
-            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, entry.name, "SKILL.md"), "utf8"), externalName),
+            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8"), externalName),
             "utf8",
         );
-        const sections = join(SKILLS_DIR, entry.name, "sections");
+        const sections = join(SKILLS_DIR, name, "sections");
         if (existsSync(sections)) {
             for (const file of readdirSync(sections)) {
                 if (!file.endsWith(".md") || file.endsWith(".md.tmpl")) {
@@ -196,6 +319,11 @@ function installClaudeSkills(): number {
         }
         linkOwnedSkill(canonical, join(CLAUDE_SKILLS_DIR, externalName));
         linked++;
+    }
+    for (const entry of readdirSync(canonicalRoot)) {
+        if (!expected.has(entry)) {
+            rmSync(join(canonicalRoot, entry), {recursive: true, force: true});
+        }
     }
     removeOwnedClaudeSkills(expected);
     return linked;
@@ -256,21 +384,21 @@ function installClaudeHooks(): void {
     });
 }
 
-function installClaude(): void {
+function installClaude(host: HostConfig): void {
+    if (isOwnedRuntime(host)) {
+        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
+        writeRuntimeOwnership(host, REPO_ROOT);
+    }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     for (const asset of CLAUDE_RUNTIME_ASSETS) {
         const source = join(REPO_ROOT, asset);
         if (existsSync(source)) {
-            linkForce(source, join(CLAUDE_RUNTIME_ROOT, asset));
+            copyForce(source, join(CLAUDE_RUNTIME_ROOT, asset));
         }
     }
-    writeFileSync(
-        join(CLAUDE_RUNTIME_ROOT, ".parax-owned.json"),
-        JSON.stringify({package: "parax-skills", source: REPO_ROOT}, null, 2) + "\n",
-        "utf8",
-    );
     const linked = installClaudeSkills();
     installClaudeHooks();
+    writeRuntimeOwnership(host, REPO_ROOT);
     log(`parax: linked ${linked} Claude skills into ${CLAUDE_SKILLS_DIR}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
@@ -287,13 +415,17 @@ function installCodex(host: HostConfig): void {
         console.error(`parax setup failed: ${host.name} build exited ${build.status}`);
         process.exit(1);
     }
+    if (isOwnedRuntime(host)) {
+        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
+        writeRuntimeOwnership(host, REPO_ROOT);
+    }
 
     const runtimeRoot = join(homedir(), host.globalRoot);
     mkdirSync(runtimeRoot, {recursive: true});
     for (const asset of host.runtimeRoot.globalSymlinks) {
         const src = join(REPO_ROOT, asset);
         if (existsSync(src)) {
-            linkForce(src, join(runtimeRoot, asset));
+            copyForce(src, join(runtimeRoot, asset));
         }
     }
     for (const [dir, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
@@ -302,12 +434,15 @@ function installCodex(host: HostConfig): void {
         for (const file of files) {
             const src = join(REPO_ROOT, dir, file);
             if (existsSync(src)) {
-                linkForce(src, join(targetDir, file));
+                copyForce(src, join(targetDir, file));
             }
         }
     }
 
     const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
+    const canonicalRoot = join(runtimeRoot, "codex-skills");
+    rmSync(canonicalRoot, {recursive: true, force: true});
+    mkdirSync(canonicalRoot, {recursive: true});
     const hostSkills = resolve(runtimeRoot, "..");
     const runtimeBase = host.globalRoot.split("/").pop();
     if (existsSync(hostSkills)) {
@@ -315,49 +450,36 @@ function installCodex(host: HostConfig): void {
             const target = join(hostSkills, entry);
             if (entry.startsWith("parax-") && entry !== runtimeBase) {
                 try {
-                    if (lstatSync(target).isSymbolicLink()) {
-                        const source = resolve(dirname(target), readlinkSync(target));
-                        if (source === generatedDir || source.startsWith(`${generatedDir}/`)) {
-                            unlinkSync(target);
-                        }
+                    if (
+                        isCurrentCodexSkill(target, host)
+                        || isLegacyCodexSkill(target)
+                    ) {
+                        unlinkSync(target);
                     }
                 } catch { /* 略过损坏或竞争删除的链接 */ }
             }
         }
     }
 
-    const skip = new Set(["node_modules", ".git", "dist"]);
-    const generation = host.generation;
     let linked = 0;
-    for (const entry of readdirSync(SKILLS_DIR, {withFileTypes: true})) {
-        const name = entry.name;
-        if (!entry.isDirectory() || name.startsWith(".") || skip.has(name)) {
-            continue;
-        }
-        if (!existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"))) {
-            continue;
-        }
-        if (generation.includeSkills?.length && !generation.includeSkills.includes(name)) {
-            continue;
-        }
-        if (generation.skipSkills?.includes(name)) {
-            continue;
-        }
-        const externalName = externalSkillName(name);
-        const src = join(generatedDir, externalName);
-        if (existsSync(join(src, "SKILL.md"))) {
-            linkForce(src, join(hostSkills, externalName));
+    for (const {externalName} of installableCodexSkills(host)) {
+        const generated = join(generatedDir, externalName);
+        if (existsSync(join(generated, "SKILL.md"))) {
+            const canonical = join(canonicalRoot, externalName);
+            copyForce(generated, canonical);
+            linkOwnedCodexSkill(canonical, join(hostSkills, externalName), host);
             linked++;
         }
     }
 
+    writeRuntimeOwnership(host, REPO_ROOT);
     log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
     log(`  runtime root: ${runtimeRoot}`);
 }
 
 function installFor(host: HostConfig): void {
     if (host.name === "claude") {
-        installClaude();
+        installClaude(host);
     } else if (host.name === "codex") {
         installCodex(host);
     } else {
@@ -366,7 +488,67 @@ function installFor(host: HostConfig): void {
     }
 }
 
-function main(): void {
+const QUESTION_TUNING_MARKER = join(homedir(), ".parax", ".question-tuning-prompted");
+
+/**
+ * Question tuning ships off, so a user who is never told about it never finds it.
+ * Setup offers it exactly once, and only where an offer is meaningful: a quiet or
+ * non-terminal install has no one to answer, and a user who already answered — by
+ * this prompt or by setting the key themselves — has already decided.
+ */
+export function shouldOfferQuestionTuning(state: {
+    quiet: boolean;
+    interactive: boolean;
+    alreadyPrompted: boolean;
+    explicitlyConfigured: boolean;
+}): boolean {
+    return !state.quiet
+        && state.interactive
+        && !state.alreadyPrompted
+        && !state.explicitlyConfigured;
+}
+
+async function offerQuestionTuning(): Promise<void> {
+    const offer = shouldOfferQuestionTuning({
+        quiet: QUIET,
+        interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+        alreadyPrompted: existsSync(QUESTION_TUNING_MARKER),
+        explicitlyConfigured: isConfigValueSet("question_tuning"),
+    });
+    if (!offer) {
+        return;
+    }
+
+    const enabled = await promptForQuestionTuning();
+    if (enabled === null) {
+        return;
+    }
+    if (enabled) {
+        setConfigValue("question_tuning", "true");
+    }
+    // 标记在 yes/no 两种答案下都写:回答过就是回答过,再问一次是打扰。
+    mkdirSync(dirname(QUESTION_TUNING_MARKER), {recursive: true});
+    writeFileSync(QUESTION_TUNING_MARKER, "");
+    log(enabled
+        ? "  question tuning: on — review it any time with /plan-tune"
+        : "  question tuning: off — enable later with parax config set question_tuning true");
+}
+
+async function installTargets(targets: readonly HostConfig[]): Promise<void> {
+    for (const host of targets) {
+        assertRuntimeAvailable(host);
+        assertSkillsAvailable(host);
+    }
+    for (const host of targets) {
+        installFor(host);
+    }
+    log("parax: setup complete. Safe defaults are active.");
+    log("  inspect defaults: parax config defaults");
+    log("  change settings: parax config");
+    await offerQuestionTuning();
+}
+
+async function main(): Promise<void> {
     if (!existsSync(SKILLS_DIR)) {
         console.error(`skills/ not found at ${SKILLS_DIR} — reinstall the parax npm package`);
         process.exit(1);
@@ -380,14 +562,20 @@ function main(): void {
         process.exit(1);
     }
 
-    let hostArg = process.env["PARAX_HOST"] ?? "claude";
+    let hostArg: string | null = null;
+    let hostWasExplicit = false;
+    let repair = false;
     const argv = process.argv.slice(2);
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--host") {
             hostArg = argv[++i] ?? "";
+            hostWasExplicit = true;
         } else if (arg?.startsWith("--host=")) {
             hostArg = arg.slice("--host=".length);
+            hostWasExplicit = true;
+        } else if (arg === "--repair") {
+            repair = true;
         } else if (arg === "-q" || arg === "--quiet") {
             QUIET = true;
         } else {
@@ -396,23 +584,62 @@ function main(): void {
         }
     }
 
+    if (repair) {
+        if (hostWasExplicit) {
+            throw new Error("--repair cannot be combined with --host; it repairs every owned installation");
+        }
+        const targets = ALL_HOST_CONFIGS.filter(isOwnedRuntime);
+        if (targets.length === 0) {
+            throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
+        }
+        await installTargets(targets);
+        return;
+    }
+
+    if (hostArg === null) {
+        if (!process.stdin.isTTY || !process.stdout.isTTY) {
+            throw new Error(
+                "interactive setup needs a terminal; pass --host claude|codex|both|auto",
+            );
+        }
+        const detected = ALL_HOST_CONFIGS.filter((config) =>
+            [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
+        );
+        const initialValue: SetupHostChoice = detected.length > 1
+            ? "both"
+            : detected[0]?.name === "codex"
+                ? "codex"
+                : "claude";
+        const selected = await promptForHosts(initialValue);
+        if (selected === null) {
+            return;
+        }
+        await installTargets(selected.map(getHostConfig));
+        return;
+    }
+
     if (hostArg === "auto") {
         const found = ALL_HOST_CONFIGS.filter((config) =>
             [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
         );
-        const targets = found.length > 0 ? found : [getHostConfig("claude")];
-        for (const host of targets) {
-            installFor(host);
+        if (found.length === 0) {
+            throw new Error("--host auto found no supported host CLI; choose --host claude, codex, or both");
         }
+        await installTargets(found);
         return;
     }
 
-    installFor(getHostConfig(resolveHostArg(hostArg)));
+    if (hostArg === "both") {
+        await installTargets([getHostConfig("claude"), getHostConfig("codex")]);
+        return;
+    }
+
+    await installTargets([getHostConfig(resolveHostArg(hostArg))]);
 }
 
 if (import.meta.main) {
     try {
-        main();
+        await main();
     } catch (error) {
         console.error(`parax setup failed: ${(error as Error).message}`);
         process.exit(1);

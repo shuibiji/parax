@@ -1,0 +1,314 @@
+/**
+ * @fileoverview Codex 会话补录命令的黑盒测试。测试手造 rollout JSONL，运行真实 CLI，
+ * 再检查项目 question-log.jsonl；HOME、状态根、会话目录和 cwd 都在临时目录内。
+ *
+ * Tier: gate. Cost: free. Method: synthetic Codex session JSONL + production CLI subprocess.
+ */
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const BIN = join(ROOT, "bin", "parax-codex-session-import.ts");
+const QUESTION_LOG_BIN = join(ROOT, "bin", "parax-question-log.ts");
+const EVENT_ONE = "11111111-1111-4111-8111-111111111111";
+const EVENT_TWO = "22222222-2222-4222-8222-222222222222";
+
+let sandbox = "";
+let home = "";
+let stateRoot = "";
+let sessionsRoot = "";
+let fixtureCwd: string;
+
+beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-codex-import-"));
+    home = join(sandbox, "home");
+    stateRoot = join(sandbox, "state");
+    sessionsRoot = join(sandbox, "sessions");
+    fixtureCwd = join(sandbox, "codex-fixture-slug");
+    for (const dir of [home, stateRoot, sessionsRoot, fixtureCwd]) {
+        mkdirSync(dir, {recursive: true});
+    }
+});
+
+afterEach(() => {
+    rmSync(sandbox, {recursive: true, force: true});
+});
+
+function writeSessionFile(events: Array<Record<string, unknown>>, sessionId = "sess-fixture"): string {
+    const path = join(sessionsRoot, `rollout-${sessionId}.jsonl`);
+    const meta = {
+        timestamp: "2026-08-16T00:00:00.000Z",
+        type: "session_meta",
+        payload: {id: sessionId, cwd: fixtureCwd},
+    };
+    writeFileSync(path, [meta, ...events].map((event) => JSON.stringify(event)).join("\n") + "\n");
+    return path;
+}
+
+function agentMessage(text: string): Record<string, unknown> {
+    return {
+        timestamp: "2026-08-16T00:00:01.000Z",
+        type: "event_msg",
+        payload: {type: "agent_message", message: text},
+    };
+}
+
+function userMessage(text: string): Record<string, unknown> {
+    return {
+        timestamp: "2026-08-16T00:00:02.000Z",
+        type: "event_msg",
+        payload: {type: "user_message", message: text},
+    };
+}
+
+function runImport(args: string[]): {stdout: string; stderr: string; exitCode: number} {
+    const result = Bun.spawnSync([process.execPath, BIN, ...args], {
+        cwd: ROOT,
+        env: {
+            ...process.env,
+            HOME: home,
+            PARAX_STATE_ROOT: stateRoot,
+            CODEX_SESSIONS_ROOT: sessionsRoot,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+        exitCode: result.exitCode,
+    };
+}
+
+function runQuestionLog(payload: Record<string, unknown>): {stdout: string; stderr: string; exitCode: number} {
+    const result = Bun.spawnSync([process.execPath, QUESTION_LOG_BIN, JSON.stringify(payload)], {
+        cwd: fixtureCwd,
+        env: {
+            ...process.env,
+            HOME: home,
+            PARAX_STATE_ROOT: stateRoot,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+        exitCode: result.exitCode,
+    };
+}
+
+function importedEvents(): Array<Record<string, unknown>> {
+    const file = join(stateRoot, "projects", "codex-fixture-slug", "question-log.jsonl");
+    if (!existsSync(file)) {
+        return [];
+    }
+    return readFileSync(file, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+describe("marker-first import", () => {
+    test("uses the embedded question id and pairs the next user answer", () => {
+        const session = writeSessionFile([
+            agentMessage(
+                "D1 — Test\nELI10: choose\n<parax-qid:ship-test-failure-triage>\n" +
+                "A) Fix now (recommended)\nB) Investigate\nC) Stop",
+            ),
+            userMessage("A"),
+        ]);
+
+        const result = runImport([session]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("IMPORTED: 1");
+        expect(importedEvents()).toEqual([
+            expect.objectContaining({
+                source: "codex-import-marker",
+                question_id: "ship-test-failure-triage",
+                user_choice: "Fix now",
+                recommended: "Fix now",
+                session_id: "sess-fixture",
+            }),
+        ]);
+    });
+});
+
+describe("direct log and session recovery", () => {
+    test("does not duplicate an event already written by the direct logger", () => {
+        const direct = runQuestionLog({
+            skill: "codex",
+            question_id: "shared-question",
+            question_summary: "Shared event",
+            options_count: 2,
+            user_choice: "Foo",
+            source: "agent",
+            question_event_id: EVENT_ONE,
+        });
+        expect(direct.exitCode, direct.stderr).toBe(0);
+
+        const session = writeSessionFile([
+            agentMessage(
+                `D1 — Shared event <parax-qid:shared-question> <parax-qevent:${EVENT_ONE}>\nA) Foo\nB) Bar`,
+            ),
+            userMessage("A"),
+        ]);
+        const result = runImport([session]);
+
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("DEDUP: 1 existing event(s) skipped");
+        expect(importedEvents()).toEqual([
+            expect.objectContaining({
+                source: "agent",
+                question_id: "shared-question",
+                question_event_id: EVENT_ONE,
+            }),
+        ]);
+    });
+
+    test("imports only the missing event when the same question is asked twice", () => {
+        const direct = runQuestionLog({
+            skill: "codex",
+            question_id: "repeated-question",
+            question_summary: "Repeated question",
+            options_count: 2,
+            user_choice: "Foo",
+            source: "agent",
+            question_event_id: EVENT_ONE,
+        });
+        expect(direct.exitCode, direct.stderr).toBe(0);
+
+        const session = writeSessionFile([
+            agentMessage(
+                `D1 — Repeated question <parax-qid:repeated-question> <parax-qevent:${EVENT_ONE}>\nA) Foo\nB) Bar`,
+            ),
+            userMessage("A"),
+            agentMessage(
+                `D2 — Repeated question <parax-qid:repeated-question> <parax-qevent:${EVENT_TWO}>\nA) Foo\nB) Bar`,
+            ),
+            userMessage("B"),
+        ]);
+        const result = runImport([session]);
+
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("IMPORTED: 1");
+        expect(result.stdout).toContain("DEDUP: 1 existing event(s) skipped");
+        expect(importedEvents().map((event) => [event.question_event_id, event.user_choice])).toEqual([
+            [EVENT_ONE, "Foo"],
+            [EVENT_TWO, "Bar"],
+        ]);
+    });
+});
+
+describe("pattern fallback", () => {
+    test("uses a hash id when a decision brief has no marker", () => {
+        const session = writeSessionFile([
+            agentMessage("D2 — Unmarked brief\nA) Foo (recommended)\nB) Bar"),
+            userMessage("A"),
+        ]);
+
+        expect(runImport([session]).exitCode).toBe(0);
+        const [event] = importedEvents();
+        expect(event).toMatchObject({source: "codex-import-pattern", user_choice: "Foo"});
+        expect(String(event!.question_id)).toMatch(/^hook-[a-f0-9]{10}$/);
+    });
+});
+
+describe("session event pairing", () => {
+    test("ignores sessions with no decision brief", () => {
+        const session = writeSessionFile([agentMessage("Work completed without a question.")]);
+        const result = runImport([session]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("IMPORTED: 0");
+        expect(importedEvents()).toEqual([]);
+    });
+
+    test("ignores a marked question with no later user answer", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Question <parax-qid:test-question>\nA) Foo\nB) Bar"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()).toEqual([]);
+    });
+
+    test("imports two question-answer pairs in order", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — First <parax-qid:first-question>\nA) Foo (recommended)\nB) Bar"),
+            userMessage("A"),
+            agentMessage("D2 — Second <parax-qid:second-question>\nA) Baz (recommended)\nB) Qux"),
+            userMessage("B"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents().map((event) => [event.question_id, event.user_choice])).toEqual([
+            ["first-question", "Foo"],
+            ["second-question", "Qux"],
+        ]);
+    });
+
+    test("maps a leading option letter even when the answer includes an explanation", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Test <parax-qid:explained-answer>\nA) Foo\nB) Bar\nC) Baz"),
+            userMessage("B - this is the right tradeoff"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()[0]).toMatchObject({
+            question_summary: "Test",
+            user_choice: "Bar",
+        });
+    });
+
+    test("rerunning the importer does not duplicate the same session event", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Test <parax-qid:dedup-question>\nA) Foo\nB) Bar"),
+            userMessage("A"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()).toHaveLength(1);
+    });
+});
+
+describe("default session selection", () => {
+    test("without arguments imports only the newest session", () => {
+        const oldSession = writeSessionFile([
+            agentMessage("D1 — Old <parax-qid:old-question>\nA) Foo\nB) Bar"),
+            userMessage("A"),
+        ], "sess-old");
+        const newSession = writeSessionFile([
+            agentMessage("D1 — New <parax-qid:new-question>\nA) Baz\nB) Qux"),
+            userMessage("B"),
+        ], "sess-new");
+        utimesSync(oldSession, new Date("2026-08-14T00:00:00Z"), new Date("2026-08-14T00:00:00Z"));
+        utimesSync(newSession, new Date("2026-08-16T00:00:00Z"), new Date("2026-08-16T00:00:00Z"));
+
+        expect(runImport([]).exitCode).toBe(0);
+        expect(importedEvents().map((event) => event.question_id)).toEqual(["new-question"]);
+    });
+
+    test("--since imports every session newer than the cutoff", () => {
+        const oldSession = writeSessionFile([
+            agentMessage("D1 — Old <parax-qid:old-question>\nA) Foo\nB) Bar"),
+            userMessage("A"),
+        ], "sess-old");
+        const newSession = writeSessionFile([
+            agentMessage("D1 — New <parax-qid:new-question>\nA) Baz\nB) Qux"),
+            userMessage("B"),
+        ], "sess-new");
+        utimesSync(oldSession, new Date("2026-08-14T00:00:00Z"), new Date("2026-08-14T00:00:00Z"));
+        utimesSync(newSession, new Date("2026-08-16T00:00:00Z"), new Date("2026-08-16T00:00:00Z"));
+
+        const result = runImport(["--since", "2026-08-15T00:00:00Z"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("from 1 session(s)");
+        expect(importedEvents().map((event) => event.question_id)).toEqual(["new-question"]);
+    });
+
+    test("returns NO_SESSIONS when the Codex sessions directory is empty", () => {
+        const result = runImport([]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("NO_SESSIONS");
+        expect(importedEvents()).toEqual([]);
+    });
+});

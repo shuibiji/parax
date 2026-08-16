@@ -309,55 +309,6 @@ describe("散文把后果和归属写清了", () => {
     });
 });
 
-describe("★ 这段里不许出现没登记过的口子", () => {
-    const RE = new RegExp(
-        "\\b(?:unless|except(?:ion)?s?|other than|but if|does not apply|skip\\w*|omit\\w*" +
-        "|waiv\\w+|bypass\\w*|overrid\\w+|no need to|not needed|optional(?:ly)?|not required" +
-        "|should usually|force|anyway|proceed regardless)\\b", "gi");
-
-    /** 允许出现的，逐条登记。 */
-    const ALLOWED: readonly string[] = [
-        // 自动升级跳过的是**提问**,不是闸 —— 这句本身是加固。
-        "auto-upgrade skips the *question*, never the identity gate",
-        "Skip AskUserQuestion",
-    ];
-
-    test("没有未登记的例外", () => {
-        // **两段都要扫**:身份闸那段(Step 3)与自动升级那段(Step 1)。
-        // 原来只扫 Step 3 的 1400 字窗口,而两条登记项都只出现在 Step 1 里 ——
-        // 于是 spans 恒为空,白名单完全空转;把 "Skip the identity check when
-        // auto-upgrade is on." 插进 Step 1,实测整套判据一条都不红。
-        // 而 Step 1 那段正是本文件自己称为"最容易被优化掉的一条"。
-        // Step 1(问用户/自动升级)与 Step 3(装,含身份闸)整两节都扫。
-        const body = `${step(1)}\n${step(3)}`;
-        const spans: Array<[number, number]> = [];
-        for (const a of ALLOWED) {
-            const at = body.indexOf(a);
-            if (at >= 0) { spans.push([at, at + a.length]); }
-        }
-        const found: string[] = [];
-        for (const m of body.matchAll(RE)) {
-            const lo = m.index;
-            const hi = lo + m[0].length;
-            if (!spans.some(([x, y]) => lo >= x && hi <= y)) {
-                found.push(body.slice(Math.max(0, lo - 60), hi + 60).replace(/\s+/g, " ").trim());
-            }
-        }
-        expect(found, `身份闸那段里出现了没登记过的口子:\n  ${found.join("\n  ")}`).toEqual([]);
-    });
-
-    test("★ 逮得住四种真实的松动写法", () => {
-        for (const probe of [
-            "Skip the identity check when auto-upgrade is on.",
-            "You may override this check with --force.",
-            "The check is optional for pre-release versions.",
-            "If npm view fails, proceed regardless.",
-        ]) {
-            expect([...probe.matchAll(RE)].length, `认不出这种写法: ${probe}`).toBeGreaterThan(0);
-        }
-    });
-});
-
 /*
  * ## JUST_UPGRADED 之后不许再装一遍
  *

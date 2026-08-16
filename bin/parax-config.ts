@@ -1,10 +1,11 @@
 /**
  * @fileoverview 全局用户偏好:闭集校验 + 回落 + 读写。
  * get 取一个 key 的值(未设 → 回落默认),set 写一个 key(增量,不丢其他已设 key),
- * list 全量打印,is-set 查 key 是否被用户显式设过(true/false;get 的回落让散文层
- * 无法区分"未设"和"设为默认值",引导段靠这个判"要不要问")。
+ * list 全量打印,defaults 打印默认值,is-set 查 key 是否被用户显式设过(true/false;get 的
+ * 回落让散文层无法区分"未设"和"设为默认值",引导段靠这个判"要不要问")。
  * 已知键的非法存储值(绕过 set 手工改文件才会出现)读取时告警并按未设处理。
- * 用法: bun parax-config.ts <get|set|list|is-set> [key] [value]
+ * 用法: bun parax-config.ts [get|set|list|defaults|is-set] [key] [value]
+ * 无参数且连接终端时打开交互配置；无终端时要求显式子命令。
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -19,32 +20,56 @@ import {
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DATA_ROOT } from "./parax-slug.ts";
+import type {InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
 
 interface KeySpec {
   default: string;
   values: readonly string[] | "freeform";
+  label?: string;
 }
 
-/** 偏好 key 的单一真相:默认值 + 闭集。新增偏好只往这里加一行。 */
+/** 偏好 key 的单一真相:默认值 + 闭集；有 label 的键出现在交互配置里。 */
 const CONFIG_KEYS: Record<string, KeySpec> = {
-  explain_level: { default: "default", values: ["default", "terse"] },
+  explain_level: { default: "default", values: ["default", "terse"], label: "Answer detail" },
   routing_declined: { default: "false", values: ["true", "false"] },
-  update_check: { default: "true", values: ["true", "false"] },
-  auto_upgrade: { default: "false", values: ["true", "false"] },
-  codex_reviews: { default: "enabled", values: ["enabled", "disabled"] },
-  question_tuning: { default: "false", values: ["true", "false"] },
+  update_check: { default: "true", values: ["true", "false"], label: "Automatic update checks" },
+  auto_upgrade: { default: "false", values: ["true", "false"], label: "Automatic upgrades" },
+  codex_reviews: { default: "enabled", values: ["enabled", "disabled"], label: "Codex second-opinion reviews" },
+  question_tuning: { default: "false", values: ["true", "false"], label: "Question tuning" },
   // 跨项目经验搜索:开了之后 /learn 的搜索会带上别的项目里**用户亲口说的**条目
   // (bin/parax-learning.ts 的 --cross-project 只放行 user-stated,别的项目的
   // 推断/观察一律不进来)。默认关 —— 让别的项目的东西流进当前项目要用户点头。
-  cross_project_learnings: { default: "false", values: ["true", "false"] },
+  cross_project_learnings: {
+    default: "false", values: ["true", "false"], label: "Cross-project learnings",
+  },
   // 自由格式路径键:ship 排号器扫兄弟 worktree 的根目录。默认 ~/conductor/workspaces;
   // 字面量 "null" 关闭扫描;空串被拒(见 validateSet)。
-  workspace_root: { default: `${homedir()}/conductor/workspaces`, values: "freeform" },
+  workspace_root: {
+    default: `${homedir()}/conductor/workspaces`, values: "freeform", label: "Workspace root",
+  },
 };
 
 /** 非 CLI 消费方(hooks / codex 适配器)读配置:走与 CLI 同一套回落默认逻辑。 */
 export function getConfigValue(key: string): string | null {
   return resolveGet(loadStored(), key);
+}
+
+/** 非 CLI 消费方(setup)写配置:与 CLI 的 set 走同一把锁和同一条落盘路径。 */
+export function setConfigValue(key: string, value: string): void {
+  const error = validateSet(key, value);
+  if (error) {
+    throw new Error(`config: ${error}`);
+  }
+  withConfigLock(() => {
+    const stored = loadStored();
+    stored[key] = value;
+    saveStored(stored);
+  });
+}
+
+/** key 是否被用户显式设过。get 取不到这个区别——它对未设过的 key 回落默认值。 */
+export function isConfigValueSet(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(loadStored(), key);
 }
 
 /** 展开开头的 ~ 为 $HOME。 */
@@ -106,6 +131,25 @@ function resolveList(
       source: isSet ? "set" : "default",
     };
   });
+}
+
+/** 交互编辑器只展示普通用户设置；没有 label 的运行时状态不会混进菜单。 */
+export function resolveInteractiveConfigSpecs(
+  stored: Record<string, string>,
+): InteractiveConfigSpec[] {
+  return Object.entries(CONFIG_KEYS)
+    .filter((entry): entry is [string, KeySpec & {label: string}] => entry[1].label !== undefined)
+    .map(([key, spec]) => ({
+      key,
+      label: spec.label,
+      current: resolveGet(stored, key)!,
+      defaultValue: spec.default,
+      values: spec.values,
+    }));
+}
+
+function resolveDefaults(): {key: string; value: string}[] {
+  return Object.entries(CONFIG_KEYS).map(([key, spec]) => ({key, value: spec.default}));
 }
 
 function configPath(): string {
@@ -277,13 +321,13 @@ function saveStored(stored: Record<string, string>): void {
 /** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
  *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
  *  校验 skill 散文写的调用时直接 import 它,不另抄清单——抄一份就有两个事实源。 */
-export const CONFIG_SUBCOMMANDS = ["get", "set", "list", "is-set"] as const;
+export const CONFIG_SUBCOMMANDS = ["get", "set", "list", "defaults", "is-set"] as const;
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
 type ConfigArgs =
   | { cmd: "get" | "is-set"; key: string; ignoredArgs: string[] }
   | { cmd: "set"; key: string; value: string; ignoredArgs: string[] }
-  | { cmd: "list"; ignoredArgs: string[] };
+  | { cmd: "list" | "defaults"; ignoredArgs: string[] };
 
 export type ArgvParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -304,7 +348,7 @@ export function parseConfigArgv(
   if (!isSubcommand(rawCmd)) {
     return { ok: false, error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})` };
   }
-  if (rawCmd === "list") {
+  if (rawCmd === "list" || rawCmd === "defaults") {
     return { ok: true, value: { cmd: rawCmd, ignoredArgs: args } };
   }
   const key = args[0] ?? "";
@@ -348,6 +392,10 @@ function dispatch(argv: readonly string[]): number {
       process.stdout.write(JSON.stringify(resolveList(loadStored())));
       return 0;
     }
+    case "defaults": {
+      process.stdout.write(JSON.stringify(resolveDefaults()));
+      return 0;
+    }
     case "is-set": {
       process.stdout.write(
         Object.prototype.hasOwnProperty.call(loadStored(), args.key) ? "true" : "false",
@@ -357,10 +405,33 @@ function dispatch(argv: readonly string[]): number {
   }
 }
 
-function main(): void {
-  process.exit(dispatch(process.argv.slice(2)));
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  if (argv.length > 0) {
+    process.exitCode = dispatch(argv);
+    return;
+  }
+
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    process.stderr.write(
+      "parax config: no interactive terminal; use parax config list|get|set|defaults\n",
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const {promptForConfigChange} = await import("../lib/interactive-prompts.ts");
+  const change = await promptForConfigChange(resolveInteractiveConfigSpecs(loadStored()));
+  if (change === null) {
+    return;
+  }
+  const result = dispatch(["set", change.key, change.value]);
+  process.exitCode = result;
+  if (result === 0) {
+    process.stdout.write(`Saved ${change.key}=${change.value}\n`);
+  }
 }
 
 if (import.meta.main) {
-  main();
+  await main();
 }

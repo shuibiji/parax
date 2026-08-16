@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 type RunResult = {exitCode: number; stdout: string; stderr: string};
@@ -129,7 +130,7 @@ beforeAll(() => {
     afterHead = git("rev-parse", "HEAD");
     afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     afterStatus = git("status", "--porcelain=v1");
-});
+}, PACK_INSTALL_TIMEOUT_MS);
 
 afterAll(() => {
     if (sandbox) {
@@ -147,26 +148,31 @@ describe("npm packaged installation selects Codex", () => {
 
     test("explicit setup creates the Codex runtime root and generated skill links", () => {
         const runtimeRoot = join(home, ".codex", "skills", "parax");
-        for (const asset of ["bin", "lib", "docs"]) {
+        for (const asset of ["bin", "lib", "docs", "skills"]) {
             const target = join(runtimeRoot, asset);
-            expect(lstatSync(target).isSymbolicLink(), `${asset} is not linked into the Codex runtime root`)
-                .toBe(true);
-            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(true);
+            expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
+                .toBe(false);
+            expect(realpathSync(target).startsWith(realpathSync(runtimeRoot))).toBe(true);
+            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
         }
 
         const skillsDir = join(home, ".codex", "skills");
         const skills = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
             .sort();
-        expect(skills).toHaveLength(16);
+        expect(skills).toHaveLength(17);
         expect(skills).toContain("parax-plan");
         expect(skills).toContain("parax-ship");
-        for (const skipped of ["parax-codex", "parax-careful", "parax-freeze", "parax-unfreeze", "parax-plan-tune"]) {
+        // 偏好靠 bin/ 下两条命令干活,Codex 跑得动;没有它就是设了偏好却没有界面去看。
+        expect(skills).toContain("parax-plan-tune");
+        // 这四个的执法全在 Claude 的钩子上,Codex 装了也一行执行不了。
+        for (const skipped of ["parax-codex", "parax-careful", "parax-freeze", "parax-unfreeze"]) {
             expect(skills).not.toContain(skipped);
         }
         expect(existsSync(join(skillsDir, "parax-plan", "SKILL.md"))).toBe(true);
-        expect(realpathSync(join(skillsDir, "parax-plan")).startsWith(realpathSync(installedPackage)))
-            .toBe(true);
+        expect(realpathSync(join(skillsDir, "parax-plan")).startsWith(
+            realpathSync(join(runtimeRoot, "codex-skills")),
+        )).toBe(true);
 
         expect(brokenCrossSkillReferences(skillsDir, skills)).toEqual([]);
     });
