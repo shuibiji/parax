@@ -887,7 +887,7 @@ if [ -f "$CASE" ]; then
       const v = Date.parse(s);
       if (!Number.isNaN(v)) { const e = Math.floor(v / 1000); if (max === null || e > max) max = e; }
     }
-    if (max !== null) console.log(max);
+    if (max !== null) console.log(String(max));
   ' "$PLAN_BASE" "$PLAN_COUNT" 2>/dev/null || true)
   if [ -n "$TS_EPOCH" ] && [ "$TS_EPOCH" -gt "$CASE_MTIME" ]; then
     echo "STALE: case older than the latest plan-eng-review"
