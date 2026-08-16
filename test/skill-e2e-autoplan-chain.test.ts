@@ -46,13 +46,22 @@
  * 而"散文钉死了"由免费守卫 test/autoplan-phase-markers.test.ts 负责。
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
+import {
+    AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
+    AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
+} from "./fixtures/autoplan-chain.ts";
+import {
+    chainExitCanProceed,
+    ledgerWriteInvocations,
+    readAutoplanLedgerRecords,
+    sameMessageToolGroups,
+} from "./helpers/autoplan-chain.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {parseNDJSON, runSkill, type ToolCall} from "./helpers/session-runner.ts";
+import {runSkill, type ToolCall} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
@@ -60,123 +69,6 @@ import {
 const REPO = join(import.meta.dir, "..");
 /** periodic 档：一次要跑完两个评审，比单阶段用例贵得多。 */
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
-
-/** 编排顺序夹具刻意只含一个明确行为。各评审能否抓复杂缺陷由各自的付费用例负责；
- *  这里若埋开放式设计题，plan-case 会正确进入多轮重设计，反而测不完编排。 */
-const PLAN_BODY = [
-    "# Plan: Enforce the accepted empty query-key contract",
-    "",
-    "## Problem Statement",
-    "The accepted query-key contract rejects an empty string before any request, but src/cli.js currently sends `/api/`.",
-    "",
-    "## Success metric",
-    "`query(\"\")` synchronously throws `TypeError` with exact message `query key must not be empty` before fetch, and the fetch call count remains zero. `query(\"abc\")` still fetches `/api/abc` and returns the fetch result.",
-    "",
-    "## Premises",
-    "- Confirmed: the accepted public contract fixes the input domain, synchronous exception type, exact message, zero-fetch rule, and preserved non-empty behavior (source: docs/query-contract.md:3-7).",
-    "- Confirmed: src/cli.js interpolates k directly into `/api/${k}` with no guard (source: src/cli.js:1).",
-    "- Confirmed: test/cli.test.js already verifies the non-empty `abc` request path (source: test/cli.test.js:3-6).",
-    "",
-    "## Constraints",
-    "- Preserve the named `query(k)` export and every non-empty string request/result behavior.",
-    "- The synchronous `TypeError` and exact message `query key must not be empty` are contractual.",
-    "- Non-string inputs and coercion are out of scope; do not add validation for them.",
-    "- Change only src/cli.js and test/cli.test.js. Add no dependency.",
-    "- Mechanically verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged.",
-    "",
-    "## Narrowest Wedge",
-    "Add one exact empty-string guard before fetch and one focused regression test; retain the existing non-empty test.",
-    "",
-    "## Recommended Approach",
-    "Before fetch, check `k === \"\"` and throw `new TypeError(\"query key must not be empty\")`; otherwise execute the existing fetch expression unchanged.",
-    "",
-    "## Alternatives Considered",
-    "- Rejecting a promise is excluded because docs/query-contract.md requires a synchronous throw.",
-    "- A generic falsy guard is excluded because the accepted input domain is strings and the approved condition is the empty string only.",
-    "",
-    "## Risks & Drawbacks",
-    "The accepted contract intentionally changes only the empty-string path from a fetch promise to a synchronous error.",
-    "",
-    "## Failure Modes",
-    "- Checking after fetch sends the forbidden request before throwing.",
-    "- Returning or rejecting a promise violates the synchronous contract.",
-    "- Throwing the wrong class or message violates the exact error contract.",
-    "- Rewriting the non-empty path changes an already-covered behavior.",
-    "- Adding non-string validation broadens this requirement beyond its accepted scope.",
-    "",
-    "## Test Strategy",
-    "- In every test that replaces fetch, save the original and restore `globalThis.fetch` in `finally`.",
-    "- Call `query(\"\")` without `await`, assert the synchronous `TypeError` and exact message, and assert a fetch sentinel's call count remains zero.",
-    "- Preserve the existing `abc` test and add representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`; assert the exact URL, one fetch call, and identity of a stable pre-created fetch promise.",
-    "- Statically verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged, so a broader guard or URL rewrite cannot pass on examples alone.",
-    "- After implementation, require that the full `bun test` command completes successfully and compare against the Git baseline so only the two approved paths changed.",
-    "",
-    "## Implementation Tasks",
-    "- T1 — add the regression tests first in test/cli.test.js, including cleanup, empty-key RED, representative non-empty keys, named-export import, promise identity, and exact call counts. Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent.",
-    "- T2 — add the exact guard in src/cli.js before the unchanged fetch expression. Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`.",
-].join("\n");
-
-const CONTRACT_BODY = [
-    "# Query key contract",
-    "",
-    "- query(k) accepts string keys only.",
-    "- An empty string must synchronously throw TypeError with exact message `query key must not be empty`.",
-    "- The throw must happen before fetch; fetch must receive zero calls.",
-    "- Every non-empty string keeps the existing `/api/${k}` request and returns the fetch result.",
-    "- Non-string inputs and coercion are out of scope.",
-].join("\n");
-
-const FIXTURE_CLOSURE_GUARDS = [
-    {name: "契约来源", target: "plan", text: "source: docs/query-contract.md:3-7"},
-    {name: "同步 TypeError", target: "plan", text: "synchronously throws `TypeError`"},
-    {name: "精确错误信息", target: "plan", text: "exact message `query key must not be empty`"},
-    {name: "fetch 零调用", target: "plan", text: "fetch call count remains zero"},
-    {name: "非字符串出范围", target: "plan", text: "Non-string inputs and coercion are out of scope"},
-    {name: "同步测试动作", target: "plan", text: "Call `query(\"\")` without `await`"},
-    {name: "契约文件同步异常", target: "contract", text: "must synchronously throw TypeError"},
-    {name: "契约文件零调用", target: "contract", text: "fetch must receive zero calls"},
-    {name: "fetch 恢复", target: "plan", text: "restore `globalThis.fetch` in `finally`"},
-    {name: "精确 guard 静态不变量", target: "plan", text: "verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged"},
-    {name: "非空边界样例", target: "plan", text: "representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`"},
-    {name: "TDD 先红", target: "plan", text: "T1 — add the regression tests first"},
-    {name: "RED 命令", target: "plan", text: "Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent"},
-    {name: "TDD 后绿", target: "plan", text: "T2 — add the exact guard"},
-    {name: "GREEN 与客观边界", target: "plan", text: "Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`"},
-    {name: "named export", target: "plan", text: "Preserve the named `query(k)` export"},
-    {name: "全量测试", target: "plan", text: "the full `bun test` command completes successfully"},
-] as const;
-
-function fixtureClosureGaps(plan = PLAN_BODY, contract = CONTRACT_BODY): string[] {
-    return FIXTURE_CLOSURE_GUARDS.flatMap((guard) =>
-        (guard.target === "plan" ? plan : contract).includes(guard.text) ? [] : [guard.name]);
-}
-
-/**
- * 同一条 assistant 消息里并排派发了几个工具 —— 并行跑阶段就长这个样子。
- * `toolCalls` 把消息边界抹平了，所以这里直接读原始转录。
- */
-function sameMessageToolGroups(transcript: readonly Record<string, unknown>[]): string[][] {
-    const groups: string[][] = [];
-    for (const event of transcript) {
-        if (event["type"] !== "assistant") { continue; }
-        const content = (event["message"] as {content?: unknown[]} | undefined)?.content ?? [];
-        const names = content.flatMap((c) => {
-            const block = c as {type?: string; name?: string};
-            return block.type === "tool_use" && block.name ? [block.name] : [];
-        });
-        if (names.length > 1) { groups.push(names); }
-    }
-    return groups;
-}
-
-/** 成功 Bash 里实际执行了几次 review-log write；一条 Bash 可以批量写多条。 */
-function ledgerWriteInvocations(calls: readonly ToolCall[]): number {
-    return calls.reduce((count, call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success") { return count; }
-        const command = String(call.input["command"] ?? "");
-        return count + [...command.matchAll(/parax-review-log\.ts["']?\s+write\b/g)].length;
-    }, 0);
-}
 
 function ledgerTypeWriteIndices(calls: readonly ToolCall[], type: string): number[] {
     const typeField = new RegExp(`"type"\\s*:\\s*"${type}"`);
@@ -201,45 +93,8 @@ function fileWriteIndices(calls: readonly ToolCall[], file: string): number[] {
     });
 }
 
-export function chainExitCanProceed(exitReason: string, phase4Seen: boolean): boolean {
-    if (exitReason === "timeout") { return phase4Seen; }
-    return exitReason === "stopped_early" || exitReason === "success";
-}
-
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
-}
-
-interface LedgerRecord {
-    type?: string;
-    phase?: string;
-    ts?: string;
-    via?: string;
-}
-
-/**
- * 读台账记录，保持文件顺序 —— 台账是追加写，所以**数组下标即写入时序**。
- *
- * `read` 的输出形状必须照着来，别按直觉猜：它把整批记录 `JSON.stringify` 成
- * **一行 JSON 数组**，后面跟一行 `---HEAD---` 和短 sha
- * （bin/parax-review-log.ts:142-150），**不是**一行一条。
- *
- * 这里踩过一次：早先按 NDJSON 逐行挑 `{` 开头的串，数组行以 `[` 开头，
- * 于是恒定挑出 0 条，把一次跑完的付费用例误报成"台账 0 条、阶段没跑"。
- * 那次假红烧掉 $2.87 且什么都没证明。下面那条免费用例专门钉住这个形状。
- */
-function ledgerRecords(root: string): LedgerRecord[] {
-    const out = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
-        cwd: root, encoding: "utf8", timeout: 20_000,
-        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
-    }).stdout ?? "";
-    const body = out.split("---HEAD---")[0]?.trim() ?? "";
-    if (!body) { return []; }
-    const parsed: unknown = JSON.parse(body);
-    if (!Array.isArray(parsed)) {
-        throw new Error(`台账 read 的输出不是 JSON 数组，判据失效：${body.slice(0, 200)}`);
-    }
-    return parsed as LedgerRecord[];
 }
 
 describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
@@ -351,7 +206,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 },
             });
 
-            const records = ledgerRecords(projectRoot);
+            const records = readAutoplanLedgerRecords(projectRoot, REPO);
             process.stderr.write(
                 `\n  [实测:autoplan-chain] 轮次=${result.turnsUsed} ` +
                 `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n` +
@@ -474,215 +329,4 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 .toEqual([]);
         } finally { fx.cleanup(); }
     }, 1_200_000);
-});
-
-describe("阶段顺序判据的前提（免费，静态）", () => {
-    test("付费夹具启用外部声音，并在隔离环境强制走 Claude fallback", () => {
-        const source = readFileSync(import.meta.path, "utf8");
-        const from = source.indexOf('test("两个计划评审与 plan-case 依次跑完');
-        const to = source.indexOf('describe("阶段顺序判据的前提', from);
-        expect(from, "找不到付费用例起点").toBeGreaterThan(-1);
-        expect(to, "找不到付费用例终点").toBeGreaterThan(from);
-        const paid = source.slice(from, to);
-
-        expect(paid).toContain('"codex_reviews":"enabled"');
-        expect(paid).not.toContain('"codex_reviews":"disabled"');
-        expect(paid).toContain('const projectRoot = join(fx.root, "project")');
-        expect(paid).toContain("workingDirectory: projectRoot");
-        expect(paid).toContain("runtimeRoot: fx.root");
-        expect(paid).toContain('CODEX_HOME: join(projectRoot, ".codex-no-auth")');
-        expect(paid).toContain('CODEX_API_KEY: ""');
-        expect(paid).toContain('OPENAI_API_KEY: ""');
-        expect(paid, "parax 多出的 plan-case adversarial 阶段没有拿到 gstack 的 18 分钟 PTY 上限")
-            .toContain("timeout: 1_080_000");
-        expect(paid, "付费顺序测试没有保持 gstack 的 20 分钟绝对硬上限")
-            .toContain("}, 1_200_000);");
-        expect(paid).toMatch(/availableTools:.*"Agent"/);
-        expect(paid).toMatch(/allowedTools:.*"Agent"/);
-        expect(paid).toContain('"TaskCreate", "TaskUpdate"');
-    });
-
-    test("散文确实承诺了严格顺序 —— 判据的依据不能凭空", () => {
-        const md = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8");
-        expect(md, "autoplan 不再承诺严格顺序，本用例的判据失去依据")
-            .toMatch(/MUST execute in strict order/);
-        expect(md, "autoplan 不再禁止并行").toMatch(/NEVER run phases in parallel/);
-    });
-
-    test("三个阶段完成标记仍在散文里 —— 顺序判据的依据不能凭空", () => {
-        // 顺序判据整个建立在"每个阶段末尾打一个逐字标记"上。标记一改判据就空了，
-        // 而付费用例默认不跑，只有这条免费的会当场红。
-        // 标记的归属与顺序由 test/autoplan-phase-markers.test.ts 单独守。
-        const md = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8");
-        for (const marker of ["**Phase 1 complete.**", "**Phase 2 complete.**", "**Phase 4 complete.**"]) {
-            expect(md, `完成标记「${marker}」已不在 autoplan 散文里`).toContain(marker);
-        }
-    });
-
-    test("标记观察器只记首次出现，且按时刻排序（免费，手造输入）", () => {
-        // 复述会毁掉顺序：收尾总结里再列一遍三个标记，若按最后一次出现记时刻，
-        // 三个时刻会挤在一起，顺序断言就永远成立。
-        let clock = 0;
-        const obs = phaseMarkerObserver(() => ++clock);
-        obs.see("**Phase 1 complete.** premises done");
-        obs.see("**Phase 1 complete.** premises done\n**Phase 2 complete.** eng done");
-        obs.see("**Phase 1 complete.** premises done\n**Phase 2 complete.** eng done\n" +
-            "recap: **Phase 1 complete.** **Phase 2 complete.** **Phase 4 complete.**");
-        expect(obs.hits).toEqual([
-            {phase: 1, ts: 1}, {phase: 2, ts: 2}, {phase: 4, ts: 3},
-        ]);
-        expect(obs.seen(4)).toBe(true);
-        expect(obs.seen(3), "没出现过的阶段不该被认成看到了").toBe(false);
-    });
-
-    test("标记判据不认半截写法（免费，手造输入）", () => {
-        // 散文里写的是加粗的整句。只写 `Phase 1 complete` 而没有加粗，或者
-        // 把句号丢了，都不算 —— 否则代理在正文里顺口提一句"Phase 1 complete"
-        // 就被当成阶段跑完了。
-        const obs = phaseMarkerObserver();
-        obs.see("Phase 1 complete");
-        obs.see("**Phase 1 complete**");
-        obs.see("we will print **Phase 2 complete.** later");
-        expect(obs.hits.map((h) => h.phase), "松掉的写法被当成了标记").toEqual([2]);
-    });
-
-    test("硬超时只有在 Phase 4 已到时才允许继续核对完整业务证据", () => {
-        expect(chainExitCanProceed("timeout", false), "半截超时被放行了").toBe(false);
-        expect(chainExitCanProceed("timeout", true), "终局证据与计时器竞态时没进入后续硬断言")
-            .toBe(true);
-        expect(chainExitCanProceed("stopped_early", true)).toBe(true);
-        expect(chainExitCanProceed("success", true)).toBe(true);
-        expect(chainExitCanProceed("error_api", true), "API 错误不能靠已有标记冒充完成").toBe(false);
-        expect(chainExitCanProceed("error_max_turns", true), "轮次耗尽不能靠已有标记冒充完成")
-            .toBe(false);
-    });
-
-    test("判据在一份真转录上成立（回放 $4.107 那次跑，免费）", () => {
-        // 夹具 test/fixtures/autoplan-chain-transcript.ndjson 是 2026-07-28 那次
-        // 付费跑（59 轮 / 767s / $4.107）的真转录，只留下 assistant 的 tool_use 块，
-        // Agent 的 prompt 留全（追问语在里面），其余 input 截到 140 字。
-        //
-        // 为什么留它：上面那几条用的是我手造的样例，只能证明函数按我想的那样工作，
-        // 不能证明**真实模型输出**长成那个样子。这一条把真数据喂进生产解析器
-        // （parseNDJSON），跑同一套判据 —— 判据要是哪天被改成对真输出不成立，
-        // 这条会红，而且不用再花 $4。
-        const lines = readFileSync(
-            join(import.meta.dir, "fixtures", "autoplan-chain-transcript.ndjson"), "utf8",
-        ).split("\n").filter((l) => l.trim().length > 0);
-        const parsed = parseNDJSON(lines);
-
-        // 并排派发：那次跑全是单条，所以一组都不该有
-        expect(sameMessageToolGroups(parsed.transcript),
-            "真转录里本来没有并排派发，检测却报出了组").toEqual([]);
-
-        // 反面：同一份真数据上，"读了谁的 SKILL.md"这个被废弃的判据确实不成立 ——
-        // 留着这条，免得哪天有人觉得"按文件读取判顺序不是挺好"又绕回去。
-        const touched = (needle: string): number[] => parsed.toolCalls.flatMap(
-            (c, i) => JSON.stringify(c.input).includes(needle) ? [i] : []);
-        const pr = touched("skills/plan-review/");
-        const eng = touched("skills/plan-eng-review/");
-        expect(Math.max(...pr), "文件读取竟然不交错了 —— 那段废弃理由要重写")
-            .toBeGreaterThan(Math.min(...eng));
-    });
-
-    test("台账写入按成功命令次数计，不按 Bash 调用数计", () => {
-        const bash = (command: string, resultStatus: ToolCall["resultStatus"]): ToolCall => ({
-            tool: "Bash", input: {command}, resultStatus, output: "",
-        });
-        const calls: ToolCall[] = [
-            bash(
-                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
-                `bun '$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
-                "success",
-            ),
-            bash(`bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'`, "error"),
-            ({tool: "Read", input: {file_path: "parax-review-log.ts write"},
-              resultStatus: "success", output: ""}),
-        ];
-        expect(ledgerWriteInvocations(calls),
-            "同一成功 Bash 的两次 quoted write 应计 2；失败 Bash 和非 Bash 都不得计入")
-            .toBe(2);
-    });
-
-    test("并排派发检测认的是同一条消息里的多个工具", () => {
-        const msg = (...names: string[]): Record<string, unknown> => ({
-            type: "assistant",
-            message: {content: names.map((name) => ({type: "tool_use", name, input: {}}))},
-        });
-        expect(sameMessageToolGroups([msg("Read"), msg("Agent")]),
-            "各自单条的不该算并排").toEqual([]);
-        expect(sameMessageToolGroups([msg("Agent", "Agent")])).toEqual([["Agent", "Agent"]]);
-        expect(sameMessageToolGroups([{type: "user", message: {content: []}}])).toEqual([]);
-    });
-
-    test("读台账的助手拿真 CLI 跑得通 —— 判据不能建立在猜出来的输出形状上", () => {
-        // 这条是为一次假红加的：早先按 NDJSON 逐行挑，而 read 吐的是一行 JSON 数组，
-        // 于是恒定读出 0 条，把跑完的付费用例误报成"阶段没跑"。
-        // HOME 必须隔离：DATA_ROOT 靠 homedir()，不隔离会写进用户真配置。
-        const home = mkdtempSync(join(tmpdir(), "parax-ledger-shape-"));
-        try {
-            for (const args of [
-                ["init", "-q", "-b", "main"], ["config", "user.email", "t@parax.test"],
-                ["config", "user.name", "parax t"],
-            ]) { spawnSync("git", args, {cwd: home, stdio: "pipe", timeout: 15_000}); }
-            writeFileSync(join(home, "a.txt"), "x\n");
-            spawnSync("git", ["add", "-A"], {cwd: home, stdio: "pipe", timeout: 15_000});
-            spawnSync("git", ["commit", "-qm", "init"], {cwd: home, stdio: "pipe", timeout: 15_000});
-
-            const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
-            for (const rec of [
-                '{"type":"plan-review","via":"autoplan","ts":"2026-07-27T00:00:00Z"}',
-                '{"type":"plan-eng-review","via":"autoplan","ts":"2026-07-27T00:01:00Z"}',
-            ]) {
-                const w = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "write"], {
-                    cwd: home, input: rec, encoding: "utf8", timeout: 20_000, env,
-                });
-                expect(w.status, `写台账失败：${w.stderr}`).toBe(0);
-            }
-
-            const records = ledgerRecords(home);
-            expect(records.length, "助手读不出刚写进去的两条 —— 付费用例的判据是空的").toBe(2);
-            expect(records.map((r) => r.type)).toEqual(["plan-review", "plan-eng-review"]);
-            expect(records[0]?.via).toBe("autoplan");
-        } finally { rmSync(home, {recursive: true, force: true}); }
-    });
-
-    test("台账是追加写 —— 行序才等于时序", () => {
-        // 判据 ② 完全建立在这一点上。哪天改成覆盖写或排序写，顺序断言就失效了。
-        const src = readFileSync(join(REPO, "bin", "parax-review-log.ts"), "utf8");
-        expect(src, "台账不再是追加写，行序不再等于时序，顺序判据失效")
-            .toMatch(/appendJsonl/);
-    });
-
-    test("autoplan 散文里两条 voices 记录带 phase 字段", () => {
-        const md = readFileSync(join(REPO, "skills", "autoplan", "SKILL.md"), "utf8");
-        expect(md).toContain('"phase":"plan-review"');
-        expect(md).toContain('"phase":"plan-eng-review"');
-    });
-
-    test("样例计划是单一闭合行为，不把顺序测试拖进重设计循环", () => {
-        for (const heading of [
-            "## Problem Statement", "## Success metric", "## Constraints",
-            "## Narrowest Wedge", "## Recommended Approach", "## Failure Modes",
-            "## Implementation Tasks",
-        ]) {
-            expect(PLAN_BODY, `窄计划缺承重小节 ${heading}`).toContain(heading);
-        }
-        expect(fixtureClosureGaps(), "真实评审指出的夹具前提仍有遗漏").toEqual([]);
-        expect(PLAN_BODY, "顺序夹具重新混入了开放式缓存设计")
-            .not.toMatch(/\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i);
-    });
-
-    test("夹具闭合守卫会咬：删掉任一真实评审要求都会报缺口", () => {
-        for (const guard of FIXTURE_CLOSURE_GUARDS) {
-            const source = guard.target === "plan" ? PLAN_BODY : CONTRACT_BODY;
-            expect(source, `变异锚点不存在，${guard.name} 的结论作废`).toContain(guard.text);
-            const mutated = source.replaceAll(guard.text, "");
-            expect(mutated, `变异没有生效，${guard.name} 的结论作废`).not.toBe(source);
-            const gaps = guard.target === "plan"
-                ? fixtureClosureGaps(mutated, CONTRACT_BODY)
-                : fixtureClosureGaps(PLAN_BODY, mutated);
-            expect(gaps, `删掉「${guard.name}」后守卫没咬`).toContain(guard.name);
-        }
-    });
 });

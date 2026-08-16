@@ -119,7 +119,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {file: "scripts/resolvers/gen-sections.ts", exports: ["genSection", "genSectionIndex"], guards: ["test/sections-resolver.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
-    {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/skill-e2e-auq-format.test.ts"], upstream: "compared"},
+    {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/auq-format-checks.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"],
         guards: ["test/preamble-sections-contract.test.ts"],

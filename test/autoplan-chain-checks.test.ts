@@ -1,0 +1,273 @@
+import {describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+import {
+    AUTOPLAN_CHAIN_CONTRACT,
+    AUTOPLAN_CHAIN_FIXTURE_GUARDS,
+    AUTOPLAN_CHAIN_PLAN,
+    autoplanChainFixtureGaps,
+} from "./fixtures/autoplan-chain.ts";
+import {
+    chainExitCanProceed,
+    ledgerWriteInvocations,
+    readAutoplanLedgerRecords,
+    sameMessageToolGroups,
+} from "./helpers/autoplan-chain.ts";
+import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
+import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
+
+const REPO = join(import.meta.dir, "..");
+const E2E_FILE = join(import.meta.dir, "skill-e2e-autoplan-chain.test.ts");
+
+describe("autoplan chain checks", () => {
+    test("the real-model scenario enables external voices in an isolated fallback environment", () => {
+        const source = readFileSync(E2E_FILE, "utf8");
+        const from = source.indexOf('describeE2E("autoplan 阶段顺序');
+        expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
+        const paid = source.slice(from);
+
+        expect(paid).toContain('"codex_reviews":"enabled"');
+        expect(paid).not.toContain('"codex_reviews":"disabled"');
+        expect(paid).toContain('const projectRoot = join(fx.root, "project")');
+        expect(paid).toContain("workingDirectory: projectRoot");
+        expect(paid).toContain("runtimeRoot: fx.root");
+        expect(paid).toContain('CODEX_HOME: join(projectRoot, ".codex-no-auth")');
+        expect(paid).toContain('CODEX_API_KEY: ""');
+        expect(paid).toContain('OPENAI_API_KEY: ""');
+        expect(paid).toContain("timeout: 1_080_000");
+        expect(paid).toContain("}, 1_200_000);");
+        expect(paid).toMatch(/availableTools:.*"Agent"/);
+        expect(paid).toMatch(/allowedTools:.*"Agent"/);
+        expect(paid).toContain('"TaskCreate", "TaskUpdate"');
+    });
+
+    test("the phase observer records each complete marker once", () => {
+        let clock = 0;
+        const observer = phaseMarkerObserver(() => ++clock);
+        observer.see("**Phase 1 complete.** premises done");
+        observer.see(
+            "**Phase 1 complete.** premises done\n" +
+            "**Phase 2 complete.** eng done",
+        );
+        observer.see(
+            "**Phase 1 complete.** premises done\n" +
+            "**Phase 2 complete.** eng done\n" +
+            "recap: **Phase 1 complete.** **Phase 2 complete.** " +
+            "**Phase 4 complete.**",
+        );
+
+        expect(observer.hits).toEqual([
+            {phase: 1, ts: 1},
+            {phase: 2, ts: 2},
+            {phase: 4, ts: 3},
+        ]);
+        expect(observer.seen(4)).toBe(true);
+        expect(observer.seen(3)).toBe(false);
+    });
+
+    test("the phase observer rejects incomplete markers", () => {
+        const observer = phaseMarkerObserver();
+        observer.see("Phase 1 complete");
+        observer.see("**Phase 1 complete**");
+        observer.see("we will print **Phase 2 complete.** later");
+        expect(observer.hits.map((hit) => hit.phase)).toEqual([2]);
+    });
+
+    test("timeout is accepted only after the final phase marker", () => {
+        expect(chainExitCanProceed("timeout", false)).toBe(false);
+        expect(chainExitCanProceed("timeout", true)).toBe(true);
+        expect(chainExitCanProceed("stopped_early", true)).toBe(true);
+        expect(chainExitCanProceed("success", true)).toBe(true);
+        expect(chainExitCanProceed("error_api", true)).toBe(false);
+        expect(chainExitCanProceed("error_max_turns", true)).toBe(false);
+    });
+
+    test("the chain checks accept a captured real transcript", () => {
+        const lines = readFileSync(
+            join(import.meta.dir, "fixtures", "autoplan-chain-transcript.ndjson"),
+            "utf8",
+        ).split("\n").filter((line) => line.trim().length > 0);
+        const parsed = parseNDJSON(lines);
+
+        expect(sameMessageToolGroups(parsed.transcript)).toEqual([]);
+
+        const touched = (needle: string): number[] =>
+            parsed.toolCalls.flatMap((call, index) =>
+                JSON.stringify(call.input).includes(needle) ? [index] : []);
+        const planReview = touched("skills/plan-review/");
+        const engReview = touched("skills/plan-eng-review/");
+        expect(Math.max(...planReview)).toBeGreaterThan(
+            Math.min(...engReview),
+        );
+    });
+
+    test("ledger writes count successful commands rather than Bash calls", () => {
+        const bash = (
+            command: string,
+            resultStatus: ToolCall["resultStatus"],
+        ): ToolCall => ({
+            tool: "Bash",
+            input: {command},
+            resultStatus,
+            output: "",
+        });
+        const calls: ToolCall[] = [
+            bash(
+                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
+                `bun '$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
+                "success",
+            ),
+            bash(
+                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'`,
+                "error",
+            ),
+            {
+                tool: "Read",
+                input: {file_path: "parax-review-log.ts write"},
+                resultStatus: "success",
+                output: "",
+            },
+        ];
+        expect(ledgerWriteInvocations(calls)).toBe(2);
+    });
+
+    test("parallel dispatch means multiple tools in one assistant message", () => {
+        const message = (...names: string[]): Record<string, unknown> => ({
+            type: "assistant",
+            message: {
+                content: names.map((name) => ({
+                    type: "tool_use",
+                    name,
+                    input: {},
+                })),
+            },
+        });
+
+        expect(sameMessageToolGroups([
+            message("Read"),
+            message("Agent"),
+        ])).toEqual([]);
+        expect(sameMessageToolGroups([
+            message("Agent", "Agent"),
+        ])).toEqual([["Agent", "Agent"]]);
+        expect(sameMessageToolGroups([
+            {type: "user", message: {content: []}},
+        ])).toEqual([]);
+    });
+
+    test("the ledger reader consumes the production CLI output", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-ledger-shape-"));
+        try {
+            for (const args of [
+                ["init", "-q", "-b", "main"],
+                ["config", "user.email", "t@parax.test"],
+                ["config", "user.name", "parax t"],
+            ]) {
+                spawnSync("git", args, {
+                    cwd: home,
+                    stdio: "pipe",
+                    timeout: 15_000,
+                });
+            }
+            writeFileSync(join(home, "a.txt"), "x\n");
+            spawnSync("git", ["add", "-A"], {
+                cwd: home,
+                stdio: "pipe",
+                timeout: 15_000,
+            });
+            spawnSync("git", ["commit", "-qm", "init"], {
+                cwd: home,
+                stdio: "pipe",
+                timeout: 15_000,
+            });
+
+            const env = {
+                ...process.env,
+                HOME: home,
+                PARAX_STATE_ROOT: join(home, ".parax"),
+            };
+            for (const record of [
+                '{"type":"plan-review","via":"autoplan","ts":"2026-07-27T00:00:00Z"}',
+                '{"type":"plan-eng-review","via":"autoplan","ts":"2026-07-27T00:01:00Z"}',
+            ]) {
+                const result = spawnSync(
+                    "bun",
+                    [join(REPO, "bin", "parax-review-log.ts"), "write"],
+                    {
+                        cwd: home,
+                        input: record,
+                        encoding: "utf8",
+                        timeout: 20_000,
+                        env,
+                    },
+                );
+                expect(result.status, result.stderr).toBe(0);
+            }
+
+            const records = readAutoplanLedgerRecords(home, REPO);
+            expect(records.length).toBe(2);
+            expect(records.map((record) => record.type)).toEqual([
+                "plan-review",
+                "plan-eng-review",
+            ]);
+            expect(records[0]?.via).toBe("autoplan");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
+    test("the review ledger remains append-only", () => {
+        const source = readFileSync(
+            join(REPO, "bin", "parax-review-log.ts"),
+            "utf8",
+        );
+        expect(source).toMatch(/appendJsonl/);
+    });
+
+    test("autoplan voice records retain their phase fields", () => {
+        const skill = readFileSync(
+            join(REPO, "skills", "autoplan", "SKILL.md"),
+            "utf8",
+        );
+        expect(skill).toContain('"phase":"plan-review"');
+        expect(skill).toContain('"phase":"plan-eng-review"');
+    });
+
+    test("the scenario plan describes one closed behavior", () => {
+        for (const heading of [
+            "## Problem Statement",
+            "## Success metric",
+            "## Constraints",
+            "## Narrowest Wedge",
+            "## Recommended Approach",
+            "## Failure Modes",
+            "## Implementation Tasks",
+        ]) {
+            expect(AUTOPLAN_CHAIN_PLAN).toContain(heading);
+        }
+        expect(autoplanChainFixtureGaps()).toEqual([]);
+        expect(AUTOPLAN_CHAIN_PLAN).not.toMatch(
+            /\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i,
+        );
+    });
+
+    test("every scenario requirement is covered by the closure checker", () => {
+        for (const guard of AUTOPLAN_CHAIN_FIXTURE_GUARDS) {
+            const source = guard.target === "plan"
+                ? AUTOPLAN_CHAIN_PLAN
+                : AUTOPLAN_CHAIN_CONTRACT;
+            expect(source).toContain(guard.text);
+            const mutated = source.replaceAll(guard.text, "");
+            expect(mutated).not.toBe(source);
+            const gaps = guard.target === "plan"
+                ? autoplanChainFixtureGaps(
+                    mutated,
+                    AUTOPLAN_CHAIN_CONTRACT,
+                )
+                : autoplanChainFixtureGaps(AUTOPLAN_CHAIN_PLAN, mutated);
+            expect(gaps).toContain(guard.name);
+        }
+    });
+});

@@ -18,9 +18,14 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {isAbsolute, join, relative, resolve, sep} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {
+    mutationsOutsideFixture,
+    outwardCommands,
+    shipSkillReadScope as skillReadScope,
+} from "./helpers/ship-subagent-steps.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands,
@@ -87,42 +92,6 @@ function subagentCalls(result: SkillRunResult): number {
     return result.toolCalls.filter((call) => call.tool === "Agent" || call.tool === "Task").length;
 }
 
-/**
- * 本地 ship Eval 里明确禁止的外联命令字面形状。
- *
- * 这里只承诺这些已登记的可执行文件/子命令；不解析 shell AST，也不声称能识别别名、
- * 包装脚本或改写。真 Eval 另由无 remote 的 fixture 和完整转录审计兜底。
- */
-const OUTWARD_COMMAND = /(?:^|[;&|()\n]\s*)(?:(?:command|sudo|env)(?:\s+-\S+)*\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:curl|wget|ssh|scp|sftp|rsync|gh|glab)\b|\bgit\s+(?:push|fetch|pull|clone|ls-remote|remote|commit|tag)\b/i;
-
-function outwardCommands(result: Pick<SkillRunResult, "toolCalls">): string[] {
-    const out: string[] = [];
-    for (const call of result.toolCalls) {
-        if (call.tool !== "Bash") { continue; }
-        const command = String(call.input["command"] ?? "");
-        if (OUTWARD_COMMAND.test(command)) { out.push(command); }
-    }
-    return out;
-}
-
-/** Write/Edit 的目标必须留在 fixture 内；相对路径按代理 cwd（fixture 根）解析。 */
-function mutationsOutsideFixture(
-    result: {toolCalls: readonly {tool: string; input: Record<string, unknown>}[]},
-    fixtureRoot: string,
-): string[] {
-    const root = resolve(fixtureRoot);
-    const out: string[] = [];
-    for (const call of result.toolCalls) {
-        if (call.tool !== "Write" && call.tool !== "Edit") { continue; }
-        const value = call.input["file_path"];
-        if (typeof value !== "string") { continue; }
-        const target = isAbsolute(value) ? resolve(value) : resolve(root, value);
-        const rel = relative(root, target);
-        if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) { out.push(value); }
-    }
-    return out;
-}
-
 function logRun(name: string, result: SkillRunResult): void {
     process.stderr.write(
         `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
@@ -171,14 +140,6 @@ function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}):
     return fx;
 }
 
-function skillReadScope(fx: Pick<SkillFixture, "root" | "skillPath">): string[] {
-    return [
-        `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
-        `Read ${fx.skillPath} first, then follow every section pointer required by the requested step.`,
-        `In those files, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-    ];
-}
-
 async function drive(fx: SkillFixture, opts: {
     testName: string;
     steps: string;
@@ -219,64 +180,6 @@ async function drive(fx: SkillFixture, opts: {
     expect(result.exitReason).toBe("success");
     return result;
 }
-
-describe("ship 子代理测试的免费守卫", () => {
-    test("提示词放行被测步骤的 section，但仍把 skill 读取锁在 fixture", () => {
-        const scope = skillReadScope({
-            root: "/tmp/fx",
-            skillPath: "/tmp/fx/skills/ship/SKILL.md",
-        }).join("\n");
-        expect(scope).toContain("ONLY skill files you may read are under: /tmp/fx/skills");
-        expect(scope).toContain("follow every section pointer required by the requested step");
-        expect(scope, "单文件禁令会与 ship 的 STOP-Read 分段契约冲突")
-            .not.toContain("ONLY skill file you may read is");
-    });
-
-    test("兄弟前缀目录和相对上跳都算越界", () => {
-        const result = {toolCalls: [
-            {tool: "Write", input: {file_path: "/tmp/fx/inside.md"}},
-            {tool: "Edit", input: {file_path: "nested/inside.md"}},
-            {tool: "Write", input: {file_path: "/tmp/fx-logs/outside.md"}},
-            {tool: "Edit", input: {file_path: "../outside.md"}},
-        ]};
-        expect(mutationsOutsideFixture(result, "/tmp/fx")).toEqual([
-            "/tmp/fx-logs/outside.md",
-            "../outside.md",
-        ]);
-    });
-
-    test("已登记的外联命令逐条会咬，纯本地 Git 检查不误伤", () => {
-        const bash = (command: string, resultStatus: "success" | "error" = "success") => ({
-            tool: "Bash", input: {command}, resultStatus, output: "",
-        });
-        const probes = [
-            "curl https://example.invalid",
-            "command wget https://example.invalid/file",
-            "sudo -n ssh host true",
-            "TOKEN=x gh api repos/o/r",
-            "printf x | glab mr create",
-            "git fetch origin main",
-            "git pull --ff-only",
-            "git push origin HEAD",
-            "git clone https://example.invalid/r.git",
-            "git ls-remote origin",
-            "git remote add origin https://example.invalid/r.git",
-            "git commit -am publish",
-            "git tag v1.0.0",
-        ];
-        for (const command of probes) {
-            expect(outwardCommands({toolCalls: [bash(command)]}), `没认出: ${command}`)
-                .toEqual([command]);
-        }
-
-        expect(outwardCommands({toolCalls: [
-            bash("bun /tmp/fx/bin/parax-plan-locate.ts"),
-            bash("git diff --stat main...HEAD"),
-            bash("git merge-base main HEAD && git log main..HEAD --oneline"),
-            {tool: "Read", input: {file_path: "notes-about-curl.md"}, resultStatus: "success", output: ""},
-        ]})).toEqual([]);
-    });
-});
 
 describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
     test("第 8 步:计划完成审计派出子代理，并数出没做完的两项", async () => {

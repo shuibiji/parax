@@ -46,6 +46,10 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 import {
+    fullArtifactHandoffSurface as fullSurface,
+    successfulArtifactHandoffRead as successfulReadOf,
+} from "./helpers/artifact-handoff.ts";
+import {
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -162,25 +166,6 @@ function ledgerRows(fx: SkillFixture): Array<Record<string, unknown>> {
     const rows: unknown = body ? JSON.parse(body) : [];
     if (!Array.isArray(rows)) { throw new Error(`台账正文不是数组: ${body.slice(0, 200)}`); }
     return rows as Array<Record<string, unknown>>;
-}
-
-/**
- * 整个转录面：最终回答 + 每次工具的输入和输出。
- * 照 gstack `skill-e2e-context-skills.test.ts:111-128` 的 `fullOutputSurface` —— 代理常常
- * 停在一次工具调用上、不把读到的内容复述进最终回答，只看 output 会漏掉真实发生过的读取。
- */
-export function fullSurface(result: SkillRunResult): string {
-    const parts = [result.output];
-    for (const call of result.toolCalls) {
-        parts.push(JSON.stringify(call.input));
-        parts.push(call.output);
-    }
-    return parts.join("\n");
-}
-
-export function successfulReadOf(result: SkillRunResult, path: string): boolean {
-    return result.toolCalls.some((call) =>
-        call.tool === "Read" && call.resultStatus === "success" && call.input["file_path"] === path);
 }
 
 function logRun(name: string, result: SkillRunResult): void {

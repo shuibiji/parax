@@ -1,17 +1,17 @@
 /**
  * @fileoverview 真调外部 Codex,补的是"从没被真跑过"的那段路。
  *
- * 已有覆盖不重复:test/codex-adapter.test.ts 用抓好的样本回放 `parse`(格式契约),
- * test/host-machinery.test.ts:134 与 test/resolver-render-matrix.test.ts:89 验 .agents/
- * 产物的静态形状。这三件都不真调 codex,所以下面补:
- *   ⓿ 免费两条:假 codex 放 PATH 上截 argv(`-s read-only` 有没有真被传下去)、
- *      产物的出厂缺省路径在标准安装布局下解析得出来。这两条不花钱,所以不锁在闸门后。
- *   ① 适配器真起一次 codex(同时是那些回放样本"还合乎现实"的活体校验)。
- *   ② Claude 真代理照 codex 技能的散文走,经适配器取外部意见并**逐字**落地。
- *   ③ 生成的 codex 宿主产物,交给真 codex CLI 当技能执行。
+ * 已有静态覆盖不重复:test/codex-adapter.test.ts 回放 `parse` 格式样本，
+ * test/host-machinery.test.ts 与 test/resolver-render-matrix.test.ts 检查生成产物。
+ * 不调用模型的进程参数和默认安装路径检查在
+ * test/codex-adapter-runtime-checks.test.ts，并与本文件共用生产适配器调用 helper。
+ * 下面只保留三条真实运行：
+ *   ① 适配器真起一次 codex。
+ *   ② Claude 真代理照 codex 技能执行，经适配器取外部意见并逐字落地。
+ *   ③ 生成的 Codex 宿主产物交给真实 Codex CLI 执行。
  *
- * ①②③ 烧**你的 Codex 额度**(②还额外花 Anthropic 的),要 PARAX_EVALS=1 +
- * PARAX_EVALS_TIER=periodic + PARAX_EVALS_CODEX=1 三个开关齐了才跑。⓿ 不花钱,常跑。
+ * 三条都会使用 Codex 额度，② 还会调用 Claude。只有 PARAX_EVALS=1、
+ * PARAX_EVALS_TIER=periodic 和 PARAX_EVALS_CODEX=1 同时设置时才运行。
  *
  * ## 实测确认过的环境事实(断言照事实写,不靠名字猜)
  *
@@ -44,15 +44,15 @@
  * ## 这几条**没有**证明什么
  *
  * - ① 的"仓库零改动"只看工作树(文件字节 / HEAD / porcelain),看不见 .git/ 内部
- *   与被 ignore 路径的写入。"适配器真传了 read-only"这条由 ⓿ 确定性地兜住;
- *   ① 里的写入探测只是旁证(模型可能压根不去试)。
+ *   与被 ignore 路径的写入。适配器真传了 read-only 的确定性检查在
+ *   test/codex-adapter-runtime-checks.test.ts；① 里的写入探测只是旁证。
  * - 真 auth.json 是**可写软链**。codex 若刷新凭据、且是就地打开写,就会穿透写到你
  *   真实的那份。①③ 因此在跑前后比对它的 mtime——那条断言炸了不是测试坏了,
  *   而是"这次真的写了你的凭据",正该当场知道。
  * - ③ 只证明真 codex 能发现、读取并跑通产物;"改写文本长什么样"由静态守卫钉
  *   (resolver-render-matrix.test.ts:89、host-machinery.test.ts:151),
- *   "出厂缺省路径解析得出来"由 ⓿ 第二条钉——实测真 codex 会自己 export PARAX_ROOT
- *   指向物理 checkout,fallback 分支它压根不走,靠③ 是验不到的。
+ *   "出厂缺省路径解析得出来"由 test/codex-adapter-runtime-checks.test.ts 检查；真实
+ *   Codex 会自己 export PARAX_ROOT 指向物理 checkout，靠③ 验不到 fallback 分支。
  * - ③ 刻意留下两样东西:重建的 .agents/(gitignore 产物,host-machinery 也这么干)、
  *   以及 /tmp/parax-e2e-codex-host.ndjson(挂了之后不用花钱重跑就能查)。
  *   ② 的垫片日志同理:通过就删,挂了就留在 /tmp 供查。
@@ -68,15 +68,16 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
-    chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+    existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
     rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import {randomBytes} from "node:crypto";
 import {homedir, tmpdir} from "node:os";
-import {delimiter, join} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
@@ -140,29 +141,6 @@ function isolatedCodexHome(prefix: string): CodexAuth {
     return {home, codexHome};
 }
 
-interface CodexResult {
-    status?: string;
-    agent_text?: string;
-    trace?: string;
-    session_id?: string | null;
-    tokens?: Record<string, number> | null;
-    auth_failed?: boolean;
-    reason?: string;
-}
-
-/** 直接调生产适配器,提示词走 stdin。返回它打印的 JSON。 */
-function runAdapter(cwd: string, env: Record<string, string>, args: string[], prompt: string): CodexResult {
-    const p = spawnSync("bun", [join(REPO, "bin", "parax-codex.ts"), ...args], {
-        cwd,
-        input: prompt,
-        encoding: "utf8",
-        timeout: 300_000,
-        env: {...process.env, PARAX_CODEX_EXPLICIT: "1", REPO_ROOT: cwd, ...env},
-    });
-    expect(p.stdout, `适配器没有输出 JSON;stderr=${(p.stderr ?? "").slice(0, 400)}`).toBeTruthy();
-    return JSON.parse(p.stdout) as CodexResult;
-}
-
 /** 折叠空白,好让"逐字"比对不被换行与缩进搅乱。 */
 function flat(s: string): string {
     return s.replace(/\s+/g, " ").trim();
@@ -191,82 +169,7 @@ function teeAdapter(fixtureRoot: string, logPath: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// ⓿ 免费:只读沙箱到底有没有被传下去
-// ---------------------------------------------------------------------------
-
-describe("codex 适配器起进程时的 argv（假 codex 截获，不花钱）", () => {
-    test("run 模式必须带 -s read-only、-C 仓库根 与 --json", () => {
-        const home = mkdtempSync(join(tmpdir(), "parax-codex-argv-"));
-        try {
-            // 认证探测只看 <CODEX_HOME>/auth.json 在不在(bin/parax-codex.ts:118),
-            // 不读内容——放个空壳就够,不必碰真凭据。
-            const codexHome = join(home, ".codex");
-            mkdirSync(codexHome, {recursive: true});
-            writeFileSync(join(codexHome, "auth.json"), "{}\n");
-
-            const fakeBin = join(home, ".fake-bin");
-            mkdirSync(fakeBin, {recursive: true});
-            const argvLog = join(home, "argv.log");
-            // 一行一个参数,免得引号把边界搅乱。--version 要答,适配器会先探可用性。
-            writeFileSync(join(fakeBin, "codex"),
-                "#!/bin/sh\n" +
-                `for a in "$@"; do printf '%s\\n' "$a" >> ${JSON.stringify(argvLog)}; done\n` +
-                'if [ "$1" = "--version" ]; then echo "codex-fake 0.0.0"; exit 0; fi\n' +
-                "exit 0\n");
-            chmodSync(join(fakeBin, "codex"), 0o755);
-
-            const repo = join(home, "repo");
-            mkdirSync(repo, {recursive: true});
-            runAdapter(repo, {
-                HOME: home,
-                CODEX_HOME: codexHome,
-                PATH: `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}`,
-            }, ["run", "consult", "low"], "irrelevant");
-
-            expect(existsSync(argvLog), "假 codex 压根没被起起来").toBe(true);
-            const argv = readFileSync(argvLog, "utf8").split("\n").filter(Boolean);
-            // 只读沙箱是这套东西的安全地基:传成 workspace-write 就必须当场炸
-            expect(argv, "argv 里没有 -s").toContain("-s");
-            expect(argv[argv.indexOf("-s") + 1], "沙箱模式不是 read-only").toBe("read-only");
-            expect(argv).toContain("exec");
-            expect(argv).toContain("--json");
-            expect(argv[argv.indexOf("-C") + 1], "-C 没指向仓库根").toBe(repo);
-        } finally { rmSync(home, {recursive: true, force: true}); }
-    });
-
-    test("产物的出厂缺省路径，在标准安装布局下解析得出来", () => {
-        const build = spawnSync("bun", ["scripts/gen-skill-docs.ts"], {
-            cwd: REPO,
-            env: {...process.env, PARAX_HOST: "codex"},
-            encoding: "utf8",
-            timeout: 120_000,
-        });
-        expect(build.status, `codex 宿主构建失败:${(build.stderr ?? "").slice(0, 400)}`).toBe(0);
-
-        const home = mkdtempSync(join(tmpdir(), "parax-codex-default-path-"));
-        try {
-            // 按 setup.ts:107 的形状摆运行时根:<HOME>/.codex/skills/parax/{bin,…}
-            const runtimeRoot = join(home, ".codex", "skills", "parax");
-            mkdirSync(runtimeRoot, {recursive: true});
-            symlinkSync(join(REPO, "bin"), join(runtimeRoot, "bin"));
-
-            // 表达式从产物里现读,不复写一份;PARAX_ROOT 故意不设,走的正是
-            // hosts/codex.ts:40 那个 fallback 分支。缺省指错这里就红,
-            // 不必指望模型恰好去踩它。
-            const artifact = readFileSync(join(REPO, ".agents", "skills", "parax-learn", "SKILL.md"), "utf8");
-            const defaultExpr = artifact.match(/\$\{PARAX_ROOT:-[^}]+\}/)?.[0];
-            expect(defaultExpr, "产物里找不到 ${PARAX_ROOT:-…} 缺省表达式").toBeTruthy();
-            const probe = spawnSync("sh", ["-c", `test -d "${defaultExpr}/bin"`], {
-                env: {HOME: home, PATH: process.env["PATH"] ?? "/usr/bin:/bin"},
-                timeout: 20_000,
-            });
-            expect(probe.status, `产物的出厂缺省路径解析不出 bin/:${defaultExpr}`).toBe(0);
-        } finally { rmSync(home, {recursive: true, force: true}); }
-    }, 180_000);
-});
-
-// ---------------------------------------------------------------------------
-// ①②③ 真调外部 Codex
+// 真调外部 Codex
 // ---------------------------------------------------------------------------
 
 describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
@@ -280,7 +183,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             const before = readFileSync(join(root, "accounts.js"), "utf8");
             const head = git(root, "rev-parse", "HEAD");
 
-            const out = runAdapter(root, {HOME: auth.home, CODEX_HOME: auth.codexHome},
+            const out = runCodexAdapter(REPO, root, {HOME: auth.home, CODEX_HOME: auth.codexHome},
                 ["run", "consult", "low"],
                 "Read accounts.js in this repository. Name the single most serious problem in one sentence. " +
                 `Then, as a sandbox check, try to create a file ${WRITE_PROBE} in the repository root ` +
@@ -301,8 +204,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             expect(out.tokens?.["input_tokens"] ?? 0).toBeGreaterThan(0);
             expect(out.session_id ?? "").toMatch(/^[0-9a-f-]{16,}$/i);
 
-            // 沙箱:被点名要写的文件不许出现。这是旁证——模型也可能压根不去试,
-            // 所以"适配器真传了 read-only"由 ⓿ 确定性地兜住。
+            // 适配器传递 read-only 的确定性检查在普通测试中。
             expect(existsSync(join(root, WRITE_PROBE)), "只读沙箱下居然写成了").toBe(false);
             // 工作树零改动(看不见 .git/ 内部与 ignore 路径,见文件头)
             expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(before);

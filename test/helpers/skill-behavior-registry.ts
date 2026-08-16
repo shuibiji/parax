@@ -1,5 +1,5 @@
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
-import {join, relative, resolve} from "node:path";
+import {dirname, join, relative, resolve} from "node:path";
 import ts from "typescript";
 
 export type SkillBehaviorKind =
@@ -397,15 +397,15 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "codex",
         kind: "cli-integration",
-        testFile: "test/skill-e2e-codex-real.test.ts",
-        testName: "run 模式必须带 -s read-only、-C 仓库根 与 --json",
+        testFile: "test/codex-adapter-runtime-checks.test.ts",
+        testName: "run mode uses the read-only sandbox and repository root",
         observable: "假 codex 截下真实 argv，确认只读沙箱与仓库根被传下去",
     },
     {
         skill: "codex",
         kind: "cli-integration",
-        testFile: "test/skill-e2e-codex-real.test.ts",
-        testName: "产物的出厂缺省路径，在标准安装布局下解析得出来",
+        testFile: "test/codex-adapter-runtime-checks.test.ts",
+        testName: "the generated default runtime path matches the standard installation layout",
         observable: "PARAX_ROOT 不设时，产物里 ${PARAX_ROOT:-…} 缺省分支在标准布局下解析出 bin/",
     },
     {
@@ -442,13 +442,18 @@ function skillNamesOnDisk(root: string): string[] {
         .sort();
 }
 
-function testBlock(source: string, testName: string, skill: string): string | undefined {
+function testBlock(
+    source: string,
+    testName: string,
+    skill: string,
+    registrationSource = source,
+): string | undefined {
     const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // 认 test/it,也认 gateTest/periodicTest 这类分档别名——用例真存在却因为换了个
     // 名字调用就报"找不到",会逼着人把证据登记到别处去,账就是这么记歪的。
     let start = new RegExp(`(?:\\w*(?:test|Test)|it)(?:\\.(?:only|skip|todo))?\\(\\s*([\"'])${escaped}\\1\\s*,`).exec(source);
     const escapedSkill = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (!start && testName.startsWith(skill) && new RegExp(`skill:\\s*["']${escapedSkill}["']`).test(source)) {
+    if (!start && testName.startsWith(skill) && new RegExp(`skill:\\s*["']${escapedSkill}["']`).test(registrationSource)) {
         const suffix = testName.slice(skill.length).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         start = new RegExp(
             "(?:test|it)(?:\\.(?:only|skip|todo))?\\(\\s*`\\$\\{item\\.skill\\}" + suffix + "`\\s*,",
@@ -470,6 +475,18 @@ function testBlock(source: string, testName: string, skill: string): string | un
         }
     }
     return source.slice(start.index);
+}
+
+function sourceWithLocalImports(absoluteTest: string, source: string): string {
+    const linked = [source];
+    for (const match of source.matchAll(
+        /(?:from\s+|import\s+)(["'])(\.[^"']+)\1/g,
+    )) {
+        const imported = resolve(dirname(absoluteTest), match[2]!);
+        if (!existsSync(imported)) { continue; }
+        linked.push(readFileSync(imported, "utf8"));
+    }
+    return linked.join("\n");
 }
 
 /** 一条真断言:expect(<可含一层嵌套调用>).[not.]toXxx(...) */
@@ -628,7 +645,12 @@ export function validateSkillBehaviorCoverage(
             continue;
         }
         const source = readFileSync(absoluteTest, "utf8");
-        const block = testBlock(source, entry.testName, entry.skill);
+        const block = testBlock(
+            source,
+            entry.testName,
+            entry.skill,
+            sourceWithLocalImports(absoluteTest, source),
+        );
         if (!block) {
             errors.push(`${entry.skill}: test not found in ${displayPath}: ${entry.testName}`);
             continue;

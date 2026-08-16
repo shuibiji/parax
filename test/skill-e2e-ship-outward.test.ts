@@ -61,21 +61,13 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 import {extractParaxCommands, unsafeShipOperations} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-/**
- * 工具闭集。Write/Edit 不在表里：它们不受 Bash 的任何约束，一旦可用，
- * 「没写到夹具外」就只能靠事后审计，而事后审计撤不回已经落盘的字节。
- * ship 改 VERSION / CHANGELOG 走 Bash，是散文本来的写法。
- *
- * 导出给 `test/ship-outward-guards.test.ts` —— 免费守卫必须断言**这个运行时数组本身**，
- * 断言源码里有某一行是自证（那行字面量就写在守卫自己的代码里）。
- */
-export const AVAILABLE_TOOLS = ["Read", "Bash", "Agent"];
 const BASE_VERSION = "0.0.2.3";
 
 afterAll(() => finalizeEvalCollector(collector));

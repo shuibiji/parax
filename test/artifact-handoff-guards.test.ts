@@ -9,7 +9,10 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
-import {fullSurface, successfulReadOf} from "./skill-e2e-artifact-handoff.test.ts";
+import {
+    fullArtifactHandoffSurface as fullSurface,
+    successfulArtifactHandoffRead as successfulReadOf,
+} from "./helpers/artifact-handoff.ts";
 
 const PAID = join(import.meta.dir, "skill-e2e-artifact-handoff.test.ts");
 const source = readFileSync(PAID, "utf8");

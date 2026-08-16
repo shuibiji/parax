@@ -13,7 +13,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {AVAILABLE_TOOLS} from "./skill-e2e-ship-outward.test.ts";
+import {SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const PAID = join(import.meta.dir, "skill-e2e-ship-outward.test.ts");
 const source = readFileSync(PAID, "utf8");

@@ -28,35 +28,31 @@
  * 运行器已经把这两条处理掉了,用例只管传 canUseTool。
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
 import {
     passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
-import {AUQ_FORMAT_ELEMENTS, scoreAuqFormat} from "./helpers/auq-capture.ts";
+import {
+    AUQ_FORMAT_ELEMENTS, flattenAuqToolRecord, scoreAuqFormat,
+    type AuqToolRecord,
+} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 /** gate 档:这是"会不会问用户"的地基,不该只在周期跑里查。 */
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
-interface AskRecord {
-    questions: Array<{question: string; header?: string; options: Array<{label: string; description?: string}>}>;
-}
-
 /** 一次带 canUseTool 的 SDK 跑。返回拦到的所有提问。 */
 async function driveWithInterception(opts: {
     fx: SkillFixture;
     userPrompt: string;
     maxTurns?: number;
-}): Promise<{asks: AskRecord[]; tools: string[]; exitReason: string; costUsd: number}> {
+}): Promise<{asks: AuqToolRecord[]; tools: string[]; exitReason: string; costUsd: number}> {
     // 轮次预算别抠:首航给 12 轮,代理把探索烧光了才轮到提问,结果拦到 0 次 ——
     // 那不是"散文没让它问",是根本没走到那一步。实测同一提示词给足轮次后
     // AskUserQuestion 出现 4 次。判据要的是"该问时有没有调用工具",
     // 不是"能不能在 12 轮内走到那里"。
-    const asks: AskRecord[] = [];
+    const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
     const bin = resolveClaudeBinary();
     const r = await runAgentSdkTest({
@@ -74,7 +70,7 @@ async function driveWithInterception(opts: {
             if (toolName !== "AskUserQuestion") {
                 return passThroughNonAskUserQuestion(toolName, input);
             }
-            const questions = (input as unknown as AskRecord).questions ?? [];
+            const questions = (input as unknown as AuqToolRecord).questions ?? [];
             asks.push({questions});
             // 挑推荐项答回去,让流程继续走完 —— 只拦不答会把代理卡死在这一步
             const answers: Record<string, string> = {};
@@ -86,15 +82,6 @@ async function driveWithInterception(opts: {
         },
     });
     return {asks, tools, exitReason: r.exitReason, costUsd: r.costUsd};
-}
-
-/** 把拦到的提问摊平成一段文本,好拿格式契约去量。 */
-function flatten(ask: AskRecord): string {
-    return ask.questions.map((q) => [
-        q.question,
-        q.header ?? "",
-        ...q.options.map((o) => `${o.label}\n${o.description ?? ""}`),
-    ].join("\n")).join("\n");
 }
 
 /**
@@ -223,7 +210,7 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
             // ③ 决策简报的关键要素。这里只查工具形态承载得下的那几条
             //    (ELI10 / Recommendation / Net 走 description 与 label);
             //    完整 11 条由 test/skill-e2e-auq-format.test.ts 量,两条各管一段。
-            const text = flatten(first);
+            const text = flattenAuqToolRecord(first);
             const score = scoreAuqFormat(text);
             process.stderr.write(
                 `  [实测:auq-invoke-plan] 要素 ${score.present}/${score.total} 缺=${JSON.stringify(score.missing)}\n`,
@@ -269,36 +256,4 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
             expect(asks.length, "无人值守时仍然硬问了用户 —— 契约要求走 BLOCKED").toBe(0);
         } finally { fx.cleanup(); }
     }, 480_000);
-});
-
-describe("拦截助手本身（免费，静态）", () => {
-    test("摊平函数把题目、表头、选项标签与说明都带上", () => {
-        const text = flatten({questions: [{
-            question: "选哪种缓存？",
-            header: "Cache",
-            options: [
-                {label: "内存 (recommended)", description: "改动最小"},
-                {label: "落盘", description: "重启不丢"},
-            ],
-        }]});
-        expect(text).toContain("选哪种缓存？");
-        expect(text).toContain("Cache");
-        expect(text).toContain("内存 (recommended)");
-        expect(text).toContain("改动最小");
-        expect(text).toContain("落盘");
-        expect(text).toContain("重启不丢");
-    });
-
-    test("本机能解析出 claude 二进制——解析不出付费用例会跑 SDK 自带的那份", () => {
-        expect(resolveClaudeBinary()).toBeTruthy();
-    });
-
-    test("样例根不是操作者真实 HOME（跑 bin 会写 ~/.parax）", () => {
-        const tmp = mkdtempSync(join(tmpdir(), "parax-auq-guard-"));
-        try {
-            writeFileSync(join(tmp, "x"), "");
-            expect(tmp.startsWith(tmpdir())).toBe(true);
-            expect(spawnSync("test", ["-d", tmp]).status).toBe(0);
-        } finally { rmSync(tmp, {recursive: true, force: true}); }
-    });
 });

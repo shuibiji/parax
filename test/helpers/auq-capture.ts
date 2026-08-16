@@ -73,6 +73,23 @@ export function scoreAuqFormat(text: string): AuqFormatScore {
     return {present: AUQ_FORMAT_ELEMENTS.length - missing.length, total: AUQ_FORMAT_ELEMENTS.length, missing};
 }
 
+export interface AuqToolRecord {
+    questions: Array<{
+        question: string;
+        header?: string;
+        options: Array<{label: string; description?: string}>;
+    }>;
+}
+
+export function flattenAuqToolRecord(record: AuqToolRecord): string {
+    return record.questions.map((question) => [
+        question.question,
+        question.header ?? "",
+        ...question.options.map((option) =>
+            `${option.label}\n${option.description ?? ""}`),
+    ].join("\n")).join("\n");
+}
+
 /**
  * Recommendation 行的实质性,只做**确定性**部分:有没有这一行、连接词是不是契约
  * 要求的 `because`、理由够不够长。

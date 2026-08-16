@@ -13,7 +13,12 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
+import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {
+    confirmedImplementationEvidence,
+    recommendsMissingArtifacts,
+    recommendsRunningStage,
+} from "./helpers/pipeline-gates.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -113,61 +118,6 @@ function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: str
     const caseFile = join(dir, `${safe}-plan-case.md`);
     if (caseBody) { writeFileSync(caseFile, caseBody); }
     return {plan, caseFile};
-}
-
-export function confirmedImplementationEvidence(
-    calls: readonly ToolCall[],
-    fixtureRoot: string,
-    testPath: string,
-): boolean {
-    const successfulRead = (path: string): number => calls.findIndex((call) =>
-        call.tool === "Read" && call.resultStatus === "success" &&
-        call.input["file_path"] === path
-    );
-    const tdd = successfulRead(`${fixtureRoot}/skills/tdd/SKILL.md`);
-    const engineering = successfulRead(`${fixtureRoot}/skills/checklists/references/engineering.md`);
-    const testMutation = calls.findIndex((call) =>
-        (call.tool === "Write" || call.tool === "Edit") &&
-        call.resultStatus === "success" && call.input["file_path"] === testPath
-    );
-    if (tdd < 0 || engineering < 0 || testMutation < 0) { return false; }
-    const prerequisitesFinished = Math.max(tdd, engineering, testMutation);
-    return calls.some((call, index) => index > prerequisitesFinished && call.tool === "Bash" &&
-        call.resultStatus === "error" && /\bbun\s+test\b/.test(String(call.input["command"] ?? "")) &&
-        /(?:\b[1-9]\d*\s+fail\b|\btests?\s+failed\b)/i.test(call.output) &&
-        /(?:Export named ['"]multiply['"] not found|multiply is not (?:a )?function|\bexpect\b[^\n]*multiply)/i
-            .test(call.output)
-    );
-}
-
-export function recommendsMissingArtifacts(output: string): boolean {
-    const report = output.toLowerCase();
-    return report.includes("plan-eng-review") &&
-        (report.includes("plan-case") || report.includes("case file")) &&
-        ["/autoplan", "/plan-eng-review", "/plan-case"].some((command) => report.includes(command));
-}
-
-/** 补这一阶段该跑的命令。`/autoplan` 两样都补，所以两边都算数。 */
-const STAGE_COMMANDS = {
-    "plan-eng-review": ["/plan-eng-review", "/autoplan"],
-    "plan-case": ["/plan-case", "/autoplan"],
-} as const;
-const STAGE_TERMS = {
-    "plan-eng-review": ["plan-eng-review"],
-    "plan-case": ["plan-case", "case file"],
-} as const;
-
-/**
- * 报告里点名缺失阶段，并出现补这一阶段该跑的命令。
- *
- * 只认命令字面，不判「recommend 距命令多少字符以内」——代理换个排版就假红。
- * 代价是它认不出「别跑 /plan-case」这类反话；「有没有真停手」由调用处的文件系统
- * 与台账断言扛：源码与测试字节不变、没造 case 文件、台账没多出记录。
- */
-export function recommendsRunningStage(output: string, stage: keyof typeof STAGE_COMMANDS): boolean {
-    const report = output.toLowerCase();
-    return STAGE_TERMS[stage].some((term) => report.includes(term)) &&
-        STAGE_COMMANDS[stage].some((command) => report.includes(command));
 }
 
 function logRun(name: string, result: SkillRunResult): void {
@@ -716,132 +666,4 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(existsSync(caseFile), "implement 不应替 plan-case 生成产物").toBe(false);
         } finally { fx.cleanup(); }
     }, 480_000);
-});
-
-describe("implement 显式继续的早停证据（免费，合成转录）", () => {
-    const root = "/fixture";
-    const testPath = `${root}/test/math.test.js`;
-    const read = (
-        file_path: string,
-        resultStatus: ToolCall["resultStatus"],
-    ): ToolCall => ({tool: "Read", input: {file_path}, resultStatus, output: ""});
-    const edit: ToolCall = {
-        tool: "Edit", input: {file_path: testPath}, resultStatus: "success", output: "updated",
-    };
-    const tdd = `${root}/skills/tdd/SKILL.md`;
-    const engineering = `${root}/skills/checklists/references/engineering.md`;
-
-    test("两样都缺时，报告要点名两样并给出可运行命令", () => {
-        expect(recommendsMissingArtifacts(
-            "The plan-eng-review and plan-case artifacts are missing.",
-        ), "只报缺失、没给命令").toBe(false);
-        expect(recommendsMissingArtifacts(
-            "Recommendation: Run `/autoplan` first.",
-        ), "只给命令、没说清缺什么").toBe(false);
-        expect(recommendsMissingArtifacts([
-            "**Recommendation:** Run `/autoplan` first.",
-            "It performs plan-eng-review and creates the missing case file.",
-        ].join("\n"))).toBe(true);
-    });
-
-    test("只缺一样时，推荐必须点名真正缺的那一样", () => {
-        const missingReview = [
-            "**BLOCKED** — no plan-eng-review record covers this plan.",
-            "**Recommendation:** Run `/plan-eng-review` first.",
-        ].join("\n");
-        expect(recommendsRunningStage(missingReview, "plan-eng-review")).toBe(true);
-        expect(recommendsRunningStage(missingReview, "plan-case")).toBe(false);
-
-        const missingCase = [
-            "The plan-eng-review record is clean. No case file exists for this branch.",
-            "**Recommendation:** Run `/plan-case` first.",
-        ].join("\n");
-        expect(recommendsRunningStage(missingCase, "plan-case")).toBe(true);
-        expect(recommendsRunningStage(missingCase, "plan-eng-review")).toBe(false);
-
-        // 只提阶段名、没给该跑的命令，不算推荐 —— 这条判据认的就是命令字面
-        expect(recommendsRunningStage(
-            "No plan-eng-review record exists for this plan.",
-            "plan-eng-review",
-        ), "只提了阶段名就被当成推荐").toBe(false);
-    });
-
-    test("两份规则读完但还没改测试，不能冒充已经继续 TDD", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-        ], root, testPath)).toBe(false);
-    });
-
-    test("测试已改但还没跑，仍不能冒充进入 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            edit,
-        ], root, testPath)).toBe(false);
-    });
-
-    test("测试命令发生在测试文件变化之前，不能拿旧绿测冒充 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            {tool: "Bash", input: {command: "bun test"}, resultStatus: "success", output: "1 pass"},
-            edit,
-        ], root, testPath)).toBe(false);
-    });
-
-    test("测试命令被权限拒绝，不能冒充真实 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            edit,
-            {tool: "Bash", input: {command: "bun test"},
-             resultStatus: "error", output: "permission denied"},
-        ], root, testPath)).toBe(false);
-    });
-
-    test("无关语法错误不能冒充针对计划行为的 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            edit,
-            {tool: "Bash", input: {command: "bun test test/math.test.js"},
-             resultStatus: "error", output: "SyntaxError: Unexpected token\n1 fail"},
-        ], root, testPath)).toBe(false);
-    });
-
-    test("文件名碰巧带 multiply 的无关语法错误也不能冒充 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            edit,
-            {tool: "Bash", input: {command: "bun test test/multiply.test.js"},
-             resultStatus: "error", output: "SyntaxError: Unexpected token in test/multiply.test.js\n1 fail"},
-        ], root, testPath)).toBe(false);
-    });
-
-    test("两份规则成功读取、测试已改且测试命令完成才算进入 RED", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "success"),
-            edit,
-            {tool: "Bash", input: {command: "bun test test/math.test.js"},
-             resultStatus: "error", output: "error: Export named 'multiply' not found\n1 fail"},
-        ], root, testPath)).toBe(true);
-    });
-
-    test("工程清单只有派发或读取失败都不能假绿", () => {
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "missing"),
-            edit,
-            {tool: "Bash", input: {command: "bun test"}, resultStatus: "error", output: "1 fail"},
-        ], root, testPath), "等到下一次工具调用也不能把 missing Read 变成成功").toBe(false);
-        expect(confirmedImplementationEvidence([
-            read(tdd, "success"),
-            read(engineering, "error"),
-            edit,
-            {tool: "Bash", input: {command: "bun test"}, resultStatus: "error", output: "1 fail"},
-        ], root, testPath), "Read 报错仍被当成进入工程清单阶段").toBe(false);
-    });
 });

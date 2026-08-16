@@ -26,28 +26,15 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
+import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 const describeE2EPeriodic = evalsEnabled("periodic") ? describe : describe.skip;
 
-/**
- * 路由规则必须与生产注入的那段逐字一致——否则测的是我抄的版本，不是用户实际拿到的。
- * 所以直接从生成产物里把 ``` 围栏里的那段抠出来，不在测试里另写一份。
- */
-function routingSection(): string {
-    // 必须从 ```markdown 围栏里抠:字样 "## Skill routing" 在开场白的 grep 命令里
-    // 先出现过一次,按第一次出现取会抠到 shell 代码。
-    const artifact = readFileSync(join(REPO, "skills", "plan", "SKILL.md"), "utf8");
-    const fence = artifact.match(/```markdown\n(## Skill routing[\s\S]*?)```/);
-    expect(fence?.[1], "生成产物里找不到 markdown 围栏里的路由段").toBeTruthy();
-    return fence![1]!.trimEnd();
-}
-
-const ROUTING_SECTION = routingSection();
+const ROUTING_SECTION = readGeneratedRoutingSection(REPO);
 
 const roots: string[] = [];
 
@@ -96,20 +83,6 @@ async function route(root: string, intent: string, testName: string): Promise<Sk
     );
     return result;
 }
-
-describe("路由规则的写法（免费，静态）", () => {
-    test("取自生产产物：左边是人话，且带上用 Skill 工具与拿不准就调这两句", () => {
-        expect(ROUTING_SECTION).toContain("invoke it via the Skill tool");
-        expect(ROUTING_SECTION).toContain("When in doubt, invoke the skill");
-        expect(ROUTING_SECTION).toContain("Code review / check my diff → invoke /parax:review");
-        expect(ROUTING_SECTION).toContain("Search or prune what past sessions recorded → invoke /parax:learn");
-        // 左边不再是裸 skill 名——那种写法要求用户先记住名字，且会被宿主同名能力截走
-        for (const skill of ["plan", "autoplan", "plan-case", "implement", "review", "ship", "learn"]) {
-            expect(ROUTING_SECTION, `${skill} 的左边退回了裸 skill 名`).not.toContain(`- ${skill} → invoke`);
-        }
-        expect(ROUTING_SECTION.match(/→ invoke \/parax:/g) ?? []).toHaveLength(7);
-    });
-});
 
 describeE2E("说人话选技能（真跑代理，花钱）", () => {
     // 只列三轮观察里 3/3 命中的那几条。会翻的(learn / implement)不放硬断言,

@@ -5,16 +5,14 @@
  * 对应 CLI、消费结果并产出报告。所有状态都落在临时 HOME/PARAX_STATE_ROOT。
  * codex 只走受控的未认证 probe，放 periodic；绝不执行外部 Codex 请求。
  */
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, delimiter, join} from "node:path";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
-import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
 import {
     SUPPORT_E2E_CASES,
-    SUPPORT_E2E_FILE,
     outwardCommands,
     reportText,
     seedHomeFile,
@@ -107,28 +105,6 @@ function measured(result: SkillRunResult, skill: string): void {
         `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
     );
 }
-
-describe("支撑 skill 真代理场景登记(免费)", () => {
-    test("固定为 4 个 gate + 1 个 periodic，且覆盖表指向本测试", () => {
-        expect(SUPPORT_E2E_CASES.map((entry) => entry.skill).sort()).toEqual([
-            "codegraph", "codex", "learn", "parax-upgrade", "plan-tune",
-        ]);
-        expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "gate")).toHaveLength(4);
-        expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "periodic")).toHaveLength(1);
-        for (const entry of SUPPORT_E2E_CASES) {
-            expect(existsSync(join(REPO, "skills", entry.skill, "SKILL.md"))).toBe(true);
-            for (const runtimePath of entry.runtimePaths) {
-                expect(existsSync(join(REPO, runtimePath))).toBe(true);
-            }
-            expect(entry.expectedCommands.length).toBeGreaterThan(0);
-            expect(entry.forbiddenCommandFragments.length).toBeGreaterThan(0);
-            const coverage = SKILL_COVERAGE.find((row) => row.skill === entry.skill);
-            expect(coverage?.kind).toBe("external");
-            expect(coverage?.externalTest).toBe(SUPPORT_E2E_FILE);
-            expect(coverage?.tier).toBe(entry.tier);
-        }
-    });
-});
 
 const learnCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn")!;
 gateTest("learn 消费预置 JSONL 并执行 search", async () => {
