@@ -109,7 +109,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 | ① 静态守卫（有/没有某串、顺序对不对） | 免费 | 有 |
 | ② 守卫的守卫（证明守卫真会咬） | 免费 | 有 |
 | ③ 完整性元守卫（新增的自动被覆盖，清单不过期） | 免费 | 有 |
-| ④ 把散文里的 bash / `bun -e` 抽出来真跑 | 免费 | 有，16 个文件 |
+| ④ 把散文里的 bash / `bun -e` 抽出来真跑 | 免费 | 有，19 个文件（按命令数据流核准） |
 | ⑤ 合成记录喂真逻辑（假 transcript / 假钩子载荷 / 桩 SDK） | 免费 | 有，含 required-reads |
 | ⑥ 尺寸/预算回归 | 免费 | 有（`parity-baseline`），四条齐 |
 | ⑦ LLM 判官 | 花钱 | 有（`test/helpers/llm-judge.ts` + 4 处用它） |
@@ -119,8 +119,9 @@ parax 的对应机制：`test/helpers/e2e-fixture.ts` 的 `evalsEnabled(tier)`�
 
 ### 5.5 按上面方法已查出、尚未补的缺口
 
-- ~~④ 散文 bash 抽出来真跑~~ **已补**：16 个测试文件（判据 = 既读 `SKILL.md`/`.tmpl`、
-  又起子进程、又走 bash），不再是「只有一处」。
+- ~~④ 散文 bash 抽出来真跑~~ **已补**：19 个测试文件。判据 = 从生成技能、模板或
+  resolver 产出的散文中取出 bash / `bun -e` 命令，并把同一段命令送进真实子进程；
+  只在同一文件里「读过散文」和「跑过 Bash」不计。
 - ~~⑤ `required-reads`~~ **已补**：`test/required-reads.test.ts` 用手造的工具调用记录
   喂 `missingRequiredReads`（`test/helpers/transcript-analysis.ts`），并把付费用例
   各自硬写的名单收归 `CARVE_GUARDS[*].requiredReads` 一份。

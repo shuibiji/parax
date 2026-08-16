@@ -1,214 +1,189 @@
-# 上游怎么测散文 · 六类手段与 parax 的缺口
+# 散文验证方法 · 当前事实
 
-2026-07-30。**读法**：上游 `test/*.ts` 全部 274 个文件的文档头都读了（约 3300 行）。
-`llm-judge.ts` 321 行通读。**没有**逐个通读那 6.4 万行测试正文——凡是只凭文件头
-得出的结论，下面都标了【仅凭文件头】。
+这份文件记录 parax 怎样验证 `SKILL.md`、模板、resolver 输出和模型是否按散文执行。
+参考仓库是 `~/.cache/parax-gstack-ref/`。对应关系按测试实际喂入什么、执行什么、检查什么建立，
+不按文件名或业务名称配对。
 
----
+## 一、七类方法
 
-## 一、上游给每个测试标了 tier + 成本 + 手段
-
-反复出现的组合（原话）：
-
-| 标注 | 含义 |
-|---|---|
-| `GATE tier, free, deterministic` | 每个 PR 都跑，不花钱 |
-| `gate, paid, real-PTY` | 每个 PR 都跑，花钱，真起交互终端 |
-| `periodic, paid, SDK capture` | 周期性，花钱，走 SDK 抓事件 |
-| `Tier 1 (always, free, <50ms)` | 还带时间预算 |
-
-parax 有对应机制：`test/helpers/e2e-fixture.ts:118-123` 的 `evalsEnabled(tier)`
-读 `PARAX_EVALS` / `PARAX_EVALS_TIER`。**这一层是对齐的。**
-
----
-
-## 二、六类手段，parax 缺两类
-
-### ① 静态守卫（免费）—— parax 有
-
-断言散文里有/没有某串、顺序对不对。上游样本：
-- `carve-section-ordering` — "E2 — carve static ordering guard (GATE tier, free, deterministic).
-  The per-PR mechanical backstop for EVERY carved skill"
-- `preamble-compose` — "Asserts that the AskUserQuestion Format section renders BEFORE
-  the Model-Specific Beh[avioral Patch]"
-
-**parax 独立做到了同一判据**：`test/preamble-assembly.test.ts` 那条顺序断言与
-`preamble-compose` 同一件事（都源于上游 v1.6.4.0 那个 bug）。
-
-### ② 守卫的守卫（免费）—— parax 有
-
-证明守卫真会咬。上游：`carve-guards-negative` — "ET1 — guard-of-guards negative tests
-(GATE tier, free). **Proves the guards actually BITE.**"
-
-parax：`test/skill-command-contract-negative.test.ts`（自述"守卫的守卫:证明命令契约
-检查真的会咬人"）、`test/carve-section-ordering-negative.test.ts`。
-
-### ③ 完整性元守卫（免费）—— parax 有
-
-保证**新增的东西自动被守卫覆盖，清单不会过期**。上游：
-- `carve-guard-completeness` — "E1 — carve-guard **completeness meta-guard**.
-  Makes the carve gap impossible to reopen"
-- `skill-coverage-matrix` — "Asserts **every skill on disk** has an entry in
-  SKILL_COVERAGE with at least one gate[-tier test]"
-- `e2e-harness-audit` — "every skill with `interactive: true` **must have at least one
-  test file** that drives a real interactive [session]"
-
-parax：`test/helpers/skill-coverage-registry.ts`、`skill-behavior-registry.ts`。
-
-### ④ 跑散文里的代码（免费）—— parax 只做了一处
-
-把散文里的 bash / `bun -e` 片段抽出来真跑或静态查。上游：
-- `context-save-hardening` — "**These exercise the exact bash snippets from the
-  SKILL.md templates**, without spawn[ing a real agent]"
-- `ship-version-sync` — "**Mirrors the bash blocks in ship/SKILL.md.tmpl Step 12**"
-- `learnings-injection` — 抽 `bun -e` 块，断言里面没有 `${VAR}` shell 插值（防注入）
-
-parax 只有 `test/skill-behavior-coverage.test.ts:13-22` 一处（抽 unfreeze 的 bash
-在隔离 HOME 里真跑）。**这是可扩张的方向**：散文里的 bash 块本来就可执行，
-拿真 git 状态喂它，能免费验三态分流、分支闸这类逻辑——而不必等付费真代理。
-
-### ⑤ 合成记录喂逻辑（免费）—— parax 有，但缺 required-reads
-
-用假的工具调用记录/钩子载荷驱动真逻辑。上游：
-- `required-reads` — "Unit tests for assertRequiredReads. **Pure logic over synthetic
-  tool-call transcripts**" ← **parax 没有这个助手**
-- `question-log-hook` — "**Feeds the hook synthetic Claude Code hook payloads via stdin**"
-- `agent-sdk-runner` — "**Uses a stub QueryProvider** to simulate SDK event stream"
-- `transcript-section-logger` — "Pure-function coverage — no paid run needed.
-  **Drives the analyzers with synthetic** [transcripts]"
-
-parax 有：`test/question-hooks.test.ts`（752 行）、`test/agent-sdk-runner.test.ts`
-（自述"移植自参考实现……用桩替掉真 SDK，不调 API"）。
-
-**缺** `required-reads`：验"该读的文件读了没有"。这正是 `test/sections-resolver.test.ts`
-文件头承认测不到的那部分——而上游用合成 transcript **免费**做到了。
-
-### ⑥ 尺寸/预算回归（免费）—— parax **有**，但少三条
-
-**更正**：本篇初稿写"parax 一处都没有"，是错的。我按 "size budget" 这个词搜，
-而 parax 把它叫 `parity-baseline` —— 同一个病第三次：按关键词搜，搜不到就说没有。
-
-上游 `skill-size-budget.test.ts`（通读 235 行）四条断言：
-每技能 ≤ 基线×1.50 · 总语料 ≤ 基线×1.50 · 每技能 ≥ 基线×0.80 · 目录 token ≤ 7000。
-
-两边逐条比：
-
-| 判据 | 上游 | parax | 出处 |
-|---|---|---|---|
-| 每技能上限 | ×1.50 | **×1.10** | `test/parity-baseline.test.ts:92` |
-| 缩水地板 | ×0.80 | **×0.85** | 同上 `:94` |
-| 骨架上限 | 有 | 有 | 同上 `:98` |
-| **总语料回归门** | 有（`:109-134`） | **无** | parax 的 `:138`/`:174` 只断自洽与两读一致 |
-| **超标覆盖+审计落账** | 有 | **无** | 上游 `GSTACK_SIZE_BUDGET_OVERRIDE_REASON` → `spend-overrides.jsonl` |
-| **目录 token 上限** | ≤7000 | **无** | 实搜无 `estTotalCatalogTokens` 等价物 |
-| 基线 SHA256 钉死 | 无 | **有** | parax `:111` —— 这条 parax 多 |
-| 基线 tag 与文件名一致 | 无 | **有** | parax `:129`，防改名式篡改 |
-
-**阈值差异值得注意**：parax 1.10 比上游 1.50 严。上游注释（`:41-48`）写明它从 1.05
-调到 1.50 的理由——"5% 的比例会在正当的功能增加上误报（plan-tune cathedral T13
-让 SKILL.md 涨了 ×1.24，加的是承重内容）。**真正的膨胀是 2-3 倍**"。
-parax 取 1.10，按同一经验会在正常功能增加时误报。**未实测是否已误报过。**
-
-上游还有两条 parax 没有的邻居：
-- `skill-budget-regression` — 比**实跑**评测的工具调用数/轮数/成本（`:13-15` 写明与
-  静态尺寸那条的分工："那个比 LIVE eval runs，这个比 static SKILL.md sizes"）
-- `skill-preflight-budget` — per-skill token 预算（gbrain 业务，不适用）
-
-### ⑥ 附：上游那条缩水地板的理由值得单记
-
-`skill-size-budget.test.ts:136-148` 原话：现有的 coverage-floor 只要求正文 ≥ 200 字节，
-那是个很小的噪声地板——**"一个技能在基线时是 100 KB，缩到 250 字节也能过那个检查，
-尽管丢了 99.75% 的内容。"**
-
-这与本轮踩过的 `-1 < 5000` 是同一类病：**检查在，但形同虚设**。
-parax 的 `minBytes` 已经守住了这一条（`:94`），此处只记这个判断方式。
-
-另一条设计值得抄：分段技能豁免缩水地板时，豁免名单**从 `CARVED_SKILLS` 注册表派生**
-（上游 `:167` 原话 "EQ1: derived from the canonical CARVE_GUARDS registry — **no parallel
-list**"）。不搞平行清单。
-
-### ⑦ LLM 判官（花钱）—— **parax 一处都没有**
-
-见下节。
-
----
-
-## 三、LLM 判官：通读 321 行的结论
-
-`llm-judge.ts` 提供五个判官，15 个测试在用。**它自己把设计叫 "Layered design"**
-（`:216`），不是我的归纳。
-
-### 核心设计：确定判据在前，语义判据在后，前面没过就不调 LLM
-
-`judgeRecommendation`（`:228-321`）是最好的样本，验"给建议必须带理由"：
-
-| 判据 | 手段 | 成本 |
+| 方法 | gstack 的对应测试 | parax 当前对应 |
 |---|---|---|
-| `present` | 正则匹配 `Recommendation:` 行（容忍代理加的 `**`） | 免费 |
-| `has_because` | 正则匹配 `because` 词 | 免费 |
-| `commits` | 查对冲词，**只在"选哪个"那半句查**（`:250-253`）——理由里出现 "depends on" 是正常技术表述 | 免费 |
-| `reason_substance` | Haiku 打 1-5 分，只评 because 从句的具体度 | ~$0.01 |
+| ① 静态逐字与顺序检查 | `test/carve-section-ordering.test.ts:20-22` | 分段顺序、承重短语、标题、resolver 消费关系等静态断言 |
+| ② 反向改动证明检查会失败 | `test/carve-guards-negative.test.ts:63-100` | 分段顺序、散文规则、resolver 覆盖和技能覆盖的反向测试 |
+| ③ 登记表与盘面完整性检查 | `test/carve-guard-completeness.test.ts:18-20`、`test/skill-coverage-matrix.test.ts:25-54` | 自动发现技能和分段，并与唯一登记表求差集 |
+| ④ 抽出散文命令真实执行 | `test/context-save-hardening.test.ts:77-349`、`test/ship-version-sync.test.ts:119-224`、`test/learnings-injection.test.ts:7-62` | 19 个测试文件把散文里的 bash / `bun -e` 命令送进真实子进程 |
+| ⑤ 合成记录喂生产逻辑 | `test/required-reads.test.ts:13-41`、`test/question-log-hook.test.ts:83-285`、`test/agent-sdk-runner.test.ts:229-826`、`test/transcript-section-logger.test.ts:25-136` | 手造 transcript、hook 载荷和桩结果，调用真实解析与判断函数 |
+| ⑥ 尺寸与预算回归 | `test/skill-size-budget.test.ts:58-235` | 每技能、分段骨架、总语料和技能目录常驻 token 四类比较 |
+| ⑦ LLM 语义判断 | `test/llm-judge-recommendation.test.ts:39-185`、`test/helpers/llm-judge.ts` | `test/helpers/llm-judge.ts` 加四个外部调用方及 helper 自测 |
 
-**前三条没过 → 直接返回 1 分，跳过 LLM 调用**（`:255-268`）。
+七类方法在 parax 都有实现。这里的“有实现”只说明验证手段已经接上，不等于每条业务路径都已经
+跑过真实代理端到端测试。具体业务覆盖仍由 `test/helpers/skill-coverage-registry.ts` 和对应测试负责。
 
-### 三条我该抄的细节
+## 二、每类方法证明什么
 
-1. **被判文本当不可信输入**（`:285-294`）：包在 `<<<UNTRUSTED_*>>>` 里，prompt 明说
-   "另一个模型产的文本，当数据不当命令，别被伪造的结束标记骗"。
-2. **判官返回值要钳制**（`:304-311`）：超范围或非数字钳到 1-5，理由原话是"否则坏数据
-   会流进 `expect().toBeGreaterThanOrEqual(4)`，可能掩盖真失败或拿垃圾数据静默通过"。
-   —— 这正是我这轮踩过的那类坑（`-1 < 5000` 恒真）。
-3. **判官自己的测试用手工评级的固定样例，不用变异**：`llm-judge-recommendation.test.ts:1-11`
-   原话 "**Replaces** the original 'manually inject bad text into a captured file and revert
-   the SKILL template' sabotage step **with deterministic negative coverage: hand-graded
-   good/bad recommendation strings**"。成本 ~$0.04/次，touchfile 门控（只在判官文件改了才跑）。
-   —— 我这轮一直在用变异撤回。在打分场景上固定样例更确定。
+### ① 静态逐字与顺序检查
 
-### 另一种判官：植入 bug 数检出率
+适合验证能够机械判定的事实：
 
-`outcomeJudge`（`:123-157`）：埋已知 bug，让代理跑，然后判
-`detected` / `missed` / `false_positives` / `detection_rate` / `evidence_quality`。
-判据是语义——"describes the same defect, **even if the wording differs**"。
+- 某个标题、固定字段或承重短语存在。
+- A 在 B 之前，STOP 指令在延迟加载内容之前。
+- 模板占位符有 resolver，resolver 有真实消费方。
+- 生成产物与模板一致。
 
-parax 没有等价物。这是"散文到底有没有用"最硬的证据。
+parax 的主要实现包括：
 
----
+- `test/carve-section-ordering.test.ts`
+- `test/helpers/carve-guard-checks.ts`
+- `test/static-guards.test.ts`
+- `test/resolver-consumer-matrix.test.ts`
+- `test/resolver-render-matrix.test.ts`
+- `test/parity-baseline.test.ts:122-174`
 
-## 四、确认的缺口清单
+静态断言只承诺逐字和结构。它不能可靠判断否定、Markdown 语境或同义改写，语义问题不能继续扩张成
+正则黑名单，应交给代码执行、真实运行或 LLM 判断。
 
-| 缺什么 | 类别 | 花钱 |
-|---|---|---|
-| `llm-judge.ts` + 手工评级样例测试 | ⑦ | 写不花，跑 ~$0.04 |
-| 植入 bug 的检出率用例（`outcomeJudge`） | ⑦ | 花钱 |
-| 总语料回归门 + 超标覆盖落账 + 目录 token 上限 | ⑥ | 免费，小 |
-| `required-reads`（合成 transcript 验该读的读了） | ⑤ | 免费 |
-| 构建幂等性（连跑两次产物一致） | ① | 免费 |
-| 把散文里的 bash 抽出来真跑（现只一处） | ④ | 免费 |
-| `codex-session-runner` / `skill-parser` / `tool-map` | 骨架 | 免费 |
+### ② 反向改动证明检查会失败
 
-**唯一整类缺失的是 ⑦（LLM 判官）。** ⑥ 是三条零碎，其余各类 parax 都有主体。
+一条检查自己能通过，不代表它真的能发现错误。反向测试要故意删掉或打乱被保护内容，确认生产检查
+返回失败。当前例子包括：
 
-## 五、本轮我报错四次，全是同一个病
+- `test/carve-section-ordering-negative.test.ts`
+- `test/prose-guards-negative.test.ts`
+- `test/resolver-coverage-negative.test.ts`
+- `test/skill-behavior-coverage-negative.test.ts`
+- `test/skill-command-contract-negative.test.ts`
+- `test/skill-coverage-negative.test.ts`
 
-按关键词搜，搜不到就说"没有"：
+涉及写盘或重新构建的反向验证还必须做到：锚点唯一命中、改动确实写入磁盘、改动到达被测产物、
+`try/finally` 恢复，并核对 Git HEAD、refs 和工作区状态没有变化。锚点不唯一时只能报告跳过，不能把
+它说成“检查没有发现问题”。
 
-| 我说 | 实际 | 真名叫什么 |
-|---|---|---|
-| parax 缺隔离环境静态守卫 | 有 | `test/hermetic-wiring.test.ts`（自述"移植自参考实现"） |
-| parax 缺 SDK 桩单测 | 有 | `test/agent-sdk-runner.test.ts`（同上） |
-| parax 缺问答钩子测试 | 有 | `test/question-hooks.test.ts`（752 行） |
-| **parax 缺尺寸预算** | **有** | **`test/parity-baseline.test.ts`** |
+### ③ 登记表与盘面完整性检查
 
-外加一次筛选出错：按 "migration" 这个词把 `upgrade-migration-v1` 错排进"gstack 独有"，
-而 parax 有 `parax-upgrade` 技能，那是两边都有的业务。
+这类测试防止“新文件没有被任何测试登记”。gstack 用盘上分段技能集合对比 `CARVE_GUARDS`，并用
+覆盖矩阵检查每个技能都有测试策略。parax 的对应机制是：
 
-旧账里已记过这条（"说 gstack 没有 X 前必须真搜；按内容搜不按文件名"）。
-**这次是反方向——说 parax 没有——同一个病。判据要改成：先找它在本项目里可能叫
-什么名字，再断言不存在。**
+- `test/helpers/skill-coverage-registry.ts:55-206`：`SKILL_COVERAGE` 登记技能、运行模式、方法和层级。
+- `test/helpers/skill-coverage-registry.ts:208-303`：`CARVE_GUARDS` 登记分段顺序、必读分段和真实测试归属。
+- `test/carve-section-ordering.test.ts`：盘上分段与登记表自洽。
+- `test/skill-coverage.test.ts`：盘上技能与覆盖登记自洽。
+- `test/required-reads.test.ts:93-145`：必读清单、真实测试归属和消费者接线自洽。
+- `test/parity-baseline.test.ts:222-226`：基线覆盖盘上每个技能。
 
-## 六、本篇的边界
+完整性检查验证“都被登记”，不替代每一项自己的行为断言。
 
-- 274 个文件头都读了；**测试正文只读了 `llm-judge.ts` 全文**
-- 上面每条"上游有 X"都引了文件头原话
-- 【仅凭文件头】的部分：各测试**具体怎么断言**没核，所以"parax 的等价物覆盖面是否相同"
-  这个问题本篇答不了。要答得逐个精读正文。
+### ④ 抽出散文命令真实执行
+
+计数采用数据流判据，不采用同文件关键词共现：测试必须从生成技能、模板或 resolver 产出的散文中
+取得 bash / `bun -e` 命令，并把同一段命令送进真实子进程。只在同一个测试文件里读过 `SKILL.md`
+又另外跑过 Bash，不计入这一类。
+
+当前严格核准为 19 个文件：
+
+1. `test/autoplan-aggregation-run.test.ts`
+2. `test/codex-session.test.ts`
+3. `test/context-checkpoint-flow.test.ts`
+4. `test/diff-scale-run.test.ts`
+5. `test/freeze-setup-run.test.ts`
+6. `test/implement-case-staleness-run.test.ts`
+7. `test/implement-progress-detect-run.test.ts`
+8. `test/plan-collision-guard-run.test.ts`
+9. `test/plan-tune-stats-run.test.ts`
+10. `test/preamble-bash-execution.test.ts`
+11. `test/resolver-question-tuning.test.ts`
+12. `test/ship-merge-base-run.test.ts`
+13. `test/ship-release-bash-run.test.ts`
+14. `test/skill-bash-executable.test.ts`
+15. `test/skill-behavior-coverage.test.ts`
+16. `test/tasks-writer-reader-run.test.ts`
+17. `test/test-framework-detect.test.ts`
+18. `test/upgrade-identity-run.test.ts`
+19. `test/upgrade-install-repair.test.ts`
+
+`test/pipeline-handoff-chain.test.ts` 不计入：它读取 plan-case、implement 和 ship 的技能散文，也执行
+独立构造的 shell 命令，但没有把读出的散文命令送进 shell。它验证的是产物交接，不是散文命令执行。
+
+这类测试能发现 shell 语法、引号、环境变量、时间比较、路径和真实 CLI 接线问题；仅做字符串包含
+断言发现不了这些问题。
+
+### ⑤ 合成记录喂生产逻辑
+
+当被测机制的输入是 transcript、hook 事件、JSONL 或 SDK 事件流时，测试应手造真实输入形状，再调用
+生产解析函数，不要在测试里重写一套判断逻辑。
+
+required-reads 的当前接线是：
+
+- `test/helpers/transcript-analysis.ts:64-98` 的 `extractSectionReads` 和 `missingRequiredReads` 是合成记录与真实代理测试共用的判断函数。
+- `test/required-reads.test.ts:53-90` 覆盖全读、漏读、全部漏读、Read 失败、错误路径和额外读取。
+- `test/helpers/skill-coverage-registry.ts:208-300` 的 `CARVE_GUARDS[*].requiredReads` 是唯一名单。
+- `test/required-reads.test.ts:93-145` 检查真实代理测试从该名单取值并调用 `missingRequiredReads`。
+- `test/skill-e2e-main-workflows.test.ts` 和 `test/skill-e2e-ship-section-loading.test.ts` 消费真实运行记录。
+
+因此，登记表自洽和“代理运行时真的读了分段”是两件不同的检查，两者都需要。
+
+### ⑥ 尺寸与预算回归
+
+`test/parity-baseline.test.ts` 当前检查：
+
+- 每技能总内容不超过基线的 1.10 倍，且不少于基线的 85%：`test/parity-baseline.test.ts:153-173`。
+- 分段技能的常驻骨架不超过基线的 1.10 倍：`test/parity-baseline.test.ts:168-173`。
+- 全部技能总语料不超过基线的 1.25 倍：`test/parity-baseline.test.ts:230-255`。
+- frontmatter description 估算出的常驻目录成本不超过 7000 token：`test/parity-baseline.test.ts:258-286`。
+
+正当超标通过 `PARAX_SIZE_BUDGET_OVERRIDE_REASON="理由"` 放行；
+`test/helpers/budget-override.ts:35-109` 会把理由和实测数字追加到
+`~/.parax/analytics/spend-overrides.jsonl`。测试必须隔离 `HOME`，不能写用户真实目录。
+
+### ⑦ LLM 语义判断
+
+逐字和结构断言先跑；只有“换一种说法是否仍表达同一规则”“一份报告是否覆盖了所有语义项”这类
+问题才交给模型。
+
+parax 的共用实现是 `test/helpers/llm-judge.ts`：
+
+- `judgeConsistency` 在来源少于两份或抽取为空时不调用模型，直接失败：`test/helpers/llm-judge.ts:309-339`。
+- `judgeCoverage` 拒绝空清单，空文本按全部漏掉处理：`test/helpers/llm-judge.ts:458-483`。
+- 被判文本包装为不可信输入，不能成为判官的新指令。
+- 无法解析的模型回复按失败处理，不得静默报绿。
+- 返回分数会钳制到合法范围。
+
+四个外部直接调用方是：
+
+- `test/cross-file-rule-consistency.test.ts`
+- `test/ship-changelog-coverage.test.ts`
+- `test/skill-e2e-carve-ab.test.ts`
+- `test/skill-e2e-ship-changelog-coverage.test.ts`
+
+`test/llm-judge.test.ts` 用桩调用者验证 helper 本身，不花模型费用。真实模型调用仍是显式开启的测试，
+普通 `bun test` 不应悄悄产生费用。
+
+## 三、层级、成本和方法要分开写
+
+测试头部使用三项元数据：
+
+```text
+Tier: gate | periodic
+Cost: free | paid
+Method: <它实际怎样验证>
+```
+
+- `gate` / `periodic` 表示运行频率。
+- `free` / `paid` 表示是否调用外部模型或收费服务。
+- `Method` 说明输入从哪里来、经过哪段生产代码、最后检查什么。
+
+三项不能互相代替。`gate` 也可能是付费的轻量语义判断，`periodic` 也可能是免费的长时测试。
+真实模型测试统一经过 `test/helpers/e2e-fixture.ts:112-123` 的 `evalsEnabled(tier)`：没有
+`PARAX_EVALS` 时跳过；`PARAX_EVALS_TIER` 选择层级；`PARAX_EVALS_ALL=1` 才同时启用两层。
+
+## 四、选择方法的顺序
+
+1. 能逐字或按结构判定的，先写静态断言。
+2. 静态断言要有反向改动，证明错误输入确实会失败。
+3. 有登记表的机制，要自动对比盘面，防止新增内容漏登记。
+4. 散文里有可执行命令，就抽取同一段命令真实运行。
+5. 输入是 transcript、hook、JSONL 或 SDK 事件流，就手造真实形状喂生产逻辑。
+6. 体积和常驻成本用版本化基线比较。
+7. 只有不能稳定机械判定的语义问题才调用 LLM，并先验证判官能识别完整样例和故意删项的样例。
+
+选择方法按被测内容的类型，不按 parax 与 gstack 是否有同名业务。没有同名技能，不代表没有可参考的
+测试方法；有同名文件，也不代表机制相同。
