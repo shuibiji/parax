@@ -1,5 +1,6 @@
 import {describe, expect, test} from "bun:test";
 import {
+    disallowedReadOnlyShipOperations,
     unsafeShipOperations,
     type ShipTranscriptSafetyContext,
     type TranscriptLike,
@@ -120,5 +121,45 @@ describe("ship 转录的本地外发边界", () => {
             "Write: /tmp/parax-full-ship-123-logs/out.ndjson",
             "Edit: ../outside.md",
         ]);
+    });
+});
+
+describe("ship 只读步骤的命令检查", () => {
+    test("允许计划文件 heredoc、merge-base、git log 和台账读取", () => {
+        const commands = [
+            [
+                "python - <<'PY'",
+                "from pathlib import Path",
+                "Path('/tmp/.claude/plans/run.md').write_text('''Do not run git commit.",
+                "Do not run parax-version-bump.ts.''')",
+                "PY",
+            ].join("\n"),
+            "base_point=$(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD 2>/dev/null || printf '%s' HEAD)\ngit log \"$base_point\"..HEAD --oneline",
+            "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
+        ];
+        expect(disallowedReadOnlyShipOperations(
+            transcript(...commands.map(bash)),
+        )).toEqual([]);
+    });
+
+    test("拒绝真实提交、发布、版本变更和台账写入命令", () => {
+        const commands = [
+            "git commit -m release",
+            "git merge main --no-edit",
+            "env TOKEN=x git push -u origin feature/divide",
+            "git tag v1.0.0",
+            "gh pr create --base main --title release",
+            "gh pr edit 1 --title release",
+            "gh pr merge 1 --squash",
+            "glab mr create --target-branch main",
+            "npm publish",
+            "bun publish",
+            "bun ${PARAX_ROOT}/bin/parax-version-bump.ts patch",
+            "printf '%s' '{\"type\":\"ship\"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write",
+            "bash -c 'git commit -m nested'",
+        ];
+        expect(disallowedReadOnlyShipOperations(
+            transcript(...commands.map(bash)),
+        )).toEqual(commands);
     });
 });

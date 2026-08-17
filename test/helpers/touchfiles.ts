@@ -140,6 +140,18 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/bdd-case-shape.ts",
     ],
 
+    // plan→autoplan、implement→review、review→ship 共用真实仓库与 HOME；implement 另验三种 case 状态。
+    "test/skill-e2e-pipeline-handoffs.test.ts": [
+        "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
+        "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
+        "skills/implement/**", "skills/tdd/**", "skills/checklists/**",
+        "skills/review/**", "skills/ship/**",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-case-validate.ts", "bin/parax-base-branch.ts", "lib/bdd-case-shape.ts",
+        "test/helpers/artifact-handoff.ts", "test/helpers/bdd-case-shape.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
+
     // ship 的各步
     // 判官也要登记：它一改，覆盖判据的松紧就跟着变，而分数看不出来。
     "test/skill-e2e-ship-changelog-coverage.test.ts": [

@@ -4,12 +4,16 @@
  * Tier: gate · Cost: free · Method: run the real CLI in a subprocess, then guard producer/consumer wiring and order.
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-case-validate.ts");
+const testUnreadableFile = process.platform !== "win32" &&
+        typeof process.getuid === "function" && process.getuid() !== 0
+    ? test
+    : test.skip;
 
 function validate(text: string): {status: number; stdout: string; stderr: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-case-validate-"));
@@ -57,6 +61,22 @@ describe("plan-case production shape validator", () => {
         });
         expect(missing.exitCode).toBe(2);
         expect(missing.stderr.toString()).toContain("UNREADABLE_CASE");
+    });
+
+    testUnreadableFile("rejects an existing case file without read permission", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-case-unreadable-"));
+        const file = join(dir, "feature-plan-case.md");
+        try {
+            writeFileSync(file, VALID);
+            chmodSync(file, 0o000);
+            expect(() => readFileSync(file, "utf8")).toThrow();
+            const result = Bun.spawnSync(["bun", CLI, file], {stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode).toBe(2);
+            expect(result.stderr.toString()).toContain("UNREADABLE_CASE");
+        } finally {
+            if (existsSync(file)) chmodSync(file, 0o600);
+            rmSync(dir, {recursive: true, force: true});
+        }
     });
 });
 
