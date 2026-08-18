@@ -1,0 +1,282 @@
+import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {getHostConfig} from "../hosts/index.ts";
+import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {
+    genPlanningVoicePass,
+    genPlanningVoicePreflight,
+    type PlanningVoicePhase,
+} from "../scripts/resolvers/planning-voice-protocol.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
+
+const ROOT = join(import.meta.dir, "..");
+type Host = "claude" | "codex";
+
+interface PlanningPhase {
+    name: string;
+    voicePhase: PlanningVoicePhase;
+    output: string;
+    challenge: RegExp[];
+}
+
+function voiceContext(host: Host): BuildContext {
+    return {
+        skillName: "planning-voice-test",
+        tier: 2,
+        runtimeRootVar: "${PARAX_ROOT}",
+        binDir: "${PARAX_ROOT}/bin/",
+        hostName: host,
+        model: host,
+    };
+}
+
+function renderFile(relativePath: string, skill: string, host: Host): string {
+    const template = readFileSync(join(ROOT, relativePath), "utf8");
+    return renderTemplate(template, skill, getHostConfig(host));
+}
+
+function renderText(template: string, skill: string, host: Host): string {
+    return renderTemplate(template, skill, getHostConfig(host));
+}
+
+function between(output: string, start: string, end: string): string {
+    const from = output.indexOf(start);
+    const to = output.indexOf(end, from + start.length);
+    if (from < 0 || to < 0) {
+        throw new Error(`cannot isolate section ${JSON.stringify(start)} → ${JSON.stringify(end)}`);
+    }
+    return output.slice(from, to);
+}
+
+function autoplanPhase(fragment: "plan-review" | "eng-review", host: Host): string {
+    return renderText(
+        `{{AUTOPLAN_VOICE_RULES:setup}}\n{{AUTOPLAN_VOICE_RULES:${fragment}}}\n{{AUTOPLAN_VOICE_RULES:audit}}`,
+        "autoplan",
+        host,
+    );
+}
+
+function planningPhases(host: Host): PlanningPhase[] {
+    const plan = renderFile("skills/plan/SKILL.md.tmpl", "plan", host);
+    const planWriting = renderFile(
+        "skills/plan/sections/plan-writing.md.tmpl",
+        "plan",
+        host,
+    );
+    const planReview = renderFile(
+        "skills/plan-review/sections/review-sections.md.tmpl",
+        "plan-review",
+        host,
+    );
+    const engReview = renderFile(
+        "skills/plan-eng-review/sections/review-sections.md.tmpl",
+        "plan-eng-review",
+        host,
+    );
+    const planCase = renderFile(
+        "skills/plan-case/SKILL.md.tmpl",
+        "plan-case",
+        host,
+    );
+
+    return [
+        {
+            name: "plan requirement falsification",
+            voicePhase: "plan-falsification",
+            output: between(plan, "## Step 3 — Falsification Gate", "## Step 4 — Gate Outcome"),
+            challenge: [/A: Wrong direction/i, /B: Wrong timing/i, /C: Blind spots/i],
+        },
+        {
+            name: "plan completed-draft review",
+            voicePhase: "plan-draft",
+            output: planWriting,
+            challenge: [
+                /logical gaps/i,
+                /unstated assumptions/i,
+                /overcomplexity/i,
+                /feasibility risks/i,
+                /missing dependencies or\s+sequencing issues/i,
+                /strategic miscalibration/i,
+            ],
+        },
+        {
+            name: "standalone plan-review",
+            voicePhase: "plan-review",
+            output: planReview,
+            challenge: [
+                /premises stated or assumed\?/i,
+                /right problem\?/i,
+                /alternatives dismissed too fast\?/i,
+                /(?:6|six)-month regret\?/i,
+            ],
+        },
+        {
+            name: "standalone plan-eng-review",
+            voicePhase: "plan-eng-review",
+            output: engReview,
+            challenge: [
+                /architecture sound\?/i,
+                /coupling\?/i,
+                /edge\/error paths\?/i,
+                /test gaps\?/i,
+                /security surface\?/i,
+                /hidden complexity\?/i,
+            ],
+        },
+        {
+            name: "plan-case",
+            voicePhase: "plan-case",
+            output: between(planCase, "## Step 4 — Validate + adversarial", "## Step 4.5 — Completion Gate"),
+            challenge: [
+                /Does every Then make a testable claim\?/i,
+                /Does every scenario faithfully express a requirement from the plan doc\?/i,
+                /Are there gaps a fresh reader would spot\?/i,
+            ],
+        },
+        {
+            name: "autoplan plan-review",
+            voicePhase: "plan-review",
+            output: autoplanPhase("plan-review", host),
+            challenge: [
+                /premises stated or assumed\?/i,
+                /right problem\?/i,
+                /alternatives dismissed too fast\?/i,
+                /(?:6|six)-month regret\?/i,
+            ],
+        },
+        {
+            name: "autoplan plan-eng-review",
+            voicePhase: "plan-eng-review",
+            output: autoplanPhase("eng-review", host),
+            challenge: [
+                /architecture sound\?/i,
+                /coupling\?/i,
+                /edge\/error paths\?/i,
+                /test gaps\?/i,
+                /security surface\?/i,
+                /hidden complexity\?/i,
+            ],
+        },
+    ];
+}
+
+function missingChallenge(output: string, challenge: RegExp[]): string[] {
+    return challenge.filter((pattern) => !pattern.test(output)).map((pattern) => pattern.source);
+}
+
+function claudeProtocolGaps(output: string): string[] {
+    const gaps: string[] = [];
+    const requires = (name: string, present: boolean): void => {
+        if (!present) gaps.push(name);
+    };
+
+    requires("foreground Claude subagent", output.includes("Claude subagent (Agent tool, foreground)"));
+    requires(
+        "Claude before Codex",
+        /Claude subagent first|wait for the Claude subagent to return, then feed Codex/i.test(output),
+    );
+    requires("one shared prompt file", output.includes("one byte-identical shared prompt file"));
+    requires(
+        "shared prompt directory prepared",
+        output.includes('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"'),
+    );
+    requires(
+        "subagent reads the shared file in full",
+        /read (?:that file|the absolute file path) in full/i.test(output),
+    );
+    requires(
+        "Codex reads the same file",
+        /feed Codex stdin\s+from that exact (?:file|path)/i.test(output),
+    );
+    requires("Codex-disabled label", output.includes("[codex-disabled]"));
+    requires("Codex-unavailable label", output.includes("[codex-unavailable]"));
+    requires("subagent-unavailable label", output.includes("[subagent-unavailable]"));
+    requires("both-voices-unavailable label", output.includes("[outside-voices-unavailable]"));
+    for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
+        requires(`source ${source}`, output.includes(source));
+    }
+    requires(
+        "single voice has no consensus counts",
+        /consensus is N\/A[\s\S]{0,120}(?:both counts|consensus counts) are zero/i.test(output),
+    );
+    requires("not one-or-the-other", !output.includes("Choose one voice (run only one)"));
+    requires("not Codex-first fallback", !output.includes("Codex first, Claude sub-agent fallback"));
+    requires(
+        "Codex disabled keeps Claude",
+        /disabled[\s\S]{0,180}Claude subagent only/i.test(output),
+    );
+    requires(
+        "subagent failure keeps Codex",
+        /Claude subagent[\s\S]{0,100}(?:fail|timeout)[\s\S]{0,100}Codex(?:-| )?only/i.test(output),
+    );
+    return gaps;
+}
+
+function codexProtocolGaps(output: string): string[] {
+    const gaps: string[] = [];
+    const requires = (name: string, present: boolean): void => {
+        if (!present) gaps.push(name);
+    };
+
+    requires("external-Claude-unavailable label", output.includes("[external-claude-unavailable]"));
+    requires("Cross-model N/A", output.includes("Cross-model: N/A"));
+    requires("single-host review", /single-host (?:review|check)/i.test(output));
+    requires(
+        "no substitute local agent",
+        /do not (?:dispatch|invoke)[\s\S]{0,100}(?:another|second) local/i.test(output),
+    );
+    requires("no Agent-tool dispatch", !output.includes("Agent tool"));
+    requires("no local Codex adapter dispatch", !output.includes("parax-codex.ts run"));
+    return gaps;
+}
+
+const claudePhases = planningPhases("claude");
+const codexPhases = planningPhases("codex");
+
+describe("planning outside-voice protocol", () => {
+    for (const phase of claudePhases) {
+        test(`Claude: ${phase.name} keeps the shared participant protocol`, () => {
+            const context = voiceContext("claude");
+            expect(claudeProtocolGaps(phase.output)).toEqual([]);
+            expect(phase.output).toContain(genPlanningVoicePreflight(context));
+            expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
+        });
+
+        test(`Claude: ${phase.name} keeps its own challenge`, () => {
+            expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
+        });
+    }
+
+    for (const phase of codexPhases) {
+        test(`Codex: ${phase.name} is an explicit single-host review`, () => {
+            const context = voiceContext("codex");
+            expect(codexProtocolGaps(phase.output)).toEqual([]);
+            expect(phase.output).toContain(genPlanningVoicePreflight(context));
+            expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
+        });
+
+        test(`Codex: ${phase.name} keeps its own challenge`, () => {
+            expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
+        });
+    }
+
+    for (const host of ["claude", "codex"] as const) {
+        test(`${host}: plan-case wrapper uses the shared generator`, () => {
+            const context = voiceContext(host);
+            const output = genPlanCaseAdversarialReview(context);
+            expect(output).toContain(genPlanningVoicePreflight(context));
+            expect(output).toContain(genPlanningVoicePass(context, "plan-case"));
+        });
+
+        test(`${host}: autoplan delegates plan-case Steps 2–4.5 to the production skill`, () => {
+            const output = renderFile("skills/autoplan/SKILL.md.tmpl", "autoplan", host);
+            expect([
+                output.includes("Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md` at full depth"),
+                output.includes("Run plan-case Steps 2, 3, 4, and 4.5"),
+                output.includes("validate structure, run the adversarial check"),
+            ]).toEqual([true, true, true]);
+        });
+    }
+});

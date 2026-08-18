@@ -1,5 +1,5 @@
 /**
- * @fileoverview 改动范围分类:根据 git diff 的文件路径推断改动类型。
+ * @fileoverview 改动范围分类:根据基线到当前工作树的文件路径推断改动类型。
  * 输出 SCOPE_*=true|false 行,供 review checklist 选择逻辑消费。
  * 用法: bun parax-diff-scope.ts <base>   stdout=SCOPE_*=... 行
  */
@@ -65,23 +65,38 @@ function main(): void {
   const out: Record<string, boolean> = {};
   for (const [name] of SCOPE_RULES) { out[name] = false; }
 
-  let files: string;
+  let files: string[];
   try {
-    files = execFileSync("git", ["diff", `${base}...HEAD`, "--name-only"], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
-    }).trim();
+    const options = {
+      encoding: "utf8" as const,
+      stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    };
+    let mergeBase: string;
+    try {
+      mergeBase = execFileSync("git", ["merge-base", `origin/${base}`, "HEAD"], options).trim();
+    } catch {
+      mergeBase = execFileSync("git", ["merge-base", base, "HEAD"], options).trim();
+    }
+    const tracked = execFileSync(
+      "git", ["diff", mergeBase, "--name-only", "-z"], options,
+    ).split("\0").filter(Boolean);
+    const untracked = execFileSync(
+      "git", ["ls-files", "--others", "--exclude-standard", "-z"], options,
+    ).split("\0").filter(Boolean);
+    files = [...new Set([...tracked, ...untracked])];
   } catch {
     // diff 失败 → 全部 false
     for (const [name] of SCOPE_RULES) { process.stdout.write(`SCOPE_${name}=false\n`); }
     process.exit(0);
   }
 
-  if (!files) {
+  if (files.length === 0) {
     for (const [name] of SCOPE_RULES) { process.stdout.write(`SCOPE_${name}=false\n`); }
     process.exit(0);
   }
 
-  for (const f of files.split("\n")) {
+  for (const f of files) {
     for (const [name, patterns] of SCOPE_RULES) {
       if (out[name]) {continue;} // 已命中,跳过
       for (const p of patterns) {

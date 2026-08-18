@@ -97,6 +97,26 @@ describe("eval:list 读盘", () => {
         });
         expect(formatRuns([], 20)).toContain("PARAX_EVALS=1");
     });
+
+    test("用量不完整时显示未知，旧记录仍显示已知花费", () => {
+        withDir((dir) => {
+            put(dir, "unknown.json", {
+                timestamp: "2026-07-28T11:00:00Z",
+                usageComplete: false,
+                tests: [t("unknown", true, 0, 0)],
+            });
+            put(dir, "legacy.json", {
+                timestamp: "2026-07-28T09:00:00Z",
+                tests: [t("legacy", true, 2, 2)],
+            });
+
+            const output = formatRuns(loadRuns(dir), 20);
+            expect(output).toContain("未知");
+            expect(output).not.toContain("$0.00");
+            expect(output).toContain("$2.00");
+            expect(output).toContain("累计花费：用量未知");
+        });
+    });
 });
 
 describe("eval:compare 挑文件", () => {
@@ -162,6 +182,33 @@ describe("eval:summary 聚合", () => {
             expect(jia.avgTurns).toBeCloseTo(20, 5);
             const yi = s.find((x) => x.name === "乙")!;
             expect(yi.passRate).toBe(0.5);
+        });
+    });
+
+    test("未上报用量不进入平均值", () => {
+        withDir((dir) => {
+            put(dir, "a.json", {
+                usageComplete: false,
+                tests: [{...t("甲", true, 0, 0), usageReported: false}],
+            });
+            const stats = aggregate(dir);
+            expect(stats[0]!.usageSamples).toBe(0);
+            expect(formatStats(stats)).toContain("未知");
+            expect(formatStats(stats)).not.toContain("$0.00");
+        });
+    });
+
+    test("轮次缺失时只显示已测花费，不把轮次写成 0", () => {
+        withDir((dir) => {
+            const measured = t("甲", true, 2, 0);
+            delete measured.turnsUsed;
+            put(dir, "a.json", {tests: [measured]});
+
+            const stats = aggregate(dir);
+            expect(stats[0]!.usageSamples).toBe(1);
+            const output = formatStats(stats);
+            expect(output).toMatch(/\$2\.00\s+未知\s+过/);
+            expect(output).not.toMatch(/\$2\.00\s+0\s+过/);
         });
     });
 

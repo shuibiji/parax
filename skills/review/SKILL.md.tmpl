@@ -96,22 +96,34 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
   filename is equally explainable by another branch (the locator prints which one).
   Reviewing against a sibling branch's plan means judging this diff by the wrong
   acceptance bar — and nothing downstream would notice.
-3. **Gate: is there an implementation to review?**
-   `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
-   Three outcomes — do NOT conflate the first two:
-   - `DIFF_BASE` empty (merge-base failed — the base itself is unresolvable; the command
-     already degrades to the LOCAL base branch first, so this means neither resolved) →
-     NOT "nothing implemented". Warn "diff base unresolvable — proceeding; the checklist
-     round runs defensively" and continue.
-   - `DIFF_BASE` equals `git rev-parse HEAD` (branch not diverged — no branch diff) →
-     **Pipeline mode:** STOP. "Nothing implemented yet — run /implement first."
-     **Standalone mode** (Step 0 located no plan): the branch may carry unstaged worktree
-     changes not yet committed — warn "branch not diverged from base; only unstaged changes
-     (if any) are reviewed" and continue. Note: checklist subagents and adversarial review
-     skip when there is no branch diff to dispatch against (the three-state baseState
-     logic in those steps respects the no-branch-diff guard); the main critical
-     pass (Step 2.3) covers worktree-only standalone reviews.
-   - Otherwise → `git diff "$DIFF_BASE" --stat` shows the implementation; proceed.
+3. **Gate: is there an implementation to review?** Resolve the merge-base, then check
+   the effective diff through the current worktree — committed, staged, unstaged, and
+   untracked files all count.
+   ```bash
+   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+   if [ -z "$DIFF_BASE" ]; then
+     echo "DIFF_STATE: unresolvable"
+   else
+     git diff --quiet "$DIFF_BASE" --
+     TRACKED_DIFF_STATUS=$?
+     UNTRACKED=$(git ls-files --others --exclude-standard)
+     UNTRACKED_STATUS=$?
+     echo "TRACKED_DIFF_STATUS: $TRACKED_DIFF_STATUS | UNTRACKED_STATUS: $UNTRACKED_STATUS"
+     [ -n "$UNTRACKED" ] && printf 'UNTRACKED:\n%s\n' "$UNTRACKED"
+   fi
+   ```
+   Apply these outcomes without conflating them:
+   - `DIFF_BASE` empty, `TRACKED_DIFF_STATUS > 1`, or `UNTRACKED_STATUS != 0` → the
+     effective diff is unresolvable, not empty. Warn "diff base unresolvable — proceeding;
+     the checklist round runs defensively" and continue.
+   - `TRACKED_DIFF_STATUS == 0` and `UNTRACKED` is empty → **STOP:** "No branch or
+     worktree diff — nothing to review." This is the only no-implementation state.
+   - `DIFF_BASE` equals `git rev-parse HEAD` and either tracked or untracked changes exist →
+     **Pipeline mode with worktree changes: continue.** Standalone mode also continues.
+     The implementation may be staged, unstaged, untracked, or a combination; every review
+     step uses that same effective diff.
+   - Otherwise → the branch has committed divergence; continue and review it together with
+     any staged, unstaged, and untracked changes.
 
 4. **Probe /codegraph.** Use callers/impact/explore for the audit.
 
@@ -121,23 +133,27 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 
 ## Step 1 — Assemble what to review
 
-- **The change**: the branch diff —
+- **The change**: the effective review diff —
   ```bash
   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-  if [ -n "$DIFF_BASE" ]; then
-    git diff "$DIFF_BASE" -p
-  else
-    # Base unresolvable (Step 0 warned about this). The && form would short-circuit here
-    # and leave an EMPTY diff to review — a review of nothing that can still reach
-    # APPROVE. Fall back to what IS knowable: the worktree against HEAD.
-    echo "diff base unresolvable — reviewing worktree changes against HEAD only"
-    git diff HEAD -p
-    git ls-files --others --exclude-standard   # new files git has never seen — no diff exists for them
+  if [ -z "$DIFF_BASE" ]; then
+    echo "REVIEW_DIFF_UNRESOLVABLE"
+  elif ! git diff "$DIFF_BASE" -p; then
+    echo "REVIEW_DIFF_UNRESOLVABLE"
+  elif ! git ls-files --others --exclude-standard; then
+    echo "REVIEW_DIFF_UNRESOLVABLE"
   fi
   ```
-  (all commits on this branch since diverging from base; one branch = one requirement).
-  **If neither command yields any content, STOP** — there is nothing to review, and an
-  empty diff must never reach the verdict gate.
+  (branch commits plus staged, unstaged, and untracked worktree changes; one branch = one
+  requirement).
+  If the block prints `REVIEW_DIFF_UNRESOLVABLE`, the complete review target was not read.
+  Do NOT substitute `git diff HEAD`: that is only the worktree, not the branch. Discard any
+  partial output, do not treat it as an empty diff or nothing to review, and record one CRITICAL
+  `review-integrity` finding. Continue only with the defensive checklist and adversarial paths,
+  marking diff-dependent audit items N/A for this reason. This finding is non-waivable until a
+  rerun reads the complete target: the verdict is BLOCKED and must not APPROVE.
+  Only when the block did not print `REVIEW_DIFF_UNRESOLVABLE` and neither command yielded any
+  content, STOP — there is nothing to review, and an empty diff must never reach the verdict gate.
   You MUST Read the FULL files the diff touches — not just the hunks,
   and not a \`head\`/preview slice. A defect hides in code the hunk doesn't show (e.g. a sibling
   branch that doesn't handle a newly added enum value). **A brand-new file that git has never
@@ -187,7 +203,7 @@ incomplete, and an incomplete audit may not APPROVE.
 
 ```
 Audit — <plan-file | "standalone — branch <X>">
-- [ ] Read the FULL files the diff touches (not hunks/preview)
+- [ ] Read the FULL files the diff touches (not hunks/preview) — or the target was unresolvable, the CRITICAL `review-integrity` finding was recorded, and diff-dependent audit items are marked N/A for that BLOCKED run
 - [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
 - [ ] 2.1 Acceptance: every scenario walked (one `cases` entry each, logged in Step 4) — or accepted against plan if none; standalone → skip (no plan/case)
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
@@ -384,6 +400,8 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 - [ ] AUTO-FIX findings only, all fixed in place → verdict = **APPROVE**
 - [ ] ASK findings resolved by verified fix, /plan route, or user-accepted skip → verdict = **APPROVE**
 - [ ] ASK findings unresolved → verdict = **BLOCKED**
+- [ ] An unreadable-target `review-integrity` finding is non-waivable → verdict = **BLOCKED**;
+      rerun after the complete target can be read, never APPROVE it through a user-accepted skip
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered
@@ -425,8 +443,11 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
   **Pipeline with a case file present: one entry per `### S<n>` block, no omissions** —
   a scenario that was not delivered is `{"id":"S3","implemented":false,"asserted":false}`,
   never a dropped entry. Omit the whole field when there is no case file (standalone, or
-  pipeline without one). Never emit `[]`: with a case file every block gets an entry, and
-  without one the field is absent, so an empty array is always a bug in the run that wrote it.
+  pipeline without one). Also omit it when the effective review target was unresolvable:
+  scenario outcomes are unknown, not false; the required `review-integrity` finding and
+  `issues_found` status preserve that BLOCKED run instead. Never emit `[]`: with a readable
+  target and a case file every block gets an entry, and without usable case evidence the field
+  is absent, so an empty array is always a bug in the run that wrote it.
   /implement already produces a per-scenario coverage table (`skills/implement/SKILL.md:908`,
   "Every scenario or logical unit MUST have a row. Omit nothing."), but that table lives in
   the conversation and is gone once the session ends. `cases` is the only record of it that

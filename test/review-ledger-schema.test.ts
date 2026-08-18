@@ -8,7 +8,14 @@
  * findings 每项要有 action/fingerprint/file/confidence。
  */
 import {describe, test, expect} from "bun:test";
-import {readFileSync} from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -19,6 +26,7 @@ interface WriteSite {
     type: string;
     keys: Set<string>;
     payload: string;
+    command: string;
 }
 
 function writeSites(): WriteSite[] {
@@ -31,7 +39,14 @@ function writeSites(): WriteSite[] {
             const type = payload.match(/"type"\s*:\s*"([^"]+)"/)?.[1];
             if (!type) { return; }
             const keys = new Set([...payload.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*:/g)].map((m) => m[1]!));
-            sites.push({file: rel, line: index + 1, type, keys, payload});
+            sites.push({
+                file: rel,
+                line: index + 1,
+                type,
+                keys,
+                payload,
+                command: line.trim(),
+            });
         });
     }
     return sites;
@@ -103,9 +118,100 @@ describe("台账写入点", () => {
         }
     });
 
+    test("outside-voice 的生成命令能经生产 CLI 写入并读回", () => {
+        const matching = forType("outside-voice");
+        expect(matching.map((site) => site.file).sort()).toEqual([
+            "skills/plan-eng-review/sections/review-sections.md",
+            "skills/plan-review/sections/review-sections.md",
+        ]);
+
+        const root = mkdtempSync(join(tmpdir(), "parax-review-ledger-"));
+        const home = join(root, "home");
+        const repo = join(root, "repo");
+        mkdirSync(home);
+        mkdirSync(repo);
+        const env = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+        const run = (argv: string[]) => Bun.spawnSync(argv, {
+            cwd: repo,
+            env,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const output = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+        try {
+            for (const args of [
+                ["init", "-b", "main"],
+                ["config", "user.name", "parax test"],
+                ["config", "user.email", "test@parax.invalid"],
+            ]) {
+                const result = run(["git", ...args]);
+                expect(result.exitCode, output(result.stderr)).toBe(0);
+            }
+            writeFileSync(join(repo, "README.md"), "fixture\n");
+            for (const args of [
+                ["add", "README.md"],
+                ["commit", "-m", "fixture"],
+            ]) {
+                const result = run(["git", ...args]);
+                expect(result.exitCode, output(result.stderr)).toBe(0);
+            }
+            const headResult = run(["git", "rev-parse", "--short", "HEAD"]);
+            expect(headResult.exitCode, output(headResult.stderr)).toBe(0);
+            const head = output(headResult.stdout).trim();
+
+            for (const site of matching) {
+                const command = site.command
+                    .replace('"status":"clean|issues_found"', '"status":"clean"')
+                    .replace(
+                        '"source":"codex+subagent|codex-only|subagent-only|unavailable"',
+                        '"source":"subagent-only"',
+                    )
+                    .replace('"consensus_confirmed":N', '"consensus_confirmed":0')
+                    .replace('"consensus_disagree":N', '"consensus_disagree":0');
+                expect(command, `${site.file}:${site.line} 的示例值没有被替换`).not.toBe(site.command);
+                expect(command).not.toContain("clean|issues_found");
+                expect(command).not.toContain("codex+subagent|codex-only");
+                expect(command).not.toMatch(/consensus_(?:confirmed|disagree)":N/);
+
+                const result = run(["bash", "-c", command]);
+                expect(result.exitCode, `${site.file}:${site.line}\n${output(result.stderr)}`).toBe(0);
+            }
+
+            const readResult = run([
+                "bun",
+                join(ROOT, "bin/parax-review-log.ts"),
+                "read",
+            ]);
+            expect(readResult.exitCode, output(readResult.stderr)).toBe(0);
+            const [recordsText] = output(readResult.stdout).split("\n---HEAD---\n", 1);
+            const records = JSON.parse(recordsText ?? "") as Array<Record<string, unknown>>;
+            expect(records.map((record) => record["phase"]).sort()).toEqual([
+                "plan-eng-review",
+                "plan-review",
+            ]);
+            for (const record of records) {
+                expect(record["type"]).toBe("outside-voice");
+                expect(record["status"]).toBe("clean");
+                expect(record["source"]).toBe("subagent-only");
+                expect(record["consensus_confirmed"]).toBe(0);
+                expect(record["consensus_disagree"]).toBe(0);
+                expect(record["commit"]).toBe(head);
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("autoplan 双声记录带 phase/source/共识计数", () => {
         const matching = forType("autoplan-voices");
-        expect(matching.length).toBe(2);
+        expect(matching.map((site) =>
+            site.payload.match(/"phase":"([^"]+)"/)?.[1]
+        ).sort()).toEqual([
+            "plan-case",
+            "plan-eng-review",
+            "plan-review",
+        ]);
         for (const site of matching) {
             expectFields(site, ["source", "phase", "via", "consensus_confirmed", "consensus_disagree"]);
         }

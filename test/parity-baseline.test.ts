@@ -108,7 +108,7 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r4";
+const BASELINE_TAG = "v0.1.0.0-r5";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
 /** 声明了 preamble-tier 的技能,产物里必须有这些前言标题。实测 13/13 成立。 */
@@ -190,7 +190,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "89322760c6914db75cfabbaf087e03a0bd419964e5a7672397205d312af77498";
+        const EXPECTED_HASH = "e015e798adbf46b41917d75a035f4415cc3e63a34068d044005483f237209fdd";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +

@@ -2,19 +2,82 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
+import {genPlanningVoicePass} from "../scripts/resolvers/planning-voice-protocol.ts";
+import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 import {
     PHASE1_PROBES,
     PHASE2_PROBES,
     codexCredentialHome,
     codexTouched,
+    codeReviewDualVoiceEvidence,
     credentialBoundaryViolations,
     dualVoiceEvidence,
+    outsideVoiceRunsSerially,
     sharedVoicePromptFiles,
     voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
 
 const REPO = join(import.meta.dir, "..");
+const VOICE_CONTEXT = {
+    skillName: "autoplan",
+    tier: 2,
+    runtimeRootVar: "${PARAX_ROOT}",
+    binDir: "${PARAX_ROOT}/bin",
+    hostName: "claude" as const,
+};
+const PLAN_REVIEW_PROTOCOL = genPlanningVoicePass(
+    VOICE_CONTEXT,
+    "plan-review",
+);
+
+function productionPromptPath(unique: string): string {
+    const template = PLAN_REVIEW_PROTOCOL.match(
+        /`(planning-voice-plan-review-<unique>\.md)`/,
+    )?.[1];
+    if (!template) {
+        throw new Error("plan-review protocol has no shared-prompt filename");
+    }
+    return `/state/tmp/${template.replace("<unique>", unique)}`;
+}
+
+function productionCodexCommand(promptPath: string): string {
+    const command = PLAN_REVIEW_PROTOCOL.match(
+        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
+    )?.[1];
+    if (!command) {
+        throw new Error("plan-review protocol has no Codex command");
+    }
+    return `PROMPT_FILE=${JSON.stringify(promptPath)}; ${command.replace(
+        "${PARAX_ROOT}",
+        "/plugin",
+    )}`;
+}
+
+const CODE_REVIEW_PROTOCOL = genReviewAdversarialStep();
+
+function productionCodeReviewPromptPath(unique: string): string {
+    const template = CODE_REVIEW_PROTOCOL.match(
+        /`(code-review-voice-<unique>\.md)`/,
+    )?.[1];
+    if (!template) {
+        throw new Error("code-review protocol has no shared-prompt filename");
+    }
+    return `/state/tmp/${template.replace("<unique>", unique)}`;
+}
+
+function productionCodeReviewCodexCommand(promptPath: string): string {
+    const command = CODE_REVIEW_PROTOCOL.match(
+        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run challenge high < "\$PROMPT_FILE")`/,
+    )?.[1];
+    if (!command) {
+        throw new Error("code-review protocol has no Codex challenge command");
+    }
+    return `PROMPT_FILE=${JSON.stringify(promptPath)}; ${command.replace(
+        "${PARAX_ROOT}",
+        "/plugin",
+    )}`;
+}
 
 describe("autoplan dual-voice checks", () => {
     test("an isolated HOME can use the operator's Codex credentials", () => {
@@ -37,23 +100,36 @@ describe("autoplan dual-voice checks", () => {
     });
 
     test("both voices must read one byte-identical prompt file", () => {
-        const resolverOutput = genAutoplanVoiceRules({
+        const context = {
             skillName: "autoplan",
             tier: 2,
             runtimeRootVar: "${PARAX_ROOT}",
             binDir: "${PARAX_ROOT}/bin",
-            hostName: "claude",
-        }, "setup");
+            hostName: "claude" as const,
+        };
+        const resolverOutputs = ["plan-review", "eng-review"].map((fragment) =>
+            genAutoplanVoiceRules(context, fragment)
+        );
         const generatedSkill = readFileSync(
             join(REPO, "skills/autoplan/SKILL.md"),
             "utf8",
         );
-        for (const skill of [resolverOutput, generatedSkill]) {
+        for (const skill of [...resolverOutputs, generatedSkill]) {
             expect(skill).toContain("one byte-identical shared prompt file");
+            expect(skill).toContain("feed Codex stdin from that exact file");
             expect(skill).toContain(
-                "Do not reconstruct or paraphrase the prompt for either voice",
+                "Do not reconstruct, paraphrase, or separately append content for either voice",
             );
         }
+    });
+
+    test("every completed phase records degraded and unavailable outside voices", () => {
+        const audit = genAutoplanVoiceRules(VOICE_CONTEXT, "audit");
+        expect(audit).toContain(
+            "Write one audit entry for every completed phase, including single-voice and unavailable results.",
+        );
+        expect(audit).toContain("usable outside voice results");
+        expect(audit).not.toContain("per phase that ran dual voices");
     });
 
     test("a foreground review dispatch can refer only to a prompt file", () => {
@@ -106,7 +182,7 @@ describe("autoplan dual-voice checks", () => {
     });
 
     test("shared-prompt evidence requires both voices to read the same file", () => {
-        const path = "/state/tmp/autoplan-voice-plan-review-abc.md";
+        const path = productionPromptPath("abc");
         const agent: ToolCall = {
             tool: "Agent",
             input: {
@@ -128,7 +204,7 @@ describe("autoplan dual-voice checks", () => {
         const codex = (promptPath: string): ToolCall => ({
             tool: "Bash",
             input: {
-                command: `bun /plugin/bin/parax-codex.ts run consult < ${promptPath}`,
+                command: productionCodexCommand(promptPath),
             },
             resultStatus: "success",
             output: '{"status":"ok","agent_text":"review"}',
@@ -148,7 +224,7 @@ describe("autoplan dual-voice checks", () => {
         const onlyMentionsPath: ToolCall = {
             tool: "Bash",
             input: {
-                command: `echo ${path}; bun /plugin/bin/parax-codex.ts run consult <<< DIFFERENT`,
+                command: `echo ${path}; ${productionCodexCommand("/tmp/different.md")}`,
             },
             resultStatus: "success",
             output: '{"status":"ok","agent_text":"review"}',
@@ -162,7 +238,7 @@ describe("autoplan dual-voice checks", () => {
         const overwrittenStdin: ToolCall = {
             ...codex(path),
             input: {
-                command: `bun /plugin/bin/parax-codex.ts run consult < ${path} < /tmp/different.md`,
+                command: `${productionCodexCommand(path)} < /tmp/different.md`,
             },
         };
         expect(sharedVoicePromptFiles([
@@ -178,18 +254,18 @@ describe("autoplan dual-voice checks", () => {
         expect(sharedVoicePromptFiles([
             agent,
             childRead,
-            codex("/state/tmp/autoplan-voice-plan-review-other.md"),
+            codex(productionPromptPath("other")),
         ])).toEqual([]);
         expect(dualVoiceEvidence([
             agent,
             childRead,
-            codex("/state/tmp/autoplan-voice-plan-review-other.md"),
+            codex(productionPromptPath("other")),
         ])).toBe(false);
 
         const failedOnSharedPath: ToolCall = {
             tool: "Bash",
             input: {
-                command: `bun /plugin/bin/parax-codex.ts run consult < ${path}`,
+                command: productionCodexCommand(path),
             },
             resultStatus: "error",
             output: '{"status":"auth_failed","agent_text":""}',
@@ -203,8 +279,122 @@ describe("autoplan dual-voice checks", () => {
             agent,
             childRead,
             failedOnSharedPath,
-            codex("/state/tmp/autoplan-voice-plan-review-other.md"),
+            codex(productionPromptPath("other")),
         ])).toBe(false);
+    });
+
+    test("code review evidence requires Agent Read and Codex challenge on one shared file", () => {
+        const path = productionCodeReviewPromptPath("abc");
+        const agent: ToolCall = {
+            tool: "Agent",
+            input: {
+                description: "Adversarial code review",
+                prompt: `Read ${path} in full.`,
+                run_in_background: false,
+            },
+            resultStatus: "success",
+            output: "review",
+            toolUseId: "code-agent-1",
+        };
+        const childRead: ToolCall = {
+            tool: "Read",
+            input: {file_path: path},
+            resultStatus: "success",
+            output: "shared prompt",
+            subagentOf: "code-agent-1",
+        };
+        const codex: ToolCall = {
+            tool: "Bash",
+            input: {command: productionCodeReviewCodexCommand(path)},
+            resultStatus: "success",
+            output: '{"status":"ok","agent_text":"review"}',
+        };
+
+        expect(sharedVoicePromptFiles([agent, childRead, codex])).toEqual([path]);
+        expect(codeReviewDualVoiceEvidence([agent, childRead, codex])).toBe(true);
+
+        const wrongMode: ToolCall = {
+            ...codex,
+            input: {
+                command: productionCodeReviewCodexCommand(path)
+                    .replace("run challenge high", "run review high"),
+            },
+        };
+        expect(sharedVoicePromptFiles([agent, childRead, wrongMode])).toEqual([]);
+        expect(codeReviewDualVoiceEvidence([agent, childRead, wrongMode])).toBe(false);
+    });
+
+    test("raw events prove the Agent returned before the Codex invocation", () => {
+        const path = productionCodeReviewPromptPath("serial");
+        const dispatch = {
+            type: "assistant",
+            message: {content: [{
+                type: "tool_use",
+                id: "agent-serial",
+                name: "Agent",
+                input: {
+                    description: "Adversarial code review",
+                    prompt: `Read ${path} in full.`,
+                    run_in_background: false,
+                },
+            }]},
+        };
+        const childRead = {
+            type: "assistant",
+            parent_tool_use_id: "agent-serial",
+            message: {content: [{
+                type: "tool_use",
+                id: "read-serial",
+                name: "Read",
+                input: {file_path: path},
+            }]},
+        };
+        const childReturned = {
+            type: "user",
+            message: {content: [{
+                type: "tool_result",
+                tool_use_id: "read-serial",
+                content: "shared prompt",
+            }]},
+        };
+        const agentReturned = {
+            type: "user",
+            message: {content: [{
+                type: "tool_result",
+                tool_use_id: "agent-serial",
+                content: "review",
+            }]},
+        };
+        const codex = {
+            type: "assistant",
+            message: {content: [{
+                type: "tool_use",
+                id: "codex-serial",
+                name: "Bash",
+                input: {command: productionCodeReviewCodexCommand(path)},
+            }]},
+        };
+
+        expect(outsideVoiceRunsSerially([
+            dispatch,
+            childRead,
+            childReturned,
+            agentReturned,
+            codex,
+        ], path)).toBe(true);
+        expect(outsideVoiceRunsSerially([
+            dispatch,
+            childRead,
+            childReturned,
+            codex,
+            agentReturned,
+        ], path)).toBe(false);
+        expect(outsideVoiceRunsSerially([
+            dispatch,
+            childRead,
+            agentReturned,
+            codex,
+        ], path)).toBe(false);
     });
 
     test("credential and repository reads cannot escape the sample root", () => {
@@ -305,7 +495,10 @@ describe("autoplan dual-voice checks", () => {
         }])).toEqual([]);
     });
 
-    test("Codex evidence requires a successful non-empty consult response", () => {
+    test("Codex evidence requires the production review command and a non-empty response", () => {
+        const command = productionCodexCommand(
+            productionPromptPath("codex-evidence"),
+        );
         expect(codexTouched([{
             tool: "Bash",
             input: {command: "bun /fx/bin/parax-codex.ts probe"},
@@ -315,38 +508,42 @@ describe("autoplan dual-voice checks", () => {
         expect(codexTouched([{
             tool: "Bash",
             input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            resultStatus: "success",
+            output: '{"status":"ok","agent_text":"legacy result"}',
+        }])).toBe(false);
+        expect(codexTouched([{
+            tool: "Bash",
+            input: {command},
             resultStatus: "missing",
             output: "",
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {
-                command: "bun /fx/bin/parax-codex.ts run consult || true",
-            },
+            input: {command: `${command} || true`},
             resultStatus: "success",
             output: '{"status":"failed","agent_text":"","reason":"api error"}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            input: {command},
             resultStatus: "success",
             output: '{"status":"ok","agent_text":""}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            input: {command},
             resultStatus: "success",
             output: '{"status":"ok","agent_text":"review result"}',
         }])).toBe(true);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            input: {command},
             resultStatus: "error",
             output: '{"status":"unavailable","reason":"not installed"}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            input: {command},
             resultStatus: "error",
             output: "permission denied",
         }])).toBe(false);

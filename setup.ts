@@ -279,8 +279,12 @@ function assertSkillsAvailable(host: HostConfig): void {
     }
 }
 
-function rewriteClaudeSkill(source: string, externalName: string): string {
-    let content = source.split("${PARAX_ROOT}").join(CLAUDE_RUNTIME_ROOT);
+export function rewriteClaudeSkill(
+    source: string,
+    externalName: string,
+    runtimeRoot = CLAUDE_RUNTIME_ROOT,
+): string {
+    let content = source.split("${PARAX_ROOT}").join(runtimeRoot);
     content = content.replace(/^name:\s*[^\n]+$/m, `name: ${externalName}`);
     return content;
 }

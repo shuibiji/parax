@@ -11,6 +11,7 @@ import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "nod
 import {tmpdir} from "node:os";
 import {isAbsolute, join} from "node:path";
 import {hermeticChildEnv} from "./hermetic-env.ts";
+import {reportedTopLevelModel} from "./model-reporting.ts";
 
 /** 一次工具调用。input 形状随工具而异,不强行收窄。 */
 export interface ToolCall {
@@ -45,9 +46,11 @@ export interface SkillRunResult {
     costUsd: number;
     /** 用掉几轮 */
     turnsUsed: number;
+    /** costUsd 与 turnsUsed 是否来自 Claude CLI 的 result 事件。 */
+    usageReported: boolean;
     /** 完整转录,给需要自己挖的断言用 */
     transcript: Record<string, unknown>[];
-    /** 用的哪个模型。必填不给默认——不知道哪个模型跑的,结果没法归因 */
+    /** 父会话 assistant 事件报告的实际模型；没有返回时为 unknown。 */
     model: string;
 }
 
@@ -84,6 +87,7 @@ export interface ParsedNDJSON {
     transcript: Record<string, unknown>[];
     resultLine: Record<string, unknown> | null;
     toolCalls: ToolCall[];
+    model: string;
 }
 
 function toolResultText(content: unknown): string {
@@ -162,7 +166,12 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
             resultLine = event;
         }
     }
-    return {transcript, resultLine, toolCalls};
+    return {
+        transcript,
+        resultLine,
+        toolCalls,
+        model: reportedTopLevelModel(transcript),
+    };
 }
 
 function truncate(s: string, max: number): string {
@@ -218,7 +227,7 @@ export type ClaudePermissionMode =
     | "dontAsk";
 
 export function buildClaudeCliArgs(
-    model: string,
+    model: string | undefined,
     maxTurns: number,
     allowedTools: readonly string[],
     disallowedTools: readonly string[],
@@ -228,7 +237,7 @@ export function buildClaudeCliArgs(
 ): string[] {
     return [
         "-p",
-        "--model", model,
+        ...(model === undefined ? [] : ["--model", model]),
         "--output-format", "stream-json",
         "--verbose",
         "--max-turns", String(maxTurns),
@@ -270,8 +279,8 @@ export interface RunSkillOptions {
     disallowedTools?: string[];
     /** 毫秒 */
     timeout?: number;
-    /** 用哪个模型。必填——不知道哪个模型跑的,结果没法归因 */
-    model: string;
+    /** 显式模型覆盖；未传时沿用当前 Claude Code 选择。 */
+    model?: string;
     /**
      * Claude Code 权限模式。ship 的真实行为评测照 gstack 用 plan mode：允许只读分析，
      * 不让真代理 commit、push 或开 PR。未传时保持既有调用的默认模式。
@@ -332,7 +341,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         availableTools,
         disallowedTools = [],
         timeout = 300_000,
-        model,
+        model: requestedModel,
         permissionMode,
         logDir,
         testName,
@@ -369,7 +378,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
             // --settings 必须在 --disallowedTools 前；后者是变长参数，后面不能再跟别的标志。
             const args = buildClaudeCliArgs(
-                model,
+                requestedModel,
                 maxTurns,
                 allowedTools,
                 disallowedTools,
@@ -503,7 +512,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     clearTimeout(timeoutId);
     try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
 
-    const {transcript, resultLine, toolCalls} = parseNDJSON(collected);
+    const {transcript, resultLine, toolCalls, model} = parseNDJSON(collected);
 
     let exitReason: string;
     if (timedOut) {
@@ -562,6 +571,9 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         output: (resultLine?.["result"] as string | undefined) ?? "",
         costUsd: (resultLine?.["total_cost_usd"] as number | undefined) ?? 0,
         turnsUsed: (resultLine?.["num_turns"] as number | undefined) ?? 0,
+        usageReported: typeof resultLine?.["total_cost_usd"] === "number" &&
+            Number.isFinite(resultLine["total_cost_usd"]) &&
+            typeof resultLine["num_turns"] === "number" && Number.isFinite(resultLine["num_turns"]),
         transcript,
         model,
     };

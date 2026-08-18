@@ -94,8 +94,9 @@ describe("codex session import argv", () => {
 });
 
 describe("learning 与 review-log argv", () => {
-    test("文档形状:stdin log/write,search flags,无参 read", () => {
+    test("文档形状:stdin log/remove/write,search flags,无参 read", () => {
         ok(parseLearningArgv(["log"]));
+        ok(parseLearningArgv(["remove"]));
         ok(parseLearningArgv(["search", "--limit", "10"]));
         ok(parseLearningArgv(["search", "--type", "pitfall", "--query", "contract"]));
         ok(parseReviewLogArgv(["write"]));
@@ -109,6 +110,7 @@ describe("learning 与 review-log argv", () => {
         bad(parseLearningArgv(["search", "--limit", "0"]));
         bad(parseLearningArgv(["search", "--type", "unknown"]));
         bad(parseLearningArgv(["log", "old-slug"]));
+        bad(parseLearningArgv(["remove", "old-slug"]));
         bad(parseReviewLogArgv(["write", "old-slug"]));
         bad(parseReviewLogArgv(["read", "extra"]));
     });

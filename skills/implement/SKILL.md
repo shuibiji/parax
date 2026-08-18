@@ -181,7 +181,7 @@ citing a document that does not settle the question in order to reach for a high
 No assumptions, no conclusions before asking. One question at a time.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax-plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax-plan` to start planning, or `/parax-review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax-review`." `dirty_default` → "Uncommitted changes — `/parax-review` before committing." `clean_default` → "Pick one: `/parax-plan`, `/parax-review`, or `/parax-learn`." Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -191,7 +191,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -431,16 +431,16 @@ If A: Append this section to the end of CLAUDE.md:
 ```markdown
 ## Skill routing
 
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
 
 Key routing rules:
-- New requirement / break down a feature → invoke /parax:plan
-- Review a plan / full plan-review pipeline → invoke /parax:autoplan
-- Acceptance cases / BDD scenarios for a plan → invoke /parax:plan-case
-- Write the code / build it → invoke /parax:implement
-- Code review / check my diff → invoke /parax:review
-- Ship / deploy / open a PR → invoke /parax:ship
-- Search or prune what past sessions recorded → invoke /parax:learn
+- New requirement / break down a feature → invoke /parax-plan
+- Review a plan / full plan-review pipeline → invoke /parax-autoplan
+- Acceptance cases / BDD scenarios for a plan → invoke /parax-plan-case
+- Write the code / build it → invoke /parax-implement
+- Code review / check my diff → invoke /parax-review
+- Ship / deploy / open a PR → invoke /parax-ship
+- Search or prune what past sessions recorded → invoke /parax-learn
 ```
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
@@ -792,7 +792,18 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
      `plan` match only when this branch has exactly one plan, with a warning; otherwise
      ignore them. A user-named plan reviewed on another branch has no attributable
      record in this branch's ledger — report it as missing evidence, not a failed review.
-   - **Classify the newest plan-eng-review record:**
+   - **Verify plan-body coverage before classifying the newest plan-eng-review:**
+     Compute the current engineering-review fingerprint with
+     `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-eng-review "<located-plan-path>"`.
+     - Its `plan_body_sha256` matches → use the status classification below.
+     - It lacks `plan_body_sha256` → legacy evidence; warn that exact body coverage
+       cannot be verified, then use the status classification below.
+     - Its `plan_body_sha256` does not match → the plan body changed after review, or a
+       later review was interrupted after editing the body but before writing its record.
+       Do not treat this record as current clean evidence. Strongly recommend
+       `/plan-eng-review` or `/autoplan`; continue only after explicit confirmation and
+       carry `UNREVIEWED_PLAN_BODY` into the final summary.
+   - **Classify the newest qualifying plan-eng-review record:**
      - `status: "clean"` → reviewed preparation is current enough to use; proceed.
      - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
        with: "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
@@ -1012,6 +1023,9 @@ the rules select as LOAD. No file list or cannot determine → read ALL domain
 checklists (correctness, engineering, maintainability, testing, security,
 performance, data-migration, api-contract) as the safe default — better to over-read than
 miss a security/migration rule — and say so.
+
+Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test and
+follow it at full depth for every RED→GREEN→REFACTOR loop below.
 
 Then build:
 - **case file present** — the BDD examples drive; invoke **/tdd** for the

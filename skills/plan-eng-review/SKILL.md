@@ -178,7 +178,7 @@ citing a document that does not settle the question in order to reach for a high
 No assumptions, no conclusions before asking. One question at a time.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax-plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax-plan` to start planning, or `/parax-review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax-review`." `dirty_default` → "Uncommitted changes — `/parax-review` before committing." `clean_default` → "Pick one: `/parax-plan`, `/parax-review`, or `/parax-learn`." Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -188,7 +188,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -428,16 +428,16 @@ If A: Append this section to the end of CLAUDE.md:
 ```markdown
 ## Skill routing
 
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
 
 Key routing rules:
-- New requirement / break down a feature → invoke /parax:plan
-- Review a plan / full plan-review pipeline → invoke /parax:autoplan
-- Acceptance cases / BDD scenarios for a plan → invoke /parax:plan-case
-- Write the code / build it → invoke /parax:implement
-- Code review / check my diff → invoke /parax:review
-- Ship / deploy / open a PR → invoke /parax:ship
-- Search or prune what past sessions recorded → invoke /parax:learn
+- New requirement / break down a feature → invoke /parax-plan
+- Review a plan / full plan-review pipeline → invoke /parax-autoplan
+- Acceptance cases / BDD scenarios for a plan → invoke /parax-plan-case
+- Write the code / build it → invoke /parax-implement
+- Code review / check my diff → invoke /parax-review
+- Ship / deploy / open a PR → invoke /parax-ship
+- Search or prune what past sessions recorded → invoke /parax-learn
 ```
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
@@ -649,15 +649,28 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
    writing template, not a presence gate.
    - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
 
-3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
+3. **Plan-body and commit staleness probes (STANDALONE runs only — skip when
    dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
    Read the ledger (`bun ${PARAX_ROOT}/bin/parax-review-log.ts read`);
    find the most recent `plan-review` record whose `plan` field matches the located
    plan's basename (legacy without `plan`: treat as matching only when this branch
-   has exactly one plan — warn). Compare the record's `commit` against current HEAD
+   has exactly one plan — warn).
+   - Compute the current direction-review fingerprint with
+     `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-review "<located-plan-path>"`.
+     The command excludes the generated REPORT and engineering-owned sections.
+   - The record has `plan_body_sha256` and it matches → the direction-review evidence
+     covers the current plan body; continue to the commit probe.
+   - The record has `plan_body_sha256` but it does not match → warn: "The plan body
+     changed after plan-review, or that later review was interrupted before its ledger
+     write. The existing plan-review evidence does not cover this body. Re-run
+     /plan-review." Proceed with the engineering review, but do not describe the prior
+     direction review as current.
+   - The record lacks `plan_body_sha256` → legacy evidence; warn that body coverage
+     cannot be verified, then continue.
+   Compare the record's `commit` against current HEAD
    (`git rev-list --count <record-commit>..HEAD`).
-   - > 0 commits → warn: "N commits since plan-review — the review may no longer
-     cover this plan. Consider running /plan-review." Proceed.
+   - > 0 commits → warn: "N commits since plan-review — repository changes may no longer
+     match the reviewed direction. Consider running /plan-review." Proceed.
    - = 0, or no plan-review record / no `commit` (legacy) → proceed (legacy → note it).
 
 4. **Probe /codegraph.** Use callers/callees/impact/explore for architecture

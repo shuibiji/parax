@@ -73,7 +73,7 @@ function runBlock(
     block: string,
     extraEnv: Record<string, string> = {},
 ): {status: number | null; stdout: string; stderr: string} {
-    const result = spawnSync("bash", ["-eu", "-o", "pipefail", "-c", block], {
+    const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", block], {
         cwd: fx.root,
         encoding: "utf8",
         timeout: 20_000,
@@ -86,6 +86,21 @@ function runBlock(
         },
     });
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
+}
+
+function failingMv(fx: Fixture): {env: Record<string, string>; trace: string} {
+    const bin = join(fx.root, "failing-mv-bin");
+    const trace = join(fx.root, "mv.trace");
+    mkdirSync(bin);
+    writeFileSync(
+        join(bin, "mv"),
+        `#!/bin/sh\nprintf '%s\n' "$@" > "$PARAX_MV_TRACE"\nexit 73\n`,
+        {mode: 0o755},
+    );
+    return {
+        env: {PATH: `${bin}:${process.env.PATH ?? ""}`, PARAX_MV_TRACE: trace},
+        trace,
+    };
 }
 
 function values(stdout: string): Record<string, string> {
@@ -151,6 +166,7 @@ describe("context checkpoint 规范", () => {
         expect(out["CONTEXT_DIRTY"]).toBe("no");
         expect(out["CONTEXT_FILE"]).toStartWith(`${fx.stateRoot}/projects/`);
         expect(out["CONTEXT_FILE"]).toEndWith("20260812-120000-0001-auth-refactor.md");
+        expect(out["CONTEXT_TEMP"]).toBe(`${out["CONTEXT_FILE"]}.partial`);
         expect(existsSync(out["CONTEXT_DIR"]!)).toBe(true);
         expect(existsSync(out["CONTEXT_LOCK"]!)).toBe(true);
         expect(gitSnapshot(fx.root)).toBe(before);
@@ -208,6 +224,103 @@ describe("context checkpoint 规范", () => {
         }).stdout);
         expect(second["CONTEXT_FILE"]).toEndWith("20260812-120000-0002-second.md");
         expect(second["CONTEXT_FILE"]).not.toBe(first["CONTEXT_FILE"]);
+    });
+
+    test("未发布的 checkpoint 不会被 restore 消费，发布后才可见", () => {
+        const fx = fixture();
+        const prepared = values(runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PREPARE_SAVE"),
+            {
+                PARAX_CONTEXT_TIMESTAMP: "20260812-120000",
+                PARAX_CONTEXT_TITLE_SLUG: "interrupted",
+            },
+        ).stdout);
+        writeFileSync(prepared["CONTEXT_TEMP"]!, "partial checkpoint\n");
+
+        const discover = markedBash(read(RESTORE_TMPL), "CONTEXT_DISCOVER");
+        expect(runBlock(fx, discover).stdout.trim()).toBe("NO_CHECKPOINTS");
+
+        const published = runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PUBLISH"),
+            {
+                CONTEXT_TEMP: prepared["CONTEXT_TEMP"]!,
+                CONTEXT_FILE: prepared["CONTEXT_FILE"]!,
+                CONTEXT_LOCK: prepared["CONTEXT_LOCK"]!,
+            },
+        );
+        expect(published.status, published.stderr).toBe(0);
+        expect(existsSync(prepared["CONTEXT_TEMP"]!)).toBe(false);
+        expect(existsSync(prepared["CONTEXT_LOCK"]!)).toBe(false);
+        expect(readFileSync(prepared["CONTEXT_FILE"]!, "utf8")).toBe("partial checkpoint\n");
+        expect(runBlock(fx, discover).stdout.trim()).toBe(prepared["CONTEXT_FILE"]!);
+    });
+
+    test("checkpoint 重命名失败时保留 partial 和锁且不进入 restore", () => {
+        const fx = fixture();
+        const prepared = values(runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PREPARE_SAVE"),
+            {
+                PARAX_CONTEXT_TIMESTAMP: "20260812-120000",
+                PARAX_CONTEXT_TITLE_SLUG: "rename-failure",
+            },
+        ).stdout);
+        const body = "complete staged checkpoint\n";
+        writeFileSync(prepared["CONTEXT_TEMP"]!, body);
+        const failure = failingMv(fx);
+        const result = runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PUBLISH"),
+            {
+                CONTEXT_TEMP: prepared["CONTEXT_TEMP"]!,
+                CONTEXT_FILE: prepared["CONTEXT_FILE"]!,
+                CONTEXT_LOCK: prepared["CONTEXT_LOCK"]!,
+                ...failure.env,
+            },
+        );
+
+        expect(readFileSync(failure.trace, "utf8")).toBe(
+            `--\n${prepared["CONTEXT_TEMP"]!}\n${prepared["CONTEXT_FILE"]!}\n`,
+        );
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).toContain("CONTEXT_PUBLICATION_FAILED");
+        expect(existsSync(prepared["CONTEXT_FILE"]!)).toBe(false);
+        expect(readFileSync(prepared["CONTEXT_TEMP"]!, "utf8")).toBe(body);
+        expect(existsSync(prepared["CONTEXT_LOCK"]!)).toBe(true);
+        const discover = markedBash(read(RESTORE_TMPL), "CONTEXT_DISCOVER");
+        expect(runBlock(fx, discover).stdout.trim()).toBe("NO_CHECKPOINTS");
+    });
+
+    test("published checkpoint reports a lock cleanup failure", () => {
+        const fx = fixture();
+        const prepared = values(runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PREPARE_SAVE"),
+            {
+                PARAX_CONTEXT_TIMESTAMP: "20260812-120000",
+                PARAX_CONTEXT_TITLE_SLUG: "lock-failure",
+            },
+        ).stdout);
+        const body = "complete checkpoint\n";
+        writeFileSync(prepared["CONTEXT_TEMP"]!, body);
+        writeFileSync(join(prepared["CONTEXT_LOCK"]!, "blocker"), "keep lock non-empty\n");
+        const result = runBlock(
+            fx,
+            markedBash(read(SAVE_TMPL), "CONTEXT_PUBLISH"),
+            {
+                CONTEXT_TEMP: prepared["CONTEXT_TEMP"]!,
+                CONTEXT_FILE: prepared["CONTEXT_FILE"]!,
+                CONTEXT_LOCK: prepared["CONTEXT_LOCK"]!,
+            },
+        );
+
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).toContain("CONTEXT_PUBLISHED_LOCK_REMAINS");
+        expect(readFileSync(prepared["CONTEXT_FILE"]!, "utf8")).toBe(body);
+        expect(existsSync(prepared["CONTEXT_TEMP"]!)).toBe(false);
+        expect(existsSync(prepared["CONTEXT_LOCK"]!)).toBe(true);
     });
 
     test("restore 按文件名时间顺序跨分支找最新，不相信 mtime", () => {

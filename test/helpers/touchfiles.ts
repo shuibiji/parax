@@ -82,6 +82,14 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
     ],
 
+    // 代码评审双声:共享题面依次交给 Claude subagent 与真实 Codex，并验证有无计划两条路径。
+    "test/skill-e2e-review-dual-voice.test.ts": [
+        "skills/review/**", "scripts/resolvers/gen-review-adversarial-step.ts",
+        "bin/parax-base-branch.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
+        "bin/parax-case-validate.ts", "bin/parax-config.ts", "bin/parax-codex.ts",
+        "lib/bdd-case-shape.ts", "test/helpers/autoplan-dual-voice.ts",
+    ],
+
     // 评审底线:埋了硬伤必须提出发现
     "test/skill-e2e-review-finding-floor.test.ts": [
         "skills/plan-review/**", "skills/plan-eng-review/**",
@@ -110,7 +118,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/plan-eng-review/**", "skills/plan-review/**",
         "skills/implement/**", "skills/review/**", "skills/bdd/**",
         "skills/tdd/**", "skills/checklists/**",
-        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "bin/parax-case-validate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "lib/bdd-case-shape.ts",
         "test/helpers/bdd-case-shape.ts",
     ],
     "test/skill-e2e-pipeline-gates.test.ts": [
@@ -140,7 +149,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/bdd-case-shape.ts",
     ],
 
-    // plan→autoplan、implement→review、review→ship 共用真实仓库与 HOME；implement 另验三种 case 状态。
+    // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
         "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",

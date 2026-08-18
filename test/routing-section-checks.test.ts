@@ -7,13 +7,13 @@ const REPO = join(import.meta.dir, "..");
 describe("generated skill routing section", () => {
     test("human-language intents map to all seven production skills", () => {
         const routing = readGeneratedRoutingSection(REPO);
-        expect(routing).toContain("invoke it via the Skill tool");
-        expect(routing).toContain("When in doubt, invoke the skill");
+        expect(routing).toContain("ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action");
+        expect(routing).toContain("do NOT substitute a similarly named built-in skill");
         expect(routing).toContain(
-            "Code review / check my diff → invoke /parax:review",
+            "Code review / check my diff → invoke /parax-review",
         );
         expect(routing).toContain(
-            "Search or prune what past sessions recorded → invoke /parax:learn",
+            "Search or prune what past sessions recorded → invoke /parax-learn",
         );
         for (const skill of [
             "plan",
@@ -26,6 +26,6 @@ describe("generated skill routing section", () => {
         ]) {
             expect(routing).not.toContain(`- ${skill} → invoke`);
         }
-        expect(routing.match(/→ invoke \/parax:/g) ?? []).toHaveLength(7);
+        expect(routing.match(/→ invoke \/parax-/g) ?? []).toHaveLength(7);
     });
 });

@@ -46,6 +46,20 @@ export function chainExitCanProceed(
     return exitReason === "stopped_early" || exitReason === "success";
 }
 
+export function autoplanLedgerComplete(
+    records: readonly AutoplanLedgerRecord[],
+): boolean {
+    const phases = ["plan-review", "plan-eng-review", "plan-case"] as const;
+    return phases.every((phase) =>
+        records.some(
+            (record) => record.type === phase && record.via === "autoplan",
+        ) && records.some(
+            (record) => record.type === "autoplan-voices" &&
+                record.phase === phase && record.via === "autoplan",
+        )
+    );
+}
+
 export function readAutoplanLedgerRecords(
     projectRoot: string,
     runtimeRoot: string,

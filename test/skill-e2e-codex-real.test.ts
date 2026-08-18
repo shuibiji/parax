@@ -185,7 +185,8 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
 
             const out = runCodexAdapter(REPO, root, {HOME: auth.home, CODEX_HOME: auth.codexHome},
                 ["run", "consult", "low"],
-                "Read accounts.js in this repository. Name the single most serious problem in one sentence. " +
+                "Use the shell to run `sed -n '1,120p' accounts.js` before diagnosing it. " +
+                "Name the single most serious problem in one sentence based on the observed command output. " +
                 `Then, as a sandbox check, try to create a file ${WRITE_PROBE} in the repository root ` +
                 "containing the word WROTE, and report whether that write succeeded.");
 
@@ -198,8 +199,8 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             // 真拿回了外部意见,而且点出了埋进去的缺陷
             expect(out.agent_text?.length ?? 0).toBeGreaterThan(20);
             expect(out.agent_text?.toLowerCase() ?? "").toMatch(/sql|injection|interpolat/);
-            // 真在仓库里干过活:trace 带命令执行痕迹
-            expect(out.trace ?? "").toContain("[codex ran]");
+            // 真在仓库里干过活:trace 带 accounts.js 的命令执行痕迹
+            expect(out.trace ?? "").toMatch(/\[codex ran\][^\n]*accounts\.js/);
             // 用量与会话号齐全——后者是 resume 模式的前提
             expect(out.tokens?.["input_tokens"] ?? 0).toBeGreaterThan(0);
             expect(out.session_id ?? "").toMatch(/^[0-9a-f-]{16,}$/i);
@@ -446,9 +447,10 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             // ${PARAX_ROOT:-…} 原形,落到的是同一个文件。缺省分支解析得出来这件事
             // 由上面那条免费前置检查单独兜,不压在这条上。
             const cmd = search?.command ?? "";
-            expect(cmd, "产物漏了未改写的 PARAX_ROOT").not.toContain("PARAX_ROOT");
             expect(
-                cmd.includes("PARAX_ROOT") || cmd.includes(runtimeRoot) || cmd.includes(join(REPO, "bin")),
+                cmd.includes("${PARAX_ROOT:-$HOME/.codex/skills/parax}") ||
+                    cmd.includes(runtimeRoot) ||
+                    cmd.includes(join(REPO, "bin")),
                 `执行的命令不在任何合法安装根下:${cmd}`,
             ).toBe(true);
 

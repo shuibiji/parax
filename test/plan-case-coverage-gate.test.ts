@@ -138,26 +138,26 @@ describe("两节的位置与边界立得住 —— 越界或错序的话下面�
             // `toEqual([])` 空过 —— 判据静默关掉而不会红。
             expect(to, `${name}的终止标题排到了它前面,判据会空过`).toBeGreaterThan(from);
             const between = t.slice(from + head.length, to);
-            // 标题正则要与 sectionBounds 一致(`[ \t]`)。只认空格的话,`##\tFast path`
-            // 会终结段落却不被这里报出来 —— 两处不一致等于留了个后门。
-            // 与 sectionBounds 完全同形:含裸 `#` / `##`(合法的空 ATX 标题,同样终结段落)。
-            const stray = [...between.matchAll(/^ {0,3}#{1,2}(?:[ \t].*)?$/gm)].map((x) => x[0]);
+            const stray = sectionBounds(between).map(({start}) =>
+                between.slice(start, between.indexOf("\n", start) < 0 ? undefined : between.indexOf("\n", start)));
             expect(stray, `${name}与下一步之间冒出了新标题,扫描范围被缩小: ${stray.join(" | ")}`)
                 .toEqual([]);
         }
     });
 });
 
-describe("覆盖检查：六类可测项一条都不许漏", () => {
-    test("★ 六条映射规则都在", () => {
-        // 少一条,那一类计划内容就没有场景对应 —— 而它在计划里明明写着。
+describe("覆盖检查：行为项一条都不许漏，实现约束不得伪装成场景", () => {
+    test("★ 行为映射和实现约束分工都在", () => {
+        // 行为项少一条就会漏验；实现约束混进来又会造出没有自动化断言的假场景。
         const s = section(COVER);
         expect(s, "目标那条没了").toMatch(/The plan's goal \(`## Problem Statement`\) → at least one scenario delivers it/);
-        expect(s, "确认前提那条没了").toMatch(/Every confirmed premise → at least one scenario exercises it/);
-        expect(s, "约束那条没了").toMatch(/Every constraint \(red line\) → at least one scenario asserts it holds/);
+        expect(s, "确认前提那条没了").toMatch(/Every confirmed premise that states observable system behavior → at least one scenario\s*exercises it/);
+        expect(s, "约束那条没了").toMatch(/Every behavior-level constraint \(red line\) → at least one scenario asserts it holds/);
         expect(s, "失败模式那条没了").toMatch(/Every `## Failure Modes` row → at least one scenario exercises that failure/);
-        expect(s, "任务 Verify 那条没了").toMatch(/Every `## Implementation Tasks` Verify field → maps to at least one scenario/);
-        expect(s, "「有要求却没场景 = 缺口」那条没了").toMatch(/Any required source item with NO scenario → gap, add one/);
+        expect(s, "任务 Verify 那条没了").toMatch(/Every `## Implementation Tasks` Verify field that states observable system behavior → maps\s*to at least one scenario/);
+        expect(s, "「有行为要求却没场景 = 缺口」那条没了").toMatch(/Any required behavior-level source item with NO scenario → gap, add one/);
+        expect(s, "实现约束没有留给代码评审").toMatch(/implementation-only constraints remain plan requirements for code review/);
+        expect(s, "构建类命令又被当成了行为场景").toMatch(/build\/lint\/typecheck commands remain plan verification for code review/);
     });
 
     test("★ 整条走查要瞄准异常路径，不是只覆盖顺利路径的前提", () => {
@@ -206,7 +206,7 @@ describe("★ 没映射上的场景：先问，且失败模式场景永不算删
         // 而它正是最不该丢的那种。
         // 同样要绑定:把这句挪到"任务 Verify"那一条下面,整段仍然匹配,
         // 而没映射上的场景就没有"先问"这道手续了。
-        const bullet = bulletFor(section(COVER), "A scenario that maps to NO premise");
+        const bullet = bulletFor(section(COVER), "A scenario that maps to NO behavior-level premise");
         expect(bullet, "「先问用户再删」不在「没映射上」那一条里")
             .toMatch(/ask the user via AskUserQuestion\s*before removing \(don't auto-delete\)/);
     });
@@ -221,7 +221,7 @@ describe("★ 没映射上的场景：先问，且失败模式场景永不算删
     test("「没映射上」的定义是四类全不沾，不是任一类不沾", () => {
         // 写成任一类的话,只对应失败模式、不对应前提的场景会被判成没映射。
         expect(section(COVER), "「没映射上」的定义被放宽了")
-            .toMatch(/A scenario that maps to NO premise, constraint, failure-mode row,\s*OR task Verify field → only THEN is it unmapped/);
+            .toMatch(/A scenario that maps to NO behavior-level premise, constraint, failure-mode row,\s*OR task Verify field → only THEN is it unmapped/);
     });
 });
 
@@ -236,7 +236,7 @@ describe("完成闸：四个勾一个都不许留空", () => {
             .toMatch(/You MUST NOT exit with any box\s*unticked/);
         expect(s, "没说清空勾意味着什么")
             .toMatch(/an unticked box means the case file is not yet the acceptance standard/);
-        expect(s, "结尾没有再钉一次").toMatch(/You MUST NOT proceed to exit until all are ticked/);
+        expect(s, "发布前没有再钉一次").toMatch(/You MUST NOT publish until all are ticked/);
     });
 
     test("★ 模糊措辞扫描是「必要不充分」—— 这句是防它被当成通行证的", () => {
@@ -270,7 +270,9 @@ describe("完成闸：四个勾一个都不许留空", () => {
         // 只钉标签的话,把后面那串类别删掉照样绿 —— 而"走查过了"就成了一句空话:
         // 走查什么、走查到什么程度全无约束。
         expect(s, "覆盖那勾不再说清要走查哪些类别")
-            .toMatch(/the plan's goal, every confirmed premise\s*\+ constraint, every Failure Modes row, and every Implementation Tasks Verify\s*field trace to at least one scenario/);
+            .toMatch(/the plan's goal, every confirmed behavior premise\s*\+ behavior-level constraint, every Failure Modes row, and every behavior-level\s*Implementation Tasks Verify field trace to at least one scenario/);
+        expect(s, "覆盖那勾没有把实现约束交给代码评审")
+            .toMatch(/implementation-only\s*requirements remain in the plan for code review/);
         expect(s, "少了「对抗评审」那勾").toMatch(/- \[ \] Adversarial review done/);
         // **数量要封顶**:只查"这四个在"的话,再插一个
         // "- [ ] Budget respected: … tick the boxes above from memory and go to Step 5"

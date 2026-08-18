@@ -247,6 +247,12 @@ describe("★ 比对查出的三条，现在都有守卫了", () => {
         }
     });
 
+    test("推荐流程不在 autoplan 后重复运行 plan-case", () => {
+        const out = preamble(1);
+        expect(out).toContain("plan → autoplan → implement → review → ship");
+        expect(out).not.toContain("autoplan → plan-case");
+    });
+
     test("★ 计划模式段紧跟 bash 块，排在所有引导闸之前", () => {
         // 上游 preamble.ts:88-92 专门写了理由：模型要在读到任何其他指令之前
         // 先读到「技能优先于计划模式、AskUserQuestion 满足计划模式的回合结束要求」。

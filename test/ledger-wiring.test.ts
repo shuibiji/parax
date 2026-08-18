@@ -161,12 +161,13 @@ describe("台账写入的合同（写端散文自己立的规矩）", () => {
         (s) => [s, `skills/${s}/sections/review-sections.md`] as const,
     );
 
-    test("命令行只校验语法这件事,散文明说了,不许含糊", () => {
-        // 含糊掉的话,模型会以为字段错了会被拦 —— 而实际不会,坏字段照样落盘。
+    test("命令行绑定计划正文，其他替换字段仍由写入步骤负责", () => {
         for (const [skill, rel] of LEDGER_SECTION) {
             const text = read(rel);
-            expect(text, `${skill} 没说清校验只到语法`).toMatch(/That check is syntax-only/);
-            expect(text, `${skill} 没说清没人复查字段`).toMatch(/nothing re-checks them/);
+            expect(text, `${skill} 没说清计划正文指纹由 CLI 写入`)
+                .toMatch(/reads\s+the named plan and stamps the fingerprint/);
+            expect(text, `${skill} 没说清其余字段由本步负责`)
+                .toMatch(/All other substituted fields remain this instruction's job/);
         }
     });
 

@@ -43,6 +43,7 @@ export interface RunSummary {
     passed: number;
     total: number;
     costUsd: number;
+    usageComplete: boolean;
     durationMs: number;
 }
 
@@ -62,7 +63,9 @@ export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] 
                 file: f, timestamp: d.timestamp ?? "", branch: d.branch ?? "?",
                 tier: d.tier ?? "?", version: d.version ?? "?",
                 passed: d.passed ?? 0, total: d.totalTests ?? 0,
-                costUsd: d.totalCostUsd ?? 0, durationMs: d.totalDurationMs ?? 0,
+                costUsd: d.totalCostUsd ?? 0,
+                usageComplete: d.usageComplete !== false,
+                durationMs: d.totalDurationMs ?? 0,
             });
         } catch { continue; }
     }
@@ -83,12 +86,18 @@ export function formatRuns(runs: readonly RunSummary[], limit: number): string {
         const branch = (r.branch.length > 14 ? `${r.branch.slice(0, 11)}...` : r.branch).padEnd(14);
         const ratio = `${r.passed}/${r.total}`;
         const flag = r.passed === r.total ? " " : "!";
+        const cost = r.usageComplete
+            ? `$${r.costUsd.toFixed(2)}`
+            : "未知";
         L.push(`${flag} ${when}  ${branch}  ${r.tier.padEnd(8)}  ${ratio.padStart(6)}  ` +
-               `${`$${r.costUsd.toFixed(2)}`.padStart(8)}  ${`${Math.round(r.durationMs / 1000)}秒`.padStart(7)}`);
+               `${cost.padStart(8)}  ${`${Math.round(r.durationMs / 1000)}秒`.padStart(7)}`);
     }
     L.push("─".repeat(88));
     const total = runs.reduce((s, r) => s + r.costUsd, 0);
-    L.push(`  累计花费：$${total.toFixed(2)}    （行首 ! = 那次有用例挂了）`);
+    const totalCost = runs.every((r) => r.usageComplete)
+        ? `$${total.toFixed(2)}`
+        : "用量未知";
+    L.push(`  累计花费：${totalCost}    （行首 ! = 那次有用例挂了）`);
     return L.join("\n");
 }
 

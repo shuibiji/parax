@@ -5,7 +5,9 @@
  * read:  原始记录 + 当前 HEAD(下游散文自己判,此处不计算派生字段)。
  */
 import {readFileSync} from "node:fs";
-import {appendJsonl, readJsonl} from "../lib/jsonl-store.ts";
+import {basename, join} from "node:path";
+import {appendJsonl, expandTilde, readJsonl} from "../lib/jsonl-store.ts";
+import {fingerprintPlanFile, type PlanReviewType} from "./parax-plan-fingerprint.ts";
 import {projectDir, sanitizeBranch, deriveSlug} from "./parax-slug.ts";
 
 /** 分支消毒:获取当前分支并过 sanitize,失败回退 unknown。 */
@@ -23,6 +25,28 @@ function reviewLogPath(slug: string): string {
     const dir = projectDir(slug);
     const branch = safeBranch();
     return `${dir}/${branch}-reviews.jsonl`;
+}
+
+/** Stamp plan reviews with the exact authored body they evaluated. */
+function stampPlanBody(record: Record<string, unknown>, slug: string): Record<string, unknown> {
+    const type = record["type"];
+    if (type !== "plan-review" && type !== "plan-eng-review") {
+        return record;
+    }
+    const stamped = {...record};
+    delete stamped["plan_body_sha256"];
+    const plan = record["plan"];
+    if (plan === undefined) {
+        throw new Error("planning review record requires a plan basename");
+    }
+    if (typeof plan !== "string" || plan === "" || basename(plan) !== plan) {
+        throw new Error("planning review record has an invalid plan basename");
+    }
+    stamped["plan_body_sha256"] = fingerprintPlanFile(
+        join(expandTilde(projectDir(slug)), plan),
+        type as PlanReviewType,
+    );
+    return stamped;
 }
 
 /** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里没有的
@@ -128,7 +152,7 @@ function dispatch(argv: readonly string[]): number {
             return 1;
         }
         try {
-            appendJsonl(reviewLogPath(slug), record);
+            appendJsonl(reviewLogPath(slug), stampPlanBody(record as Record<string, unknown>, slug));
             return 0;
         } catch (e) {
             process.stderr.write(`review-log write: failed to append — ${(e as Error).message}\n`);

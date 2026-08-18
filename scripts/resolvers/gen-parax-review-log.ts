@@ -57,6 +57,9 @@ ${statusRule}
 ${countLegend}
 - \`commit\` — output of \`git rev-parse --short HEAD\` (downstream compares it
   against the then-current HEAD to detect stale reviews).
+- \`plan_body_sha256\` — do not supply this field. \`parax-review-log.ts write\` reads
+  the named plan and stamps the fingerprint for this review type. The fingerprint excludes
+  the generated REPORT; the plan-review fingerprint also excludes engineering-owned sections.
 - \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
@@ -64,9 +67,9 @@ ${countLegend}
   fixing): \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding
   is real); this block records a gated acceptance so downstream sees controlled risk.
 
-parax-review-log write validates the JSON before appending — malformed JSON is
-rejected instead of silently written as a bad line. That check is syntax-only:
-filling the fields above correctly is this instruction's job; nothing re-checks them.
+parax-review-log write validates the JSON and reads the named plan before appending.
+Malformed JSON or an unreadable plan is rejected instead of producing evidence that cannot
+be tied to the reviewed body. All other substituted fields remain this instruction's job.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide

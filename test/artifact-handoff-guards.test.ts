@@ -40,6 +40,15 @@ describe("产物接力判据的前提（免费，静态）", () => {
         expect(prompt, "第二段提示词里没有要求它自己定位").toContain("Locate BOTH yourself");
     });
 
+    test("第二段用一次 RED → GREEN 实现需求，再统一验收全部场景", () => {
+        const stage2 = paid.slice(paid.indexOf("stage two"));
+        const prompt = stage2.slice(0, stage2.indexOf("workingDirectory:"));
+        expect(prompt).toContain("one focused RED then GREEN cycle");
+        expect(prompt).toContain("verify every scenario after GREEN");
+        expect(prompt, "逐场景各跑一次 RED/GREEN 会把接力测试变成重复实现测试")
+            .not.toContain("every scenario in the located case file with real RED then GREEN evidence");
+    });
+
     test("接力判据是「成功读了那个确切路径」，不是「文件还在」", () => {
         // 只断言 existsSync(casePath) 的话，第二段根本没读它也会绿。
         expect(paid).toContain("successfulReadOf(implementResult, casePath)");

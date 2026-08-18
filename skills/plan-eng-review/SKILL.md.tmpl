@@ -73,15 +73,28 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
    writing template, not a presence gate.
    - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
 
-3. **Plan-staleness probe, by commit distance (STANDALONE runs only — skip when
+3. **Plan-body and commit staleness probes (STANDALONE runs only — skip when
    dispatched by autoplan, whose inline plan-review just edited the plan and logs later).**
    Read the ledger (`bun ${PARAX_ROOT}/bin/parax-review-log.ts read`);
    find the most recent `plan-review` record whose `plan` field matches the located
    plan's basename (legacy without `plan`: treat as matching only when this branch
-   has exactly one plan — warn). Compare the record's `commit` against current HEAD
+   has exactly one plan — warn).
+   - Compute the current direction-review fingerprint with
+     `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-review "<located-plan-path>"`.
+     The command excludes the generated REPORT and engineering-owned sections.
+   - The record has `plan_body_sha256` and it matches → the direction-review evidence
+     covers the current plan body; continue to the commit probe.
+   - The record has `plan_body_sha256` but it does not match → warn: "The plan body
+     changed after plan-review, or that later review was interrupted before its ledger
+     write. The existing plan-review evidence does not cover this body. Re-run
+     /plan-review." Proceed with the engineering review, but do not describe the prior
+     direction review as current.
+   - The record lacks `plan_body_sha256` → legacy evidence; warn that body coverage
+     cannot be verified, then continue.
+   Compare the record's `commit` against current HEAD
    (`git rev-list --count <record-commit>..HEAD`).
-   - > 0 commits → warn: "N commits since plan-review — the review may no longer
-     cover this plan. Consider running /plan-review." Proceed.
+   - > 0 commits → warn: "N commits since plan-review — repository changes may no longer
+     match the reviewed direction. Consider running /plan-review." Proceed.
    - = 0, or no plan-review record / no `commit` (legacy) → proceed (legacy → note it).
 
 4. **Probe /codegraph.** Use callers/callees/impact/explore for architecture

@@ -220,20 +220,19 @@ describe("判「活下来」的门槛 —— 松了闸就成橡皮图章", () =>
     });
 });
 
-describe("判自己的作业不算数", () => {
-    test("跑闸的必须是独立子代理", () => {
-        // 同一个模型既写计划又判自己的证据,对抗性为零 —— 而它会照样输出一份
-        // 看起来很完整的证据表。
-        expect(step(STEP3), "没要求独立子代理")
-            .toMatch(/an independent sub-agent \(NOT the same model that drafted the plan\)/);
+describe("反证复核不看主流程结论", () => {
+    test("fresh Claude 子代理先跑，Codex 随后读取同一题面", () => {
+        const output = step(STEP3);
+        expect(output).toContain("Claude subagent (Agent tool, foreground)");
+        expect(output).toMatch(/Wait for the Claude subagent to return, then feed Codex stdin from that exact file/);
+        expect(output).toContain("one byte-identical shared prompt file");
     });
 
-    test("证据表规则里再说一遍", () => {
-        // 说两遍是因为模型可能只读到其中一处。少了任一处,另一处就成孤证。
-        expect(step(STEP3), "证据规则里没重申独立性")
-            .toMatch(/MUST NOT grade its own evidence/);
+    test("题面不含计划作者的结论，作者上下文不判自己的证据", () => {
+        const output = step(STEP3);
+        expect(output).toContain("do not include the plan author's conclusions");
+        expect(output).toMatch(/authoring context MUST NOT grade its own evidence/);
     });
-
 });
 
 describe("第 4 步不许写计划文件（但 DEFER 的推迟记录例外）", () => {

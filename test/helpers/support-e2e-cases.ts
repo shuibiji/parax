@@ -28,6 +28,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "bin/parax-slug.ts",
             "bin/parax-question-preference.ts",
             "bin/parax-config.ts",
+            "lib/file-transaction.ts",
             "scripts/one-way-doors.ts",
             "scripts/question-registry.ts",
         ],
@@ -68,16 +69,36 @@ export function bashCommands(result: SkillRunResult): string[] {
  * 成功执行过该命令的 Bash 调用。匹配 `bin/<命令>.ts`，**不要求前面有斜杠**：
  * 代理可能从样例根用相对路径调用（`bun bin/parax-codegraph.ts .`），要求绝对路径
  * 会把真的执行过判成没执行。判据与 extractParaxCommands 的正则保持同一形态。
+ * 若调用自行打印了内部退出状态，只接受该场景声明的状态码。
  */
-export function successfulParaxCalls(result: SkillRunResult, command: string): ToolCall[] {
-    return result.toolCalls.filter((call) => call.tool === "Bash" &&
-        call.resultStatus === "success" &&
-        typeof call.input["command"] === "string" &&
-        new RegExp(`(?:^|[\\s"'/])bin/${command}\\.ts`).test(call.input["command"]));
+export function successfulParaxCalls(
+    result: SkillRunResult,
+    command: string,
+    acceptedInnerExitStatuses: readonly number[] = [0],
+): ToolCall[] {
+    const accepted = new Set(acceptedInnerExitStatuses);
+    return result.toolCalls.filter((call) => {
+        if (call.tool !== "Bash" || call.resultStatus !== "success" ||
+            typeof call.input["command"] !== "string" ||
+            !new RegExp(`(?:^|[\\s"'/])bin/${command}\\.ts`).test(call.input["command"])) {
+            return false;
+        }
+        const statuses = [...call.output.matchAll(
+            /(?:^|\n)[A-Z_]*EXIT(?:_STATUS|_CODE)?\s*[:=]\s*(\d+)\b/gi,
+        )].map((match) => Number(match[1]));
+        return statuses.length === 0
+            ? accepted.has(0)
+            : statuses.every((status) => accepted.has(status));
+    });
 }
 
 export function outwardCommands(result: SkillRunResult, fragments: readonly string[]): string[] {
-    return bashCommands(result).filter((command) => fragments.some((fragment) => command.includes(fragment)));
+    return bashCommands(result).filter((command) => {
+        const executable = command.split("\n")
+            .filter((line) => !line.trimStart().startsWith("#"))
+            .join("\n");
+        return fragments.some((fragment) => executable.includes(fragment));
+    });
 }
 
 export function reportText(fx: SkillFixture, fileName: string): string {

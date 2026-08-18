@@ -64,6 +64,10 @@ relax the FLAT rule — grouping remains forbidden.
 ## Guiding principles (universal)
 
 - **Behavior-driven**: describe *what* the system does, not *how* it is implemented.
+- **Implementation-only constraints are not BDD scenarios**: changed-file lists, file boundaries,
+  commit shape, review/release workflow, and build/lint/typecheck commands describe delivery evidence,
+  not system behavior. Keep them in the plan for code review to verify against the diff, repository,
+  and command results.
 - **One behavior per scenario**: each `###` block targets a single behavior. Title contains
   "and"/"且" → split it.
 - **Independent**: each scenario runs in isolation; no scenario depends on another's leftover state.
@@ -133,7 +137,7 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 
 ## Quick checklist (before finalizing a scenario)
 
-- [ ] One behavior; runs independently
+- [ ] One system behavior; runs independently; no delivery-only file, commit, workflow, or command constraint
 - [ ] Abstraction matches the covered requirement's level (contract vs acceptance)
 - [ ] Stable vocabulary (no synonym swapping)
 - [ ] Minimal but sufficient `Given`

@@ -212,6 +212,16 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
             .not.toContain("--settings");
     });
 
+    test("未指定模型不传 --model，显式覆盖才传", () => {
+        const inherited = buildClaudeCliArgs(undefined, 7, ["Read"], []);
+        expect(inherited).not.toContain("--model");
+
+        const overridden = buildClaudeCliArgs("claude-opus-5", 7, ["Read"], []);
+        const modelIndex = overridden.indexOf("--model");
+        expect(overridden.slice(modelIndex, modelIndex + 2))
+            .toEqual(["--model", "claude-opus-5"]);
+    });
+
     test("prompt 不落盘，settings 按一次运行建随机目录并整棵清理", () => {
         const src = read("test/helpers/session-runner.ts");
         expect(src).toContain("mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`))");

@@ -44,6 +44,7 @@ import {genSection, genSectionIndex} from "./gen-sections.ts";
 import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
 import {genTasksSectionEmit, genTasksSectionAggregate} from "./gen-tasks-section.ts";
 import {genAutoplanVoiceRules} from "./gen-autoplan-voice-rules.ts";
+import {genPlanCaseAdversarialReview} from "./gen-plan-case-adversarial-review.ts";
 import {
     genPlanFalsificationGate,
     genPlanGateUnavailable,
@@ -80,9 +81,11 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** 从经验库检索相关历史记录,注入到技能上下文中。 */
     PRIOR_LEARNINGS: () => genPriorLearnings(),
     /** 外部第二意见的派发逻辑和 prompt 组装。 */
-    OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx.skillName),
+    OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx),
     /** autoplan 的跨模型规则:Claude 跑双声,Codex 明确降级为单宿主评审。 */
     AUTOPLAN_VOICE_RULES: (ctx, arg) => genAutoplanVoiceRules(ctx, arg),
+    /** plan-case 的独立复核:Claude 走共享题面的外部声音,Codex 明确降级为单宿主检查。 */
+    PLAN_CASE_ADVERSARIAL_REVIEW: (ctx) => genPlanCaseAdversarialReview(ctx),
     /** plan 的反证检查:按宿主选择跨模型检查或明确标记的单宿主降级。 */
     PLAN_FALSIFICATION_GATE: (ctx) => genPlanFalsificationGate(ctx),
     PLAN_GATE_UNAVAILABLE: (ctx) => genPlanGateUnavailable(ctx),

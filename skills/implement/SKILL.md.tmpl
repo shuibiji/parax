@@ -134,7 +134,18 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
      `plan` match only when this branch has exactly one plan, with a warning; otherwise
      ignore them. A user-named plan reviewed on another branch has no attributable
      record in this branch's ledger — report it as missing evidence, not a failed review.
-   - **Classify the newest plan-eng-review record:**
+   - **Verify plan-body coverage before classifying the newest plan-eng-review:**
+     Compute the current engineering-review fingerprint with
+     `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-eng-review "<located-plan-path>"`.
+     - Its `plan_body_sha256` matches → use the status classification below.
+     - It lacks `plan_body_sha256` → legacy evidence; warn that exact body coverage
+       cannot be verified, then use the status classification below.
+     - Its `plan_body_sha256` does not match → the plan body changed after review, or a
+       later review was interrupted after editing the body but before writing its record.
+       Do not treat this record as current clean evidence. Strongly recommend
+       `/plan-eng-review` or `/autoplan`; continue only after explicit confirmation and
+       carry `UNREVIEWED_PLAN_BODY` into the final summary.
+   - **Classify the newest qualifying plan-eng-review record:**
      - `status: "clean"` → reviewed preparation is current enough to use; proceed.
      - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
        with: "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
@@ -321,6 +332,9 @@ the rules select as LOAD. No file list or cannot determine → read ALL domain
 checklists (correctness, engineering, maintainability, testing, security,
 performance, data-migration, api-contract) as the safe default — better to over-read than
 miss a security/migration rule — and say so.
+
+Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test and
+follow it at full depth for every RED→GREEN→REFACTOR loop below.
 
 Then build:
 - **case file present** — the BDD examples drive; invoke **/tdd** for the

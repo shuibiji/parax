@@ -39,7 +39,10 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {genChecklistSelection} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
+import {
+    genChecklistSelection,
+    genReviewParallelChecklists,
+} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
 const REPO = join(import.meta.dir, "..");
 const skill = (): string => readFileSync(join(REPO, "skills/checklists/SKILL.md"), "utf8");
@@ -260,5 +263,32 @@ describe("★ 真正驱动派发的那一份（本文件此前完全没盖到）
         const bin = readFileSync(join(REPO, "bin/parax-checklist-stats.ts"), "utf8");
         expect(bin, "二进制里的 NEVER_GATE 名单变了")
             .toMatch(/const NEVER_GATE = new Set\(\["security", "data-migration"\]\)/);
+    });
+});
+
+
+describe("评审派发覆盖未提交实现", () => {
+    const dispatch = genReviewParallelChecklists("review");
+
+    test("worktree-only 使用正常的规模和派发规则", () => {
+        const from = dispatch.indexOf("`baseState: worktree-only`");
+        expect(from).toBeGreaterThan(-1);
+        expect(dispatch.slice(from)).toMatch(/normal `diffLines` threshold/);
+        expect(dispatch.slice(from)).toMatch(/uncommitted implementation changes are not a skip condition/);
+    });
+
+    test("清单与补漏代理都读取 untracked 文件", () => {
+        expect(dispatch).toContain("git ls-files --others --exclude-standard");
+        expect(dispatch.match(/Read every file listed by/g)?.length).toBe(2);
+        expect(dispatch).toMatch(/untracked implementation is not omitted/);
+    });
+
+
+    test("effective diff 读取失败不能被报告为 clean", () => {
+        expect(dispatch).toMatch(/merge-base or effective diff read failed/);
+        expect(dispatch.match(/Review state: \{baseState\}/g)?.length).toBe(2);
+        expect(dispatch.match(/REVIEW_DIFF_UNRESOLVABLE/g)?.length).toBeGreaterThanOrEqual(2);
+        expect(dispatch).toMatch(/cannot be read in full[\s\S]*review-integrity/);
+        expect(dispatch).not.toContain("(all commits on this branch)");
     });
 });

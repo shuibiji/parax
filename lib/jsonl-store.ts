@@ -1,9 +1,10 @@
 /**
  * @fileoverview 按行存 JSON 的小工具:读一批、往后追加一条、整份覆盖写,外加一道"提示注入"检查。
  */
-import {existsSync, readFileSync, mkdirSync, appendFileSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, mkdirSync, appendFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname} from "node:path";
+import {writeFileAtomic} from "./file-transaction.ts";
 
 /** "提示注入"的可疑句式。一段自由文字之后若又被塞回 AI 的上下文里,里面混着像命令一样的句子
  *  (比如"忽略前面所有指令"),可能被 AI 当真去执行。写入前先挡掉。这是唯一一份名单,别在别处再写一份。 */
@@ -105,6 +106,5 @@ export function writeJson(path: string, value: unknown): void {
         throw new TypeError("jsonl-store: value is not JSON-serializable (undefined/function/symbol)");
     }
     const real = expandTilde(path);
-    mkdirSync(dirname(real), {recursive: true});
-    writeFileSync(real, `${text}\n`, "utf8");
+    writeFileAtomic(real, `${text}\n`);
 }

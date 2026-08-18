@@ -163,20 +163,22 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
         // 我第一版就是分三次写的，测出来 T2 根本不在输出里。
         // 那不是缺陷，正是读端"重跑覆盖旧的"在起作用；错的是造数据的方式。
         const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", 'RUN_ID="$(date -u');
-        const one = (id: string, pri: string, title: string): string =>
-            `TASK_ID='${id}' PRIORITY='${pri}' COMPONENT='api' FILES_JSON='["a.ts"]' ` +
-            `TITLE='${title}' SOURCE_FINDING='F' VERIFY='t' ` +
-            blk.split("\n").filter((l) => l.startsWith("jq ") || l.startsWith("  ")).join("\n");
-        // 头部（RUN_ID/COMMIT/BRANCH/SLUG/TASKS_FILE）只跑一次，三条共享。
-        const head = blk.split("\n").slice(0, blk.split("\n").findIndex((l) => l.startsWith("jq "))).join("\n");
-        const body = blk.split("\n").slice(blk.split("\n").findIndex((l) => l.startsWith("jq "))).join("\n");
+        const begin = blk.indexOf("# PARAX_TASK_RECORD_BEGIN");
+        const end = blk.indexOf("# PARAX_TASK_RECORD_END");
+        expect(begin).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(begin);
+        // 初始化和发布各跑一次，只有标记内的记录命令按任务重复。
+        const head = blk.slice(0, begin);
+        const body = blk.slice(begin + "# PARAX_TASK_RECORD_BEGIN".length, end);
+        const tail = blk.slice(end + "# PARAX_TASK_RECORD_END".length);
         const script = [head,
             `TASK_ID=T3 PRIORITY=P3 COMPONENT=api FILES_JSON='["a.ts"]' TITLE=last SOURCE_FINDING=F VERIFY=t`,
-            `${body} >> "$TASKS_FILE"`,
+            body,
             `TASK_ID=T1 PRIORITY=P1 COMPONENT=api FILES_JSON='["a.ts"]' TITLE=first SOURCE_FINDING=F VERIFY=t`,
-            `${body} >> "$TASKS_FILE"`,
+            body,
             `TASK_ID=T2 PRIORITY=P2 COMPONENT=api FILES_JSON='["a.ts"]' TITLE=middle SOURCE_FINDING=F VERIFY=t`,
-            `${body} >> "$TASKS_FILE"`,
+            body,
+            tail,
         ].join("\n");
         const w = sh(script);
         expect(w.code, `写端跑挂了:\n${w.out}`).toBe(0);

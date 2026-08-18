@@ -1,9 +1,9 @@
 /**
  * @fileoverview 宿主边界的黑盒测试,两个方向都管。
  *
- * 一个方向:Codex 宿主不能把本地 Codex 冒充外部声音,所以调用 Codex 自己的段落必须
- * 抹掉；同模型的并行清单仍要生成,但使用 Codex 原生代理参数。这里同时钉死该删的段落、
- * 该保留的段落和两种宿主各自的代理语法。
+ * 一个方向：Codex 宿主不能把本地 Codex 冒充外部声音。代码 diff 中调用 Codex
+ * 自身的对抗步骤必须删除；规划复核必须保留，但生成明确的 single-host 版本。同模型的
+ * 并行清单仍要生成，并使用 Codex 原生代理参数。这里分别验证删除、保留和代理语法。
  *
  * 另一个方向:生成器同时服务两个宿主,只改一边很容易漏到另一边。落盘的 claude 产物
  * 里不许出现任何 codex 侧的路径或措辞 —— 那种漏出去不会报错,只会让 claude 用户
@@ -17,9 +17,15 @@ import {getHostConfig} from "../hosts/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const REVIEW_TMPL = readFileSync(join(ROOT, "skills/review/SKILL.md.tmpl"), "utf8");
+const PLAN_REVIEW_TMPL = readFileSync(
+    join(ROOT, "skills/plan-review/sections/review-sections.md.tmpl"),
+    "utf8",
+);
 
 const claude = () => renderTemplate(REVIEW_TMPL, "review", getHostConfig("claude"));
 const codex = () => renderTemplate(REVIEW_TMPL, "review", getHostConfig("codex"));
+const codexPlanReview = () =>
+    renderTemplate(PLAN_REVIEW_TMPL, "plan-review", getHostConfig("codex"));
 
 describe("codex 宿主宏剥离", () => {
     test("清单派发段按宿主生成各自支持的代理语法", () => {
@@ -48,6 +54,16 @@ describe("codex 宿主宏剥离", () => {
         // parax-codex.ts probe 是对抗步调 Codex 的入口,只有它在才说明这段没被剥。
         expect(claude()).toContain("parax-codex.ts probe");
         expect(codex()).not.toContain("parax-codex.ts probe");
+    });
+
+    test("规划复核在 codex 版里保留为 single-host review", () => {
+        expect(getHostConfig("codex").suppressedResolvers).not.toContain("OUTSIDE_VOICE");
+        const output = codexPlanReview();
+        expect(output).toContain("[external-claude-unavailable]");
+        expect(output).toContain("Cross-model: N/A");
+        expect(output).toContain("single-host review");
+        expect(output).not.toContain("Agent tool");
+        expect(output).not.toContain("parax-codex.ts run");
     });
 
     test("两个宿主都不留未替换的占位符", () => {

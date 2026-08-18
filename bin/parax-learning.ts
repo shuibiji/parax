@@ -1,12 +1,13 @@
 /**
- * @fileoverview 经验库:追加与检索 + 去重 + 置信衰减 + token-OR 匹配。
- * log=追加一条经验(JSON 从 stdin 读);search=检索,纯旗标参数(--query "内容词" --type T --limit N)。
+ * @fileoverview 经验库:追加、删除与检索 + 去重 + 置信衰减 + token-OR 匹配。
+ * log=追加一条经验;remove=按 type+key 删除;两者都从 stdin 读 JSON。search=纯旗标检索。
  * slug 内部自算:工具自己算、调用方不传,不再接受位置参数。
- * 用法: printf '%s' '<json>' | bun parax-learning.ts log   |   bun parax-learning.ts search [flags...]
+ * 用法: printf '%s' '<json>' | bun parax-learning.ts log|remove   |   bun parax-learning.ts search [flags...]
  */
 import {readFileSync, readdirSync, existsSync} from "node:fs";
 import {dirname} from "node:path";
 import {readJsonl, appendJsonl, hasInjection, expandTilde} from "../lib/jsonl-store.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {projectDir, deriveSlug} from "./parax-slug.ts";
 
 const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;
@@ -110,7 +111,47 @@ function logLearning(file: string, rec: Omit<Learning, "ts">): void {
     // trusted 就地重算,盖掉调用方给的任何值:它是跨项目引用的门禁,
     // 只能由来源推出,不能由写入方自称。
     const trusted = rec.source === "user-stated";
-    appendJsonl(file, projectKnownFields({...rec, trusted, ts}));
+    const real = expandTilde(file);
+    withFileLock(real, "parax-learning", () => {
+        appendJsonl(real, projectKnownFields({...rec, trusted, ts}));
+    });
+}
+
+function removeLearning(file: string, identity: {type: LearningType; key: string}): number {
+    if (!LEARNING_TYPES.includes(identity.type)) {
+        throw new RangeError(`learning: illegal type "${identity.type}"`);
+    }
+    if (typeof identity.key !== "string" || !/^[a-z0-9_-]+$/.test(identity.key)) {
+        throw new RangeError("learning: key must be a string of lowercase letters, digits, hyphens, or underscores");
+    }
+    const real = expandTilde(file);
+    return withFileLock(real, "parax-learning", () => {
+        if (!existsSync(real)) {
+            return 0;
+        }
+        const current = readFileSync(real, "utf8");
+        let removed = 0;
+        const kept = current.split(/(?<=\n)/).filter((line) => {
+            try {
+                const value = JSON.parse(line) as unknown;
+                if (typeof value !== "object" || value === null || Array.isArray(value)) {
+                    return true;
+                }
+                const record = value as Record<string, unknown>;
+                if (record.type === identity.type && record.key === identity.key) {
+                    removed++;
+                    return false;
+                }
+            } catch {
+                // Preserve malformed lines so removal cannot discard unrelated ledger bytes.
+            }
+            return true;
+        }).join("");
+        if (removed > 0) {
+            writeFileAtomic(real, kept);
+        }
+        return removed;
+    });
 }
 
 function isWellFormedLearning(r: unknown): r is Learning {
@@ -262,11 +303,11 @@ function searchLearnings(
 /** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
  *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
  *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
-export const LEARNING_SUBCOMMANDS = ["log", "search"] as const;
+export const LEARNING_SUBCOMMANDS = ["log", "remove", "search"] as const;
 type LearningSubcommand = (typeof LEARNING_SUBCOMMANDS)[number];
 
 type LearningArgs =
-    | {cmd: "log"}
+    | {cmd: "log" | "remove"}
     | {cmd: "search"; limit: number; type?: LearningType; query: string; crossProject: boolean};
 
 export type LearningArgvParseResult = {ok: true; value: LearningArgs} | {ok: false; error: string};
@@ -285,10 +326,10 @@ export function parseLearningArgv(
         return {ok: false, error: `learning: unknown subcommand (${LEARNING_SUBCOMMANDS.join(" | ")})`};
     }
     const cmd = rawCmd as LearningSubcommand;
-    if (cmd === "log") {
+    if (cmd === "log" || cmd === "remove") {
         return args.length === 0
             ? {ok: true, value: {cmd}}
-            : {ok: false, error: `learning log: unexpected positional argument "${args[0]}" — slug is auto-derived, JSON must come from stdin (printf '%s' '<json>' | ... log)`};
+            : {ok: false, error: `learning ${cmd}: unexpected positional argument "${args[0]}" — slug is auto-derived, JSON must come from stdin (printf '%s' '<json>' | ... ${cmd})`};
     }
     let limit = 10;
     let type: LearningType | undefined;
@@ -379,6 +420,39 @@ function dispatch(argv: readonly string[]): number {
                 logLearning(file, rec as Parameters<typeof logLearning>[1]);
             } catch (e) {
                 process.stderr.write(`learning: ${(e as Error).message}\n`);
+                return 1;
+            }
+            return 0;
+        }
+        case "remove": {
+            const file = learningsPath(slug);
+            let text = "";
+            try {
+                text = readFileSync("/dev/stdin", "utf8").trim();
+            } catch {
+                // stdin unavailable
+            }
+            if (!text) {
+                process.stderr.write("learning remove: empty input — JSON must come from stdin\n");
+                return 1;
+            }
+            let parsed: unknown;
+            try {
+                parsed = JSON.parse(text);
+            } catch {
+                process.stderr.write("learning: invalid JSON\n");
+                return 1;
+            }
+            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+                process.stderr.write("learning: identity must be a JSON object\n");
+                return 1;
+            }
+            const identity = parsed as Record<string, unknown>;
+            try {
+                const removed = removeLearning(file, identity as {type: LearningType; key: string});
+                process.stdout.write(`REMOVED: ${removed}\n`);
+            } catch (e) {
+                process.stderr.write(`${(e as Error).message}\n`);
                 return 1;
             }
             return 0;

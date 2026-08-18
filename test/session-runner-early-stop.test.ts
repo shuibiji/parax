@@ -108,7 +108,8 @@ function fakeSameChunkClaudeDir(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-fake-same-chunk-claude-"));
     const trigger = JSON.stringify({
         type: "assistant",
-        message: {content: [{type: "text", text: "SAME_CHUNK_TRIGGER"}]},
+        parent_tool_use_id: null,
+        message: {model: "gpt-5.6-sol", content: [{type: "text", text: "SAME_CHUNK_TRIGGER"}]},
     });
     const result = JSON.stringify({
         type: "result",
@@ -198,6 +199,7 @@ describe("runSkill 拿到要观察的证据就收工", () => {
 
         expect(result.exitReason, "提前收工必须与超时区分开 —— 两者结论相反")
             .toBe("stopped_early");
+        expect(result.usageReported, "没有 result 行时不得把零当成实际用量").toBe(false);
         expect(elapsed, `等满了假进程那 30 秒（${elapsed}ms），提前收工没生效`)
             .toBeLessThan(15_000);
         // 三行标记都收到了：收工发生在证据到手之后，不是之前。
@@ -252,6 +254,8 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         expect(result.output).toBe("COMPLETE_METADATA");
         expect(result.costUsd).toBe(0.125);
         expect(result.turnsUsed).toBe(3);
+        expect(result.usageReported).toBe(true);
+        expect(result.model).toBe("gpt-5.6-sol");
     }, 10_000);
 
     test("超时前收到错误结果，也不能覆盖 timeout 归因", async () => {
@@ -261,6 +265,8 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         ), "合成 error_during_execution 没进转录，这条回归可以不测目标也绿").toBe(true);
         expect(result.exitReason, "硬上限被已收到的错误结果伪装成普通执行错误")
             .toBe("timeout");
+        expect(result.model, "没有 assistant 返回却拿请求参数冒充实际模型")
+            .toBe("unknown");
     }, 10_000);
 
     test("不传判据的调用一字不变（既有 26 个调用方不受影响）", async () => {

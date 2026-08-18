@@ -67,7 +67,7 @@ benchmark/review-army/plan-ceo|design|devex/office-hours/spec/artifact/openclaw�
   另有 `KNOWN_COLLISIONS_TOLERATED`（必须写理由）和通用动词观察名单（只警告）。
 - parax 侧实测：19 个技能里 **`plan` 和 `review` 确实撞内置名单**。
   但盘上注册成 `parax-plan` / `parax-review`（`~/.claude/skills/parax-*`），
-  调用是 `/parax:plan`。**前缀机制已经规避。**
+  调用是 `/parax-plan`。**前缀机制已经规避。**
 - **结论：不抄这条。但值得加一道守卫钉住"前缀不能丢" —— 前缀一旦丢失，
   撞名立刻复现。** → 见"待办 B"
 

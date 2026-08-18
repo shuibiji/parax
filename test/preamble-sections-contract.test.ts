@@ -242,8 +242,8 @@ describe("★ Answer detail：只问一次，两个答案都要落配置", () =>
 describe("★ Routing：左边写用户会说的话，不写技能名", () => {
     test("★ 路由表左边是意图，右边才是技能", () => {
         // 左边写技能名等于要求用户先知道名字，而路由的意义正是不必知道。
-        expect(F2).toContain("New requirement / break down a feature → invoke /parax:plan");
-        expect(F2).toContain("Code review / check my diff → invoke /parax:review");
+        expect(F2).toContain("New requirement / break down a feature → invoke /parax-plan");
+        expect(F2).toContain("Code review / check my diff → invoke /parax-review");
     });
 
     test("★ 拒绝记在全局配置，并告诉用户怎么恢复", () => {

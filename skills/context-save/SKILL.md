@@ -93,18 +93,20 @@ while :; do
   mkdir "$CONTEXT_LOCK" 2>/dev/null && break
   SEQ=$((SEQ + 1))
 done
-printf 'CONTEXT_SLUG=%s\nCONTEXT_DIR=%s\nCONTEXT_FILE=%s\nCONTEXT_LOCK=%s\nCONTEXT_BRANCH=%s\nCONTEXT_HEAD=%s\nCONTEXT_DIRTY=%s\n' \
-  "$SLUG" "$CONTEXT_DIR" "$CONTEXT_FILE" "$CONTEXT_LOCK" "$CONTEXT_BRANCH" "$CONTEXT_HEAD" "$CONTEXT_DIRTY"
+CONTEXT_TEMP="$CONTEXT_FILE.partial"
+printf 'CONTEXT_SLUG=%s\nCONTEXT_DIR=%s\nCONTEXT_FILE=%s\nCONTEXT_TEMP=%s\nCONTEXT_LOCK=%s\nCONTEXT_BRANCH=%s\nCONTEXT_HEAD=%s\nCONTEXT_DIRTY=%s\n' \
+  "$SLUG" "$CONTEXT_DIR" "$CONTEXT_FILE" "$CONTEXT_TEMP" "$CONTEXT_LOCK" "$CONTEXT_BRANCH" "$CONTEXT_HEAD" "$CONTEXT_DIRTY"
 # PARAX_CONTEXT_PREPARE_SAVE_END
 ```
 
 `UNSAFE_PROJECT_SLUG` or `INVALID_TITLE_SLUG` → stop without writing anything.
-Use the exact `CONTEXT_FILE`, `CONTEXT_LOCK`, `CONTEXT_BRANCH`, `CONTEXT_HEAD`, and
-`CONTEXT_DIRTY` printed by the block. Do not reconstruct paths in prose.
+Use the exact `CONTEXT_FILE`, `CONTEXT_TEMP`, `CONTEXT_LOCK`, `CONTEXT_BRANCH`,
+`CONTEXT_HEAD`, and `CONTEXT_DIRTY` printed by the block. Do not reconstruct paths in prose.
 
 ### Step 2 — Write the checkpoint
 
-Write exactly this format:
+Write to the exact `CONTEXT_TEMP` path, not `CONTEXT_FILE`. The `.partial` suffix keeps
+an interrupted write outside the restore discovery glob. Write exactly this format:
 
 ```markdown
 ---
@@ -139,11 +141,32 @@ or browser memory. Do not claim a review, test, case, or implementation is compl
 unless a real artifact in the current session established it.
 
 Every save creates a new file. Never overwrite, edit, or delete an older checkpoint.
-After the Write succeeds, run `rmdir -- <exact CONTEXT_LOCK path printed above>`;
-do not use a shell variable from the earlier block because shell state does not persist.
-Never use recursive removal. If cleanup fails, report the lock path; the saved checkpoint
-remains valid. Then report the title, branch, path, and `source_skill`, and say it can be
-restored with `/context-restore`.
+After the Write succeeds, run the following block with `CONTEXT_TEMP`, `CONTEXT_FILE`,
+and `CONTEXT_LOCK` set to the exact paths printed above. Shell state does not persist,
+so pass those three exact values into this Bash call rather than relying on earlier variables.
+
+```bash
+# PARAX_CONTEXT_PUBLISH_BEGIN
+if [ "$CONTEXT_TEMP" != "$CONTEXT_FILE.partial" ] || [ ! -f "$CONTEXT_TEMP" ] || [ -e "$CONTEXT_FILE" ]; then
+  echo "INVALID_CONTEXT_PUBLICATION"
+  exit 2
+fi
+if ! mv -- "$CONTEXT_TEMP" "$CONTEXT_FILE"; then
+  echo "CONTEXT_PUBLICATION_FAILED $CONTEXT_TEMP"
+  exit 2
+fi
+if ! rmdir -- "$CONTEXT_LOCK"; then
+  echo "CONTEXT_PUBLISHED_LOCK_REMAINS $CONTEXT_LOCK"
+  exit 2
+fi
+# PARAX_CONTEXT_PUBLISH_END
+```
+
+The same-directory `mv` is the publication point: before it, restore ignores the partial;
+after it, restore sees the complete checkpoint. Never use recursive removal. If lock cleanup
+fails after the move, report the lock path; the saved checkpoint remains valid. Then report
+the title, branch, final `CONTEXT_FILE` path, and `source_skill`, and say it can be restored
+with `/context-restore`.
 
 ## List flow
 

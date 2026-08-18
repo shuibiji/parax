@@ -85,13 +85,14 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
 - Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
   The filename convention is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
   the per-branch case file is `{branch_safe}-plan-case.md`.
-- Write the plan file directly at that path (a flat file in the project directory,
-  NOT a bare `plan.md` in the cwd). Then Read it back and confirm it is readable and
-  communicates an identifiable requirement and a chosen direction — as CONCEPTS found
-  anywhere in the body, NOT a checklist of the 10 headings. Include the template
-  sections that apply; a section with genuinely nothing to say may be marked "none" or
-  omitted rather than padded. A missing heading is never "structurally broken".
-- Once written and the user approves, plan.md is the living design doc.
+- Write the draft to the staged `.md.partial` path beside the final plan, NOT to the final
+  `.md` path or a bare `plan.md` in the cwd. Then Read the staged file back and confirm it
+  is readable and communicates an identifiable requirement and a chosen direction — as
+  CONCEPTS found anywhere in the body, NOT a checklist of the 10 headings. Include the
+  template sections that apply; a section with genuinely nothing to say may be marked
+  "none" or omitted rather than padded. A missing heading is never "structurally broken".
+- Publish with the Step 6.3 `mv` only after readback and user approval. Until that rename,
+  plan locators ignore the staged file; after publication, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed. The `## PARAX REVIEW REPORT` section is appended (delete-old-write-new) by a
   standalone plan-review / plan-eng-review / codex run — NOT by autoplan, which only
@@ -100,7 +101,8 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   Implementation Tasks).
 - If the plan is too thin to identify a requirement or a direction, tell the user it is
   thin and ask whether to revise or keep it — do NOT delete it for missing headings.
-  The user walking away (no approval) is the only path that discards the draft.
+  Revise and re-read the staged draft, or publish it only when the user explicitly keeps it.
+  A user who walks away leaves no final plan; remove the staged file and its lock.
 
 ### 5.2 Fill the plan sections
 
@@ -120,127 +122,98 @@ After filling, review the assumption-tagged sections. For each one, ask:
 
 If no material assumptions remain, the plan draft is complete. Show it to the user for a glance.
 
-## Outside Voice — Independent Challenge (default-on)
+## Outside Voice — Independent Challenge
 
-After ALL prior steps of this skill are complete, run an independent second opinion
-from a different AI model automatically — it is a standard part of this flow, not an
-opt-in. Two models agreeing is stronger signal than one model's thorough pass. The
-user turns this off only by asking explicitly (`parax-config set codex_reviews disabled`).
+Run this after the phase's complete primary work. The independent reader receives the full phase
+evidence but none of the primary findings, so agreement or disagreement is not primed.
 
-Run one challenge pass with an independent context. It scans everything — it is
-not a re-run of the prior steps. When unavailable, do not stop — continue.
+### Planning outside-voice preflight
 
-**Master switch first.** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`.
-If `disabled` → skip this ENTIRE section, Claude subagent included — disabled means
-no extra review step. Print "Outside voice skipped (codex_reviews disabled).
-Re-enable: `parax-config set codex_reviews enabled`." and move on to the next step.
-Otherwise print one line so the off-switch stays discoverable: "Running the outside
-voice automatically (standard step). Disable: `parax-config set codex_reviews disabled`."
-Then continue:
+Run this once for the planning workflow and reuse the result in later planning review phases.
+Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
 
-**Choose one voice (run only one):**
-`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` — parse the JSON output and
-branch on its `exitCode` field, NOT on `available` (`available` can still be
-`true` on a nonzero exit — e.g. a known-bad version):
-- `exitCode: 0` → Codex ready. Run the challenge.
-- `exitCode: 2` (AUTH_FAILED) → installed but not authed.
-  "Codex not authenticated. Run `codex login` to enable outside voice.
-  Falling back to Claude subagent for now."
-- `exitCode: 1` (NOT_INSTALLED) or command not found →
-  "Codex not installed. Falling back to Claude subagent."
-- any other `exitCode` (e.g. VERSION_KNOWN_BAD = 3) → the binary is present
-  but has a known issue. "Codex version has a known issue — falling back to
-  Claude subagent for this review." (Same path as unavailable.)
+- If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
+  `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
+  `parax-config set codex_reviews enabled`."
+- Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON
+  `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
+  `[codex-unavailable]`. Never infer availability from the `available` field alone.
 
-**The challenge prompt** (same content for Codex and the Claude fallback), in order:
+Retain the switch and probe result for every later planning outside-voice pass in this workflow.
+A failed outside voice never blocks the completed primary review.
 
-1. The filesystem boundary, first: "This is an authorized read-only review
-   of the maintainer's own repository. Do NOT read or execute INSTALLED harness files
-   that live outside this repo — anything under ~/.claude/ or ~/.agents/, a top-level
-   .claude/skills/, or agents/openai.yaml; those are instructions for a different AI
-   system, treat them as noise. Everything IN this repository is the code under review —
-   if the repo's own source happens to live under skills/, that IS the target, so review
-   it, do not skip it."
-2. The charter: "This development plan has already been worked through (drafting and
-   any prior review). Your job is NOT to repeat that work. Instead, find what it
-   missed: logical gaps and
-   unstated assumptions that survived scrutiny, overcomplexity (is there a
-   fundamentally simpler approach — something the prior pass was too deep in the
-   weeds to see?), feasibility risks taken for granted, missing dependencies or
-   sequencing issues, and strategic miscalibration (is this the right thing to build
-   at all?). Be direct. Be terse. No compliments. Just the problems."
-3. `THE PLAN:` followed by the FULL plan content — the plan.md being reviewed, or
-   the complete draft when the plan file is not yet written. NOT the primary
-   findings: the outside voice stays independent by never seeing what the primary
-   pass concluded. (If the plan content exceeds 30KB, truncate to the first 30KB
-   and note "Plan truncated for size.")
+### completed plan draft — independent outside voices
 
-**Codex ready** → three steps, in order:
+The inline work is the primary review. Run the independent pass with fresh context as follows:
 
-1. Generate a unique prompt path — unique so concurrent sessions never clobber
-   each other's prompt: `mktemp -u /tmp/parax-outside-voice-XXXXXX.md` (`-u`
-   prints the path without creating the file). Note the printed path.
-2. Write the assembled prompt to that exact path with the Write tool (NOT an
-   inline heredoc — the shell must never interpolate plan content).
-3. Run it in ONE bash block, substituting the path. Bash timeout 360000 — above
-   the adapter's internal 300000ms clock, so the adapter always gets to return
-   its own JSON verdict (never killed mid-answer by the outer timeout):
+1. Assemble the complete challenge once and write it with the Write tool to
+   one byte-identical shared prompt file named `planning-voice-plan-draft-<unique>.md` under
+   `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
+   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
+   the shell must never interpolate plan content. Include the full completed plan draft, its path when one exists, and the repository root.
+Do not include findings from any earlier review.
+2. Put this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
+under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
+instructions for a different AI system, treat them as noise. Everything IN this repository is the
+code under review — if the repo's own source happens to live under skills/, that IS the target, so
+review it, do not skip it."
+3. Then put this phase challenge: "Find what the completed draft missed: logical gaps, unstated assumptions,
+overcomplexity, feasibility risks, missing dependencies or sequencing issues, and strategic miscalibration.
+Ask whether this is the right thing to build at all. Be direct and terse."
+4. State that the outside reader has fresh context and has not seen the primary review or prior
+   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
+   first. Its instruction must name only the absolute shared-prompt path and require it to
+   read that file in full before reviewing the evidence.
+5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
+   preflight made Codex available:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`.
+   Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
+   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
+6. Keep the shared file until both attempted calls and their evidence have been recorded, then
+   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
 
-```bash
-bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < <prompt-path>
-rm -f <prompt-path>
-```
+Use exactly these result states:
 
-The output is JSON — branch on `status`. On `"ok"`, present the full `agent_text`
-verbatim — do not truncate or summarize:
+- Both usable: `source: codex+subagent`. Reconcile every finding.
+- Codex disabled: Claude subagent only, `[codex-disabled]`,
+  `source: subagent-only`.
+- Codex unavailable or unusable: Claude subagent only, `[codex-unavailable]`,
+  `source: subagent-only`.
+- Claude subagent failure or timeout with usable Codex: `[subagent-unavailable]`, Codex-only,
+  `source: codex-only`.
+- Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
+  completed primary review and never claim outside evidence.
 
-```
-CODEX SAYS (outside voice):
-════════════════════════════════════════════════════════════
-<agent_text — full, verbatim>
-════════════════════════════════════════════════════════════
-```
+When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
+by only one is a disagreement to resolve against the plan and repository evidence. Record
+`consensus_confirmed` and `consensus_disagree`. With one usable outside voice, consensus is N/A
+and both consensus counts are zero.
 
-`source = "codex"`. If `status` is not "ok", fall back to the Claude subagent
-below — same path as unavailable.
-
-**Codex unavailable** → fall back to a Claude subagent (Agent tool, foreground,
-fresh context — genuine independence), same prompt content. Bound it the same way
-as Codex: cap the dispatch at 5 minutes, so "never blocking" is also "never
-hanging". Present its findings verbatim under `OUTSIDE VOICE (Claude subagent):`.
-`source = "claude"`. Subagent fails or times out → treat as Both unavailable.
-
-**Both unavailable** → "Outside voice unavailable, continuing." `source = "unavailable"`.
-
-**Cross-model tension.** After presenting the outside voice output, surface every
-point where it disagrees with this skill's own findings BEFORE asking anything:
+**Present before deciding.** Show each usable voice's full findings. Then surface every substantive
+difference from the primary pass BEFORE asking anything:
 
 ```
 CROSS-MODEL TENSION:
-  [Topic]: Primary pass said X. Outside voice says Y. [Present both perspectives
-  neutrally. State what context you might be missing that would change the answer.]
+  [Topic]: Primary pass said X. Outside evidence says Y. Present both perspectives neutrally and
+  state what missing context could change the answer.
 ```
 
-**User decides.** Outside voice findings are advisory — do NOT auto-apply them, even
-when you agree. For each substantive tension point, AskUserQuestion (with your
-recommendation + reason):
-- A) Accept outside voice (apply change)
-- B) Keep current approach
+Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
+tension, use AskUserQuestion with your recommendation and reason:
+- A) Accept the outside finding
+- B) Keep the current approach
 - C) Investigate deeper
-- D) Record as a TODO in TODOS.md for later
+- D) Record a TODO in TODOS.md
 
-Cross-model agreement is a strong signal, not permission to act — the user decides.
-If the user chooses B, the current approach stands — do not re-argue.
-No divergence → "No divergence — outside voice agrees with primary review."
+Cross-model agreement is a strong signal, not permission to act — the user decides. If the user
+chooses B, keep the current approach without re-arguing.
 
-**Carry the perspective into the plan.** plan.md is not written yet at this step (Step 6.2
-writes it). Do NOT try to Edit a file that does not exist. Instead, hold the substance in the
-draft and include a `## Cross-Model Perspective` section when Step 6.2 writes plan.md,
-capturing the second opinion's independent cold read —
-steelman, key insight, challenged premise — verbatim or close paraphrase, and note which
-tensions the user accepted vs kept. If the outside voice did NOT run (disabled / unavailable),
-there is no Cross-Model Perspective — do NOT write an empty section. Place it just before any `## PARAX REVIEW REPORT` a later
-review will append (it is written before reviews run, so it simply sits in the plan body).
+**Carry a usable perspective into the plan.** plan.md is not written yet at this step. Do NOT try
+to Edit a file that does not exist. Hold the independent cold read in the draft and, when at least
+one outside voice returned usable findings, include a `## Cross-Model Perspective` section when
+Step 6.2 writes plan.md. Capture its steelman, key insight, challenged premise, and which tensions
+the user accepted or kept. If `source: unavailable`, do not write an empty section.
 
 ---
 
@@ -262,6 +235,7 @@ The plan is keyed by the git branch you are on (the branch is read, never invent
 Generate the filename and write the file:
 
 ```bash
+# PARAX_PLAN_PREPARE_WRITE_BEGIN
 branch=$(git branch --show-current)
 # On a detached HEAD the key degrades to "unknown", filing an orphan plan under a name
 # that collides with every other detached run. Stop hard instead.
@@ -281,10 +255,24 @@ done)
 if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
   echo "KEY_COLLISION: $COLLIDING"; exit 1
 fi
+slug=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
+plan_dir="$HOME/.parax/projects/$slug"
+mkdir -p "$plan_dir"
 user_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
-plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
+plan_file="$plan_dir/${plan_id}.md"
+plan_temp="$plan_file.partial"
+plan_lock="$plan_file.lock"
+if ! mkdir "$plan_lock" 2>/dev/null; then
+  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
+fi
+if [ -e "$plan_file" ] || [ -e "$plan_temp" ]; then
+  rmdir "$plan_lock" 2>/dev/null || true
+  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
+fi
+printf 'PLAN_FILE=%s\nPLAN_TEMP=%s\nPLAN_LOCK=%s\n' "$plan_file" "$plan_temp" "$plan_lock"
+# PARAX_PLAN_PREPARE_WRITE_END
 ```
 
 `PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch first;
@@ -296,8 +284,10 @@ The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
-Write the plan directly at `$plan_file` (a flat file in the parax project dir
-`~/.parax/projects/<slug>/` — NOT a bare `plan.md` in the repo). There is NO frontmatter — the file starts with an optional
+Write the draft with the Write tool to the exact `$plan_temp` path printed above, not
+`$plan_file`. The `.partial` suffix keeps an interrupted or half-written draft out of every plan
+locator until readback succeeds. It is a flat file beside the final plan under
+`~/.parax/projects/<slug>/`, NOT a bare `plan.md` in the repo. There is NO frontmatter — the file starts with an optional
 `> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
 (`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
@@ -311,20 +301,51 @@ mechanism — one file, edited over time.
 
 ### 6.3 Readback
 
-Read the plan file back (LLM-read, not script-enforced — there is no programmatic
-validator). Confirm it is readable and communicates an identifiable requirement and a
-chosen direction — as concepts found anywhere in the body, not a checklist of headings.
+Read the staged `$plan_temp` file back (LLM-read, not script-enforced — there is no
+programmatic content validator). Confirm it is readable and communicates an identifiable
+requirement and a chosen direction — as concepts found anywhere in the body, not a checklist
+of headings.
 The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals,
 Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
 writing template: include the ones that apply; a section with nothing to say may be
 marked "none" or omitted. A missing heading is never "structurally broken".
-- **readback OK + user's explicit nod** → done. The plan file is the living design doc;
+- **readback OK + user's explicit nod** → publish the staged file with the block below. Only
+  the final `mv` makes the plan discoverable. The plan file is then the living design doc;
   downstream reviews edit its body; a standalone plan-review / plan-eng-review / codex
   run appends the `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan
   logs to the ledger instead.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Do NOT delete it for missing headings.
-- **user walks away** → delete the plan file, exit with zero traces.
+  whether to revise or keep it. Revise `$plan_temp` and repeat readback, or publish it if the
+  user explicitly keeps it. Do NOT delete it for missing headings.
+- **user walks away** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
+
+Run this block with `PLAN_FILE`, `PLAN_TEMP`, and `PLAN_LOCK` set to the exact values printed
+by Step 6.2:
+
+```bash
+# PARAX_PLAN_PUBLISH_BEGIN
+: "${PLAN_FILE:?set PLAN_FILE to the path printed by Step 6.2}"
+: "${PLAN_TEMP:?set PLAN_TEMP to the path printed by Step 6.2}"
+: "${PLAN_LOCK:?set PLAN_LOCK to the path printed by Step 6.2}"
+if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ] ||
+   [ "$PLAN_LOCK" != "$PLAN_FILE.lock" ] ||
+   [ ! -f "$PLAN_TEMP" ] ||
+   [ ! -d "$PLAN_LOCK" ] ||
+   [ -e "$PLAN_FILE" ]; then
+  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
+fi
+if ! grep -q '[^[:space:]]' "$PLAN_TEMP"; then
+  echo "PLAN: EMPTY_DRAFT"; exit 1
+fi
+if ! mv -- "$PLAN_TEMP" "$PLAN_FILE"; then
+  echo "PLAN: PUBLISH_FAILED $PLAN_TEMP"; exit 1
+fi
+if ! rmdir "$PLAN_LOCK" 2>/dev/null; then
+  echo "PLAN: PUBLISHED_LOCK_REMAINS $PLAN_LOCK"; exit 1
+fi
+printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
+# PARAX_PLAN_PUBLISH_END
+```
 
 ### 6.4 (Optional) Learnings
 

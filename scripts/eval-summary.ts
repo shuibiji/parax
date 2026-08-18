@@ -21,8 +21,10 @@ export interface TestStats {
     /** 通过率 0-1。 */
     passRate: number;
     avgCostUsd: number;
+    usageSamples: number;
     avgDurationMs: number;
     avgTurns: number;
+    turnSamples: number;
     /** 最近一次是否通过。 */
     lastPassed: boolean;
     lastTimestamp: string;
@@ -36,7 +38,7 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
 
     interface Acc {
         runs: number; passed: number; cost: number; duration: number; turns: number;
-        turnSamples: number; lastPassed: boolean; lastTs: string;
+        usageSamples: number; turnSamples: number; lastPassed: boolean; lastTs: string;
     }
     const acc = new Map<string, Acc>();
     for (const f of files) {
@@ -46,13 +48,16 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
         for (const t of d.tests ?? []) {
             const a = acc.get(t.name) ?? {
                 runs: 0, passed: 0, cost: 0, duration: 0, turns: 0,
-                turnSamples: 0, lastPassed: false, lastTs: "",
+                usageSamples: 0, turnSamples: 0, lastPassed: false, lastTs: "",
             };
             a.runs++;
             if (t.passed) { a.passed++; }
-            a.cost += t.costUsd;
+            if (t.usageReported !== false) {
+                a.cost += t.costUsd;
+                a.usageSamples++;
+                if (t.turnsUsed !== undefined) { a.turns += t.turnsUsed; a.turnSamples++; }
+            }
             a.duration += t.durationMs;
-            if (t.turnsUsed !== undefined) { a.turns += t.turnsUsed; a.turnSamples++; }
             // 最近一次:按时间戳取,不靠文件读取顺序
             if ((d.timestamp ?? "") >= a.lastTs) { a.lastTs = d.timestamp ?? ""; a.lastPassed = t.passed; }
             acc.set(t.name, a);
@@ -64,9 +69,11 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
         out.push({
             name, runs: a.runs, passed: a.passed,
             passRate: a.runs > 0 ? a.passed / a.runs : 0,
-            avgCostUsd: a.runs > 0 ? a.cost / a.runs : 0,
+            avgCostUsd: a.usageSamples > 0 ? a.cost / a.usageSamples : 0,
+            usageSamples: a.usageSamples,
             avgDurationMs: a.runs > 0 ? a.duration / a.runs : 0,
             avgTurns: a.turnSamples > 0 ? a.turns / a.turnSamples : 0,
+            turnSamples: a.turnSamples,
             lastPassed: a.lastPassed, lastTimestamp: a.lastTs,
         });
     }
@@ -85,9 +92,10 @@ export function formatStats(stats: readonly TestStats[]): string {
     for (const s of stats) {
         const name = (s.name.length > 34 ? `${s.name.slice(0, 31)}...` : s.name).padEnd(34);
         const rate = `${Math.round(s.passRate * 100)}%`;
+        const cost = s.usageSamples > 0 ? `$${s.avgCostUsd.toFixed(2)}` : "未知";
+        const turns = s.turnSamples > 0 ? s.avgTurns.toFixed(0) : "未知";
         L.push(`  ${name}  ${rate.padStart(6)}  ${String(s.runs).padStart(5)}  ` +
-               `${`$${s.avgCostUsd.toFixed(2)}`.padStart(8)}  ${s.avgTurns.toFixed(0).padStart(8)}   ` +
-               `${s.lastPassed ? "过" : "挂"}`);
+               `${cost.padStart(8)}  ${turns.padStart(8)}   ${s.lastPassed ? "过" : "挂"}`);
     }
     L.push("─".repeat(88));
     const flaky = stats.filter((s) => s.runs >= 2 && s.passRate > 0 && s.passRate < 1);

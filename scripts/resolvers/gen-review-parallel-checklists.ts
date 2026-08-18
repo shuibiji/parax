@@ -147,6 +147,7 @@ follows the failure rule below.
   const conditionalList = conditionalRules
     .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** — if ${r.review}. Read \`\${PARAX_ROOT}/skills/checklists/references/${r.name}.md\``)
     .join("\n");
+  const reviewDiffCommand = `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -z "$DIFF_BASE" ]; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git diff "$DIFF_BASE"; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git ls-files --others --exclude-standard; then echo "REVIEW_DIFF_UNRESOLVABLE"; fi`;
   return `### Selection (rules, no script)
 
 **Detect stack and scope** (for precise checklist selection):
@@ -181,20 +182,40 @@ DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <bas
 if [ -z "$DIFF_BASE" ]; then
   baseState=unresolvable
   diffLines=0
-elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
-  baseState=no-branch-diff
-  diffLines=0
 else
-  # Capture the diff first, then count: piping straight into wc -l swallows a git diff
-  # failure and reports 0 lines — "the command failed" would read as "barely any change",
-  # and the whole checklist round gets skipped.
+  # git diff against the merge-base includes committed, staged, and unstaged tracked changes.
+  # Untracked files need a separate inventory and contribute their full line count.
   _diff=$(git diff "$DIFF_BASE")
-  if [ $? -ne 0 ]; then
+  if [ $? -ne 0 ] || ! git ls-files --others --exclude-standard -z >/dev/null; then
     baseState=unresolvable
     diffLines=0
   else
-    baseState=resolved
-    diffLines=$(printf '%s\\n' "$_diff" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
+    _has_untracked=no
+    _untracked_lines=0
+    _untracked_failed=no
+    while IFS= read -r -d '' _file; do
+      _has_untracked=yes
+      _lines=$(awk 'END { print NR + 0 }' < "$_file")
+      if [ $? -ne 0 ]; then
+        _untracked_failed=yes
+        break
+      fi
+      _untracked_lines=$((_untracked_lines + _lines))
+    done < <(git ls-files --others --exclude-standard -z)
+    if [ "$_untracked_failed" = yes ]; then
+      baseState=unresolvable
+      diffLines=0
+    else
+      _tracked_lines=$(printf '%s\\n' "$_diff" | grep '^[+-]' | grep -v '^[+-]\\{3\\}' | wc -l)
+      diffLines=$((_tracked_lines + _untracked_lines))
+      if [ -z "$_diff" ] && [ "$_has_untracked" = no ]; then
+        baseState=no-diff
+      elif [ "$DIFF_BASE" = "$(git rev-parse HEAD)" ]; then
+        baseState=worktree-only
+      else
+        baseState=resolved
+      fi
+    fi
   fi
 fi
 echo "baseState: $baseState | diffLines: $diffLines"
@@ -205,15 +226,17 @@ echo "baseState: $baseState | diffLines: $diffLines"
 **Always-on (run on every review with 50+ changed lines):**
 ${alwaysList}
 
-**If \`baseState\` is \`unresolvable\`** (merge-base failed — scope unknown, \`diffLines\` is a
-fake 0): do NOT take the small-diff path. LOAD all checklists and run parallel defensively (see
+**If \`baseState\` is \`unresolvable\`** (merge-base or effective diff read failed — scope
+unknown, \`diffLines\` is a fake 0): do NOT take the small-diff path. LOAD all checklists and run
+parallel defensively (see
 the \`unresolvable\` branch under Run below). The \`diffLines < 50\` rule does NOT apply here.
 
-**If \`baseState\` is \`no-branch-diff\`** (base == HEAD — the branch has no commits, so there is
-NO branch diff to review): dispatch NOTHING (force flags included — an empty diff has nothing to
-check) and OMIT the \`checklists\` object. With no branch diff there is nothing for
-subagents to check; the main critical pass is the coverage for worktree-only
-reviews — no subagents dispatch against an empty branch diff.
+**If \`baseState\` is \`no-diff\`** (branch and worktree have no effective diff):
+dispatch NOTHING (force flags included) and OMIT the \`checklists\` object.
+
+**If \`baseState\` is \`worktree-only\`**: staged, unstaged, or untracked changes are the
+implementation under review. Apply the same size, scope, force, and dispatch rules as a resolved
+branch diff.
 
 **Else if \`diffLines < 50\`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main critical
@@ -249,12 +272,12 @@ selection (the always-on three are never gated — they run every round):
 **Force flags:** \`--<name>\` or \`--all-checklists\` force-include a checklist regardless
 of scope selection and gating. Apply them as the LAST selection step. A force-flagged
 checklist also runs when the small-diff rule skipped the round (it runs sequential there
-— see Run). Exception: \`no-branch-diff\` — an empty diff has nothing to check, so nothing
+— see Run). Exception: \`no-diff\` — an empty effective diff has nothing to check, so nothing
 can be forced against it.
 
 Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
-Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so it has full awareness of the tech stack and what scope was detected.
+Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so it has full awareness of the tech stack and what scope was detected. Also pass \`baseState\` and \`DIFF_BASE\` so it receives the exact review state.
 
 ### Run LOADed checklists
 
@@ -264,13 +287,14 @@ Each checklist file lives at
 (\`baseState\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
 
-- **\`baseState: unresolvable\`** → merge-base failed, \`diffLines\` is an
-  unreliable \`0\`. Selection already chose LOAD-all (scope unknown); run
-  parallel (treat as large diff).
-  Warn: "diff base unresolvable — running full parallel review defensively."
-- **\`baseState: no-branch-diff\`** → nothing runs. With no branch diff there is
-  nothing to dispatch against; the main critical pass covers worktree-only reviews
-  — no subagents dispatch against an empty branch diff.
+- **\`baseState: unresolvable\`** → merge-base or effective diff read failed, so
+  \`diffLines\` is an unreliable \`0\`. Selection already chose LOAD-all (scope unknown);
+  run parallel (treat as large diff).
+  Warn: "effective review diff unresolvable — running full parallel review defensively."
+- **\`baseState: no-diff\`** → nothing runs because branch and worktree have no
+  effective diff.
+- **\`baseState: worktree-only\`** → use the normal \`diffLines\` threshold below;
+  uncommitted implementation changes are not a skip condition.
 - **\`diffLines < 50\`** (base resolved) → checklists were skipped at Selection, so
   normally nothing runs here; any that were force-flagged on run sequential: Read each
   full checklist, check every item against the diff, cite file:line. No subagents.
@@ -282,14 +306,18 @@ ${parallelDispatch}
 	  If learnings found, read and incorporate them — past pitfalls inform what to check.
 
 
+	  Review state: {baseState}. Diff base: {DIFF_BASE}.
 	  Apply the review checklist below to the diff. Run
-	  \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; git diff HEAD; fi\`
-	  (all commits on this branch). If it printed \`BASE_UNRESOLVED\` the base is unresolvable,
-	  so that command reviewed only uncommitted work, NOT the branch: an empty or thin diff
-	  there is NOT evidence the branch is clean. In that case output exactly one line —
-	  \`{"severity":"CRITICAL","confidence":10,"path":"<repo>","category":"review-integrity","summary":"diff base unresolvable — this checklist could not see the branch diff","checklist":"<name>"}\`
+	  \`${reviewDiffCommand}\`.
+	  If the review state is \`unresolvable\` or the command printed
+	  \`REVIEW_DIFF_UNRESOLVABLE\`, output exactly one line —
+	  \`{"severity":"CRITICAL","confidence":10,"path":"<repo>","category":"review-integrity","summary":"effective review diff unresolvable — this checklist could not read the complete review target","checklist":"<name>"}\`
 	  — and nothing else. Never report NO FINDINGS off a diff you could not obtain.
-	  Otherwise check the diff against every item.
+	  Otherwise check the diff against every item. The diff includes committed, staged, and
+	  unstaged tracked changes. Read every file listed by \`git ls-files --others
+	  --exclude-standard\` in full so untracked implementation is not omitted. If any listed
+	  file cannot be read in full, treat that as a review-integrity failure, output the same
+	  one-line CRITICAL shape, and do not report NO FINDINGS.
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
 	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
@@ -348,7 +376,7 @@ this score:
 \`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
 Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.
 **No checklist round ran** (small diff with nothing force-flagged,
-\`no-branch-diff\`, or nothing selected) → \`quality_score = 10.0\`.
+\`no-diff\`, or nothing selected) → \`quality_score = 10.0\`.
 Record this in the review ledger record's \`quality_score\` field.
 
 ### Gap sweep (conditional)
@@ -357,9 +385,9 @@ Record this in the review ledger record's \`quality_score\` field.
 OR \`baseState\` is \`unresolvable\`.
 
 That last one is not an extra trigger — it is the fake-zero guard every \`diffLines\` rule in
-this file needs. When the base is unresolvable, \`diffLines\` is set to a fake \`0\` (see the
-Selection block), so \`0 > 200\` is false and the sweep would never fire — precisely in the
-one case where the scope is unknown and Selection has already decided to LOAD everything
+this file needs. When the merge-base or effective diff read failed, \`diffLines\` is set to a
+fake \`0\` (see the Selection block), so \`0 > 200\` is false and the sweep would never fire —
+precisely when the scope is unknown and Selection has already decided to LOAD everything
 defensively. The \`diffLines < 50\` rule is disabled in that state for the same reason.
 
 ${gapDispatch}
@@ -370,13 +398,17 @@ ${gapDispatch}
 
 Prompt: "The code has already been reviewed by N checklists
 which found the following issues: {merged findings summary}. Your job is to find what they
-MISSED. Read the checklist below, run
-\`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git diff "$DIFF_BASE"; else echo "BASE_UNRESOLVED"; git diff HEAD; fi\`.
-If it printed \`BASE_UNRESOLVED\` the base is unresolvable and you saw only uncommitted work, not
-the branch — say so in one CRITICAL finding (\`"category":"review-integrity"\`, \`"checklist":"gap-sweep"\`)
-and do NOT report NO FINDINGS off a diff you could not obtain. Otherwise
-look for gaps. Focus on cross-cutting concerns, integration boundary issues, and
-failure modes that the per-domain checklists don't cover.
+MISSED. Review state: {baseState}. Diff base: {DIFF_BASE}. Read the checklist below, run
+\`${reviewDiffCommand}\`.
+If the review state is \`unresolvable\` or the command printed
+\`REVIEW_DIFF_UNRESOLVABLE\`, report one CRITICAL finding
+(\`"category":"review-integrity"\`, \`"checklist":"gap-sweep"\`) and do NOT report NO FINDINGS
+off a diff you could not obtain. Otherwise the diff includes committed, staged, and unstaged
+tracked changes; Read every file listed by \`git ls-files --others --exclude-standard\` in full.
+If any listed file cannot be read in full, treat that as a review-integrity failure, report the
+same one-line CRITICAL shape, and do not report NO FINDINGS. Then look for gaps. Focus on
+cross-cutting concerns, integration boundary issues, and failure modes that the per-domain
+checklists don't cover.
 
 Output findings as JSON objects, one per line — **the same schema the checklist subagents
 use**:

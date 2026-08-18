@@ -74,13 +74,14 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
 - Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
   The filename convention is \`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
   the per-branch case file is \`{branch_safe}-plan-case.md\`.
-- Write the plan file directly at that path (a flat file in the project directory,
-  NOT a bare \`plan.md\` in the cwd). Then Read it back and confirm it is readable and
-  communicates an identifiable requirement and a chosen direction — as CONCEPTS found
-  anywhere in the body, NOT a checklist of the 10 headings. Include the template
-  sections that apply; a section with genuinely nothing to say may be marked "none" or
-  omitted rather than padded. A missing heading is never "structurally broken".
-- Once written and the user approves, plan.md is the living design doc.
+- Write the draft to the staged \`.md.partial\` path beside the final plan, NOT to the final
+  \`.md\` path or a bare \`plan.md\` in the cwd. Then Read the staged file back and confirm it
+  is readable and communicates an identifiable requirement and a chosen direction — as
+  CONCEPTS found anywhere in the body, NOT a checklist of the 10 headings. Include the
+  template sections that apply; a section with genuinely nothing to say may be marked
+  "none" or omitted rather than padded. A missing heading is never "structurally broken".
+- Publish with the Step 6.3 \`mv\` only after readback and user approval. Until that rename,
+  plan locators ignore the staged file; after publication, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
   needed. The \`## PARAX REVIEW REPORT\` section is appended (delete-old-write-new) by a
   standalone plan-review / plan-eng-review / codex run — NOT by autoplan, which only
@@ -89,5 +90,6 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
   Implementation Tasks).
 - If the plan is too thin to identify a requirement or a direction, tell the user it is
   thin and ask whether to revise or keep it — do NOT delete it for missing headings.
-  The user walking away (no approval) is the only path that discards the draft.`;
+  Revise and re-read the staged draft, or publish it only when the user explicitly keeps it.
+  A user who walks away leaves no final plan; remove the staged file and its lock.`;
 }

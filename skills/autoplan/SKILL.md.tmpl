@@ -128,10 +128,56 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
    (structurally broken)". The 10 sections are a writing template, not a presence gate.
    plan.md missing or unreadable → STOP (nothing to review).
 
-2b. **Capture restore point.** Before any modification, copy plan.md to
-   `~/.parax/projects/<slug>/{branch_safe}-autoplan-restore-{datetime}.md`.
-   If autoplan goes wrong mid-flight, this restore point lets you recover the
-   pre-review plan state. Do NOT skip this step.
+2b. **Capture restore point.** Before any modification, set `PLAN_FILE` to the exact plan
+   path selected above and run this block in one Bash invocation. It writes the complete snapshot
+   beside its final path, then publishes it with a same-directory rename:
+
+```bash
+# PARAX_AUTOPLAN_RESTORE_CAPTURE_BEGIN
+: "${PLAN_FILE:?set PLAN_FILE to the plan selected in Step 2}"
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+branch=$(git branch --show-current)
+if [ -z "$branch" ]; then
+  echo "AUTOPLAN_RESTORE: DETACHED_HEAD"; exit 1
+fi
+if [ ! -f "$PLAN_FILE" ] || [ ! -r "$PLAN_FILE" ]; then
+  echo "AUTOPLAN_RESTORE: PLAN_UNREADABLE $PLAN_FILE"; exit 1
+fi
+branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
+restore_dir="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+mkdir -p "$restore_dir"
+datetime=$(date +%Y%m%d-%H%M%S)
+restore_file="$restore_dir/${branch_safe}-autoplan-restore-${datetime}.md"
+restore_temp="$restore_file.partial"
+if [ -e "$restore_file" ] || [ -e "$restore_temp" ]; then
+  echo "AUTOPLAN_RESTORE: CAPTURE_EXISTS $restore_file"; exit 1
+fi
+captured=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+printf 'RESTORE_FILE=%s\nRESTORE_TEMP=%s\n' "$restore_file" "$restore_temp"
+if ! {
+  printf '# /autoplan Restore Point\n'
+  printf 'Captured: %s | Branch: %s | Commit: %s\n\n' "$captured" "$branch" "$commit"
+  printf '## Re-run Instructions\n1. Copy "Original Plan State" below back to your plan file\n2. Invoke /autoplan\n\n'
+  printf '## Original Plan State\n'
+  cat -- "$PLAN_FILE"
+} > "$restore_temp"; then
+  rm -f -- "$restore_temp"
+  echo "AUTOPLAN_RESTORE: CAPTURE_FAILED"; exit 1
+fi
+if ! mv -- "$restore_temp" "$restore_file"; then
+  echo "AUTOPLAN_RESTORE: PUBLISH_FAILED $restore_temp"; exit 1
+fi
+printf 'RESTORE_PUBLISHED=%s\n' "$restore_file"
+# PARAX_AUTOPLAN_RESTORE_CAPTURE_END
+```
+
+   Until the `mv`, no final restore snapshot exists. A leftover `.partial` means the capture was
+   interrupted before publication: inspect it, remove that partial file, and rerun this step; never
+   use it as a restore point. Only after `RESTORE_PUBLISHED` is printed, prepend this one-line HTML
+   comment to plan.md: `<!-- /autoplan restore point: [RESTORE_FILE] -->`. If interruption happens
+   after publication but before that comment edit, keep the published snapshot and add the missing
+   comment; do not rewrite the snapshot. Do NOT skip this step.
 
 3. **Probe codegraph once for both inline review phases.** autoplan skips each review
    skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
@@ -346,8 +392,10 @@ echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clea
 echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-(plan-eng-review line always written — Phase 2 always runs.) autoplan writes NO record
-under its own name — these sub-review entries are what downstream reads.
+(plan-eng-review line always written — Phase 2 always runs.) `parax-review-log.ts write`
+stamps each record with `plan_body_sha256` for that review type; do not add that field to
+the JSON by hand. Autoplan writes NO record under its own name — these sub-review entries
+are what downstream reads.
 On **C / D / E**, log nothing.
 
 **`status` uses the same rule the standalone reviews use** — one field, one meaning,
@@ -419,15 +467,19 @@ Before completing autoplan, re-read the case file and verify every `### S<n>` bl
 Given + When + Then. Missing/unreadable/invalid case → BLOCKED; do not recommend
 `/implement`.
 
-After validation, append the audit/provenance row:
+After validation, append the case audit/provenance row:
 
 ```bash
 echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-Use the actual basename, time, and short HEAD. Write exactly one row; `/implement` reads
-the case file, not this row. Retry one failed write; a second failure → BLOCKED with no
-completion marker. A successful write produces:
+Use the actual basename, time, and short HEAD. Write exactly one `type:"plan-case"` row;
+`/implement` reads the case file, not this row.
+
+{{AUTOPLAN_VOICE_RULES:plan-case-audit}}
+
+Retry one failed ledger write; a second failure → BLOCKED with no completion marker.
+Once both Phase 4 rows are written successfully, print:
 
 > **Phase 4 complete.** Reviewed plan and validated case are ready for implementation.
 

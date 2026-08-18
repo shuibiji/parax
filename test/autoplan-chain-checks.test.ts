@@ -1,5 +1,5 @@
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -10,6 +10,7 @@ import {
     autoplanChainFixtureGaps,
 } from "./fixtures/autoplan-chain.ts";
 import {
+    autoplanLedgerComplete,
     chainExitCanProceed,
     ledgerWriteInvocations,
     readAutoplanLedgerRecords,
@@ -41,6 +42,21 @@ describe("autoplan chain checks", () => {
         expect(paid).toMatch(/availableTools:.*"Agent"/);
         expect(paid).toMatch(/allowedTools:.*"Agent"/);
         expect(paid).toContain('"TaskCreate", "TaskUpdate"');
+    });
+
+    test("the real-model prompt keeps plan-case on the shared outside-voice path", () => {
+        const source = readFileSync(E2E_FILE, "utf8");
+        const from = source.indexOf('describeE2E("autoplan 阶段顺序');
+        expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
+        const paid = source.slice(from);
+
+        expect(paid).toContain(
+            "run every phase's documented fresh Claude subagent outside voice, including plan-case.",
+        );
+        expect(paid).toContain(
+            "Do not replace plan-case's outside voice with an inline self-review.",
+        );
+        expect(paid).not.toContain("documented Codex-unavailable single-voice path inline");
     });
 
     test("the phase observer records each complete marker once", () => {
@@ -101,6 +117,27 @@ describe("autoplan chain checks", () => {
         expect(Math.max(...planReview)).toBeGreaterThan(
             Math.min(...engReview),
         );
+    });
+
+    test("autoplan completion waits for every phase and voice record", () => {
+        const records = [
+            {type: "plan-review", via: "autoplan"},
+            {type: "autoplan-voices", phase: "plan-review", via: "autoplan"},
+            {type: "plan-eng-review", via: "autoplan"},
+            {type: "autoplan-voices", phase: "plan-eng-review", via: "autoplan"},
+            {type: "plan-case", via: "autoplan"},
+            {type: "autoplan-voices", phase: "plan-case", via: "autoplan"},
+        ];
+        expect(autoplanLedgerComplete(records)).toBe(true);
+        for (let index = 0; index < records.length; index++) {
+            expect(autoplanLedgerComplete(
+                records.filter((_, candidate) => candidate !== index),
+            )).toBe(false);
+        }
+        expect(autoplanLedgerComplete([
+            ...records.slice(0, -1),
+            {type: "autoplan-voices", phase: "plan-case", via: "standalone"},
+        ])).toBe(false);
     });
 
     test("ledger writes count successful commands rather than Bash calls", () => {
@@ -188,9 +225,22 @@ describe("autoplan chain checks", () => {
                 HOME: home,
                 PARAX_STATE_ROOT: join(home, ".parax"),
             };
+            const slugResult = spawnSync(
+                "bun",
+                [join(REPO, "bin", "parax-slug.ts")],
+                {cwd: home, encoding: "utf8", timeout: 20_000, env},
+            );
+            expect(slugResult.status, slugResult.stderr).toBe(0);
+            const plan = "main-plan.md";
+            const projectDir = join(home, ".parax", "projects", slugResult.stdout.trim());
+            mkdirSync(projectDir, {recursive: true});
+            writeFileSync(join(projectDir, plan), "# Plan\n\n## Problem Statement\nFixture.\n");
+
             for (const record of [
-                '{"type":"plan-review","via":"autoplan","ts":"2026-07-27T00:00:00Z"}',
-                '{"type":"plan-eng-review","via":"autoplan","ts":"2026-07-27T00:01:00Z"}',
+                JSON.stringify({type: "plan-review", via: "autoplan", plan,
+                    ts: "2026-07-27T00:00:00Z"}),
+                JSON.stringify({type: "plan-eng-review", via: "autoplan", plan,
+                    ts: "2026-07-27T00:01:00Z"}),
             ]) {
                 const result = spawnSync(
                     "bun",
@@ -226,13 +276,14 @@ describe("autoplan chain checks", () => {
         expect(source).toMatch(/appendJsonl/);
     });
 
-    test("autoplan voice records retain their phase fields", () => {
+    test("autoplan voice records retain all three phase fields", () => {
         const skill = readFileSync(
             join(REPO, "skills", "autoplan", "SKILL.md"),
             "utf8",
         );
         expect(skill).toContain('"phase":"plan-review"');
         expect(skill).toContain('"phase":"plan-eng-review"');
+        expect(skill).toContain('"phase":"plan-case"');
     });
 
     test("the scenario plan describes one closed behavior", () => {

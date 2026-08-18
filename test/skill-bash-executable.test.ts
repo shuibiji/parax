@@ -39,7 +39,7 @@ const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] 
  * `[a-z_]` 会把它们当成完整命令，跑出假的"语法错误"（第一版就是这么错的）。
  * 末尾那几个是散文里裸写的大写占位（`--type TYPE`）。
  */
-const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
+const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
 
 /** 一个技能里的全部 bash 块。 */
 function bashBlocks(skill: string): string[] {

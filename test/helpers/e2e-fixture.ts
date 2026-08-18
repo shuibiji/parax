@@ -122,16 +122,10 @@ export function evalsEnabled(tier?: EvalsTier): boolean {
     return selected ? selected === tier : tier === "gate";
 }
 
-/**
- * 跑真代理用哪个模型。可用 PARAX_EVALS_MODEL 覆盖。
- *
- * 默认值必须是**当前订阅真能调的**模型。写死一个没权限的模型时,失败形状是
- * `exitReason: "error_api"` 加一句 403,而断言只报「期望 success 得到 error_api」——
- * 看不出是模型没权限。真原因在 `<logDir>/<testName>-failure.json` 的
- * `result` 字段里(`api_error_status: 403`),不在测试输出里。
- */
-export function evalsModel(): string {
-    return process.env["PARAX_EVALS_MODEL"] ?? "claude-sonnet-4-6";
+/** 显式配置时覆盖模型；未配置时沿用当前 Claude Code 选择。 */
+export function evalsModel(): string | undefined {
+    const configured = process.env["PARAX_EVALS_MODEL"]?.trim();
+    return configured || undefined;
 }
 
 // ─── 结果留痕 ───────────────────────────────────────────────────────────────
@@ -172,7 +166,7 @@ export function recordEval(
         suite: string;
         passed: boolean;
         result: {
-            costUsd: number; duration: number; turnsUsed: number;
+            costUsd: number; duration: number; turnsUsed: number; usageReported?: boolean;
             exitReason: string; model: string;
             toolCalls: readonly {tool: string}[];
         };
@@ -188,6 +182,7 @@ export function recordEval(
         durationMs: opts.result.duration,
         costUsd: opts.result.costUsd,
         turnsUsed: opts.result.turnsUsed,
+        usageReported: opts.result.usageReported !== false,
         model: opts.result.model,
         exitReason: opts.result.exitReason,
         toolCounts: countTools(opts.result.toolCalls),

@@ -91,12 +91,19 @@ Present each flagged entry via AskUserQuestion:
 - B) Keep it
 - C) Update it (I'll tell you what to change)
 
-For removals, read the learnings.jsonl file and remove EVERY line whose `type` + `key`
-matches the entry being removed — not just the one line you saw. Search collapses each
-`type::key` to its latest entry (parax-learning.ts `loadLearnings`), so deleting only the
-newest line would revive a superseded older line with the same key and the learning would
-reappear. Then write back. For updates, append a new entry with the corrected insight
-(append-only, the latest entry wins).
+For removals, do not edit `learnings.jsonl` directly. For each entry the user chose to
+remove, pass its exact `type` and `key` to the production CLI:
+
+```bash
+printf '%s' '{"type":"<type>","key":"<key>"}' | bun ${PARAX_ROOT}/bin/parax-learning.ts remove
+```
+
+The command removes EVERY line with that exact `type` + `key`, not just the newest line.
+Search collapses each `type::key` to its latest entry (`parax-learning.ts`
+`loadLearnings`), so deleting only the newest line would revive a superseded older line.
+The command serializes removal against appends and atomically replaces the ledger while
+preserving every unrelated line. For updates, append a new entry with the corrected
+insight (append-only, the latest entry wins).
 
 Confidence decay is NEVER used to auto-delete — it only drives sort order and
 display in search results. Only items the user explicitly chooses to remove

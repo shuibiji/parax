@@ -13,10 +13,11 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
+import {recordEval} from "./helpers/e2e-fixture.ts";
 import {
-    EvalCollector, EVAL_SCHEMA_VERSION, commentary, compareRuns, countTools,
+    EvalCollector, EVAL_SCHEMA_VERSION, commentary, compareRuns, countTools, evalDir,
     findBudgetRegressions, findPreviousRun, formatComparison, formatSummary,
     type EvalResult, type EvalTestEntry,
 } from "./helpers/eval-store.ts";
@@ -43,6 +44,13 @@ function run(over: Partial<EvalResult> & {tests: EvalTestEntry[]}): EvalResult {
         ...over,
     };
 }
+
+describe("eval 结果目录", () => {
+    test("返回能被文件 API 直接使用的主目录绝对路径", () => {
+        expect(evalDir()).toStartWith(join(homedir(), ".parax", "projects"));
+        expect(evalDir()).not.toStartWith("~");
+    });
+});
 
 describe("数工具调用", () => {
     test("按工具名累计", () => {
@@ -98,6 +106,23 @@ describe("比较两次跑", () => {
     });
 });
 
+describe("缺失用量", () => {
+    test("没有 result 事件时显示未知，不计算花费变化", () => {
+        const known = run({tests: [entry({name: "a", costUsd: 1, turnsUsed: 4})]});
+        const unknown = run({
+            tests: [entry({name: "a", costUsd: 0, turnsUsed: 0, usageReported: false})],
+            usageComplete: false,
+        });
+
+        const comparison = compareRuns(known, unknown, "before.json", "after.json");
+        expect(comparison.costDelta).toBeNull();
+        expect(formatComparison(comparison)).toContain("用量未知");
+        const summary = formatSummary(unknown, "result.json");
+        expect(summary).toContain("用量未知");
+        expect(summary).not.toContain("$0.00");
+    });
+});
+
 describe("把数字翻成人话", () => {
     test("回归排在最前面 —— 那是唯一要立刻动手的", () => {
         const before = run({tests: [entry({name: "挂了的", passed: true}), entry({name: "修好的", passed: false})]});
@@ -132,6 +157,17 @@ describe("把数字翻成人话", () => {
             run({tests: [entry({name: "a", costUsd: 0.01})]}),
             run({tests: [entry({name: "a", costUsd: 0.02})]}), "b", "a");
         expect(commentary(quiet).some((n) => n.includes("贵了"))).toBe(false);
+    });
+
+    test("本次仍有失败时不说没有回归", () => {
+        const failing = [
+            entry({name: "a", passed: false}),
+            entry({name: "b", passed: false}),
+            entry({name: "c", passed: false}),
+        ];
+        const notes = commentary(compareRuns(run({tests: failing}), run({tests: failing}), "b", "a"));
+        expect(notes.some((n) => n.includes("仍有 3 条未通过"))).toBe(true);
+        expect(notes.some((n) => n.includes("没有回归"))).toBe(false);
     });
 
     test("三条以上全稳时给一句「很稳」，而不是什么都不说", () => {
@@ -212,6 +248,29 @@ describe("找上一次的结果文件", () => {
             writeFileSync(join(dir, "bad.json"), "{ 这不是 json");
             expect(findPreviousRun(dir, "gate", "main", "")).toBeNull();
         });
+    });
+});
+
+describe("用量状态接入收集器", () => {
+    test("recordEval 保留 CLI 未上报状态", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-eval-usage-"));
+        try {
+            const collector = new EvalCollector("gate", join(dir, "evals"));
+            recordEval(collector, {
+                name: "early-stop",
+                suite: "pipeline-handoffs",
+                passed: true,
+                result: {
+                    costUsd: 0, duration: 1000, turnsUsed: 0, usageReported: false,
+                    exitReason: "stopped_early", model: "gpt-5.6-sol", toolCalls: [],
+                },
+            });
+            const saved = JSON.parse(readFileSync(collector.finalize()!, "utf8")) as EvalResult;
+            expect(saved.tests[0]!.usageReported).toBe(false);
+            expect(saved.usageComplete).toBe(false);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
     });
 });
 

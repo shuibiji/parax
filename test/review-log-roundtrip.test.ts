@@ -46,12 +46,17 @@ afterAll(() => {
 describe("review-log 写读往返", () => {
     test("write(stdin) → read 原样取回,slug 工具自算", () => {
         expect(write('{"type":"review","status":"clean","commit":"abc123"}').exitCode).toBe(0);
-        expect(write('{"type":"plan-review","status":"issues_found"}').exitCode).toBe(0);
         const {exitCode, records} = read();
         expect(exitCode).toBe(0);
-        expect(records.length).toBe(2);
+        expect(records.length).toBe(1);
         expect(records[0]!.type).toBe("review");
-        expect(records[1]!.type).toBe("plan-review");
+    });
+
+    test("新规划评审没有 plan 时拒绝写入", () => {
+        const result = write('{"type":"plan-review","status":"issues_found"}');
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("requires a plan basename");
+        expect(read().records.some((record) => record.type === "plan-review")).toBe(false);
     });
 
     test("write 非法 JSON 被拒", () => {

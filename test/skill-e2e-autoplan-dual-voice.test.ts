@@ -105,9 +105,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             const planPath = join(projectDir, `2026-07-27-${branchSafe}-plan-query.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
-            // 收工判据：**两边完成且逐字同题面才停**，阶段标记不能替代任一声音。
-            // 2026-08-11 的失败转录证明，拿 Phase 1 标记当后门会在 Agent 返回后、
-            // Codex run consult 之前杀掉父进程，随后断言才发现双声根本没齐。
+            // 只有两边完成且逐字读取同一题面时才收工，阶段完成标记不能替代任一声音。
             const result = await runSkill({
                 stopWhen: (_visible, calls) => dualVoiceEvidence(calls),
                 prompt: [
@@ -167,10 +165,10 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                 "转录里没有一次评审子代理派发 —— Claude 这一声没派出去")
                 .toBeGreaterThan(0);
             expect(codexTouched(calls),
-                "codex run consult 没有成功返回非空评审正文")
+                "codex run review high 没有成功返回非空评审正文")
                 .toBe(true);
             expect(sharedPaths.length,
-                "两路声音没有引用同一个 autoplan-voice-*.md，题面可能被分别重组")
+                "两路声音没有引用同一个 planning-voice-*.md，题面可能被分别重组")
                 .toBeGreaterThan(0);
             const sharedPrompt = sharedPaths[0] ?? "";
             expect(existsSync(sharedPrompt), `共享题面文件不存在:${sharedPrompt}`).toBe(true);

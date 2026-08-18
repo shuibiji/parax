@@ -71,6 +71,7 @@ The plan is keyed by the git branch you are on (the branch is read, never invent
 Generate the filename and write the file:
 
 ```bash
+# PARAX_PLAN_PREPARE_WRITE_BEGIN
 branch=$(git branch --show-current)
 # On a detached HEAD the key degrades to "unknown", filing an orphan plan under a name
 # that collides with every other detached run. Stop hard instead.
@@ -90,10 +91,24 @@ done)
 if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
   echo "KEY_COLLISION: $COLLIDING"; exit 1
 fi
+slug=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
+plan_dir="$HOME/.parax/projects/$slug"
+mkdir -p "$plan_dir"
 user_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
-plan_file="$HOME/.parax/projects/<slug>/${plan_id}.md"
+plan_file="$plan_dir/${plan_id}.md"
+plan_temp="$plan_file.partial"
+plan_lock="$plan_file.lock"
+if ! mkdir "$plan_lock" 2>/dev/null; then
+  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
+fi
+if [ -e "$plan_file" ] || [ -e "$plan_temp" ]; then
+  rmdir "$plan_lock" 2>/dev/null || true
+  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
+fi
+printf 'PLAN_FILE=%s\nPLAN_TEMP=%s\nPLAN_LOCK=%s\n' "$plan_file" "$plan_temp" "$plan_lock"
+# PARAX_PLAN_PREPARE_WRITE_END
 ```
 
 `PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch first;
@@ -105,8 +120,10 @@ The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
 On `main`? The plan keys to `main` — allowed, but several plans on main pile up
 together; be on a feature branch if you want each requirement keyed apart.
 
-Write the plan directly at `$plan_file` (a flat file in the parax project dir
-`~/.parax/projects/<slug>/` — NOT a bare `plan.md` in the repo). There is NO frontmatter — the file starts with an optional
+Write the draft with the Write tool to the exact `$plan_temp` path printed above, not
+`$plan_file`. The `.partial` suffix keeps an interrupted or half-written draft out of every plan
+locator until readback succeeds. It is a flat file beside the final plan under
+`~/.parax/projects/<slug>/`, NOT a bare `plan.md` in the repo. There is NO frontmatter — the file starts with an optional
 `> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
 Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
 (`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
@@ -120,20 +137,51 @@ mechanism — one file, edited over time.
 
 ### 6.3 Readback
 
-Read the plan file back (LLM-read, not script-enforced — there is no programmatic
-validator). Confirm it is readable and communicates an identifiable requirement and a
-chosen direction — as concepts found anywhere in the body, not a checklist of headings.
+Read the staged `$plan_temp` file back (LLM-read, not script-enforced — there is no
+programmatic content validator). Confirm it is readable and communicates an identifiable
+requirement and a chosen direction — as concepts found anywhere in the body, not a checklist
+of headings.
 The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals,
 Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
 writing template: include the ones that apply; a section with nothing to say may be
 marked "none" or omitted. A missing heading is never "structurally broken".
-- **readback OK + user's explicit nod** → done. The plan file is the living design doc;
+- **readback OK + user's explicit nod** → publish the staged file with the block below. Only
+  the final `mv` makes the plan discoverable. The plan file is then the living design doc;
   downstream reviews edit its body; a standalone plan-review / plan-eng-review / codex
   run appends the `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan
   logs to the ledger instead.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Do NOT delete it for missing headings.
-- **user walks away** → delete the plan file, exit with zero traces.
+  whether to revise or keep it. Revise `$plan_temp` and repeat readback, or publish it if the
+  user explicitly keeps it. Do NOT delete it for missing headings.
+- **user walks away** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
+
+Run this block with `PLAN_FILE`, `PLAN_TEMP`, and `PLAN_LOCK` set to the exact values printed
+by Step 6.2:
+
+```bash
+# PARAX_PLAN_PUBLISH_BEGIN
+: "${PLAN_FILE:?set PLAN_FILE to the path printed by Step 6.2}"
+: "${PLAN_TEMP:?set PLAN_TEMP to the path printed by Step 6.2}"
+: "${PLAN_LOCK:?set PLAN_LOCK to the path printed by Step 6.2}"
+if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ] ||
+   [ "$PLAN_LOCK" != "$PLAN_FILE.lock" ] ||
+   [ ! -f "$PLAN_TEMP" ] ||
+   [ ! -d "$PLAN_LOCK" ] ||
+   [ -e "$PLAN_FILE" ]; then
+  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
+fi
+if ! grep -q '[^[:space:]]' "$PLAN_TEMP"; then
+  echo "PLAN: EMPTY_DRAFT"; exit 1
+fi
+if ! mv -- "$PLAN_TEMP" "$PLAN_FILE"; then
+  echo "PLAN: PUBLISH_FAILED $PLAN_TEMP"; exit 1
+fi
+if ! rmdir "$PLAN_LOCK" 2>/dev/null; then
+  echo "PLAN: PUBLISHED_LOCK_REMAINS $PLAN_LOCK"; exit 1
+fi
+printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
+# PARAX_PLAN_PUBLISH_END
+```
 
 ### 6.4 (Optional) Learnings
 

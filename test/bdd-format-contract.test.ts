@@ -15,6 +15,8 @@ import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
 const skill = (): string => readFileSync(join(REPO, "skills/bdd/SKILL.md"), "utf8");
+const planCaseSkill = (): string =>
+    readFileSync(join(REPO, "skills/plan-case/SKILL.md"), "utf8");
 
 /** 取格式契约那一节。到下一个不在围栏里的 `## ` 为止。 */
 function contract(): string {
@@ -109,6 +111,13 @@ describe("契约里那几条规矩还在", () => {
         // 写成强制标题的话,与"扁平序列"直接打架。
         expect(contract(), "覆盖面被写成了强制标题")
             .toMatch(/that spread is a coverage\s*goal you self-check .*, not a set of mandatory `##` headings/);
+    });
+
+    test("★ 实现约束留在计划中，由代码评审核对", () => {
+        expect(skill(), "BDD 没有排除文件范围和工作流步骤")
+            .toMatch(/Implementation-only constraints[\s\S]*are not BDD scenarios/);
+        expect(planCaseSkill(), "plan-case 仍会把实现约束变成场景")
+            .toMatch(/Implementation-only constraints[\s\S]*remain plan requirements[\s\S]*code review[\s\S]*do not turn them\s+into BDD scenarios/i);
     });
 });
 

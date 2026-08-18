@@ -1,16 +1,14 @@
 /**
  * @fileoverview 算改动规模那段 bash —— 从产物现抽，造真 git 状态真跑。
  *
- * `review` 与 `ship` 都靠这段算出 `baseState` 与 `diffLines`，再据此决定派不派清单、
- * 跑不跑对抗审查。**三态里有两态都给 `diffLines=0`，而下游处置完全相反**：
+ * `review` 与 `ship` 都靠这段算出 `baseState` 与 `diffLines`，再决定检查范围：
  *
- *  - `unresolvable`（基线解析不出来）→ 那个 0 是**假的**，必须当大改动全跑
- *  - `no-branch-diff`（基线 == HEAD）→ 那个 0 是**真的**，什么都不跑
- *  - `resolved` → 按真行数决定
+ *  - `unresolvable` → 基线解析失败，按大改动处理
+ *  - `no-diff` → 分支和工作树都没有改动，不派检查
+ *  - `worktree-only` → 没有分支提交，但有未提交改动，照常评审
+ *  - `resolved` → 有分支提交，评审从基线到当前工作树的完整差异
  *
- * 两者混一起的后果：该跑的检查全被跳过，而报告上看不出区别。
- * `test/adversarial-step-resolver.test.ts` 已经验了**散文写了这三态**；
- * 这一份验**代码真的算得出这三态**。
+ * 这一份从生成产物抽出命令，在真实临时 Git 仓库里验证四种状态。
  *
  * 还有一条只有真跑才验得了的：注释说"先把 diff 落到变量再数行，直接管进 `wc -l`
  * 会吞掉 git diff 的失败、报 0 行 —— 于是'命令失败'被当成'改动很小'"。
@@ -85,7 +83,7 @@ afterEach(() => {
     rmSync(repo, {recursive: true, force: true});
 });
 
-describe("三态各自算得出来", () => {
+describe("四态各自算得出来", () => {
     test("基线解析不出来 → unresolvable（那个 0 是假的）", () => {
         // 仓库里没有 nonexistent 这个分支,也没有 origin。
         const {state, lines} = runBlock("nonexistent-branch");
@@ -93,11 +91,24 @@ describe("三态各自算得出来", () => {
         expect(lines, "unresolvable 时 diffLines 是占位的 0,不是真行数").toBe(0);
     });
 
-    test("站在基线上、没有分支改动 → no-branch-diff", () => {
-        // merge-base(main, HEAD) == HEAD,因为就在 main 上。
+    test("分支和工作树都没有改动 → no-diff", () => {
         const {state, lines} = runBlock("main");
-        expect(state).toBe("no-branch-diff");
+        expect(state).toBe("no-diff");
         expect(lines).toBe(0);
+    });
+
+    test("只有已跟踪的工作树改动 → worktree-only", () => {
+        writeFileSync(join(repo, "seed.txt"), "changed\n");
+        const {state, lines} = runBlock("main");
+        expect(state).toBe("worktree-only");
+        expect(lines).toBeGreaterThan(0);
+    });
+
+    test("只有未跟踪文件 → worktree-only，且新文件行数计入规模", () => {
+        writeFileSync(join(repo, "new.ts"), "one\ntwo\nthree\n");
+        const {state, lines} = runBlock("main");
+        expect(state).toBe("worktree-only");
+        expect(lines).toBe(3);
     });
 
     test("有分支改动 → resolved,且行数是真数出来的", () => {
@@ -111,15 +122,14 @@ describe("三态各自算得出来", () => {
     });
 });
 
-describe("unresolvable 与 no-branch-diff 必须分得开", () => {
-    test("两态的 diffLines 都是 0,但 state 不同 —— 下游据此走相反的路", () => {
-        // 这是整块的关键:混成一态,该全跑的场合会被当成"没改动"而全跳过。
+describe("unresolvable 与 no-diff 必须分得开", () => {
+    test("两态的 diffLines 都是 0，但只有 no-diff 可以跳过检查", () => {
         const unresolvable = runBlock("nonexistent-branch");
         const noDiff = runBlock("main");
-        expect(unresolvable.lines).toBe(noDiff.lines); // 都是 0
-        expect(unresolvable.state).not.toBe(noDiff.state); // 但态不同
+        expect(unresolvable.lines).toBe(noDiff.lines);
+        expect(unresolvable.state).not.toBe(noDiff.state);
         expect(unresolvable.state).toBe("unresolvable");
-        expect(noDiff.state).toBe("no-branch-diff");
+        expect(noDiff.state).toBe("no-diff");
     });
 });
 

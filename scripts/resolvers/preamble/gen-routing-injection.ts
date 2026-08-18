@@ -1,8 +1,8 @@
 /**
  * @fileoverview 第一次在某个项目里跑时,提议往它的 CLAUDE.md 写一段路由规则。
  *
- * 路由规则就是几行对照表:用户说"做个计划"就去调 /parax:plan,说"评审"就调
- * /parax:review。写进项目的 CLAUDE.md 之后,以后用户不用记 skill 名字,说人话
+ * 路由规则就是几行对照表:用户说"做个计划"就去调 /parax-plan,说"评审"就调
+ * /parax-review。写进项目的 CLAUDE.md 之后,以后用户不用记 skill 名字,说人话
  * 就能被路由到对应的 skill。
  *
  * 已经写过了、或者用户拒绝过 → 整段静默跳过,不啰嗦。无人值守的会话也跳过。
@@ -25,10 +25,8 @@
  * @param binDir bin/ 目录的路径前缀,用来拼写配置的命令
  */
 /**
- * 每行左边是**用户会说的话**,右边才是 skill。左边写 skill 名等于要求用户先知道
- * 名字,而路由的意义正是不必知道;更糟的是名字本身可能被宿主的同名能力截走——
- * 实测 `learn → invoke /parax:learn` 时,"查一下我们学到了什么"六次里只命中一次,
- * 其余都被宿主自带的记忆功能接走了。
+ * 每行左边是用户意图,右边是实际安装的 parax-* skill 名。左边不写 skill 名,
+ * 这样用户不必先记住命令,也不会被宿主的同名能力截走。
  */
 const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
     ["New requirement / break down a feature", "plan"],
@@ -42,7 +40,7 @@ const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
 
 export function genRoutingInjection(_tier: number, binDir: string): string {
     const routingRules = ROUTING_RULES.map(
-        ([intent, skill]) => `- ${intent} → invoke /parax:${skill}`,
+        ([intent, skill]) => `- ${intent} → invoke /parax-${skill}`,
     ).join("\n");
     return `## Routing Setup
 
@@ -64,7 +62,7 @@ If A: Append this section to the end of CLAUDE.md:
 \`\`\`markdown
 ## Skill routing
 
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
 
 Key routing rules:
 ${routingRules}

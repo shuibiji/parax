@@ -1,25 +1,23 @@
 /**
- * @fileoverview 对抗审查段的三态 baseState 与几条不对称处置。
+ * @fileoverview 对抗审查段的四态 baseState 与几条不对称处置。
  *
  * 这一段给代码评审立第二道防线(Claude 子代理全量扫 + Codex 独立挑战 + 大 diff 再加
- * 结构化评审出关键级门)。它的判据是三态,不是布尔 —— 而三态里最容易塌成两态的是
+ * 结构化评审出关键级门)。它的判据是四态,不是布尔 —— 其中最容易塌错的是
  * `unresolvable`:基线解析不出来时 `diffLines` 是个**假的 0**,一旦被并进"小 diff"
  * 那一档,该跑的 pass 全被跳过,而报告上看不出区别。
  *
- * 另一条不对称:`no-branch-diff` 时不但不派 pass,**也不落台账记录**(gen-...:197-198)。
- * 落一条 status:clean 的记录会让仪表盘读成"对抗审查跑过且干净",而它压根没跑。
- * 这跟"审计没跑起来"与"审计通过"是同一类区分。
+ * 只有 `no-diff` 不派 pass 也不落台账；`worktree-only` 是真实代码差异，必须评审。
  *
  * **这里证明不了什么**:子代理真去读了 diff 没有、Codex 的门判得准不准,单测看不出来。
- * 这里只证明这些规矩确实写进了产物,且三态没有被写成两态。
+ * 这里只证明这些规矩确实写进了产物,且四态没有被写成两态。
  */
 import {describe, test, expect} from "bun:test";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 
 const out = genReviewAdversarialStep();
 
-describe("baseState 是三态,不许塌成两态", () => {
-    const STATES = ["unresolvable", "no-branch-diff", "resolved"];
+describe("baseState 区分无差异与未提交差异", () => {
+    const STATES = ["unresolvable", "no-diff", "worktree-only", "resolved"];
 
     for (const s of STATES) {
         test(`产物里明确处置了 ${s}`, () => {
@@ -34,21 +32,22 @@ describe("baseState 是三态,不许塌成两态", () => {
         expect(seg).toContain("Do not skip any pass");
     });
 
-    test("跳过 Pass 3 的条件写明了必须 base 已解析", () => {
+    test("跳过 Pass 3 的条件写明了 base 可解析", () => {
         // 只写 "diffLines < 200" 的话,假 0 也会命中。
-        expect(out).toMatch(/Skip this pass ONLY when \\?`baseState: resolved\\?` AND \\?`diffLines < 200\\?`/);
+        expect(out).toMatch(/Skip this pass ONLY when `baseState` is `resolved` or `worktree-only` AND `diffLines < 200`/);
         expect(out).toContain("the skip\nbranch must not fire");
     });
 
-    test("no-branch-diff 时不派任何 pass", () => {
-        const seg = out.slice(out.indexOf("`baseState: no-branch-diff`"));
-        expect(seg).toContain("Dispatch no pass");
+    test("no-diff 时不派任何 pass，worktree-only 仍运行双声", () => {
+        const noDiff = out.slice(out.indexOf("`baseState: no-diff`"));
+        expect(noDiff).toContain("Dispatch no pass");
+        const worktree = out.slice(out.indexOf("`baseState: worktree-only`"));
+        expect(worktree).toMatch(/run Pass 1 and Pass 2|runs whenever a review diff exists/);
     });
 });
 
 describe("没跑过就不许落台账", () => {
-    test("no-branch-diff 明确禁止写 adversarial 记录", () => {
-        // 落一条 clean 记录会被仪表盘读成"跑过且干净"。
+    test("no-diff 明确禁止写 adversarial 记录", () => {
         expect(out).toMatch(/do NOT write an\s+adversarial record/);
         expect(out).toContain("There was no review to audit");
     });
@@ -57,10 +56,11 @@ describe("没跑过就不许落台账", () => {
         expect(out).toContain("If ALL passes failed, do NOT persist");
     });
 
-    test("台账三个字段的取值规则都写了", () => {
-        expect(out).toMatch(/STATUS = "clean" if no findings across ALL passes/);
-        expect(out).toMatch(/SOURCE = "both" if Codex ran/);
-        expect(out).toMatch(/GATE =\s*\n?the Codex structured review gate result/);
+    test("台账状态、来源、共识和结构化结果的取值规则都写了", () => {
+        expect(out).toMatch(/STATUS = "clean" if no findings across ALL usable passes/);
+        expect(out).toMatch(/SOURCE records usable model families/);
+        expect(out).toMatch(/Write the two consensus counts exactly as synthesized above/);
+        expect(out).toMatch(/GATE is the Codex\s+structured review result/);
     });
 });
 
@@ -70,9 +70,8 @@ describe("用户覆盖能强制 Pass 3,但强制不了「没有 diff」", () => 
         expect(out).toContain("run Pass 3 regardless of diff size");
     });
 
-    test("no-branch-diff 不可强制", () => {
-        // 没有 diff 时强制跑,子代理会拿空 diff 交一份"没发现问题"。
-        expect(out).toMatch(/\\?`no-branch-diff\\?` remains unforceable/);
+    test("no-diff 不可强制", () => {
+        expect(out).toMatch(/\\?`no-diff\\?` remains unforceable/);
     });
 });
 
@@ -117,10 +116,56 @@ describe("两声必须各自独立", () => {
     });
 });
 
+describe("代码双声逐字共用一份题面", () => {
+    test("题面只组装一次并写到隔离状态目录", () => {
+        expect(out).toContain("code-review-voice-<unique>.md");
+        expect(out).toContain("${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/");
+        expect(out).toContain('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"');
+        expect(out).toMatch(/Assemble the complete challenge once/);
+        expect(out).toMatch(/Write tool/);
+        expect(out).toMatch(/byte-identical shared prompt file/);
+        expect(out).toMatch(/not an inline heredoc/i);
+    });
+
+    test("题面以代码差异为主,有前置产物时一并核对", () => {
+        expect(out).toMatch(/review diff is the primary review target/i);
+        expect(out).toMatch(/Pipeline mode[\s\S]*full plan[\s\S]*full case/i);
+        expect(out).toMatch(/implementation satisfies[\s\S]*plan[\s\S]*case/i);
+        expect(out).toMatch(/Standalone mode[\s\S]*no plan[\s\S]*no case/i);
+        expect(out).toContain("git ls-files --others --exclude-standard");
+        expect(out).toMatch(/untracked non-fixture source file in full/i);
+    });
+
+    test("effective diff 读取失败与 merge-base 失败采用同一不可用语义", () => {
+        const shared = out.slice(out.indexOf("### Shared prompt"));
+        expect(shared).toMatch(
+            /unresolvable review target[\s\S]*merge-base\s+or effective diff could not be read/i,
+        );
+        expect(shared).not.toContain("For an unresolvable base");
+    });
+
+    test("Claude 先读共享文件并返回,Codex 再从同一路径读 stdin", () => {
+        expect(out).toMatch(/Agent tool[\s\S]*foreground/i);
+        expect(out).toMatch(/name only the absolute shared-prompt path[\s\S]*read that file in full/i);
+        expect(out).toMatch(/Wait for the Claude subagent to return[\s\S]*parax-codex\.ts run challenge high < "\$PROMPT_FILE"/);
+        expect(out).toMatch(/Keep the shared file[\s\S]*then remove it/);
+        expect(out).toMatch(/Do not reconstruct, paraphrase, or separately append content/);
+    });
+
+    test("两路可用状态和共识计数与规划双声同构", () => {
+        for (const source of ["codex+subagent", "subagent-only", "codex-only", "unavailable"]) {
+            expect(out).toContain(`source: ${source}`);
+        }
+        expect(out).toContain("consensus_confirmed");
+        expect(out).toContain("consensus_disagree");
+        expect(out).toMatch(/one usable outside voice[\s\S]*both consensus counts are zero/i);
+    });
+});
+
 describe("拿不到 diff 时绝不许交「没发现问题」", () => {
     test("BASE_UNRESOLVED 不许退回 git diff HEAD", () => {
         // git diff HEAD 是工作树不是分支 —— 换了对象还当成审过了。
-        expect(out).toMatch(/Do NOT substitute \\?`git diff HEAD\\?` \(that is the worktree, not the branch\)/);
+        expect(out).toMatch(/Do NOT substitute `git diff HEAD` \(that is the worktree, not the branch\)/);
     });
 
     test("明确禁止在读不到 diff 的情况下下结论", () => {

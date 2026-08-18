@@ -134,7 +134,7 @@ describe("散文里那条规则还在", () => {
         // 上游是 "remove the matching line"（单数）。简化回去就会复活旧行。
         // 散文里反引号是原样的（这是产物，不是 TS 源码里的转义形态）。
         expect(prose(), "删除规则被简化成只删一行了")
-            .toContain("remove EVERY line whose `type` + `key`");
+            .toContain("removes EVERY line with that exact `type` + `key`");
     });
 
     test("写清了为什么 —— 否则后人会觉得这句啰嗦", () => {

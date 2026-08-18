@@ -37,6 +37,8 @@ function createRepo(files: string[]): string {
     git(dir, "config", "user.email", "test@parax.invalid");
     git(dir, "config", "user.name", "parax test");
     writeFileSync(join(dir, "baseline"), "base\n");
+    writeFileSync(join(dir, "README.md"), "base\n");
+    writeFileSync(join(dir, "settings.json"), "{}\n");
     git(dir, "add", ".");
     git(dir, "commit", "-m", "base");
     git(dir, "checkout", "-b", "feature/test");
@@ -124,6 +126,32 @@ describe("parax-diff-scope", () => {
         for (const lock of ["bun.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum"]) {
             expect(run(createRepo([lock])).scope.SCOPE_CONFIG, `${lock} 没被判为配置`).toBe("true");
         }
+    });
+
+    test("staged、unstaged 和 untracked 文件都进入范围分类", () => {
+        const dir = createRepo([]);
+        writeFileSync(join(dir, "settings.json"), '{"changed":true}\n');
+        git(dir, "add", "settings.json");
+        writeFileSync(join(dir, "README.md"), "changed\n");
+        mkdirSync(join(dir, "src", "auth"), {recursive: true});
+        writeFileSync(join(dir, "src", "auth", "session.ts"), "export const token = true;\n");
+        const scope = run(dir).scope;
+        expect(scope.SCOPE_CONFIG).toBe("true");
+        expect(scope.SCOPE_DOCS).toBe("true");
+        expect(scope.SCOPE_AUTH).toBe("true");
+    });
+
+    test("仅有远端基线分支时仍按该基线分类", () => {
+        const dir = createRepo(["src/auth/session.ts"]);
+        const remote = tempDir("parax-diff-origin-");
+        git(remote, "init", "--bare");
+        git(dir, "remote", "add", "origin", remote);
+        git(dir, "push", "origin", "main");
+        git(dir, "branch", "-D", "main");
+
+        const scope = run(dir).scope;
+        expect(scope.SCOPE_BACKEND).toBe("true");
+        expect(scope.SCOPE_AUTH).toBe("true");
     });
 
     test("空 diff 输出全 false 并正常退出", () => {

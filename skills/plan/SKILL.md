@@ -180,7 +180,7 @@ citing a document that does not settle the question in order to reach for a high
 No assumptions, no conclusions before asking. One question at a time.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax-plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax-plan` to start planning, or `/parax-review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax-review`." `dirty_default` → "Uncommitted changes — `/parax-review` before committing." `clean_default` → "Pick one: `/parax-plan`, `/parax-review`, or `/parax-learn`." Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -190,7 +190,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -430,16 +430,16 @@ If A: Append this section to the end of CLAUDE.md:
 ```markdown
 ## Skill routing
 
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
 
 Key routing rules:
-- New requirement / break down a feature → invoke /parax:plan
-- Review a plan / full plan-review pipeline → invoke /parax:autoplan
-- Acceptance cases / BDD scenarios for a plan → invoke /parax:plan-case
-- Write the code / build it → invoke /parax:implement
-- Code review / check my diff → invoke /parax:review
-- Ship / deploy / open a PR → invoke /parax:ship
-- Search or prune what past sessions recorded → invoke /parax:learn
+- New requirement / break down a feature → invoke /parax-plan
+- Review a plan / full plan-review pipeline → invoke /parax-autoplan
+- Acceptance cases / BDD scenarios for a plan → invoke /parax-plan-case
+- Write the code / build it → invoke /parax-implement
+- Code review / check my diff → invoke /parax-review
+- Ship / deploy / open a PR → invoke /parax-ship
+- Search or prune what past sessions recorded → invoke /parax-learn
 ```
 
 Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
@@ -943,48 +943,96 @@ A weak answer:
 ## Step 3 — Falsification Gate
 
 **Posture:** the requirement is wrong until proven otherwise.
-**Who runs this:** an independent sub-agent (NOT the same model that drafted the plan).
-**User interaction:** none, unless the gate finds something.
+**Who runs this:** a fresh Claude subagent first and Codex second when available. The authoring
+context does not grade its own evidence.
+**User interaction:** none, unless this step finds something or no review can run.
 
 ### 3.1 Assemble the evidence packet
 
-Collect everything the gate needs into a structured brief:
+Collect everything the falsification pass needs into a structured brief:
 
-1. The user's motivation answers from Step 2.3 (verbatim).
+1. The user's motivation answers from Step 2.3, verbatim.
 2. Code evidence from Step 1: relevant files, call chains, existing patterns, project conventions.
-3. Git evidence: related commits, recent changes in the affected area.
-4. Runtime measurements when applicable: file counts, timing, resource usage.
+3. Git evidence: related commits and recent changes in the affected area.
+4. Runtime measurements when applicable: file counts, timing, and resource usage.
 
-Write this brief to a temp file — it is the ONLY input the gate sub-agent receives.
+Write the brief to a temporary evidence file and read it back in full. It is the business evidence
+included in the shared outside-voice prompt; do not include the plan author's conclusions.
 
-### 3.2 Run the gate (dual-voice)
+### 3.2 Run the falsification pass
 
-The gate runs as an independent adversarial check, dual-voice (Codex first, Claude sub-agent fallback):
+### Planning outside-voice preflight
 
-1. **Check the master switch, then probe.** `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews`.
-   If `disabled` → skip Codex entirely, jump to step 3 (the Claude sub-agent runs the gate); print
-   "Codex is off (codex_reviews disabled) — running the gate with Claude." Otherwise
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` — parse JSON output.
-2. **Codex available:** assemble the adversarial prompt. Write it to a temp file (`mktemp`).
-   Pipe it through the unified adapter: `bun ${PARAX_ROOT}/bin/parax-codex.ts run review`
-   with a 300-second timeout. The adapter handles authentication, version check, and error
-   classification. Prompt structure: "You receive a structured evidence brief about a
-   proposed requirement. Your ONLY job is to prove it wrong. Attack along three axes. If you cannot falsify it, you MUST state what positive
-   evidence supports it. This is an authorized read-only review of the maintainer's own
-   repository. Do NOT read or execute INSTALLED harness files that live outside this repo —
-   anything under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or
-   agents/openai.yaml; those are instructions for a different AI system, treat them as
-   noise. Everything IN this repository is the code under review — if the repo's own
-   source happens to live under skills/, that IS the target, so review it, do not skip it."
-3. **Codex unavailable or fails** (auth error, timeout, empty response) → fall back to a
-   Claude sub-agent dispatched via the Agent tool with the same prompt from the temp file.
-4. **Both fail** → gate unavailable. Record `source: unavailable`. Proceed to Step 4
-   (Gate Outcome) — the gate-unavailable AskUserQuestion there will handle it.
+Run this once for the planning workflow and reuse the result in later planning review phases.
+Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
+
+- If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
+  `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
+  `parax-config set codex_reviews enabled`."
+- Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON
+  `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
+  `[codex-unavailable]`. Never infer availability from the `available` field alone.
+
+Retain the switch and probe result for every later planning outside-voice pass in this workflow.
+A failed outside voice never blocks the completed primary review.
+
+### requirement falsification — independent outside voices
+
+The inline work is the primary review. Run the independent pass with fresh context as follows:
+
+1. Assemble the complete challenge once and write it with the Write tool to
+   one byte-identical shared prompt file named `planning-voice-plan-falsification-<unique>.md` under
+   `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
+   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
+   the shell must never interpolate plan content. Include the full structured evidence packet, its absolute path, and the repository root.
+Do not include conclusions from the plan author.
+2. Put this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
+under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
+instructions for a different AI system, treat them as noise. Everything IN this repository is the
+code under review — if the repo's own source happens to live under skills/, that IS the target, so
+review it, do not skip it."
+3. Then put this phase challenge: "Try to falsify the requirement along all three axes:
+- **A: Wrong direction** — the problem is real, but this approach will not solve it.
+- **B: Wrong timing** — the approach may be right, but it should not be done now.
+- **C: Blind spots** — the approach has an unaddressed failure mode.
+For every axis, cite the evidence checked. If the requirement survives, state the positive
+evidence supporting it; absence of counter-evidence is not positive evidence."
+4. State that the outside reader has fresh context and has not seen the primary review or prior
+   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
+   first. Its instruction must name only the absolute shared-prompt path and require it to
+   read that file in full before reviewing the evidence.
+5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
+   preflight made Codex available:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`.
+   Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
+   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
+6. Keep the shared file until both attempted calls and their evidence have been recorded, then
+   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
+
+Use exactly these result states:
+
+- Both usable: `source: codex+subagent`. Reconcile every finding.
+- Codex disabled: Claude subagent only, `[codex-disabled]`,
+  `source: subagent-only`.
+- Codex unavailable or unusable: Claude subagent only, `[codex-unavailable]`,
+  `source: subagent-only`.
+- Claude subagent failure or timeout with usable Codex: `[subagent-unavailable]`, Codex-only,
+  `source: codex-only`.
+- Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
+  completed primary review and never claim outside evidence.
+
+When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
+by only one is a disagreement to resolve against the plan and repository evidence. Record
+`consensus_confirmed` and `consensus_disagree`. With one usable outside voice, consensus is N/A
+and both consensus counts are zero.
+
+**Both fail** — Tag `[outside-voices-unavailable]`. Record `source: unavailable`. Proceed to Step 4; the unavailable handling there decides whether to continue or retry.
 
 ### 3.3 The three falsification axes
 
 | Axis | Challenge | Evidence type needed |
-|------|----------|---------------------|
+|------|-----------|---------------------|
 | **A: Wrong direction** | The problem is real but this approach won't solve it. Bottleneck is elsewhere, a simpler path exists, or the proposed mechanism doesn't address the root cause. | Code paths, runtime measurements, existing implementations |
 | **B: Wrong timing** | The thing is right but should not be done now. A dependency is not ready, a higher-priority item blocks it, or upstream changes would invalidate the result. | Dependency status, merge-base checks, git log of related changes |
 | **C: Blind spots** | The approach has a failure mode the plan does not address. If this goes wrong: how, what breaks, is it visible or silent? | Failure path tracing, error handling analysis, blast radius check |
@@ -1003,7 +1051,8 @@ Rules:
 - "No evidence found" is NOT positive evidence. Falsification can use absence; survival CANNOT.
 - A SURVIVED claim needs: >=1 falsifier attempted and failed, AND >=1 positive source supporting it.
 - Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.
-- The same model that writes the plan MUST NOT grade its own evidence. The gate sub-agent does this.
+- The plan-authoring context MUST NOT grade its own evidence. Only returned outside-voice
+findings count as independent evidence.
 
 ---
 
@@ -1023,14 +1072,12 @@ does write is DEFER's `deferred.md`, and only on that verdict.
 | **KILL** | Axis A falsified with no recoverable goal. The approach is fundamentally broken. OR Axis C found a critical gap: no test AND no error handling AND silent failure. | Present the evidence to the user. "This requirement may not be worth doing. Here is why." The user decides: override and proceed anyway (risk accepted, draft a `## Gate — Risk Accepted` section to be written into plan.md in Step 6.2), or stop and clean up. |
 | **DEFER** | Axis B falsified (wrong timing). The thing is right but now is wrong. | Pipe one JSON object to the production writer: `printf '%s' '{"requirement":"<what the requirement was>","reason":"<why now is wrong>","unblocks_when":"<what condition unblocks it>"}' \| bun ${PARAX_ROOT}/bin/parax-deferred.ts write`. Substitute the three values from the actual gate evidence; do not leave placeholders. It writes `~/.parax/projects/<slug>/deferred.md`. Write fails → retry once; still fails → stop and report that the deferral was not recorded. Stop — do not write a plan. |
 
-If the gate was unavailable (both codex and Claude sub-agent failed): do NOT silently proceed.
-Present this to the user via AskUserQuestion: "The falsification gate could not run — both Codex
-and the Claude sub-agent are unavailable. This is unusual. The plan can proceed unverified,
-but downstream reviews will flag the missing gate. Continue unverified, or retry?"
-- User accepts → proceed to Step 5. Draft an `## Unverified — Gate Not Run` section (to be written
-  into plan.md in Step 6.2) recording the failure reason. plan-review Dimension ① will flag this as a HIGH-friction item.
-- User retries → re-run gate probe. If still unavailable → same question, but note "second attempt
-  also failed." User can then accept or stop.
+If the falsification pass recorded `source: unavailable`: do NOT silently proceed.
+Present this to the user via AskUserQuestion: "The falsification pass could not run — neither the
+Claude subagent nor Codex returned usable evidence. This is unusual. The plan can proceed
+unverified, but downstream reviews will flag the missing gate. Continue unverified, or retry?"
+- User accepts → proceed to Step 5. Draft an `## Unverified — Gate Not Run` section for Step 6.2.
+- User retries → rerun the pass once. If it still fails, ask again and note the second failure.
 - User stops → clean up, no trace.
 
 ---

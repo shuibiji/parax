@@ -104,6 +104,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
+        file: "scripts/resolvers/gen-plan-case-adversarial-review.ts",
+        exports: ["genPlanCaseAdversarialReview"],
+        guards: ["test/plan-case-voice-rules.test.ts"],
+        upstream: "compared",
+    },
+    {
         file: "scripts/resolvers/gen-plan-falsification-gate.ts",
         exports: ["genPlanFalsificationGate", "genPlanGateUnavailable"],
         guards: ["test/codex-agent-generation.test.ts"],

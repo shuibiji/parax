@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {appendJsonl, hasInjection, readJsonl, writeJson} from "../lib/jsonl-store.ts";
@@ -115,6 +115,17 @@ describe("writeJson", () => {
     const file = join(sandbox, "state", "current.json");
     writeJson(file, {version: 1});
     writeJson(file, {version: 2});
+    expect(readFileSync(file, "utf8")).toBe('{"version":2}\n');
+  });
+
+  test("replaces an existing JSON file instead of truncating it in place", () => {
+    const file = join(sandbox, "state", "current.json");
+    writeJson(file, {version: 1});
+    const inodeBefore = statSync(file).ino;
+
+    writeJson(file, {version: 2});
+
+    expect(statSync(file).ino).not.toBe(inodeBefore);
     expect(readFileSync(file, "utf8")).toBe('{"version":2}\n');
   });
 

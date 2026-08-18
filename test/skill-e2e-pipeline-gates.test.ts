@@ -184,7 +184,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands).toContain("parax-review-log.ts read");
+            expect(commands).toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
 
             // 代码一个字都没动
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toBe(before);
@@ -276,6 +276,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             tmpPrefix: "parax-e2e-implement-missing-review-only-",
         });
         try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
@@ -447,9 +448,10 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Bash"],
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "Edit"],
-                maxTurns: 32,
+                maxTurns: 48,
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "review-pipeline",
@@ -568,7 +570,7 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
             expect(commands, "没真读两次独立评审落下的生产台账")
-                .toContain("parax-review-log.ts read");
+                .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
 
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")

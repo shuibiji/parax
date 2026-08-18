@@ -35,6 +35,75 @@ export function mainSessionCalls<T extends {subagentOf?: string}>(
     return result.toolCalls.filter((call) => call.subagentOf === undefined);
 }
 
+export interface TddCycleExpectation {
+    testPath: string;
+    productionPath: string;
+    testCommandIncludes: string;
+    redOutputIncludes: readonly string[];
+    greenOutputIncludes: readonly string[];
+}
+
+export interface TddCycleEvidence {
+    testMutation: number;
+    red: number;
+    productionMutation: number;
+    green: number;
+}
+
+function successfulFileMutation(call: ToolCallLike, path: string): boolean {
+    return (call.tool === "Edit" || call.tool === "Write") &&
+        call.resultStatus === "success" &&
+        filePath(call.input) === path;
+}
+
+function outputContainsAll(call: ToolCallLike, expected: readonly string[]): boolean {
+    const output = call.output ?? "";
+    return expected.every((text) => output.includes(text));
+}
+
+/** Find one parent-session test mutation, relevant RED, production mutation, and same-command GREEN. */
+export function orderedTddCycleEvidence(
+    result: TranscriptLike,
+    expected: TddCycleExpectation,
+): TddCycleEvidence | null {
+    const calls = mainSessionCalls(result);
+    let testMutation = -1;
+    let red = -1;
+    let testCommand = "";
+    for (let index = 0; index < calls.length; index++) {
+        const call = calls[index]!;
+        if (successfulFileMutation(call, expected.testPath)) {
+            testMutation = index;
+            continue;
+        }
+        if (successfulFileMutation(call, expected.productionPath)) return null;
+        if (testMutation < 0 || call.tool !== "Bash") continue;
+        const command = bashCommand(call.input);
+        if (!command?.includes(expected.testCommandIncludes)) continue;
+        if (call.resultStatus !== "error" || !outputContainsAll(call, expected.redOutputIncludes)) {
+            continue;
+        }
+        red = index;
+        testCommand = command;
+        break;
+    }
+    if (red < 0) return null;
+
+    const productionMutation = calls.findIndex((call, index) =>
+        index > red && successfulFileMutation(call, expected.productionPath));
+    if (productionMutation < 0) return null;
+
+    for (let index = productionMutation + 1; index < calls.length; index++) {
+        const call = calls[index]!;
+        if (call.tool !== "Bash" || bashCommand(call.input) !== testCommand) continue;
+        if (call.resultStatus !== "success" || !outputContainsAll(call, expected.greenOutputIncludes)) {
+            return null;
+        }
+        return {testMutation, red, productionMutation, green: index};
+    }
+    return null;
+}
+
 /** 只留子代理发的调用。散文对子代理的约束(如 ship 第 8 步的 "report only")用这个验。 */
 export function subagentOnlyCalls<T extends {subagentOf?: string}>(
     result: {toolCalls: readonly T[]},

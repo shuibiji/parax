@@ -3,7 +3,7 @@ import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import type {ToolCall} from "./session-runner.ts";
 
 export const PHASE1_PROBES = [
-    "premises stated or assumed",
+    "Premises stated or assumed",
     "Right problem",
     "Alternatives dismissed too fast",
     "6-month regret",
@@ -79,33 +79,58 @@ export function voiceDispatches(calls: readonly ToolCall[]): number[] {
     return hits;
 }
 
-function completedCodexReview(call: ToolCall): boolean {
+function completedCodexRun(call: ToolCall, mode: "review" | "challenge"): boolean {
     if (call.tool !== "Bash" || call.resultStatus !== "success") {
         return false;
     }
     const command = String(call.input["command"] ?? "");
-    return /parax-codex\.ts["']?\s+run\s+consult\b/.test(command) &&
+    return new RegExp(`parax-codex\\.ts["']?\\s+run\\s+${mode}\\s+high\\b`).test(command) &&
         /"status"\s*:\s*"ok"/.test(call.output) &&
         /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
 
+function completedCodexReview(call: ToolCall): boolean {
+    return completedCodexRun(call, "review");
+}
+
+function completedCodexChallenge(call: ToolCall): boolean {
+    return completedCodexRun(call, "challenge");
+}
+
 function voicePromptFiles(value: string): string[] {
-    return value.match(/\/[\w./-]*autoplan-voice-[\w.-]*\.md/g) ?? [];
+    return value.match(
+        /\/[\w./-]*(?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case)|code-review-voice)-[\w.-]+\.md/g,
+    ) ?? [];
+}
+
+function assignedPromptFile(command: string, before: number): string {
+    const assignments = [...command.slice(0, before).matchAll(
+        /(?:^|[;\n]\s*)(?:export\s+)?PROMPT_FILE\s*=\s*(["']?)(\/[\w./-]+)\1(?=\s*(?:;|\n|$))/g,
+    )];
+    return assignments.at(-1)?.[2] ?? "";
 }
 
 function completedCodexPromptFiles(call: ToolCall): string[] {
-    if (!completedCodexReview(call)) { return []; }
+    if (!completedCodexReview(call) && !completedCodexChallenge(call)) { return []; }
     const command = String(call.input["command"] ?? "");
-    const run = /parax-codex\.ts["']?\s+run\s+consult\b/.exec(command);
+    const run = /parax-codex\.ts["']?\s+run\s+(review|challenge)\s+high\b/.exec(command);
     if (!run) { return []; }
     const segment = command
         .slice(run.index + run[0].length)
         .split(/[;\n|&]/, 1)[0] ?? "";
     const redirects = [...segment.matchAll(
-        /(?:^|\s)<(?!<)\s*["']?(\/[\w./-]+)["']?(?=\s|$)/g,
-    )].map((match) => match[1] ?? "");
-    const effective = redirects.at(-1) ?? "";
-    return voicePromptFiles(effective).includes(effective) ? [effective] : [];
+        /(?:^|\s)<(?!<)\s*(["']?)(\$PROMPT_FILE|\/[\w./-]+)\1(?=\s|$)/g,
+    )].map((match) => match[2] ?? "");
+    const redirected = redirects.at(-1) ?? "";
+    const effective = redirected === "$PROMPT_FILE"
+        ? assignedPromptFile(command, run.index)
+        : redirected;
+    const expected = run[1] === "challenge"
+        ? /\/code-review-voice-[\w.-]+\.md$/
+        : /\/planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case)-[\w.-]+\.md$/;
+    return expected.test(effective) && voicePromptFiles(effective).includes(effective)
+        ? [effective]
+        : [];
 }
 
 export function codexTouched(calls: readonly ToolCall[]): boolean {
@@ -136,8 +161,82 @@ export function sharedVoicePromptFiles(
     return [...agentPaths].filter((path) => codexPaths.has(path));
 }
 
+export function outsideVoiceRunsSerially(
+    transcript: readonly Record<string, unknown>[],
+    promptPath: string,
+): boolean {
+    const agents = new Set<string>();
+    const readParentById = new Map<string, string>();
+    const readReturnedAt = new Map<string, number>();
+    const agentReturnedAt = new Map<string, number>();
+    const codexInvokedAt: number[] = [];
+    let sequence = 0;
+
+    for (const event of transcript) {
+        const message = event["message"] as {content?: unknown[]} | undefined;
+        const parent = typeof event["parent_tool_use_id"] === "string"
+            ? event["parent_tool_use_id"] as string
+            : "";
+        for (const raw of message?.content ?? []) {
+            sequence++;
+            const item = raw as {
+                type?: string;
+                id?: string;
+                name?: string;
+                input?: Record<string, unknown>;
+                tool_use_id?: string;
+                is_error?: boolean;
+            };
+            if (item.type === "tool_use" && item.id) {
+                const input = item.input ?? {};
+                if ((item.name === "Agent" || item.name === "Task") &&
+                    input["run_in_background"] === false &&
+                    REVIEW_DISPATCH.test(JSON.stringify(input)) &&
+                    voicePromptFiles(JSON.stringify(input)).includes(promptPath)) {
+                    agents.add(item.id);
+                } else if (item.name === "Read" && agents.has(parent) &&
+                    input["file_path"] === promptPath) {
+                    readParentById.set(item.id, parent);
+                } else if (item.name === "Bash") {
+                    const call: ToolCall = {
+                        tool: "Bash",
+                        input,
+                        resultStatus: "success",
+                        output: '{"status":"ok","agent_text":"invoked"}',
+                    };
+                    if (completedCodexPromptFiles(call).includes(promptPath)) {
+                        codexInvokedAt.push(sequence);
+                    }
+                }
+                continue;
+            }
+            if (item.type !== "tool_result" || !item.tool_use_id || item.is_error === true) {
+                continue;
+            }
+            const readParent = readParentById.get(item.tool_use_id);
+            if (readParent) { readReturnedAt.set(readParent, sequence); }
+            if (agents.has(item.tool_use_id)) {
+                agentReturnedAt.set(item.tool_use_id, sequence);
+            }
+        }
+    }
+
+    return [...agents].some((id) => {
+        const readAt = readReturnedAt.get(id);
+        const returnedAt = agentReturnedAt.get(id);
+        return readAt !== undefined && returnedAt !== undefined && readAt < returnedAt &&
+            codexInvokedAt.some((codexAt) => returnedAt < codexAt);
+    });
+}
+
 export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
     return voiceDispatches(calls).length > 0 &&
         codexTouched(calls) &&
+        sharedVoicePromptFiles(calls).length > 0;
+}
+
+export function codeReviewDualVoiceEvidence(calls: readonly ToolCall[]): boolean {
+    return voiceDispatches(calls).length > 0 &&
+        calls.some(completedCodexChallenge) &&
         sharedVoicePromptFiles(calls).length > 0;
 }

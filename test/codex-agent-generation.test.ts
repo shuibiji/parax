@@ -38,16 +38,23 @@ function occurrences(body: string, phrase: string): number {
 }
 
 describe("宿主感知代理 resolver", () => {
-    test("plan 和 autoplan 保留 Claude 双声并让 Codex 明确降级", () => {
-        expect(genPlanFalsificationGate(CLAUDE_CONTEXT)).toContain("Agent tool");
-        expect(genPlanFalsificationGate(CODEX_CONTEXT))
-            .toContain("[external-claude-unavailable]");
+    test("所有规划复核在 Claude 共用双声，在 Codex 明确 single-host", () => {
+        const claudeGate = genPlanFalsificationGate(CLAUDE_CONTEXT);
+        expect(claudeGate).toContain("Claude subagent (Agent tool, foreground)");
+        expect(claudeGate).toContain("one byte-identical shared prompt file");
+
+        const codexGate = genPlanFalsificationGate(CODEX_CONTEXT);
+        expect(codexGate).toContain("[external-claude-unavailable]");
+        expect(codexGate).toContain("Cross-model: N/A");
+        expect(codexGate).not.toContain("Agent tool");
         expect(genPlanGateUnavailable(CODEX_CONTEXT))
             .toContain("no cross-model fallback is available");
-        expect(genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup"))
-            .toContain("BOTH a Claude subagent");
-        expect(genAutoplanVoiceRules(CODEX_CONTEXT, "setup"))
-            .toMatch(/clearly\s+labeled single-host review/);
+
+        const claudeSetup = genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup");
+        expect(claudeSetup).toContain("Keep the Claude subagent only");
+        const codexSetup = genAutoplanVoiceRules(CODEX_CONTEXT, "setup");
+        expect(codexSetup).toContain("single-host review");
+        expect(codexSetup).toContain("Cross-model: N/A");
     });
 
     test("ship 的 Codex 分支派发并等待，Claude 分支保持原协议", () => {
@@ -164,15 +171,16 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
             .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
     });
 
-    test("plan 和 autoplan 明说跨模型声音不可用，不拿第二个 Codex 冒充", () => {
-        for (const name of ["plan", "autoplan"]) {
+    test("五个规划技能明说外部 Claude 不可用，不拿本地 Codex 冒充", () => {
+        for (const name of ["plan", "plan-review", "plan-eng-review", "plan-case", "autoplan"]) {
             const out = skill(name);
             expect(out, name).toContain("[external-claude-unavailable]");
+            expect(out, name).toContain("Cross-model: N/A");
+            expect(out, name).toContain("single-host review");
             expect(out, name).not.toContain("spawn_agent");
         }
         const autoplan = skill("autoplan");
         expect(autoplan).not.toContain("both voices");
-        expect(autoplan).not.toContain("Codex preflight");
         expect(autoplan).toContain("Intake → cross-model availability");
     });
 

@@ -57,6 +57,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {resolveClaudeBinary} from "./claude-bin.ts";
+import {reportedTopLevelModel} from "./model-reporting.ts";
 
 export interface AgentSdkToolCall {
     tool: string;
@@ -75,6 +76,7 @@ export interface AgentSdkResult {
     turnsUsed: number;
     durationMs: number;
     costUsd: number;
+    /** 父会话 assistant 事件报告的实际模型；没有返回时为 unknown。 */
     model: string;
     /** SDK 自报的 Claude Code 版本(system.init 事件里)。 */
     claudeCodeVersion: string;
@@ -224,7 +226,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
     const sem = getApiSemaphore();
     const maxRetries = opts.maxRetries ?? 3;
     const queryImpl: QueryProvider = opts.queryProvider ?? query;
-    const model = opts.model ?? "claude-sonnet-5";
+    const requestedModel = opts.model;
 
     let attempt = 0;
     let lastErr: unknown = null;
@@ -268,7 +270,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             const autoApproved = hasCanUseTool ? [] : tools;
 
             const sdkOpts: Options = {
-                model,
+                ...(requestedModel === undefined ? {} : {model: requestedModel}),
                 cwd: opts.workingDirectory,
                 maxTurns: opts.maxTurns ?? 5,
                 tools,
@@ -326,7 +328,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 turnsUsed: (terminalResult as {num_turns?: number}).num_turns ?? assistantTurns.length,
                 durationMs: Date.now() - startMs,
                 costUsd: (terminalResult as {total_cost_usd?: number}).total_cost_usd ?? 0,
-                model,
+                model: reportedTopLevelModel(assistantTurns),
                 claudeCodeVersion,
                 resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
             };
@@ -343,7 +345,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
                     costUsd: 0, // 抛出这条路拿不到,不假装知道
-                    model,
+                    model: reportedTopLevelModel(assistantTurns),
                     claudeCodeVersion,
                     resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
                 };

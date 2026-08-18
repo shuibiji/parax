@@ -244,62 +244,62 @@ describe("★ Counter-evidence：搜不到 ≠ 不存在", () => {
     });
 });
 
-describe("★ Outside voice：独立性与可用性判定", () => {
+describe("规划外部复核：独立性与可用性", () => {
     for (const skill of ["plan", "plan-review", "plan-eng-review"]) {
-        const f = flat(genOutsideVoice(skill));
+        const f = flat(genOutsideVoice(ctx({skillName: skill, hostName: "claude"})));
 
-        test(`★ ${skill}：探测按 exitCode 分支，不按 available`, () => {
-            // available 在已知坏版本上仍可能是 true —— 按它分支会把坏版本当可用。
-            expect(f, "没写「按 exitCode 不按 available」")
-                .toContain("branch on its `exitCode` field, NOT on `available`");
+        test(`${skill}：探测按 exitCode 分支，不按 available`, () => {
+            expect(f).toContain("parse its JSON `exitCode`");
+            expect(f).toContain("Never infer availability from the `available` field alone");
         });
 
-        test(`★ ${skill}：总开关关掉时连 Claude 子代理一起跳过`, () => {
-            // 只跳 Codex、仍派子代理，等于用户关了却还是多跑一轮。
-            expect(f).toContain("skip this ENTIRE section, Claude subagent included");
+        test(`${skill}：关闭 Codex 仍运行 fresh Claude 子代理`, () => {
+            expect(f).toContain("If `disabled`, do not probe or invoke Codex");
+            expect(f).toContain("Keep the Claude subagent only");
+            expect(f).toContain("Claude subagent (Agent tool, foreground)");
         });
 
-        test(`★ ${skill}：提示词不含主审结论 —— 独立性靠这条`, () => {
-            expect(f).toContain("the outside voice stays independent by never seeing what the primary");
+        test(`${skill}：两边读取同一份、不含主审结论的题面`, () => {
+            expect(f).toContain("one byte-identical shared prompt file");
+            expect(f).toContain("feed Codex stdin from that exact file");
+            expect(f).toContain("Do not include");
+            expect(f).toMatch(/primary|plan author|earlier review/i);
         });
 
-        test(`★ ${skill}：计划内容用 Write 写文件，不走内联 heredoc`, () => {
-            // 走 heredoc 的话 shell 会插值计划正文，反引号/$ 会被执行。
+        test(`${skill}：题面用 Write 写文件，不走内联 heredoc`, () => {
+            expect(f).toContain("Write tool");
             expect(f).toContain("NOT an inline heredoc — the shell must never interpolate plan content");
         });
 
-        test(`★ ${skill}：外层超时高于适配器内部时钟`, () => {
-            // 反过来的话适配器还没来得及返回自己的 JSON 判决就被外层杀掉。
+        test(`${skill}：外层超时高于适配器内部时钟`, () => {
             expect(f).toContain("Bash timeout 360000 — above");
         });
 
-        test(`★ ${skill}：外声是参考，不许自动采纳`, () => {
+        test(`${skill}：外部意见不自动采纳，分歧先呈现`, () => {
             expect(f).toContain("do NOT auto-apply them, even");
             expect(f).toContain("Cross-model agreement is a strong signal, not permission to act");
-        });
-
-        test(`★ ${skill}：分歧要先摆出来再问`, () => {
             expect(f).toContain("BEFORE asking anything");
         });
     }
 
-    test("★ 评审阶段写台账；plan 阶段不写", () => {
-        for (const s of ["plan-review", "plan-eng-review"]) {
-            expect(flat(genOutsideVoice(s)), `${s} 少了台账写入`).toContain('"type":"outside-voice"');
+    test("独立评审写台账，plan 不写", () => {
+        for (const skill of ["plan-review", "plan-eng-review"]) {
+            const output = flat(genOutsideVoice(ctx({skillName: skill, hostName: "claude"})));
+            expect(output, `${skill} 少了台账写入`).toContain('"type":"outside-voice"');
+            expect(output).toContain('"source":"codex+subagent|codex-only|subagent-only|unavailable"');
         }
-        expect(flat(genOutsideVoice("plan")), "plan 阶段不该写台账")
+        expect(flat(genOutsideVoice(ctx({skillName: "plan", hostName: "claude"}))))
             .not.toContain('"type":"outside-voice"');
     });
 
-    test("★ 评审阶段不许动 plan.md 的 Cross-Model Perspective", () => {
-        // 那一节只在建档时由 /plan Step 6.2 写一次。
-        const f = flat(genOutsideVoice("plan-review"));
+    test("独立评审不修改 plan.md 的 Cross-Model Perspective", () => {
+        const f = flat(genOutsideVoice(ctx({skillName: "plan-review", hostName: "claude"})));
         expect(f).toContain("**No document write.**");
-        expect(f).toContain("do NOT write or edit any `## Cross-Model Perspective` section");
+        expect(f).toContain("Do NOT write or edit any `## Cross-Model Perspective` section");
     });
 
-    test("★ plan 阶段不许去 Edit 一个还不存在的文件", () => {
-        const f = flat(genOutsideVoice("plan"));
+    test("plan 不会 Edit 尚未写出的文件", () => {
+        const f = flat(genOutsideVoice(ctx({skillName: "plan", hostName: "claude"})));
         expect(f).toContain("Do NOT try to Edit a file that does not exist");
     });
 });
@@ -321,9 +321,9 @@ describe("★ Ledger write：没写台账 = 这轮评审没发生过", () => {
             expect(f).toContain("stop and tell user the ledger was not");
         });
 
-        test(`★ ${skill}：校验只管 JSON 语法，字段对不对是本步的责任`, () => {
-            // 少了这句会让人以为 CLI 会替你查字段，于是填错了也以为过了。
-            expect(f).toContain("That check is syntax-only");
+        test(`★ ${skill}：CLI 绑定计划正文，其他字段由本步负责`, () => {
+            expect(f).toContain("reads the named plan and stamps the fingerprint");
+            expect(f).toContain("All other substituted fields remain this instruction's job");
         });
 
         test(`★ ${skill}：via 省略即独立运行`, () => {
@@ -399,8 +399,8 @@ describe("★ Plan sections：模板不是准入校验", () => {
 
     test("★ 计划太薄 → 问用户改还是留，绝不替他删", () => {
         expect(f).toContain("do NOT delete it for missing headings");
-        expect(f, "没写清什么情况下草稿才会被丢弃")
-            .toContain("The user walking away (no approval) is the only path that discards the draft");
+        expect(f, "没写清未批准草稿的处理")
+            .toContain("A user who walks away leaves no final plan; remove the staged file and its lock");
     });
 
     test("★ 验收标准不是 plan.md 的章节", () => {
@@ -417,34 +417,26 @@ describe("★ Plan sections：模板不是准入校验", () => {
     });
 });
 
-/*
- * 与上游 gstack 比对（2026-08-05）查出：下面三处 parax 与 gstack 的机制一致或更严，
- * 但当时一条守卫都没有。它们是最容易在下次改动中悄悄丢掉的那种 ——
- * 丢了不报错，只是行为静默变错，所以才需要守卫而不是靠人看。
- * **下面这个 describe 就是那三处的守卫**，已经补上了，别照着这段话去找缺口。
- */
-describe("★ 比对查出的三处，现在都有守卫了", () => {
-    test("★ codex 宿主必须抹掉外部意见段 —— 它不该叫自己", () => {
-        // gstack 在生成器里判 `ctx.host === 'codex'` 直接返回空串；
-        // parax 声明在 hosts/codex.ts 的 suppressedResolvers 里。机制同，位置不同。
-        // 从名单里删掉这一项，codex 构建就会指示 Codex 去找 Codex 要「独立意见」——
-        // 独立性归零，而且没有任何报错。
-        expect(
-            codexHost.suppressedResolvers,
-            "hosts/codex.ts 不再抑制 OUTSIDE_VOICE —— Codex 会被指示去调用它自己",
-        ).toContain("OUTSIDE_VOICE");
+describe("Codex 规划复核与报告字段", () => {
+    test("Codex 保留 OUTSIDE_VOICE，但生成 single-host 内容", () => {
+        expect(codexHost.suppressedResolvers).not.toContain("OUTSIDE_VOICE");
+        const output = genOutsideVoice(ctx({
+            skillName: "plan-review",
+            hostName: "codex",
+        }));
+        expect(output).toContain("[external-claude-unavailable]");
+        expect(output).toContain("Cross-model: N/A");
+        expect(output).toContain("single-host review");
+        expect(output).not.toContain("Agent tool");
+        expect(output).not.toContain("parax-codex.ts run");
     });
 
-    test("★ 报告的历史行按当前计划 basename 分域", () => {
-        // 不分域的话，同一分支上另一份计划的评审会被算进这一份的表里。
+    test("报告的历史行按当前计划 basename 分域", () => {
         expect(flat(genPlanFileReviewReport()), "报告没写按当前计划 basename 分域")
             .toContain("first scope both types to the current plan basename");
     });
 
-    test("★ 点名哪几类记录才带 unresolved —— 其余不参与求和", () => {
-        // gstack 写的是「对每个技能的最新行求和」，那会让模型去加一个根本不存在的
-        // 字段：review / codex-review / outside-voice / adversarial-review 都没有
-        // unresolved。加出来的数是编的，而遗留决定那一行是报告的最后一行。
+    test("只有带 unresolved 的记录参与求和", () => {
         const f = flat(genPlanFileReviewReport());
         expect(f, "没点名哪几类带 unresolved").toContain("plan-review and plan-eng-review only");
         expect(f, "没说清其余几类不参与求和").toContain("carry no `unresolved` field");

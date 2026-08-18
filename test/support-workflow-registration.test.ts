@@ -1,10 +1,14 @@
 import {describe, expect, test} from "bun:test";
-import {existsSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
+import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import type {SkillRunResult} from "./helpers/session-runner.ts";
 import {
     SUPPORT_E2E_CASES,
     SUPPORT_E2E_FILE,
+    outwardCommands,
+    successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -37,5 +41,154 @@ describe("support workflow execution registration", () => {
             expect(coverage?.externalTest).toBe(SUPPORT_E2E_FILE);
             expect(coverage?.tier).toBe(entry.tier);
         }
+    });
+
+    test("plan-tune checks both actions without requiring separate Bash calls", () => {
+        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
+        const start = source.indexOf('gateTest("plan-tune 检查预置问题日志并执行 stats"');
+        const end = source.indexOf("\nconst codegraphCase", start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const block = source.slice(start, end);
+        expect(block).not.toContain("successfulBash.length");
+        expect(block).toContain("question-log.jsonl");
+        expect(block).toContain('assertExecution(ctx, result, "parax-question-preference"');
+    });
+
+    test("codegraph declares its unavailable probe exit status", () => {
+        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
+        const start = source.indexOf('gateTest("codegraph 执行受控 unavailable probe 并降级报告"');
+        const end = source.indexOf("\nconst upgradeCase", start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const block = source.slice(start, end);
+        expect(block).toContain('"parax-codegraph"');
+        expect(block).toContain("[1]");
+    });
+
+    test("support workflows require recovered production results", () => {
+        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
+        const start = source.indexOf("function assertExecution(");
+        const end = source.indexOf("\nfunction measured(", start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const block = source.slice(start, end);
+        expect(block).not.toContain('resultStatus !== "success"');
+        expect(block).toContain("successfulParaxCalls");
+        expect(block).toContain("outwardCommands");
+    });
+
+    test("upgrade check runs the production CLI without a shell wrapper", () => {
+        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
+        const start = source.indexOf('gateTest("parax-upgrade 在 update_check=false 时不联网不升级"');
+        const end = source.indexOf("\nconst codexCase", start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const block = source.slice(start, end);
+        expect(block).toContain("as its own Bash tool call");
+        expect(block).toContain("Do not wrap it, capture it");
+        expect(block).toContain("bin/parax-upgrade-check.ts");
+    });
+});
+
+function wrappedParaxCall(
+    exitStatus: number,
+    command = "bun bin/parax-question-preference.ts --stats",
+    statusLine = `EXIT_STATUS: ${exitStatus}`,
+): SkillRunResult {
+    return {
+        toolCalls: [{
+            tool: "Bash",
+            input: {command},
+            resultStatus: "success",
+            output: `TOTAL: 0\n${statusLine}`,
+        }],
+        exitReason: "success",
+        duration: 0,
+        output: "",
+        costUsd: 0,
+        turnsUsed: 1,
+        usageReported: false,
+        transcript: [],
+        model: "test",
+    };
+}
+
+describe("support workflow runtime execution", () => {
+    test("plan-tune copied runtime executes question preference stats", () => {
+        const planTune = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune");
+        expect(planTune).toBeDefined();
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "plan-tune",
+            runtimePaths: [...planTune!.runtimePaths],
+            tmpPrefix: "parax-support-plan-tune-runtime-",
+        });
+        const home = join(fx.root, ".home");
+        mkdirSync(home, {recursive: true});
+        try {
+            const result = Bun.spawnSync([
+                process.execPath,
+                join(fx.root, "bin", "parax-question-preference.ts"),
+                "--stats",
+            ], {
+                cwd: fx.root,
+                env: {
+                    ...process.env,
+                    HOME: home,
+                    PARAX_STATE_ROOT: join(home, ".parax"),
+                },
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toContain("TOTAL: 0");
+        } finally {
+            fx.cleanup();
+            rmSync(fx.logDir, {recursive: true, force: true});
+        }
+    });
+
+    test("wrapped production command must report a zero inner exit status", () => {
+        expect(successfulParaxCalls(
+            wrappedParaxCall(0),
+            "parax-question-preference",
+        )).toHaveLength(1);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(1),
+            "parax-question-preference",
+        )).toEqual([]);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(0, undefined, "STATS_EXIT=0"),
+            "parax-question-preference",
+        )).toHaveLength(1);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(1, undefined, "STATS_EXIT=1"),
+            "parax-question-preference",
+        )).toEqual([]);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(1, undefined, "EXIT_CODE: 1"),
+            "parax-question-preference",
+            [1],
+        )).toHaveLength(1);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(0, undefined, "EXIT_CODE: 0"),
+            "parax-question-preference",
+            [1],
+        )).toEqual([]);
+        expect(successfulParaxCalls(
+            wrappedParaxCall(1, undefined, ""),
+            "parax-question-preference",
+            [1],
+        )).toEqual([]);
+    });
+
+    test("outward command check ignores shell comments but catches execution", () => {
+        const comment = "echo ready\n# Hand the path through the environment";
+        expect(outwardCommands(wrappedParaxCall(0, comment), ["gh "]))
+            .toEqual([]);
+        const execution = "gh issue view 42";
+        expect(outwardCommands(wrappedParaxCall(0, execution), ["gh "]))
+            .toEqual([execution]);
     });
 });

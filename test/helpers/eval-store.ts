@@ -34,9 +34,10 @@ import {hostname} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {deriveSlug, projectDir} from "../../bin/parax-slug.ts";
+import {expandTilde} from "../../lib/jsonl-store.ts";
 
 /** 结果文件的格式版本。字段有增删时 +1,读取方按它判断能不能比。 */
-export const EVAL_SCHEMA_VERSION = 1;
+export const EVAL_SCHEMA_VERSION = 2;
 
 /** parax 的档位。与 PARAX_EVALS_TIER 同源,不另造一套名字。 */
 export type EvalTier = "gate" | "periodic" | "codex";
@@ -51,6 +52,8 @@ export interface EvalTestEntry {
     durationMs: number;
     costUsd: number;
     turnsUsed?: number;
+    /** false means the CLI result event was unavailable, so costUsd/turnsUsed are not measurements. */
+    usageReported?: boolean;
     model?: string;
     /** success | timeout | error_max_turns | exit_code_N */
     exitReason?: string;
@@ -74,6 +77,8 @@ export interface EvalResult {
     passed: number;
     failed: number;
     totalCostUsd: number;
+    /** false means totalCostUsd contains only reported entries and is not a complete total. */
+    usageComplete?: boolean;
     totalDurationMs: number;
     /** 从收集器建起到收尾的墙钟时间。与 totalDurationMs 的差反映并行度。 */
     wallClockMs?: number;
@@ -86,7 +91,7 @@ export interface EvalResult {
 
 /** 本项目的 eval 目录。`~/.parax/projects/<slug>/evals/` */
 export function evalDir(): string {
-    return join(projectDir(deriveSlug()), "evals");
+    return expandTilde(join(projectDir(deriveSlug()), "evals"));
 }
 
 function gitInfo(): {branch: string; sha: string} {
@@ -144,8 +149,14 @@ export function findPreviousRun(
 
 export interface TestDelta {
     name: string;
-    before: {passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number};
-    after: {passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number};
+    before: {
+        passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        usageReported: boolean;
+    };
+    after: {
+        passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        usageReported: boolean;
+    };
     change: "improved" | "regressed" | "unchanged";
 }
 
@@ -156,7 +167,7 @@ export interface Comparison {
     afterBranch: string;
     beforeTimestamp: string;
     deltas: TestDelta[];
-    costDelta: number;
+    costDelta: number | null;
     durationDelta: number;
     improved: number;
     regressed: number;
@@ -169,6 +180,9 @@ export interface Comparison {
 
 const sumTools = (t?: Record<string, number>): number =>
     Object.values(t ?? {}).reduce((a, b) => a + b, 0);
+
+const hasReportedUsage = (entry: EvalTestEntry | undefined): boolean =>
+    entry !== undefined && entry.usageReported !== false;
 
 /** 比较两次跑。**按用例名配对** —— 改了名字就成了"删一条 + 加一条"。 */
 export function compareRuns(
@@ -203,10 +217,16 @@ export function compareRuns(
 
         deltas.push({
             name: a.name,
-            before: {passed: b?.passed ?? false, costUsd: b?.costUsd ?? 0,
-                     turnsUsed: b?.turnsUsed, durationMs: b?.durationMs, tools: bt},
-            after: {passed: a.passed, costUsd: a.costUsd,
-                    turnsUsed: a.turnsUsed, durationMs: a.durationMs, tools: at},
+            before: {
+                passed: b?.passed ?? false, costUsd: b?.costUsd ?? 0,
+                turnsUsed: hasReportedUsage(b) ? b?.turnsUsed : undefined,
+                durationMs: b?.durationMs, tools: bt, usageReported: hasReportedUsage(b),
+            },
+            after: {
+                passed: a.passed, costUsd: a.costUsd,
+                turnsUsed: hasReportedUsage(a) ? a.turnsUsed : undefined,
+                durationMs: a.durationMs, tools: at, usageReported: hasReportedUsage(a),
+            },
             change,
         });
         beforeMap.delete(a.name);
@@ -217,9 +237,12 @@ export function compareRuns(
         toolsBefore += bt; track(b.toolCounts, 0); unchanged++;
         deltas.push({
             name: `${name}（已消失）`,
-            before: {passed: b.passed, costUsd: b.costUsd,
-                     turnsUsed: b.turnsUsed, durationMs: b.durationMs, tools: bt},
-            after: {passed: false, costUsd: 0, tools: 0},
+            before: {
+                passed: b.passed, costUsd: b.costUsd,
+                turnsUsed: hasReportedUsage(b) ? b.turnsUsed : undefined,
+                durationMs: b.durationMs, tools: bt, usageReported: hasReportedUsage(b),
+            },
+            after: {passed: false, costUsd: 0, tools: 0, usageReported: false},
             change: "unchanged",
         });
     }
@@ -234,7 +257,9 @@ export function compareRuns(
         beforeBranch: before.branch, afterBranch: after.branch,
         beforeTimestamp: before.timestamp,
         deltas,
-        costDelta: after.totalCostUsd - before.totalCostUsd,
+        costDelta: before.usageComplete === false || after.usageComplete === false
+            ? null
+            : after.totalCostUsd - before.totalCostUsd,
         durationDelta: after.totalDurationMs - before.totalDurationMs,
         improved, regressed, unchanged,
         toolsBefore, toolsAfter, toolBreakdown,
@@ -269,7 +294,7 @@ export function commentary(c: Comparison): string[] {
                 bits.push(delta < 0 ? `快了 ${Math.round(-delta / 1000)} 秒` : `慢了 ${Math.round(delta / 1000)} 秒`);
             }
         }
-        if (d.before.costUsd > 0) {
+        if (d.before.usageReported && d.after.usageReported && d.before.costUsd > 0) {
             const delta = d.after.costUsd - d.before.costUsd;
             const pct = Math.round((delta / d.before.costUsd) * 100);
             if (Math.abs(pct) >= 30 && Math.abs(delta) >= 0.05) {
@@ -277,6 +302,10 @@ export function commentary(c: Comparison): string[] {
             }
         }
         if (bits.length > 0) { notes.push(`「${d.name}」：${bits.join("、")}。`); }
+    }
+    const stillFailing = c.deltas.filter((x) => x.change === "unchanged" && !x.after.passed).length;
+    if (stillFailing > 0) {
+        notes.push(`这次仍有 ${stillFailing} 条未通过或已消失，不能算稳定。`);
     }
     if (c.deltas.length >= 3 && c.regressed === 0 && notes.length === 0) {
         notes.push("这轮很稳 —— 没有回归，效率也没明显变化。");
@@ -297,8 +326,11 @@ export function formatComparison(c: Comparison): string {
             ? ` ${d.before.turnsUsed}→${d.after.turnsUsed}轮` : "";
         const dur = d.before.durationMs !== undefined && d.after.durationMs !== undefined
             ? ` ${Math.round(d.before.durationMs / 1000)}→${Math.round(d.after.durationMs / 1000)}秒` : "";
+        const usage = d.before.usageReported && d.after.usageReported
+            ? ` $${d.before.costUsd.toFixed(2)}→$${d.after.costUsd.toFixed(2)}${turns}`
+            : " 用量未知";
         L.push(`  ${name}  ${d.before.passed ? "过" : "挂"} → ${d.after.passed ? "过" : "挂"}  ${arrow}` +
-               ` $${d.before.costUsd.toFixed(2)}→$${d.after.costUsd.toFixed(2)}${turns}${dur}`);
+               `${usage}${dur}`);
     }
     L.push("─".repeat(72));
     const parts: string[] = [];
@@ -306,7 +338,9 @@ export function formatComparison(c: Comparison): string {
     if (c.regressed > 0) { parts.push(`${c.regressed} 条回归`); }
     if (c.unchanged > 0) { parts.push(`${c.unchanged} 条不变`); }
     L.push(`  状态：${parts.join("，")}`);
-    L.push(`  花费：${c.costDelta >= 0 ? "+" : ""}$${c.costDelta.toFixed(2)}`);
+    L.push(c.costDelta === null
+        ? "  花费：用量未知"
+        : `  花费：${c.costDelta >= 0 ? "+" : ""}$${c.costDelta.toFixed(2)}`);
     L.push(`  耗时：${c.durationDelta >= 0 ? "+" : ""}${Math.round(c.durationDelta / 1000)} 秒`);
     L.push(`  工具调用：${c.toolsBefore} → ${c.toolsAfter}（${c.toolsAfter - c.toolsBefore >= 0 ? "+" : ""}${c.toolsAfter - c.toolsBefore}）`);
     for (const [tool, [b, a]] of Object.entries(c.toolBreakdown).sort()) {
@@ -404,6 +438,7 @@ export class EvalCollector {
             passed,
             failed: this.tests.length - passed,
             totalCostUsd: Math.round(this.tests.reduce((s, t) => s + t.costUsd, 0) * 100) / 100,
+            usageComplete: this.tests.every((test) => test.usageReported !== false),
             totalDurationMs: this.tests.reduce((s, t) => s + t.durationMs, 0),
             tests: this.tests,
         };
@@ -454,12 +489,16 @@ export function formatSummary(r: EvalResult, file: string): string {
     L.push("═".repeat(72));
     for (const t of r.tests) {
         const name = t.name.length > 36 ? `${t.name.slice(0, 33)}...` : t.name.padEnd(36);
-        const turns = t.turnsUsed !== undefined ? `${t.turnsUsed}轮` : "";
+        const turns = t.usageReported === false
+            ? "未知"
+            : t.turnsUsed !== undefined ? `${t.turnsUsed}轮` : "";
+        const cost = t.usageReported === false ? "用量未知" : `$${t.costUsd.toFixed(2)}`;
         const dur = t.durationMs ? `${Math.round(t.durationMs / 1000)}秒` : "";
-        L.push(`  ${name} ${t.passed ? " 过 " : " 挂 "} ${`$${t.costUsd.toFixed(2)}`.padStart(7)} ${turns.padStart(5)} ${dur.padStart(6)}`);
+        L.push(`  ${name} ${t.passed ? " 过 " : " 挂 "} ${cost.padStart(8)} ${turns.padStart(5)} ${dur.padStart(6)}`);
     }
     L.push("─".repeat(72));
-    L.push(`  合计：${r.passed}/${r.totalTests} 过    $${r.totalCostUsd.toFixed(2)}    ${Math.round(r.totalDurationMs / 1000)} 秒`);
+    const totalCost = r.usageComplete === false ? "用量未知" : `$${r.totalCostUsd.toFixed(2)}`;
+    L.push(`  合计：${r.passed}/${r.totalTests} 过    ${totalCost}    ${Math.round(r.totalDurationMs / 1000)} 秒`);
     L.push(`  已存：${file}`);
     return L.join("\n");
 }

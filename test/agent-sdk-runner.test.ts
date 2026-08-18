@@ -29,8 +29,16 @@ import {
 const sysInit = (version = "1.2.3"): SDKMessage =>
     ({type: "system", subtype: "init", claude_code_version: version}) as unknown as SDKMessage;
 
-const assistantText = (text: string): SDKMessage =>
-    ({type: "assistant", message: {content: [{type: "text", text}]}}) as unknown as SDKMessage;
+const assistantText = (
+    text: string,
+    model = "provider-model",
+    parentToolUseId: string | null = null,
+): SDKMessage =>
+    ({
+        type: "assistant",
+        parent_tool_use_id: parentToolUseId,
+        message: {model, content: [{type: "text", text}]},
+    }) as unknown as SDKMessage;
 
 const assistantTools = (...names: string[]): SDKMessage =>
     ({
@@ -88,7 +96,31 @@ describe("SDK 运行器：正常路径", () => {
         expect(r.exitReason).toBe("success");
         expect(r.turnsUsed).toBe(2);
         expect(r.costUsd).toBe(0.05);
+        expect(r.model).toBe("provider-model");
         expect(r.claudeCodeVersion).toBe("9.9.9");
+    });
+
+    test("模型归因忽略启动标签和子代理，只取父会话实际返回值", async () => {
+        resetSemaphoreForTests(3);
+        const init = {
+            type: "system", subtype: "init", model: "claude-opus-5",
+            claude_code_version: "1.2.3",
+        } as unknown as SDKMessage;
+        const stub: Stub = {
+            calls: [],
+            streams: [[
+                init,
+                assistantText("subagent", "subagent-model", "agent-1"),
+                assistantText("main", "gpt-5.6-sol"),
+                resultOk(),
+            ]],
+        };
+        const r = await runAgentSdkTest({
+            ...baseOpts,
+            model: "claude-opus-5",
+            queryProvider: makeStub(stub),
+        });
+        expect(r.model).toBe("gpt-5.6-sol");
     });
 
     test("流结束却没有 result 事件 → 抛错，不假装成功", async () => {
@@ -130,6 +162,14 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         expect(o.pathToClaudeCodeExecutable).toBe("/opt/claude");
         // 不继承操作者的 settings / 项目 .claude/ / 本地 hooks
         expect(o.settingSources).toEqual([]);
+    });
+
+    test("未指定 model 时不传给 SDK，也不拿默认值冒充实际模型", async () => {
+        resetSemaphoreForTests(3);
+        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
+        expect(stub.calls[0]!.options).not.toHaveProperty("model");
+        expect(r.model).toBe("unknown");
     });
 
     test("systemPrompt 空串 = 整个不传；对象形态原样传", async () => {

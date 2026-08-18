@@ -182,7 +182,7 @@ citing a document that does not settle the question in order to reach for a high
 No assumptions, no conclusions before asking. One question at a time.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax-plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax-plan` to start planning, or `/parax-review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax-review`." `dirty_default` → "Uncommitted changes — `/parax-review` before committing." `clean_default` → "Pick one: `/parax-plan`, `/parax-review`, or `/parax-learn`." Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -192,7 +192,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, then `/parax:autoplan` to lock it, then `/parax:implement`, then `/parax:ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -330,12 +330,19 @@ Present each flagged entry via AskUserQuestion:
 - B) Keep it
 - C) Update it (I'll tell you what to change)
 
-For removals, read the learnings.jsonl file and remove EVERY line whose `type` + `key`
-matches the entry being removed — not just the one line you saw. Search collapses each
-`type::key` to its latest entry (parax-learning.ts `loadLearnings`), so deleting only the
-newest line would revive a superseded older line with the same key and the learning would
-reappear. Then write back. For updates, append a new entry with the corrected insight
-(append-only, the latest entry wins).
+For removals, do not edit `learnings.jsonl` directly. For each entry the user chose to
+remove, pass its exact `type` and `key` to the production CLI:
+
+```bash
+printf '%s' '{"type":"<type>","key":"<key>"}' | bun ${PARAX_ROOT}/bin/parax-learning.ts remove
+```
+
+The command removes EVERY line with that exact `type` + `key`, not just the newest line.
+Search collapses each `type::key` to its latest entry (`parax-learning.ts`
+`loadLearnings`), so deleting only the newest line would revive a superseded older line.
+The command serializes removal against appends and atomically replaces the ledger while
+preserving every unrelated line. For updates, append a new entry with the corrected
+insight (append-only, the latest entry wins).
 
 Confidence decay is NEVER used to auto-delete — it only drives sort order and
 display in search results. Only items the user explicitly chooses to remove
