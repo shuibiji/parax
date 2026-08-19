@@ -1,11 +1,21 @@
 import type {BuildContext} from "./index.ts";
 
-export type PlanningVoicePhase =
-    | "plan-falsification"
-    | "plan-draft"
-    | "plan-review"
-    | "plan-eng-review"
-    | "plan-case";
+export const PLANNING_VOICE_PHASES = [
+    "plan-falsification",
+    "plan-draft",
+    "plan-review",
+    "plan-eng-review",
+    "plan-case",
+] as const;
+export type PlanningVoicePhase = (typeof PLANNING_VOICE_PHASES)[number];
+
+export const PLANNING_VOICE_SOURCE = {
+    DUAL: "codex+subagent",
+    SUBAGENT: "subagent-only",
+    CODEX: "codex-only",
+    UNAVAILABLE: "unavailable",
+} as const;
+export type PlanningVoiceSource = (typeof PLANNING_VOICE_SOURCE)[keyof typeof PLANNING_VOICE_SOURCE];
 
 interface PhaseSpec {
     label: string;
@@ -98,7 +108,9 @@ export function genPlanningVoicePass(
 ): string {
     const spec = PHASES[phase];
     if ((ctx.hostName ?? "claude") === "codex") {
-        return `### ${spec.label} — single-host review
+        return `<!-- parax-decision:planning-host:codex -->
+<!-- parax-decision:planning-phase:${phase} -->
+### ${spec.label} — single-host review
 
 Tag this pass \`[external-claude-unavailable]\` and apply the following challenge inline at full
 depth. Do not dispatch another local agent or invoke a second local Codex as a substitute outside
@@ -109,11 +121,14 @@ Include ${spec.inputs}.
 **Challenge:** ${spec.challenge}.
 
 Report the findings as a single-host review with \`Cross-model: N/A\`. Do not claim dual-voice,
-outside-model, or consensus evidence. Retain \`source: unavailable\`,
-\`consensus_confirmed: 0\`, and \`consensus_disagree: 0\` for any caller-owned audit.`;
+outside-model, or consensus evidence. Include the literal line \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`
+in the final report and retain that value with \`consensus_confirmed: 0\` and
+\`consensus_disagree: 0\` in any caller-owned audit.`;
     }
 
-    return `### ${spec.label} — independent outside voices
+    return `<!-- parax-decision:planning-host:claude -->
+<!-- parax-decision:planning-phase:${phase} -->
+### ${spec.label} — independent outside voices
 
 The inline work is the primary review. Run the independent pass with fresh context as follows:
 
@@ -138,14 +153,14 @@ The inline work is the primary review. Run the independent pass with fresh conte
 
 Use exactly these result states:
 
-- Both usable: \`source: codex+subagent\`. Reconcile every finding.
+- Both usable: \`source: ${PLANNING_VOICE_SOURCE.DUAL}\`. Reconcile every finding.
 - Codex disabled: Claude subagent only, \`[codex-disabled]\`,
-  \`source: subagent-only\`.
+  \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
 - Codex unavailable or unusable: Claude subagent only, \`[codex-unavailable]\`,
-  \`source: subagent-only\`.
+  \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
 - Claude subagent failure or timeout with usable Codex: \`[subagent-unavailable]\`, Codex-only,
-  \`source: codex-only\`.
-- Neither usable: \`[outside-voices-unavailable]\`, \`source: unavailable\`; continue with the
+  \`source: ${PLANNING_VOICE_SOURCE.CODEX}\`.
+- Neither usable: \`[outside-voices-unavailable]\`, \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`; continue with the
   completed primary review and never claim outside evidence.
 
 When both outside voices are usable, the same issue raised by both is confirmed; a finding raised

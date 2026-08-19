@@ -509,6 +509,9 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses `(recommended)` first, falls back to the `Recommendation: X`
 line, and refuses to auto-decide when ambiguous.
 
+For a registered question, both `user_choice` and `recommended` use the matching option key
+from `scripts/question-registry.ts`, never the rendered choice letter.
+
 Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped
 against the hook's row and would double-count the stats; the hook is the
@@ -806,28 +809,28 @@ fi
    A) Start a new conversation (recommended — independent questions stay independent)
    B) Continue the saved one (Codex remembers that conversation's context) — show the
    record's `branch` and `saved_at`, and warn when its `branch` differs from the current one.
-3. **New conversation** → run the consult exactly as above but with `CODEX_SAVE_SESSION=1`
+3. **New conversation** <!-- parax-decision:codex-continuity:new-session --> → run the consult exactly as above but with `CODEX_SAVE_SESSION=1`
    prefixed to the adapter call — that flag makes the adapter save the session pointer for
    follow-ups (pipeline callers never set it, so they can never clobber this file).
-4. **Continue** → pipe ONLY the follow-up question (the context already lives in the session —
+4. **Continue** <!-- parax-decision:codex-continuity:resume-delta --> → pipe ONLY the follow-up question (the context already lives in the session —
    do not re-embed the plan) to the resume subcommand, same env flag:
 
 ```bash
 printf '%s' "<follow-up prompt>" | CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 bun ${PARAX_ROOT}/bin/parax-codex.ts resume <session_id>
 ```
 
-5. Resume `status` != `"ok"` → resume uses the same adapter path as `run`, so first apply
+5. Resume `status` != `"ok"` <!-- parax-decision:codex-continuity:failed-with-content --> <!-- parax-decision:codex-continuity:no-content-rejected --> → resume uses the same adapter path as `run`, so first apply
    **Drift recovery** (a `failed` resume with non-empty `agent_text` presents as a partial
    answer; `no_content` means the answer did not parse — that is drift, not a stale session).
    If recovery does not apply, decide by what the `reason` means — not by status name alone:
-   - The saved pointer is bad or gone — `reason` says the session id is invalid (a corrupt
+   - The saved pointer is bad or gone <!-- parax-decision:codex-continuity:stale-session-restart --> — `reason` says the session id is invalid (a corrupt
      record) or the session no longer exists / aged out → the id is stale: delete the record
      (`rm -f ~/.parax/projects/<slug>/codex-session.json` — substitute the real slug from the
      preamble echo; `$SLUG` does not survive into a fresh Bash call, and `rm -f` on the
      resulting empty path exits 0 while deleting nothing, so the stale record would stay
      and the next run would fail the same way) and re-run as a NEW conversation
      (re-embed the full context this time).
-   - Otherwise the failure is global or transient and the id is still good (`auth_failed`
+   - Otherwise the failure is global or transient and the id is still good <!-- parax-decision:codex-continuity:failure-preserves-pointer --> (`auth_failed`
      needs re-`codex login`; `timeout`/`version_bad`; `unavailable` because the Codex CLI is
      now missing) → report `reason` and STOP, keep the record — deleting it would throw away
      recoverable continuity.

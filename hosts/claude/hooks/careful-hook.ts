@@ -16,9 +16,15 @@ const RM_WHITELIST = [
     ".turbo",
 ];
 
-function checkCareful(command: string | null): "PASS" | "ASK" {
+export const CAREFUL_VERDICT = {
+    PASS: "PASS",
+    ASK: "ASK",
+} as const;
+export type CarefulVerdict = (typeof CAREFUL_VERDICT)[keyof typeof CAREFUL_VERDICT];
+
+function checkCareful(command: string | null): CarefulVerdict {
     if (!command || command.trim().length === 0) {
-        return "PASS";
+        return CAREFUL_VERDICT.PASS;
     }
     const cmd = command;
 
@@ -26,7 +32,7 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
         /\brm\s+(-[a-z]*[rf][a-z]*|--recursive|--force)\b/i.test(cmd)
     ) {
         if (/(&&|\|\||;)/.test(cmd)) {
-            return "ASK";
+            return CAREFUL_VERDICT.ASK;
         }
         const targets = cmd
             .replace(/.*\brm\s+(?:-[a-z]*\s+|--recursive\s+)*/i, "")
@@ -34,43 +40,43 @@ function checkCareful(command: string | null): "PASS" | "ASK" {
             .filter((t) => t.length > 0 && !t.startsWith("-"));
         for (const t of targets) {
             if (t.includes("..")) {
-                return "ASK";
+                return CAREFUL_VERDICT.ASK;
             }
             if (/[$\x60{}*?~]/.test(t)) {
-                return "ASK";
+                return CAREFUL_VERDICT.ASK;
             }
             const head = t.replace(/^\.?\//, "").split("/")[0]!;
             if (!RM_WHITELIST.includes(head)) {
-                return "ASK";
+                return CAREFUL_VERDICT.ASK;
             }
         }
-        return "PASS";
+        return CAREFUL_VERDICT.PASS;
     }
 
     if (/\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE)\b/i.test(cmd)) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
     if (/\bgit\s+push\b.*(--force(?!-with-lease)\b|(\s)-f\b)/i.test(cmd)) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
     if (/\bgit\s+reset\s+--hard\b/i.test(cmd)) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
     if (/\bgit\s+(checkout|restore)\s+\.(\s|$)/i.test(cmd)) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
     if (/\bkubectl\s+delete\b/i.test(cmd)) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
     if (
         /\bdocker\s+(rm\s+-f|container\s+rm|rmi\s+-f|system\s+prune|volume\s+rm|network\s+rm)\b/i.test(
             cmd,
         )
     ) {
-        return "ASK";
+        return CAREFUL_VERDICT.ASK;
     }
 
-    return "PASS";
+    return CAREFUL_VERDICT.PASS;
 }
 
 async function main(): Promise<void> {
@@ -82,7 +88,7 @@ async function main(): Promise<void> {
         return;
     }
     const verdict = checkCareful(input.tool_input?.command ?? null);
-    if (verdict === "ASK") {
+    if (verdict === CAREFUL_VERDICT.ASK) {
         const command = input.tool_input?.command ?? "unknown";
         process.stdout.write(JSON.stringify({
             hookSpecificOutput: {

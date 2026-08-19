@@ -8,7 +8,7 @@
  * 这题答错了能不能改回来。two-way 是"再选一次就行",one-way 是"做了没法撤"
  * (删库、强推那类)。door_type 是判断"能不能替用户自动答"的第一依据,
  * 查得到就以它为准,查不到才轮到关键词猜(见 one-way-doors.ts)。
- * 现在只登记三条,原则是先少后多:哪个问题真烦到用户了再补进来。
+ * 只登记会在技能里稳定发出的重复问题；临时问题使用当次生成的编号。
  *
  * 消费方:
  * - one-way-doors.ts —— 拿编号查 door_type
@@ -40,24 +40,6 @@ const REGISTRY: Record<string, QuestionDef> = {
     options: ['accept', 'revise', 'reject'],
     description: 'Premises confirmed — proceed, revise, or reject?',
   },
-  // autoplan — continue after review
-  'autoplan-continue': {
-    id: 'autoplan-continue',
-    skill: 'autoplan',
-    category: 'routing',
-    door_type: 'two-way',
-    options: ['continue', 'stop', 'revise'],
-    description: 'Review complete — continue to next phase, stop, or revise?',
-  },
-  // implement — branch mismatch
-  'implement-branch-mismatch': {
-    id: 'implement-branch-mismatch',
-    skill: 'implement',
-    category: 'routing',
-    door_type: 'two-way',
-    options: ['switch', 'continue-here'],
-    description: 'Plan is keyed to a different branch — switch or build here?',
-  },
 };
 
 /**
@@ -71,4 +53,9 @@ const REGISTRY: Record<string, QuestionDef> = {
  */
 export function getQuestion(id: string): QuestionDef | undefined {
   return Object.hasOwn(REGISTRY, id) ? REGISTRY[id] : undefined;
+}
+
+/** 返回所有登记项，供生成器与完整性检查从同一份生产清单取数。 */
+export function listQuestions(): readonly QuestionDef[] {
+  return Object.values(REGISTRY);
 }

@@ -50,12 +50,12 @@ if (import.meta.main) {
     const dir = evalDir();
     const pair = pickPair(dir, process.argv.slice(2));
     if (!pair) {
-        process.stdout.write("挑不出可比的两次跑。先跑 `bun run eval:list` 看有哪些记录。\n");
+        process.stdout.write("No comparable eval runs found. Run `bun run eval:list` to inspect available records.\n");
         process.exit(0);
     }
     for (const p of [pair.before, pair.after]) {
         if (!existsSync(p)) {
-            process.stderr.write(`文件不在：${p}\n`);
+            process.stderr.write(`File not found: ${p}\n`);
             process.exit(1);
         }
     }
@@ -63,8 +63,8 @@ if (import.meta.main) {
     const after = JSON.parse(readFileSync(pair.after, "utf8")) as EvalResult;
     if (before.tier !== after.tier) {
         process.stderr.write(
-            `拒绝跨档位比较：${before.tier} vs ${after.tier}。` +
-            `不同档位跑的用例集不同，比出来的差额没有意义。\n`);
+            `Cannot compare different tiers: ${before.tier} vs ${after.tier}. ` +
+            `Different tiers run different test sets, so their deltas are not meaningful.\n`);
         process.exit(1);
     }
     process.stdout.write(`${formatComparison(compareRuns(before, after, pair.before, pair.after))}\n`);

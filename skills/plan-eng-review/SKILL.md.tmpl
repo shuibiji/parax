@@ -23,6 +23,8 @@ metadata:
   version: "4.0.0"
 ---
 
+<!-- parax-decision:route:direct -->
+
 {{PREAMBLE}}
 
 Technical review of any plan, before code is written. Edits plan.md directly
@@ -56,7 +58,7 @@ each of its findings takes effect only when the user accepts it.
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
+- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
   Offer section below.
 - One `PLAN: <path>` → use it.
 - Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;

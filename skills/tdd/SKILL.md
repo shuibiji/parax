@@ -31,20 +31,26 @@ Write the test first. Watch it fail. Write minimal code to pass.
 
 ## When to Use
 
+<!-- parax-decision:tdd:standard -->
 **Always:**
 - New features
 - Bug fixes
 - Behavior changes
-- Refactoring — but a PURE refactor (behaviour-preserving) does NOT write a new failing
+- Refactoring — but a PURE refactor (behaviour-preserving) does NOT write a new failing <!-- parax-decision:tdd:pure-refactor -->
   test. Its safety net is the EXISTING tests staying green: confirm green before, refactor,
   confirm green after. The Iron Law (new failing test first) binds when you ADD or CHANGE
   behaviour, not when you only restructure it. If a refactor needs a new behaviour test,
   it isn't a pure refactor — treat that part as a behaviour change.
 
+<!-- parax-decision:tdd:exception -->
 **Exceptions (ask your human partner):**
 - Throwaway prototypes
 - Generated code
 - Configuration files
+
+An exception is active only after explicit human approval.
+Without that approval, follow ordinary TDD or stop and ask.
+A failing configuration verifier is not RED; RED requires a failing automated behavior test.
 
 Thinking "skip TDD just this once"? Stop. That's rationalization.
 
@@ -70,6 +76,7 @@ Examples below show `npm test`, but never assume the runner. Read the project bu
 (package.json / pyproject.toml / Cargo.toml / go.mod / pom.xml / build.gradle) to determine the
 actual test command. Uncertain → ask. Never guess.
 
+<!-- parax-decision:tdd:no-infrastructure -->
 If no test script exists in the build config and no `tests/` or `__tests__/` directory is found,
 the project has no test infrastructure. Say plainly that this run is not TDD yet — code inspection
 is not RED, and /review is not GREEN. If the plan explicitly includes adding test infrastructure,
@@ -387,6 +394,8 @@ Bug found? Write failing test reproducing it. Follow TDD cycle. Test proves fix 
 Never fix bugs without a test.
 
 ## Testing Anti-Patterns
+
+<!-- parax-decision:tdd:anti-pattern -->
 
 When adding mocks or test utilities, read @testing-anti-patterns.md to avoid common pitfalls:
 - Testing mock behavior instead of real behavior

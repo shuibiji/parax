@@ -508,6 +508,9 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses `(recommended)` first, falls back to the `Recommendation: X`
 line, and refuses to auto-decide when ambiguous.
 
+For a registered question, both `user_choice` and `recommended` use the matching option key
+from `scripts/question-registry.ts`, never the rendered choice letter.
+
 Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped
 against the hook's row and would double-count the stats; the hook is the

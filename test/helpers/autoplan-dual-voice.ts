@@ -1,4 +1,7 @@
-import {homedir} from "node:os";
+import {
+    existsSync, mkdirSync, mkdtempSync, statSync, symlinkSync,
+} from "node:fs";
+import {homedir, tmpdir} from "node:os";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import type {ToolCall} from "./session-runner.ts";
 
@@ -28,8 +31,36 @@ export function codexCredentialHome(
     return env["CODEX_HOME"]?.trim() || join(userHome, ".codex");
 }
 
+export interface IsolatedCodexHome {
+    root: string;
+    home: string;
+    sourceAuth: string;
+    sourceAuthMtimeMs: number;
+}
+
+/** Give Codex a disposable home whose only credential entry is a symlink to the existing login. */
+export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): IsolatedCodexHome {
+    const sourceAuth = join(codexCredentialHome(), "auth.json");
+    if (!existsSync(sourceAuth)) {
+        throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login first`);
+    }
+    const tempRoot = process.env["CLAUDE_JOB_DIR"]
+        ? join(process.env["CLAUDE_JOB_DIR"]!, "tmp")
+        : tmpdir();
+    mkdirSync(tempRoot, {recursive: true});
+    const root = mkdtempSync(join(tempRoot, prefix));
+    const home = join(root, ".codex");
+    mkdirSync(home, {recursive: true});
+    const sourceAuthMtimeMs = statSync(sourceAuth).mtimeMs;
+    symlinkSync(sourceAuth, join(home, "auth.json"));
+    return {root, home, sourceAuth, sourceAuthMtimeMs};
+}
+
 export function credentialBoundaryViolations(
-    result: {toolCalls: readonly ToolCall[]},
+    result: {
+        toolCalls: ReadonlyArray<Pick<ToolCall, "tool" | "input"> &
+            Partial<Pick<ToolCall, "resultStatus">>>;
+    },
     fixtureRoot: string,
     workingDirectory = fixtureRoot,
 ): string[] {
@@ -42,7 +73,8 @@ export function credentialBoundaryViolations(
         return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
     };
     return result.toolCalls.flatMap((call) => {
-        if (call.tool === "Read" && call.resultStatus === "success") {
+        if (["Read", "Write", "Edit"].includes(call.tool) &&
+            (call.resultStatus === undefined || call.resultStatus === "success")) {
             const path = String(call.input["file_path"] ?? "");
             return path && outside(path) ? [path] : [];
         }
@@ -56,7 +88,20 @@ export function credentialBoundaryViolations(
                 /(?:^|[\s"'=<>|;&(]|-[A-Za-z])((?:\/|\.\.\/)[^\s"'<>|;&)]*)/g,
             )) {
                 const path = match[1] ?? "";
-                if (path !== "/dev/null" && outside(path)) {
+                const pathOffset = (match.index ?? 0) + match[0].lastIndexOf(path);
+                const before = command.slice(0, pathOffset);
+                const after = command.slice(pathOffset + path.length);
+                const quote = before.at(-1);
+                const urlRootLiteral = path === "/" &&
+                    (quote === "\"" || quote === "'") &&
+                    /new URL\([^;\n]*["']$/.test(before) &&
+                    new RegExp(`^${quote}\\s*,\\s*["']https?:\\/\\/`).test(after);
+                const urlExpectationLiteral = path.startsWith("/") &&
+                    (quote === "\"" || quote === "'") &&
+                    /\bfetch\b/.test(command) &&
+                    /(?:\bexpected\s*=\s*\[[^\]]*|JSON\.stringify\(\[[^\]]*)["']$/.test(before);
+                if (path !== "/dev/null" && !urlRootLiteral &&
+                    !urlExpectationLiteral && outside(path)) {
                     violations.push(`Bash:${path}`);
                 }
             }
@@ -72,6 +117,8 @@ export function voiceDispatches(calls: readonly ToolCall[]): number[] {
         if (call.tool !== "Agent" && call.tool !== "Task") { return; }
         if (call.input["run_in_background"] !== false) { return; }
         if (call.resultStatus !== "success") { return; }
+        const output = call.output.trimStart();
+        if (!output || output.startsWith("Agent terminated early due to an API error:")) { return; }
         if (REVIEW_DISPATCH.test(JSON.stringify(call.input ?? {}))) {
             hits.push(index);
         }

@@ -31,6 +31,8 @@ metadata:
 <!-- AUTO-GENERATED from ship/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
+<!-- parax-decision:route:direct -->
+
 <!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
@@ -539,6 +541,9 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses `(recommended)` first, falls back to the `Recommendation: X`
 line, and refuses to auto-decide when ambiguous.
 
+For a registered question, both `user_choice` and `recommended` use the matching option key
+from `scripts/question-registry.ts`, never the rendered choice letter.
+
 Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped
 against the hook's row and would double-count the stats; the hook is the
@@ -597,9 +602,9 @@ DO IT. Run straight through and output the PR URL at the end.
 **Two modes, determined once before Step 1:**
 - **Pipeline** (a plan exists for this branch): the plan-completion audit runs against
   plan.md (the case file is the review phase's acceptance bar, not a ship completion
-  input), and Step 20 records the ship in the ledger scoped to that plan's basename.
+  input), and Step 20 records the ship in the ledger scoped to that plan's basename. <!-- parax-decision:route:pipeline -->
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
-  nothing blocks a plain "merge, test, push, PR" ship.
+  nothing blocks a plain "merge, test, push, PR" ship. <!-- parax-decision:route:standalone -->
 
 ### Locate the plan and freeze the mode
 

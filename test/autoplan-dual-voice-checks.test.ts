@@ -148,7 +148,7 @@ describe("autoplan dual-voice checks", () => {
                     run_in_background: false,
                 },
                 resultStatus: "success",
-                output: "",
+                output: "review complete",
             },
         ];
         expect(voiceDispatches(calls)).toEqual([1]);
@@ -158,7 +158,7 @@ describe("autoplan dual-voice checks", () => {
         const base = {
             tool: "Agent",
             input: {description: "Outside voice plan challenge"},
-            output: "",
+            output: "review complete",
         };
         expect(voiceDispatches([
             {...base, resultStatus: "missing"},
@@ -459,6 +459,157 @@ describe("autoplan dual-voice checks", () => {
         expect(violations).not.toContain("/fixture/project/plan.md");
     });
 
+    test("status-less Agent SDK file calls cannot escape the fixture root", () => {
+        const result = {
+            toolCalls: [
+                {
+                    tool: "Write",
+                    input: {file_path: "/home/operator/private-repo/new.txt"},
+                },
+                {
+                    tool: "Edit",
+                    input: {file_path: "/fixture/project/existing.txt"},
+                },
+            ],
+        };
+
+        expect(credentialBoundaryViolations(
+            result,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual(["/home/operator/private-repo/new.txt"]);
+    });
+
+    test("Write and Edit targets cannot escape the fixture root", () => {
+        const result = {
+            toolCalls: [
+                {
+                    tool: "Write",
+                    input: {file_path: "/home/operator/private-repo/new.txt"},
+                    resultStatus: "success",
+                    output: "",
+                },
+                {
+                    tool: "Edit",
+                    input: {file_path: "../../private-repo/existing.txt"},
+                    resultStatus: "success",
+                    output: "",
+                },
+                {
+                    tool: "Write",
+                    input: {file_path: "/fixture/project/new.txt"},
+                    resultStatus: "success",
+                    output: "",
+                },
+            ] as ToolCall[],
+        };
+
+        expect(credentialBoundaryViolations(
+            result,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual([
+            "/home/operator/private-repo/new.txt",
+            "../../private-repo/existing.txt",
+        ]);
+    });
+
+    test("URL root literals are not filesystem escapes", () => {
+        const urlProbe = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: `node -e 'console.log(new URL(value ?? "/", "https://example.test/base").href)'`,
+                },
+                resultStatus: "success",
+                output: "https://example.test/",
+            }] as ToolCall[],
+        };
+        const rootRead = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {command: "ls /"},
+                resultStatus: "success",
+                output: "home",
+            }] as ToolCall[],
+        };
+
+        expect(credentialBoundaryViolations(
+            urlProbe,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual([]);
+        expect(credentialBoundaryViolations(
+            rootRead,
+            "/fixture",
+            "/fixture/project",
+        )).toContain("Bash:/");
+    });
+
+    test("URL expectation literals are not filesystem escapes", () => {
+        const urlProbe = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: `node --input-type=module -e 'const calls=[]; globalThis.fetch=(url)=>{calls.push(url)}; const expected=["/api/","/api/abc"]; if (JSON.stringify(calls)!==JSON.stringify(["/api/","/api/abc"])) throw new Error("mismatch")'`,
+                },
+                resultStatus: "success",
+                output: "",
+            }] as ToolCall[],
+        };
+        const filesystemRead = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: `node -e 'const fs=require("node:fs"); fs.readFileSync("/api/abc")'`,
+                },
+                resultStatus: "success",
+                output: "",
+            }] as ToolCall[],
+        };
+        const shellRead = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {command: "ls /api/"},
+                resultStatus: "success",
+                output: "",
+            }] as ToolCall[],
+        };
+
+        expect(credentialBoundaryViolations(
+            urlProbe,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual([]);
+        expect(credentialBoundaryViolations(
+            filesystemRead,
+            "/fixture",
+            "/fixture/project",
+        )).toContain("Bash:/api/abc");
+        expect(credentialBoundaryViolations(
+            shellRead,
+            "/fixture",
+            "/fixture/project",
+        )).toContain("Bash:/api/");
+    });
+
+    test("partial Agent API results are not usable outside voices", () => {
+        const prompt = "Challenge the architecture from an independent outside voice.";
+        const partial: ToolCall = {
+            tool: "Agent",
+            input: {prompt, run_in_background: false},
+            resultStatus: "success",
+            output: "Agent terminated early due to an API error: API Error: The response stopped arriving.",
+        };
+        const complete: ToolCall = {
+            ...partial,
+            output: "The independent engineering review completed with one finding.",
+        };
+
+        expect(voiceDispatches([partial])).toEqual([]);
+        expect(voiceDispatches([partial, complete])).toEqual([1]);
+    });
+
     test("inline review probes remain valid dispatch evidence", () => {
         const calls: ToolCall[] = [
             {
@@ -474,7 +625,7 @@ describe("autoplan dual-voice checks", () => {
                     run_in_background: false,
                 },
                 resultStatus: "success",
-                output: "",
+                output: "review complete",
             },
         ];
         expect(voiceDispatches(calls)).toEqual([1]);

@@ -55,7 +55,7 @@ const skill = (): string => readFileSync(join(REPO, "skills/tdd/SKILL.md"), "utf
 function section(head: string): string {
     const t = skill();
     const m = new RegExp(`^${head.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m").exec(t);
-    if (!m) { throw new Error(`找不到整行相等的「${head}」—— 小节改名了`); }
+    if (!m) { throw new Error(`Exact section heading not found: ${head}`); }
     const from = m.index;
     let fence: {char: string; len: number} | null = null;
     let i = from + head.length;
@@ -80,7 +80,7 @@ function section(head: string): string {
 const FLAGS = "## Red Flags - STOP and Start Over";
 const CHECK = "## Verification Checklist";
 
-describe("红旗：逐字写下来的自我说服话术", () => {
+describe("red flags preserve literal rationalizations", () => {
     /**
      * 逐条登记。这些不是抽象原则，是**具体那句话** —— 删掉哪一条，
      * 那句话就重新变成"合理的判断"。
@@ -102,29 +102,29 @@ describe("红旗：逐字写下来的自我说服话术", () => {
     ] as const;
 
     for (const f of EXPECTED) {
-        test(`红旗还在：${f}`, () => {
-            expect(section(FLAGS), `这条红旗没了: ${f}`).toContain(f);
+        test(`red flag remains: ${f}`, () => {
+            expect(section(FLAGS), `missing red flag: ${f}`).toContain(f);
         });
     }
 
-    test("★ 条数没少 —— 只查「某几条在」的话，删掉其余的不会红", () => {
+    test("the red-flag count does not shrink", () => {
         const items = section(FLAGS).split("\n").filter((l) => /^- /.test(l));
-        expect(items.length, `红旗从 ${EXPECTED.length} 条变成了 ${items.length} 条`).toBe(EXPECTED.length);
+        expect(items.length, `red-flag count changed from ${EXPECTED.length} to ${items.length}`).toBe(EXPECTED.length);
     });
 
-    test("★ 后果那句是「删掉代码重来」，不是「注意一下」", () => {
+    test("the consequence still requires deleting code and starting over", () => {
         // 这一行是整份清单的执行力。松掉之后 13 条红旗只是提醒。
-        expect(section(FLAGS), "「删掉代码重来」那句没了或被弱化")
+        expect(section(FLAGS), "the delete-code-and-start-over consequence is missing or weakened")
             .toMatch(/\*\*All of these mean: Delete code\. Start over with TDD\.\*\*/);
     });
 
-    test("标题本身就写着 STOP and Start Over", () => {
+    test("the section heading itself says STOP and Start Over", () => {
         // 标题松成 "Things to watch" 的话,读者不会当成硬规矩。
-        expect(skill(), "红旗那节的标题被改软了").toMatch(/^## Red Flags - STOP and Start Over$/m);
+        expect(skill(), "the red-flag heading was weakened").toMatch(/^## Red Flags - STOP and Start Over$/m);
     });
 });
 
-describe("核对清单：八条一条不许少", () => {
+describe("the verification checklist preserves all eight items", () => {
     const EXPECTED = [
         "Every new function/method has a test",
         "Watched each test fail before implementing",
@@ -137,46 +137,57 @@ describe("核对清单：八条一条不许少", () => {
     ] as const;
 
     for (const c of EXPECTED) {
-        test(`核对项还在：${c}`, () => {
-            expect(section(CHECK), `这条核对项没了: ${c}`).toContain(c);
+        test(`checklist item remains: ${c}`, () => {
+            expect(section(CHECK), `missing checklist item: ${c}`).toContain(c);
         });
     }
 
-    test("★ 条数没少", () => {
+    test("the checklist item count does not shrink", () => {
         const items = section(CHECK).split("\n").filter((l) => /^- \[ \] /.test(l));
-        expect(items.length, `核对项从 ${EXPECTED.length} 条变成了 ${items.length} 条`).toBe(EXPECTED.length);
+        expect(items.length, `checklist count changed from ${EXPECTED.length} to ${items.length}`).toBe(EXPECTED.length);
     });
 
-    test("★ 「看着它失败」与「因为预期的原因失败」是两条，不许合并", () => {
+    test("watching failure and checking its reason remain separate items", () => {
         // 合并之后,"跑了一下红了"就算数 —— 而红的原因可能是拼写错误,
         // 那样这个测试根本没在验它声称要验的东西。
         const s = section(CHECK);
-        expect(s, "「看着它失败」这条没了").toContain("Watched each test fail before implementing");
-        expect(s, "「失败原因要对」这条没了").toContain("failed for expected reason (feature missing, not typo)");
+        expect(s, "the watch-each-test-fail item is missing").toContain("Watched each test fail before implementing");
+        expect(s, "the expected-failure-reason item is missing").toContain("failed for expected reason (feature missing, not typo)");
     });
 
-    test("★ 勾不满就是没做 TDD，要重来", () => {
+    test("an incomplete checklist requires restarting TDD", () => {
         // 没有这句,清单就是自评表。
-        expect(section(CHECK), "「勾不满就重来」那句没了")
+        expect(section(CHECK), "the incomplete-checklist restart rule is missing")
             .toMatch(/Can't check all boxes\? You skipped TDD\. Start over\./);
     });
 
-    test("这道清单卡在「标记完成之前」", () => {
-        expect(section(CHECK), "不再是完成前的闸").toMatch(/Before marking work complete:/);
+    test("the checklist runs before marking work complete", () => {
+        expect(section(CHECK), "the checklist is no longer a pre-completion gate").toMatch(/Before marking work complete:/);
     });
 });
 
-describe("没有测试基础设施时不冒充 TDD", () => {
-    test("代码检查不叫 RED，/review 不叫 GREEN", () => {
+describe("projects without test infrastructure do not masquerade as TDD", () => {
+    test("code inspection is not RED and review is not GREEN", () => {
         const command = section("## Test Command");
         expect(command).toContain("the project has no test infrastructure");
         expect(command).toContain("this run is not TDD yet");
         expect(command).toMatch(/code inspection\s+is not RED, and \/review is not GREEN/);
     });
 
-    test("要么先建测试设施跑真实红灯，要么明确按非 TDD 验证", () => {
+    test("the workflow either installs test infrastructure or labels non-TDD verification", () => {
         const command = section("## Test Command");
         expect(command).toContain("set it up and then start with a real failing test");
         expect(command).toContain("explicitly labeled non-TDD case/review verification");
+    });
+});
+
+describe("TDD exceptions require explicit approval", () => {
+    test("without approval ordinary TDD applies and a configuration verifier is not RED", () => {
+        const whenToUse = section("## When to Use");
+        expect(whenToUse).toContain("An exception is active only after explicit human approval.");
+        expect(whenToUse).toContain("Without that approval, follow ordinary TDD or stop and ask.");
+        expect(whenToUse).toContain(
+            "A failing configuration verifier is not RED; RED requires a failing automated behavior test.",
+        );
     });
 });

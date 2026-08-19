@@ -26,14 +26,18 @@ metadata:
   version: "2.0.0"
 ---
 
+<!-- parax-decision:route:direct -->
+
 {{PREAMBLE}}
 
 Two modes, keyed by the branch's plan — announce which one you are in.
+<!-- parax-decision:route:pipeline -->
 **Pipeline** (plan.md exists): build one planned requirement into code (or a
 deliverable); plan.md is the map and can be edited by reviews. A current
 plan-eng-review and the requirement's case file are strongly recommended
 preparation, not global prerequisites; missing either requires an explicit
 user decision before continuing.
+<!-- parax-decision:route:standalone -->
 **Standalone** (no plan on this branch): build the user's request directly; TDD
 and the coding standards still apply; review clearance and delivery stay with
 the pipeline (/review, then /ship). Progress is the branch diff — no notes file.

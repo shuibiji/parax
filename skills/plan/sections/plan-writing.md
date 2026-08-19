@@ -142,6 +142,8 @@ Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
 A failed outside voice never blocks the completed primary review.
 
+<!-- parax-decision:planning-host:claude -->
+<!-- parax-decision:planning-phase:plan-draft -->
 ### completed plan draft — independent outside voices
 
 The inline work is the primary review. Run the independent pass with fresh context as follows:
@@ -309,14 +311,17 @@ The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, No
 Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
 writing template: include the ones that apply; a section with nothing to say may be
 marked "none" or omitted. A missing heading is never "structurally broken".
-- **readback OK + user's explicit nod** → publish the staged file with the block below. Only
-  the final `mv` makes the plan discoverable. The plan file is then the living design doc;
-  downstream reviews edit its body; a standalone plan-review / plan-eng-review / codex
-  run appends the `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan
-  logs to the ledger instead.
+- **readback OK** → ask once via AskUserQuestion:
+  `Premises confirmed — proceed, revise, or reject? <parax-qid:plan-premises-confirm>`
+  - **Accept (recommended)** → publish the staged file with the block below. Only the final
+    `mv` makes the plan discoverable. The plan file is then the living design doc; downstream
+    reviews edit its body; a standalone plan-review / plan-eng-review / codex run appends the
+    `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan logs to the ledger.
+  - **Revise** → edit `$plan_temp`, repeat readback, and ask this confirmation again.
+  - **Reject** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Revise `$plan_temp` and repeat readback, or publish it if the
-  user explicitly keeps it. Do NOT delete it for missing headings.
+  whether to revise or keep it. Revise `$plan_temp` and repeat readback, or return to the
+  confirmation above if the user explicitly keeps it. Do NOT delete it for missing headings.
 - **user walks away** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
 
 Run this block with `PLAN_FILE`, `PLAN_TEMP`, and `PLAN_LOCK` set to the exact values printed

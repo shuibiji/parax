@@ -44,9 +44,9 @@ describe("plan-case production shape validator", () => {
 
     test("rejects partial, empty, and grouped files with the concrete problem", () => {
         for (const [text, problem] of [
-            ["### S1 partial\nGiven x\nWhen y\n", "缺少 Then"],
-            ["# only a title\n", "一个 `### ` 场景块都没有"],
-            ["## Group\n\n" + VALID, "用了 `##` 分组"],
+            ["### S1 partial\nGiven x\nWhen y\n", "Missing Then"],
+            ["# only a title\n", "No `### ` scenario blocks found"],
+            ["## Group\n\n" + VALID, "Unexpected `##` group"],
         ] as const) {
             const result = validate(text);
             expect(result.status).toBe(2);

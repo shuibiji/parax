@@ -376,14 +376,14 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "letter-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("implement-branch-mismatch", ["Switch", "Continue here"])],
+                questions: [question("plan-premises-confirm", ["Accept", "Revise", "Reject"])],
             },
             // 散文兜底路径下用户只打一个字母,宿主原样回传
             tool_response: {answers: [{option_label: "B"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.user_choice).toBe("continue-here");
+        expect(line.user_choice).toBe("revise");
     });
 
     test("question-log maps a label carrying its letter prefix", () => {

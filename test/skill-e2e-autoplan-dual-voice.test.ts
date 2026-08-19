@@ -25,20 +25,23 @@
  * skill-e2e-autoplan-chain.test.ts 负责。
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {
+    existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
     PHASE1_PROBES,
-    codexCredentialHome,
     codexTouched,
     credentialBoundaryViolations,
     dualVoiceEvidence,
+    isolatedCodexHome,
     sharedVoicePromptFiles,
     voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
+import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -71,6 +74,7 @@ function git(cwd: string, ...args: string[]): string {
 
 describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
     test("Claude 子代理与 codex 通道都被真的叫起来", async () => {
+        const auth = isolatedCodexHome("parax-e2e-autoplan-codex-");
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
@@ -78,6 +82,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-e2e-autoplan-voices-",
         });
+        const checkoutBefore = checkoutStateSnapshot(REPO);
         try {
             const projectRoot = join(fx.root, "project");
             mkdirSync(join(projectRoot, "src"), {recursive: true});
@@ -140,7 +145,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                     HOME: projectRoot,
                     PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                     PARAX_SESSION_KIND: "headless",
-                    CODEX_HOME: codexCredentialHome(),
+                    CODEX_HOME: auth.home,
                 },
             });
             const calls = result.toolCalls;
@@ -185,6 +190,14 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             // 上游同款：它的双声用例只验两声叫起来了，不碰产物。
             expect(["stopped_early", "success"],
                 `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
-        } finally { fx.cleanup(); }
+        } finally {
+            const authMtimeAfter = statSync(auth.sourceAuth).mtimeMs;
+            const checkoutAfter = checkoutStateSnapshot(REPO);
+            fx.cleanup();
+            rmSync(auth.root, {recursive: true, force: true});
+            expect(authMtimeAfter, "Codex wrote through the temporary auth.json symlink")
+                .toBe(auth.sourceAuthMtimeMs);
+            expect(checkoutAfter).toEqual(checkoutBefore);
+        }
     }, 700_000);
 });

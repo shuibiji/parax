@@ -12,9 +12,11 @@ interface CodegraphResult {
     reason?: string;
 }
 
-const EXIT_OK = 0;
-const EXIT_MISSING = 1;
-const EXIT_STALE = 2;
+export const CODEGRAPH_EXIT = {
+    OK: 0,
+    MISSING: 1,
+    STALE: 2,
+} as const;
 
 /** 检查 .codegraph/codegraph.db 是否存在。 */
 function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean } {
@@ -23,7 +25,7 @@ function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean }
         return {
             available: false,
             dbExists: false,
-            exitCode: EXIT_MISSING,
+            exitCode: CODEGRAPH_EXIT.MISSING,
             reason: ".codegraph/ directory not found — run codegraph init"
         };
     }
@@ -32,11 +34,11 @@ function probeCodegraphDb(root: string): CodegraphResult & { dbExists: boolean }
         return {
             available: false,
             dbExists: false,
-            exitCode: EXIT_MISSING,
+            exitCode: CODEGRAPH_EXIT.MISSING,
             reason: ".codegraph/codegraph.db not found — run codegraph index"
         };
     }
-    return {available: true, dbExists: true, exitCode: EXIT_OK};
+    return {available: true, dbExists: true, exitCode: CODEGRAPH_EXIT.OK};
 }
 
 /** git ls-files 获取工作树最新源文件 mtime;非 git 目录返回 null。 */
@@ -80,7 +82,7 @@ function probeCodegraphStaleness(
         return {
             available: true,
             stale: undefined,
-            exitCode: EXIT_OK,
+            exitCode: CODEGRAPH_EXIT.OK,
             reason: "source mtime unavailable — staleness check skipped"
         };
     }
@@ -88,7 +90,7 @@ function probeCodegraphStaleness(
         return {
             available: true,
             stale: undefined,
-            exitCode: EXIT_OK,
+            exitCode: CODEGRAPH_EXIT.OK,
             reason: "no git or no source files — staleness check skipped"
         };
     }
@@ -99,7 +101,7 @@ function probeCodegraphStaleness(
         return {
             available: true,
             stale: undefined,
-            exitCode: EXIT_OK,
+            exitCode: CODEGRAPH_EXIT.OK,
             reason: "index mtime unavailable — staleness check skipped"
         };
     }
@@ -107,30 +109,30 @@ function probeCodegraphStaleness(
         return {
             available: true,
             stale: true,
-            exitCode: EXIT_STALE,
+            exitCode: CODEGRAPH_EXIT.STALE,
             reason: "index behind the working tree — run codegraph sync"
         };
     }
-    return {available: true, stale: false, exitCode: EXIT_OK};
+    return {available: true, stale: false, exitCode: CODEGRAPH_EXIT.OK};
 }
 
 /** 检查 tree-sitter-*.wasm 语法文件是否存在。 */
 function probeCodegraphLanguages(root: string): CodegraphResult & { languages?: string[] } {
     const cg = join(root, ".codegraph");
     if (!existsSync(cg)) {
-        return {available: true, languages: undefined, exitCode: EXIT_OK};
+        return {available: true, languages: undefined, exitCode: CODEGRAPH_EXIT.OK};
     }
     try {
         const files = readdirSync(cg);
         const grammars = files
             .filter((f) => f.startsWith("tree-sitter-") && f.endsWith(".wasm"))
             .map((f) => f.replace(/^tree-sitter-/, "").replace(/\.wasm$/, ""));
-        return {available: true, languages: grammars, exitCode: EXIT_OK};
+        return {available: true, languages: grammars, exitCode: CODEGRAPH_EXIT.OK};
     } catch {
         return {
             available: true,
             languages: undefined,
-            exitCode: EXIT_OK,
+            exitCode: CODEGRAPH_EXIT.OK,
             reason: "could not read grammar files — language detection skipped"
         };
     }
@@ -149,20 +151,20 @@ function main(): void {
         process.stdout.write(
             JSON.stringify({
                 available: true,
-                exitCode: stale.exitCode !== 0 ? stale.exitCode : 0,
+                exitCode: stale.exitCode !== CODEGRAPH_EXIT.OK ? stale.exitCode : CODEGRAPH_EXIT.OK,
                 reason: stale.reason ?? langs.reason,
                 dbExists: true,
                 stale: stale.stale,
                 languages: langs.languages,
             }),
         );
-        process.exit(stale.exitCode !== 0 ? stale.exitCode : 0);
+        process.exit(stale.exitCode !== CODEGRAPH_EXIT.OK ? stale.exitCode : CODEGRAPH_EXIT.OK);
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         process.stdout.write(
-            JSON.stringify({available: false, dbExists: false, exitCode: 1, reason: `probe error: ${msg}`}),
+            JSON.stringify({available: false, dbExists: false, exitCode: CODEGRAPH_EXIT.MISSING, reason: `probe error: ${msg}`}),
         );
-        process.exit(1);
+        process.exit(CODEGRAPH_EXIT.MISSING);
     }
 }
 

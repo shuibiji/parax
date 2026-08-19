@@ -54,6 +54,7 @@ import {
     type SettingSource,
     type Options,
     type CanUseTool,
+    type McpServerConfig,
 } from "@anthropic-ai/claude-agent-sdk";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {resolveClaudeBinary} from "./claude-bin.ts";
@@ -109,6 +110,10 @@ export interface RunAgentSdkOptions {
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
     settingSources?: SettingSource[];
+    /** MCP servers supplied directly to the isolated Agent SDK child. */
+    mcpServers?: Record<string, McpServerConfig>;
+    /** Ignore MCP configuration outside mcpServers when true. */
+    strictMcpConfig?: boolean;
     env?: Record<string, string>;
     /** 隔离默认剥凭据;要调外部服务的用例按名字放回。 */
     extraAllow?: readonly string[];
@@ -123,7 +128,7 @@ export interface RunAgentSdkOptions {
     onRetry?: (dir: string) => void;
     /**
      * 工具批准回调。传了它,permissionMode 缺省翻成 "default",
-     * 且 AskUserQuestion 会被自动加进 allowedTools —— 见文件头的陷阱 1、2。
+     * 且 AskUserQuestion 会被自动加进 tools —— 见文件头的陷阱 1、2。
      */
     canUseTool?: CanUseTool;
 }
@@ -279,6 +284,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 permissionMode,
                 // 不继承操作者的 settings、项目 .claude/、本地 hooks —— 否则两次跑不可比
                 settingSources: opts.settingSources ?? [],
+                mcpServers: opts.mcpServers,
+                strictMcpConfig: opts.strictMcpConfig,
                 // 陷阱 3:这是**替换**不是合并,必须给完整的隔离环境
                 env: hermeticChildEnv(opts.runtimeRoot, opts.env, {extraAllow: opts.extraAllow}),
                 pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable,

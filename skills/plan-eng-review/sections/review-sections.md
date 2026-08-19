@@ -264,6 +264,8 @@ Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
 A failed outside voice never blocks the completed primary review.
 
+<!-- parax-decision:planning-host:claude -->
+<!-- parax-decision:planning-phase:plan-eng-review -->
 ### engineering plan review — independent outside voices
 
 The inline work is the primary review. Run the independent pass with fresh context as follows:

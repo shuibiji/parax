@@ -110,7 +110,7 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
 const P1 = "## Phase 1 — plan-review (inline + auto-decide)";
 const P2 = "## Phase 2 — plan-eng-review (inline + auto-decide)";
 const P3 = "## Phase 3 — Final Approval Gate (user decides)";
-const P4 = "## Phase 4 — plan-case (mandatory after approval)";
+const P4 = "## Phase 4 — plan-case (mandatory after approval) <!-- parax-decision:planning-phase:plan-case -->";
 /** 三类决策（机械/口味/挑战）在这里分类。 */
 const DEF = "## Decision Classification";
 /** 「两件事绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */

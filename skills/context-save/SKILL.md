@@ -19,6 +19,8 @@ metadata:
 <!-- AUTO-GENERATED from context-save/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
+<!-- parax-decision:route:direct -->
+
 # /context-save — Save Working Context
 
 Capture only what a future session cannot safely reconstruct from the repository:

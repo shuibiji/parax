@@ -121,6 +121,25 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",
     ],
 
+    // Codex planning host: generated single-host protocol, real local Codex, and production ledger write.
+    "test/skill-e2e-codex-planning-host.test.ts": [
+        "skills/plan-review/**", "scripts/resolvers/planning-voice-protocol.ts",
+        "hosts/codex.ts", "scripts/gen-skill-docs.ts",
+        "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",
+    ],
+
+    // Prior learning must change a plan, planning review, case, implementation, or finding.
+    "test/skill-e2e-learning-consumption.test.ts": [
+        "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
+        "skills/plan-case/**", "skills/implement/**", "skills/review/**",
+        "skills/bdd/**", "skills/tdd/**", "skills/checklists/**", "skills/ship/**",
+        "scripts/resolvers/gen-prior-learnings.ts", "scripts/resolvers/gen-capture-learnings.ts",
+        "bin/parax-learning.ts",
+        "bin/parax-slug.ts", "bin/parax-review-log.ts", "bin/parax-case-validate.ts",
+        "lib/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
+    ],
+
     // 流水线主干
     "test/skill-e2e-main-workflows.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-case/**",
@@ -208,6 +227,61 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/context-save/**", "skills/context-restore/**",
         "scripts/resolvers/preamble/gen-context-recovery.ts",
         "bin/parax-slug.ts",
+    ],
+
+    "test/skill-e2e-careful-activation.test.ts": [
+        "skills/careful/**", "hosts/claude/hooks/careful-hook*",
+        "setup.ts", "scripts/host-docs.ts",
+    ],
+    "test/skill-e2e-codegraph-success.test.ts": [
+        "skills/codegraph/**", "bin/parax-codegraph.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/fixture-dirs.ts",
+    ],
+    "test/skill-e2e-codex-continuity.test.ts": [
+        "skills/codex/**", "bin/parax-codex.ts", "test/helpers/codex-real.ts",
+    ],
+    "test/skill-e2e-codex-recovery.test.ts": [
+        "skills/codex/**", "bin/parax-codex.ts", "lib/**",
+        "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-plan-case-outside-review.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
+        "skills/plan-case/**", "skills/bdd/**",
+        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+    ],
+    "test/skill-e2e-plan-confirmation-effects.test.ts": [
+        "skills/plan/**", "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+    ],
+    "test/skill-e2e-plan-preference-effect.test.ts": [
+        "skills/plan/**", "bin/parax-config.ts", "bin/parax-question-log.ts",
+        "bin/parax-question-preference.ts", "hosts/claude/hooks/question-*",
+        "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
+        "test/helpers/agent-sdk-runner.ts",
+    ],
+    "test/skill-e2e-plan-tune-installed-chain.test.ts": [
+        "skills/plan/**", "skills/plan-tune/**", "setup.ts", "package.json",
+        "bin/parax-config.ts", "bin/parax-question-log.ts",
+        "bin/parax-question-preference.ts", "hosts/claude/hooks/question-*",
+        "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+        "test/helpers/fixture-dirs.ts",
+    ],
+    "test/skill-e2e-planning-voice-degradation.test.ts": [
+        "skills/plan-review/**", "bin/parax-codex.ts", "bin/parax-config.ts",
+        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+    ],
+    "test/skill-e2e-planning-voice-phases.test.ts": [
+        "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
+        "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
+        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-slug.ts", "bin/parax-case-validate.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+    ],
+    "test/skill-e2e-tdd-branches.test.ts": [
+        "skills/tdd/**", "test/helpers/transcript-analysis.ts",
     ],
 
     // 支撑技能

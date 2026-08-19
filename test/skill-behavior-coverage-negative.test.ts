@@ -95,6 +95,20 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
     });
 
+    test("目标用例实际调用的本地 helper 可以提供行为断言", () => {
+        const root = fixture(`async function drive() {
+    const asks = [];
+    const r = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
+    expect(r.exitReason).toBe("success");
+    expect(asks.length).toBeGreaterThan(0);
+}
+test("observes alpha", async () => {
+    await drive();
+});
+`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+    });
+
     test("放宽后仍要咬：两条运行器都没有的文件照样失败", () => {
         const root = fixture(`test("observes alpha", async () => {
     const r = await somethingElse();

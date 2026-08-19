@@ -209,6 +209,21 @@ describe("claude 版的四条硬约束", () => {
         expect(flat, "补的记录没标 source:auto-decided").toContain('"source":"auto-decided"');
     });
 
+    test("注册问题日志使用注册表键，不使用界面字母", () => {
+        const outputs = [
+            genQuestionTuning("plan", BIN, "claude"),
+            genQuestionTuning("plan", BIN, "codex"),
+        ].map((output) => output.replace(/\s+/g, " "));
+        for (const output of outputs) {
+            expect(output).toContain(
+                "For a registered question, both `user_choice` and `recommended` use the matching option key",
+            );
+            expect(output).toContain(
+                "`plan-premises-confirm`: `accept`, `revise`, `reject`",
+            );
+        }
+    });
+
     test("--check 必须带问题摘要，喂给单向闸分类器", () => {
         // 注册表里没有的 id 靠这句摘要做关键词单向判定，挡住「撤不回的问题被自动答掉」。
         // 少了摘要，那道闸对所有临时 id 静默失效。

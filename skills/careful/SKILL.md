@@ -25,7 +25,7 @@ metadata:
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 Warns before destructive bash commands. User can override each warning — this is a
-soft guard (unlike /freeze which hard-denies). Active for the current conversation after invocation.
+soft guard (unlike /freeze which hard-denies). Active for the current conversation after invocation. <!-- parax-decision:careful:activation -->
 
 ## When to invoke this skill
 

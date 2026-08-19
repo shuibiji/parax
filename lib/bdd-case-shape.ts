@@ -2,8 +2,11 @@
  * @fileoverview Validate the machine shape shared by /bdd, /plan-case, and its consumers.
  */
 
+/** One machine-shape violation found in a case artifact. */
 export interface CaseShapeProblem {
+    /** Scenario heading for a block-local violation, or null for a file-level violation. */
     block: string | null;
+    /** Human-readable explanation of the violated shape rule. */
     problem: string;
 }
 
@@ -14,6 +17,7 @@ interface Block {
 
 const ALLOWED_TRAILING = "## Cross-Model Perspective";
 
+/** Marks lines inside Markdown fences or Gherkin doc strings as non-structural. */
 function inertLines(lines: readonly string[]): boolean[] {
     const inert: boolean[] = [];
     let fence: {char: string; len: number} | null = null;
@@ -37,6 +41,7 @@ function inertLines(lines: readonly string[]): boolean[] {
     return inert;
 }
 
+/** Extracts top-level `###` scenario blocks without parsing inert regions as structure. */
 function blocks(text: string): Block[] {
     const lines = text.split("\n");
     const inert = inertLines(lines);
@@ -62,6 +67,7 @@ function blocks(text: string): Block[] {
     return out;
 }
 
+/** Validates the fixed Markdown structure shared by BDD case producers and consumers. */
 export function checkCaseShape(text: string): CaseShapeProblem[] {
     const problems: CaseShapeProblem[] = [];
     const lines = text.split("\n");
@@ -78,20 +84,20 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         }
     }
     for (const group of groups) {
-        problems.push({block: null, problem: `用了 \`##\` 分组,契约要求扁平序列: ${group}`});
+        problems.push({block: null, problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`});
     }
     if (trailingAt.length > 1) {
-        problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` 出现了 ${trailingAt.length} 次,契约只允许一个`});
+        problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` appears ${trailingAt.length} times; the case contract allows only one`});
     }
     for (const at of trailingAt) {
         if (lastBlockAt >= 0 && at < lastBlockAt) {
-            problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` 夹在场景中间,契约要求它在所有场景之后`});
+            problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` appears between scenarios; it must follow all scenarios`});
         }
     }
 
     const parsed = blocks(text);
     if (parsed.length === 0) {
-        problems.push({block: null, problem: "一个 `### ` 场景块都没有"});
+        problems.push({block: null, problem: "No `### ` scenario blocks found"});
         return problems;
     }
     for (const block of parsed) {
@@ -107,7 +113,7 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         }
         const missing = (["Given", "When", "Then"] as const).filter((key) => !sequence.includes(key));
         if (missing.length > 0) {
-            problems.push({block: block.title, problem: `缺少 ${missing.join(" / ")}`});
+            problems.push({block: block.title, problem: `Missing ${missing.join(" / ")}`});
             continue;
         }
         const rank: Record<string, number> = {Given: 0, When: 1, Then: 2};
@@ -119,7 +125,7 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
             worst = Math.max(worst, current);
         }
         if (backtracked) {
-            problems.push({block: block.title, problem: `Given / When / Then 顺序不对: ${sequence.join(" → ")}`});
+            problems.push({block: block.title, problem: `Given / When / Then out of order: ${sequence.join(" → ")}`});
         }
     }
     return problems;

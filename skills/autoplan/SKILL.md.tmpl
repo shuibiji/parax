@@ -25,6 +25,8 @@ metadata:
   version: "5.0.0"
 ---
 
+<!-- parax-decision:route:direct -->
+
 {{PREAMBLE}}
 
 Review the plan.md and auto-decide it to an approved verdict, then generate the
@@ -112,7 +114,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 - DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill
+- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
   Offer section below.
 - One `PLAN: <path>` → use it.
 - Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
@@ -438,7 +440,7 @@ waived, and never use it to make a red review look green.
 
 ---
 
-## Phase 4 — plan-case (mandatory after approval)
+## Phase 4 — plan-case (mandatory after approval) <!-- parax-decision:planning-phase:plan-case -->
 
 Only A or B from the Final Approval Gate reaches this phase. The two review records
 already exist, so now turn the approved plan into its acceptance standard before any

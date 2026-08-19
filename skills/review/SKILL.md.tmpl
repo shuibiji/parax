@@ -26,11 +26,15 @@ metadata:
   version: "3.0.0"
 ---
 
+<!-- parax-decision:route:direct -->
+
 {{PREAMBLE}}
 
 Review one requirement's implementation against the standard it was built to.
+<!-- parax-decision:route:pipeline -->
 **Pipeline mode** (plan.md found): review against the plan (boundaries) and its
 case file (acceptance bar); an APPROVE verdict clears the branch for /ship.
+<!-- parax-decision:route:standalone -->
 **Standalone mode** (no plan.md — reference-aligned: diff-first, audit only):
 review against the branch diff only; verdict is the review result
 (clean / issues_found), recorded as audit trail.

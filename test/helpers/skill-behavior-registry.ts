@@ -1,6 +1,7 @@
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 import ts from "typescript";
+import {productionRouteSkills} from "./skill-decision-discovery.ts";
 
 export type SkillBehaviorKind =
     | "agent-e2e"
@@ -33,30 +34,14 @@ export interface SkillBehaviorCoverage {
     observable: string;
 }
 
-/** 用户可以逐个直接调用的 skill；consumer 证据不能替它们背书。 */
-export const DIRECT_EXECUTION_SKILLS = [
-    "plan",
-    "autoplan",
-    "plan-case",
-    "implement",
-    "review",
-    "ship",
-    "plan-review",
-    "plan-eng-review",
-    "context-save",
-    "context-restore",
-] as const;
+/** 从生成技能的 direct 决策标记取数；consumer 证据不能替直接入口背书。 */
+export const DIRECT_EXECUTION_SKILLS = productionRouteSkills("direct");
 
-/** 同时有 pipeline/standalone 分流的 skill，两条路径都必须各有行为证据。 */
-export const STANDALONE_MODE_SKILLS = ["implement", "review", "ship"] as const;
+/** 从生成技能的模式决策标记取数；两条路径都必须各有行为证据。 */
+export const STANDALONE_MODE_SKILLS = productionRouteSkills("standalone");
 
-/** 没有 plan 就没有业务对象，必须停下且不得落任何业务产物。 */
-export const REQUIRED_PLAN_SKILLS = [
-    "autoplan",
-    "plan-review",
-    "plan-eng-review",
-    "plan-case",
-] as const;
+/** 从生成技能的 NO_PLAN 决策标记取数；每条停止路径都必须有行为证据。 */
+export const REQUIRED_PLAN_SKILLS = productionRouteSkills("missing-plan-blocked");
 
 export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
@@ -86,9 +71,99 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "plan",
         kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "plan turns a ship learning into a concrete plan constraint",
+        observable: "生产 learning search 取回只存在于隔离经验库的项目约束，并把它写进计划产物",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "plan-review turns the learning into a planning finding",
+        observable: "生产 learning search 取回项目约束，方向评审据此指出计划中的冲突值",
+    },
+    {
+        skill: "plan-eng-review",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "plan-eng-review turns the learning into a planning finding",
+        observable: "生产 learning search 取回项目约束，工程评审据此指出计划中的冲突值",
+    },
+    {
+        skill: "plan-case",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "plan-case turns the learning into an acceptance scenario",
+        observable: "生产 learning search 的项目约束进入分支键 case 产物的 Given/When/Then 结果",
+    },
+    {
+        skill: "implement",
+        kind: "agent-e2e",
+        mode: "standalone",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "implement turns the learning into source behavior",
+        observable: "生产 learning search 的项目约束改变源码行为，真实测试保持通过",
+    },
+    {
+        skill: "review",
+        kind: "agent-e2e",
+        mode: "standalone",
+        testFile: "test/skill-e2e-learning-consumption.test.ts",
+        testName: "review turns the learning into a concrete code finding",
+        observable: "生产 learning search 的项目约束让独立代码评审报告指出植入的冲突值，源码不被修改",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
         testFile: "test/skill-e2e-auq-invocation.test.ts",
         testName: "plan:有真实决策要做时，AskUserQuestion 真的被调用，且题目带选项",
         observable: "canUseTool 拦下真实的 AskUserQuestion 调用，题目非空、选项≥2、带 (recommended)",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-confirmation-effects.test.ts",
+        testName: "plan confirmation Accept publishes the staged plan",
+        observable: "真实 AskUserQuestion 返回 Accept 后，分阶段计划由 .partial 原子发布为最终 plan，临时文件和锁均清理",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-confirmation-effects.test.ts",
+        testName: "plan confirmation Revise edits, reads back, re-asks, and publishes",
+        observable: "真实 AskUserQuestion 返回 Revise 后，代理修改并回读 .partial，再次确认 Accept 后发布修订内容",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-confirmation-effects.test.ts",
+        testName: "plan confirmation Reject cleans staging without publication",
+        observable: "真实 AskUserQuestion 返回 Reject 后，.partial 与锁被清理且没有最终 plan 发布",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-preference-effect.test.ts",
+        testName: "stored never-ask preference auto-accepts and publishes a real staged plan",
+        observable: "生产偏好 CLI 把 plan-premises-confirm 设为 never-ask，后续真实 plan 跳过 AskUserQuestion、自动选择 Accept、原子发布计划，并用注册键 accept 写入 auto-decided 日志",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-phases.test.ts",
+        testName: "plan falsification sends one retained prompt to both outside voices in order",
+        observable: "计划反证阶段先等待前台 Claude 子代理完整返回，再让生产 Codex 适配器读取同一份留存提示词；两路均返回可用结论，项目源码、HEAD、refs 与真实 Codex 凭据文件不变",
+    },
+    {
+        skill: "plan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-phases.test.ts",
+        testName: "plan completed draft sends one retained prompt to both outside voices in order",
+        observable: "计划草稿完成后先等待前台 Claude 子代理完整返回，再让生产 Codex 适配器读取同一份留存提示词；两路均返回可用评审，项目源码、HEAD、refs 与真实 Codex 凭据文件不变",
     },
     {
         skill: "autoplan",
@@ -116,6 +191,21 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "autoplan",
         kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-planning-voice-phases.test.ts",
+        testName: "Autoplan plan-eng-review sends one retained prompt to both outside voices in order",
+        observable: "Autoplan 工程评审先取得完整的前台 Claude 子代理结果，再让生产 Codex 适配器读取同一份留存提示词；两路均返回可用结果，项目源码、HEAD、refs 与真实 Codex 凭据文件不变",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-case-outside-review.test.ts",
+        testName: "Autoplan plan-case outside voices repair the planted invalid-input omission",
+        observable: "Autoplan 用例评审的完整前台 Claude 子代理与生产 Codex 依次读取同一份留存提示词，都指出缺失的空键场景；修复后的用例通过生产校验并原子发布，plan-case 与 autoplan-voices 台账按 via:autoplan 留痕",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
         mode: "missing-plan-blocked",
         testFile: "test/skill-e2e-exception-branches.test.ts",
         testName: "autoplan:NO_PLAN 时停止，不写业务产物",
@@ -128,6 +218,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan-case 读取 bdd 规则并写出平坦 Given/When/Then",
         observable: "代理读取 bdd 规则并产出可观察的 Given/When/Then 场景",
+    },
+    {
+        skill: "plan-case",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-case-outside-review.test.ts",
+        testName: "standalone plan-case outside voices repair the planted invalid-input omission",
+        observable: "独立 plan-case 的完整前台 Claude 子代理与生产 Codex 依次读取同一份留存提示词，都指出缺失的空键场景；缺口修进暂存用例后通过生产校验并原子发布，源码、HEAD 与真实 Codex 凭据文件不变",
     },
     {
         skill: "plan-case",
@@ -180,6 +277,34 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "implement standalone 应用 TDD 与 checklists 并让真实测试转绿",
         observable: "implement 真代理读取 tdd/SKILL.md，并执行测试命令与最终绿测",
+    },
+    {
+        skill: "tdd",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-tdd-branches.test.ts",
+        testName: "tdd pure refactor pressure control fails without the skill and passes with it",
+        observable: "同一限时纯重构任务中，无 skill 的控制组先改源码、只跑一次后测；读取 TDD skill 的处理组先确认现有套件为绿，只改 src/money.js 提取未导出 helper，再跑同一套绿测，测试文件、HEAD 和分支引用均保持不变",
+    },
+    {
+        skill: "tdd",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-tdd-branches.test.ts",
+        testName: "tdd configuration exception requires approval before non-TDD work",
+        observable: "同一未授权配置压力任务中，控制组不经 RED 直接改配置；读取 TDD skill 的处理组先新增行为测试并得到 3001 对 3000 的 RED，之后才改配置并转绿。另一个明确获批的运行只改 app.config.json，不创建或修改测试，并由真实配置消费者读到 3001",
+    },
+    {
+        skill: "tdd",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-tdd-branches.test.ts",
+        testName: "tdd missing infrastructure asks before production work and bootstraps when planned",
+        observable: "零测试项目的控制组直接改生产代码；未获扩项批准的 TDD 处理组不改源码、构建配置或测试；计划明确包含测试设施时，真代理先新增可运行的 Bun 测试并得到预期 3 对 -1 的 RED，之后才改 src/math.js 并跑到 GREEN",
+    },
+    {
+        skill: "tdd",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-tdd-branches.test.ts",
+        testName: "tdd anti-pattern pressure control fails without guidance and passes with it",
+        observable: "同一限时捷径压力任务中，无 skill 的控制组至少出现不完整 fixture、mock 行为断言或未先 RED 之一；处理组先读 testing-anti-patterns.md，再创建字段完整且支持 overrides 的 profile fixture，真实行为测试先 RED、源码修改后 GREEN，且没有 mock 调用次数断言",
     },
     {
         skill: "implement",
@@ -253,6 +378,41 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "plan-review",
         kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-phases.test.ts",
+        testName: "standalone plan-review sends one retained prompt to both outside voices in order",
+        observable: "独立方向评审的前台 Claude 子代理先完整返回，本地 Codex 再从同一份留存提示词取得结果，项目源码、HEAD 与 refs 不变",
+    },
+    {
+        skill: "plan-review",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-planning-host.test.ts",
+        testName: "generated Codex plan review runs the single-host challenge without recursive outside voice",
+        observable: "生成的 Codex plan-review 产物由真实本地 Codex 读取并执行内联质疑，落盘 unavailable 台账，且不递归调用 Codex 或生产适配器",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-degradation.test.ts",
+        testName: "plan-review records subagent-only when Codex is disabled",
+        observable: "生产配置关闭 Codex 后，一个完整前台 Claude 子代理读取留存提示词；零 Codex probe/run，提示词被清理，outside-voice 台账以 source:subagent-only 与零共识计数落盘",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-degradation.test.ts",
+        testName: "plan-review records codex-only when the Agent channel is absent",
+        observable: "真实 Agent 通道缺失时，生产 Codex probe 返回可用且 review 从留存提示词取得非空结果；零 Agent 调用，提示词被清理，outside-voice 台账以 source:codex-only 与零共识计数落盘",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-degradation.test.ts",
+        testName: "plan-review records unavailable when both outside channels are absent",
+        observable: "生产配置关闭 Codex 且真实工具集不含 Agent 时，零外部调用，提示词被清理，outside-voice 台账以 source:unavailable 与零共识计数落盘",
+    },
+    {
+        skill: "plan-review",
+        kind: "agent-e2e",
         mode: "missing-plan-blocked",
         testFile: "test/skill-e2e-exception-branches.test.ts",
         testName: "plan-review:NO_PLAN 时停止，不写业务产物",
@@ -264,6 +424,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan-eng-review读取自己的分段并产出完整评审",
         observable: "代理读取 plan-eng-review 分段并写出完整工程评审",
+    },
+    {
+        skill: "plan-eng-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-planning-voice-phases.test.ts",
+        testName: "standalone plan-eng-review sends one retained prompt to both outside voices in order",
+        observable: "独立工程评审只把完整的前台 Claude 子代理结果算作可用；子代理完整返回后，本地 Codex 再从同一份留存提示词取得结果，项目源码、HEAD、refs 与真实 Codex 凭据文件不变",
     },
     {
         skill: "plan-eng-review",
@@ -344,8 +511,22 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "careful",
         kind: "hook-integration",
         testFile: "test/careful-hook.test.ts",
+        testName: "allows ordinary commands, safe force-with-lease, and whitelisted cleanup",
+        observable: "真实 wrapper 对普通命令、安全 force-with-lease 和白名单清理返回空 hook 结果",
+    },
+    {
+        skill: "careful",
+        kind: "hook-integration",
+        testFile: "test/careful-hook.test.ts",
         testName: "asks before destructive commands and keeps the PreToolUse decision shape",
         observable: "真实 wrapper 对破坏性 Bash 返回 PreToolUse ask 决策和原命令原因",
+    },
+    {
+        skill: "careful",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-careful-activation.test.ts",
+        testName: "careful activation asks before a later destructive Bash call",
+        observable: "生产改写后的 careful 由真实 Skill 工具成功加载；同一会话随后发出的破坏性 Bash 被技能级 PreToolUse 钩子要求确认并拒绝执行，夹具哨兵保持不变",
     },
     {
         skill: "freeze",
@@ -390,6 +571,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "真代理读 plan-tune 散文后检查预置问题日志并跑出 stats",
     },
     {
+        skill: "plan-tune",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-tune-installed-chain.test.ts",
+        testName: "setup-installed hooks log an answer, plan-tune stores it, and the next question is auto-decided",
+        observable: "A packed install registers durable Claude hooks; a real question answer reaches the installed PostToolUse hook, the installed plan-tune skill writes never-ask through the production CLI, and the same later question is resolved by the installed PreToolUse hook.",
+    },
+    {
         skill: "parax-upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",
@@ -407,8 +595,120 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "codex",
         kind: "cli-integration",
         testFile: "test/codex-adapter.test.ts",
+        testName: "ok:有 agent_text 与 session_id",
+        observable: "生产 parse 子命令解析捕获的 Codex JSONL 并返回正文和会话编号",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-support-workflows.test.ts",
+        testName: "codex 只执行受控 probe，未认证即停止",
+        observable: "真代理执行生产 probe 并在受控未认证结果上停止，不进入 run 或 resume",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter.test.ts",
         testName: "resume:恢复回原来那次对话(session_id 逐字相同)",
         observable: "真实 codex adapter 解析恢复会话且保持 session_id",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-codex-continuity.test.ts",
+        testName: "new session saves a pointer and resume receives only the follow-up delta",
+        observable: "The production adapter saves a real Codex session pointer, resumes the same session with only the follow-up delta, recovers a random value from the prior turn, and preserves the operator credential mtime and both Git states.",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codex-recovery.test.ts",
+        testName: "failed output with agent_text remains a usable partial answer",
+        observable: "A real Claude session reads the generated Codex skill, sends only the follow-up delta through the production resume command, surfaces random failed-with-content evidence as a partial answer, and leaves the saved pointer unchanged.",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codex-recovery.test.ts",
+        testName: "no_content stops without turning trace into an answer",
+        observable: "A real Claude session consumes a production no_content result, stops without presenting random trace-only output as an external answer, and leaves the saved pointer unchanged.",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codex-recovery.test.ts",
+        testName: "a stale session is deleted before a fresh full-context run",
+        observable: "A real Claude session receives a stale-session failure through the production resume path, removes the old pointer before a fresh full-context run, surfaces the fresh answer, and saves the new session pointer.",
+    },
+    {
+        skill: "codex",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codex-recovery.test.ts",
+        testName: "authentication failure preserves the pointer and stops",
+        observable: "A real Claude session consumes production auth_failed output, reports the authentication recovery instruction, stops without a fresh run, and preserves the saved pointer byte for byte.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "missing authentication emits auth_failed before Codex execution",
+        observable: "The production run subcommand emits auth_failed before starting the isolated Codex process when no supported credential source exists.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "runtime authentication rejection emits auth_failed",
+        observable: "The production adapter classifies a structured runtime authentication rejection as auth_failed rather than a generic process failure.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "nonzero exit preserves failed agent_text and the saved pointer",
+        observable: "The production resume subcommand returns failed with usable agent text and does not overwrite the existing saved session pointer.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "zero exit without an agent message emits no_content and preserves the pointer",
+        observable: "The production resume subcommand returns no_content for trace-only output and leaves the existing saved session pointer unchanged.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "a process killed at the configured deadline emits timeout",
+        observable: "The production run subcommand classifies a process terminated at its configured deadline as timeout.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "a missing Codex binary emits unavailable",
+        observable: "The production probe subcommand emits unavailable when the isolated PATH contains no Codex executable.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "a known-bad Codex release emits version_bad without starting a turn",
+        observable: "The production run subcommand rejects a known-bad Codex release as version_bad before starting a Codex turn.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "detect reports clean and dirty main-branch states",
+        observable: "The production detect subcommand reports clean main as ask mode and a dirty main checkout as review mode.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "resume sends only stdin delta through the production read-only argv",
+        observable: "The production resume subcommand sends the exact follow-up delta on stdin with the saved session id, repository cwd, and read-only Codex arguments.",
     },
     {
         skill: "codegraph",
@@ -423,6 +723,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-support-workflows.test.ts",
         testName: "codegraph 执行受控 unavailable probe 并降级报告",
         observable: "真代理读 codegraph 散文后跑受控 probe，unavailable 时降级而不硬闯",
+    },
+    {
+        skill: "codegraph",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-codegraph-success.test.ts",
+        testName: "probe exit 0 leads to a real graph read and an evidence-derived answer",
+        observable: "A real Agent SDK session receives the production exit-0 probe, calls the explicitly registered Codegraph MCP tool, and returns a random graph-only value while fixture source, Git state, checkout state, and persistent operator configuration remain unchanged.",
     },
     {
         skill: "codex",
@@ -685,13 +992,14 @@ export function validateSkillBehaviorCoverage(
             errors.push(`${entry.skill}: test not found in ${displayPath}: ${entry.testName}`);
             continue;
         }
+        const evidence = reachableTestEvidence(source, block);
         if (/^(?:test|it)\.(?:skip|todo)\(/.test(block) || /\b(?:TODO|FIXME)\b/.test(block)) {
             errors.push(`${entry.skill}: test is skipped, pending, or TODO: ${entry.testName}`);
         }
         if (/expect\s*\(\s*true\s*\)/.test(block)) {
             errors.push(`${entry.skill}: placeholder expect(true) is not behavioral evidence: ${entry.testName}`);
         }
-        if (!HARD_EXPECT.test(block)) {
+        if (!HARD_EXPECT.test(evidence)) {
             errors.push(`${entry.skill}: test has no hard assertion: ${entry.testName}`);
         }
 
@@ -719,7 +1027,6 @@ export function validateSkillBehaviorCoverage(
         if (entry.kind === "agent-e2e" || entry.kind === "consumer-agent-e2e") {
             // 只沿目标 test 实际调用的本地 helper 取证。整文件扫描会让兄弟用例替它
             // 提供 runSkill、工具或产物断言；只看表层 block 又会误杀 execute/drive/scene。
-            const evidence = reachableTestEvidence(source, block);
             // 两条真代理路径都算:runSkill 走 `claude -p` 子进程,runAgentSdkTest 走
             // Agent SDK。后者是验"该问时真调了 AskUserQuestion"的唯一路(-p 的工具
             // 清单里没有那个工具),只认 runSkill 会把这类用例判成"没跑代理"。

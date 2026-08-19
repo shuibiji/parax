@@ -38,6 +38,17 @@ const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 export const REASONING_EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh"];
 const DEFAULT_REASONING_EFFORT = "medium";
 
+export const CODEX_RUN_STATUS = {
+    OK: "ok",
+    AUTH_FAILED: "auth_failed",
+    TIMEOUT: "timeout",
+    NO_CONTENT: "no_content",
+    FAILED: "failed",
+    UNAVAILABLE: "unavailable",
+    VERSION_BAD: "version_bad",
+} as const;
+export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
+
 /** codex 跑一轮花掉的 token 数(用来算钱)。codex 结束时会单独发一条"用量"消息,数据从那里取;
  *  要是整轮跑完都没等到那条消息(比如中途断了),这里就是 null(表示"不知道花了多少")。 */
 interface CodexTokenUsage {
@@ -380,18 +391,18 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     if (!p.available || p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
         const status =
             p.exitCode === CHECK_RESULT.AUTH_FAILED
-                ? "auth_failed"
+                ? CODEX_RUN_STATUS.AUTH_FAILED
                 : p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD
-                    ? "version_bad"
-                    : "unavailable";
+                    ? CODEX_RUN_STATUS.VERSION_BAD
+                    : CODEX_RUN_STATUS.UNAVAILABLE;
         process.stdout.write(
             JSON.stringify({
                 status,
                 mode,
                 agent_text: "",
                 recommendation_valid: false,
-                auth_failed: status === "auth_failed",
-                reason: p.reason ?? "unavailable"
+                auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED,
+                reason: p.reason ?? CODEX_RUN_STATUS.UNAVAILABLE
             }),
         );
         return 1;
@@ -423,7 +434,7 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
         signalCode = proc.signalCode ?? null;
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        process.stdout.write(JSON.stringify({status: "unavailable", mode, reason: `spawn failed: ${msg}`}));
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE, mode, reason: `spawn failed: ${msg}`}));
         return 1;
     }
 
@@ -437,7 +448,7 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
         const timedOut = elapsedMs >= TIMEOUT_MS;
         process.stdout.write(
             JSON.stringify({
-                status: timedOut ? "timeout" : "failed",
+                status: timedOut ? CODEX_RUN_STATUS.TIMEOUT : CODEX_RUN_STATUS.FAILED,
                 mode,
                 agent_text: "",
                 recommendation_valid: false,
@@ -451,16 +462,16 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     }
 
     const a = analyzeCodexStreams(stdout, stderrOut);
-    let status: string;
+    let status: CodexRunStatus;
     // 认证失败只在这轮没成功时定性:成功轮 stderr 里的瞬时认证噪声(重试后续上了)不推翻好结果。
     if (a.auth_failed && (exitCode !== 0 || !a.has_content)) {
-        status = "auth_failed";
+        status = CODEX_RUN_STATUS.AUTH_FAILED;
     } else if (exitCode !== 0) {
-        status = "failed";
+        status = CODEX_RUN_STATUS.FAILED;
     } else if (!a.has_content) {
-        status = "no_content";
+        status = CODEX_RUN_STATUS.NO_CONTENT;
     } else {
-        status = "ok";
+        status = CODEX_RUN_STATUS.OK;
     }
 
     // 失败原因按状态分别取:认证失败给对应的补救提示;普通失败优先用 codex 输出里那条错误原文
@@ -468,17 +479,17 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     //"有回应但没解析出内容"时带上诊断——出现读不懂的行,说明 codex 输出格式可能变了,调用方一看原因
     // 就能分清是"它没答"还是"它答了但我们没认出来";其余状态,名字本身已说明问题。
     let reason: string;
-    if (status === "auth_failed") {
+    if (status === CODEX_RUN_STATUS.AUTH_FAILED) {
         reason = hasApiKey
             ? "codex auth failed at run time — the API key (CODEX_API_KEY/OPENAI_API_KEY) was rejected; check or replace it"
             : "codex auth failed at run time (login token likely expired) — run `codex login`, or set OPENAI_API_KEY / CODEX_API_KEY to avoid re-login";
-    } else if (status === "failed") {
+    } else if (status === CODEX_RUN_STATUS.FAILED) {
         reason = a.error_reason ?? "failed (no error event in output; see stderr_tail)";
-    } else if (status === "no_content") {
+    } else if (status === CODEX_RUN_STATUS.NO_CONTENT) {
         reason = a.error_reason
             ?? (a.malformed_lines > 0
                 ? `no_content (${a.malformed_lines} unparseable output lines — codex JSON output format may have drifted; recapture per test/fixtures/README.md)`
-                : "no_content");
+                : CODEX_RUN_STATUS.NO_CONTENT);
     } else {
         reason = status;
     }
@@ -486,7 +497,7 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     // 存对话是"要明确打开才生效"(设 CODEX_SAVE_SESSION=1)。流水线里的自动调用,和你手动延续的
     // 对话,走的是同一个入口;默认一律不存,否则流水线每跑一次,就会把你正接着聊的那次对话记录覆盖掉。
     const session_saved =
-        process.env["CODEX_SAVE_SESSION"] === "1" && status === "ok" && a.session_id
+        process.env["CODEX_SAVE_SESSION"] === "1" && status === CODEX_RUN_STATUS.OK && a.session_id
             ? saveSession(repoRoot, a.session_id)
             : false;
 
@@ -504,12 +515,12 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
             recommendation_valid: a.recommendation_valid,
             has_p1: a.has_p1,
             // 这个标记跟最终判定走:哪怕成功那轮的报错信息里偶然带了认证字样,也不让"成功"和"认证失败"自相矛盾
-            auth_failed: status === "auth_failed",
+            auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED,
             exit_code: exitCode,
             reason
         }),
     );
-    return status === "ok" ? 0 : 1;
+    return status === CODEX_RUN_STATUS.OK ? 0 : 1;
 }
 
 /**
@@ -618,7 +629,7 @@ function dispatch(argv: readonly string[]): number {
         const mode = rawCmd === "run" ? argv[1] ?? "consult" : "consult";
         process.stdout.write(
             JSON.stringify({
-                status: "unavailable",
+                status: CODEX_RUN_STATUS.UNAVAILABLE,
                 mode,
                 reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)",
             }),
@@ -628,7 +639,7 @@ function dispatch(argv: readonly string[]): number {
     const parsed = parseCodexArgv(argv);
     if (!parsed.ok) {
         const mode = rawCmd === "run" ? argv[1] ?? "consult" : "consult";
-        process.stdout.write(JSON.stringify({status: "unavailable", mode, reason: parsed.error}));
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE, mode, reason: parsed.error}));
         return 1;
     }
     const args = parsed.value;

@@ -1,3 +1,5 @@
+import {listQuestions} from "../../question-registry.ts";
+
 /**
  * @fileoverview 教 skill 怎么跟"这问题别再问我了"那套偏好系统配合。
  *
@@ -31,6 +33,19 @@
  */
 
 export function genQuestionTuning(skillName: string, binDir: string, hostName?: string): string {
+  const registeredOptionKeyLines = listQuestions()
+    .filter((question) => question.skill === skillName && question.options?.length)
+    .map((question) =>
+      `- \`${question.id}\`: ${(question.options ?? []).map((option) => `\`${option}\``).join(", ")}`,
+    );
+  const registeredOptionKeyGuide = [
+    "For a registered question, both `user_choice` and `recommended` use the matching option key",
+    "from `scripts/question-registry.ts`, never the rendered choice letter.",
+    ...(registeredOptionKeyLines.length > 0
+      ? ["Registered option keys for this skill:", ...registeredOptionKeyLines]
+      : []),
+  ].join("\n");
+
   // Claude 的钩子负责偏好执法和日志写入。其他宿主必须自行调用相同的命令;
   // 问题编号仍写入会话文本,供 Codex 会话补录器识别漏记的问题。
   if (hostName && hostName !== "claude") {
@@ -80,6 +95,8 @@ one after the answer.
 
 **Mark the recommendation via the \`(recommended)\` label suffix** on exactly
 ONE option (the AskUserQuestion Format section already requires this).
+
+${registeredOptionKeyGuide}
 
 After an \`ASK_NORMALLY\` answer, log the UUID printed before that question:
 
@@ -139,6 +156,8 @@ and never auto-decides; the marker is what lets a stored preference fire.
 ONE option (the AskUserQuestion Format section already requires this). The
 hook parses \`(recommended)\` first, falls back to the \`Recommendation: X\`
 line, and refuses to auto-decide when ambiguous.
+
+${registeredOptionKeyGuide}
 
 Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped

@@ -164,6 +164,30 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         expect(o.settingSources).toEqual([]);
     });
 
+    test("MCP server options are passed only through the explicit SDK configuration", async () => {
+        resetSemaphoreForTests(3);
+        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const mcpServers = {
+            codegraph: {
+                type: "stdio" as const,
+                command: "/opt/codegraph-server",
+                args: ["--stdio"],
+                env: {FIXTURE: "true"},
+                alwaysLoad: true,
+            },
+        };
+        await runAgentSdkTest({
+            ...baseOpts,
+            mcpServers,
+            strictMcpConfig: true,
+            queryProvider: makeStub(stub),
+        });
+        const options = stub.calls[0]!.options;
+        expect(options.mcpServers).toEqual(mcpServers);
+        expect(options.strictMcpConfig).toBe(true);
+        expect(options.settingSources).toEqual([]);
+    });
+
     test("未指定 model 时不传给 SDK，也不拿默认值冒充实际模型", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[resultOk()]]};

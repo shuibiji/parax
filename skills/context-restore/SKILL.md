@@ -18,6 +18,8 @@ metadata:
 <!-- AUTO-GENERATED from context-restore/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
+<!-- parax-decision:route:direct -->
+
 # /context-restore — Restore Saved Working Context
 
 Load a saved handoff note and present it clearly. The checkpoint is context, not proof
