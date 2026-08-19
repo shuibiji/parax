@@ -1061,6 +1061,17 @@ Then build:
   first (Test Failure Ownership Triage above). An in-branch failure blocks the commit — fix
   it. A failure the triage classified pre-existing AND the user chose to defer or skip is not
   this change's breakage: it does not block the commit. Commit fails → STOP.
+- **Before the implementation is complete:** re-read each loaded checklist, then audit in
+  two passes, not just against the tests. First, for every loaded checklist identify the items
+  directly implicated by this task's requirements or touched files. Record one line as
+  `<checklist> — <applicable item names or N/A> — PASS|FIXED|N/A — <file:line or concrete reason>`;
+  a checklist-level `PASS` without named-item evidence is invalid, and no loaded checklist may
+  be omitted. For duplicated literals, configuration, or patterns spanning lines, count repeated
+  occurrences in the complete touched files rather than inspecting only added lines; repeated
+  URLs, ports, or hostnames make the maintainability item applicable. Do not add speculative
+  behavior or unsupported infrastructure merely to turn an unrelated item into `PASS`. Second,
+  fix every applicable violation, then rerun the affected tests and requirement verify commands;
+  commit those fixes before Step 3. A GREEN test suite does not replace this two-pass audit.
 
 **Anti-shortcut clause for implementation:** Don't delete or weaken a test
 to make the suite green. Don't skip verify before committing. Don't claim a

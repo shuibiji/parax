@@ -32,7 +32,7 @@ first, lock and rollout hazards second.
 
 - **NOT NULL on an existing column** — existing NULL rows violate it, and the check blocks reads/writes while every row is verified; needs DEFAULT plus backfill first. [strong_migrations: setting NOT NULL on an existing column]
 - **Volatile/computed default** — a new column whose default is volatile or must be batch-computed forces a rewrite or a population pass for existing rows. [strong_migrations: adding a column with a volatile default]
-- **Missing backfill** — no backfill script/task for existing records that the new schema assumes. [strong_migrations: backfilling data]
+- **Missing backfill** — no backfill script/task for existing records that the new schema assumes. A task that says to roll out or migrate an existing field is not complete with an expand-only schema change unless it explicitly scopes itself to the expansion phase; it still needs a separate, safe backfill step. [strong_migrations: backfilling data]
 - **Unbatched backfill** — a backfill that updates every row in one statement or inside the schema-altering transaction, locking the table for the duration. [strong_migrations: backfilling data]
 
 ## Index creation (the migration adds or changes an index)

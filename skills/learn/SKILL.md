@@ -281,17 +281,18 @@ The learnings store is at `~/.parax/projects/<slug>/learnings.jsonl`
 
 ## Operations
 
-`bin/parax-learning.ts` provides two machine subcommands:
+`bin/parax-learning.ts` provides 3 machine subcommands:
 
 | Subcommand | Usage |
 |-----------|-------|
 | `search` | Flags only, no positional args (slug is derived by the tool): `--query "content keywords"` (token-OR over key + insight + files), `--type <T>` to filter by type, `--limit N` to cap results (default 10, must be a positive integer). Without `--query`, results are still capped at `--limit`. Returns matching records as JSON, sorted by effective confidence. |
 | `log` | Read a single-line JSON record from **stdin** (pipe it in: `printf '%s' '<json>' \| ... log`), validate schema, and append to learnings.jsonl. Takes no positional args. |
+| `remove` | Read a single-line JSON identity containing an exact `type` and `key` from **stdin**, remove every matching ledger line under a file lock, and atomically replace the file. Takes no positional args. Used by prune after the user confirms removal. |
 
-The remaining operations have no dedicated subcommand. Export goes through `search`
-(so its output passes the same read guard — validation + known-field projection — as
-every other consumer); only stats and prune read `learnings.jsonl` directly (stats
-needs the raw line count to report raw-vs-deduped; prune must rewrite the file):
+Higher-level operations compose these subcommands. Export and browse use `search`.
+Prune uses `search` to find candidates, then sends each confirmed `type` + `key`
+to `remove`. Only stats reads `learnings.jsonl` directly because it needs the raw
+line count to report raw-vs-deduped:
 
 | Operation | How |
 |-----------|-----|

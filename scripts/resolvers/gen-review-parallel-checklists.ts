@@ -92,6 +92,19 @@ export function genReviewParallelChecklists(
     );
   }
   const codex = hostName === "codex";
+  const executorChecklistRead = codex
+    ? "On Codex, the spawned agent must read that exact path itself in full before reviewing; a parent summary or excerpt does not satisfy this step."
+    : "On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.";
+  const parentChecklistRead = `Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
+${codex
+    ? "On Codex, the parent must perform each read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step."
+    : "On Claude, the parent MUST call the `Read` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step."}
+${executorChecklistRead}`;
+  const gapChecklistRead = `When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
+${codex
+    ? "On Codex, the parent must perform this read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step."
+    : "On Claude, the parent MUST call the `Read` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step."}
+${executorChecklistRead}`;
   const parallelDispatch = codex
     ? `- **\`diffLines >= 50\`** (base resolved) → parallel: call \`spawn_agent\` once per
   LOADed checklist. Pass the complete per-checklist prompt below as \`message\`, set
@@ -287,6 +300,8 @@ Each checklist file lives at
 (\`baseState\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
 
+${parentChecklistRead}
+
 - **\`baseState: unresolvable\`** → merge-base or effective diff read failed, so
   \`diffLines\` is an unreliable \`0\`. Selection already chose LOAD-all (scope unknown);
   run parallel (treat as large diff).
@@ -307,8 +322,9 @@ ${parallelDispatch}
 
 
 	  Review state: {baseState}. Diff base: {DIFF_BASE}.
-	  Apply the review checklist below to the diff. Run
-	  \`${reviewDiffCommand}\`.
+	  Apply the review checklist at the exact path below to the diff. Before reviewing,
+	  ${executorChecklistRead}
+	  Run \`${reviewDiffCommand}\`.
 	  If the review state is \`unresolvable\` or the command printed
 	  \`REVIEW_DIFF_UNRESOLVABLE\`, output exactly one line —
 	  \`{"severity":"CRITICAL","confidence":10,"path":"<repo>","category":"review-integrity","summary":"effective review diff unresolvable — this checklist could not read the complete review target","checklist":"<name>"}\`
@@ -332,7 +348,7 @@ ${parallelDispatch}
 	  empty value (reclassification keys on the field being PRESENT).
 	  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 	  Output NOTHING else — no preamble, no summary.
-  CHECKLIST: {checklist file content}"
+  CHECKLIST PATH: {exact absolute checklist path read by parent}"
 
   Subagent fails/times out → log and continue; partial results beat none. Record it
   \`{dispatched:false, reason:"error"}\` (see Record hit rates) — never \`dispatched:true, findings:0\`.
@@ -391,15 +407,17 @@ precisely when the scope is unknown and Selection has already decided to LOAD ev
 defensively. The \`diffLines < 50\` rule is disabled in that state for the same reason.
 
 ${gapDispatch}
+${gapChecklistRead}
 1. The gap-sweep checklist at \`\${PARAX_ROOT}/skills/checklists/references/gap-sweep.md\`
-   — read the file and pass its content, same as any other checklist.
+   — read the file, pass its exact absolute path, and require the gap reviewer to read it in full.
 2. The merged findings from the step above (so it knows what was already caught).
 3. The diff command.
 
 Prompt: "The code has already been reviewed by N checklists
 which found the following issues: {merged findings summary}. Your job is to find what they
-MISSED. Review state: {baseState}. Diff base: {DIFF_BASE}. Read the checklist below, run
-\`${reviewDiffCommand}\`.
+MISSED. Review state: {baseState}. Diff base: {DIFF_BASE}. Before reviewing,
+${executorChecklistRead}
+Run \`${reviewDiffCommand}\`.
 If the review state is \`unresolvable\` or the command printed
 \`REVIEW_DIFF_UNRESOLVABLE\`, report one CRITICAL finding
 (\`"category":"review-integrity"\`, \`"checklist":"gap-sweep"\`) and do NOT report NO FINDINGS
@@ -417,7 +435,7 @@ Required fields: severity, confidence, path, category, summary, checklist.
 Optional: line, fix, fingerprint, evidence, test_stub.
 If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 
-CHECKLIST: {gap-sweep.md content}"
+CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"
 
 ${gapCollection}Merge its findings into the findings list before Fix-First, using the same fingerprint
 and confidence rules as the checklist round. Gap-sweep findings are tagged

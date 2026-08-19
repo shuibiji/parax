@@ -9,7 +9,7 @@ cite `file:line`. Skip items the diff does not touch.
 - **Long method** — function doing too much; should be split. [Fowler: Long Method]
 - **Large class/module** — too many responsibilities in one unit. [Fowler: Large Class]
 - **Long parameter list** — too many parameters; pass an object. [Fowler: Long Parameter List]
-- **Primitive obsession / magic values** — bare literals in logic instead of named constants; hardcoded URLs/ports/hostnames that should be config. [Fowler: Primitive Obsession]
+- **Primitive obsession / magic values** — bare literals in logic instead of named constants; any URL, port, or hostname repeated in a touched file must be centralized in one named constant or an existing configuration source before this item can pass. [Fowler: Primitive Obsession]
 - **Data clumps** — the same group of values always passed together. [Fowler: Data Clumps]
 - **Duplicate code** — the same logic in 2+ places; extract a shared helper. [Fowler: Duplicate Code]
 - **Dead code** — assigned-but-unread variables, never-called functions, commented-out blocks. [Fowler: Dead Code; CWE-561, CWE-563]

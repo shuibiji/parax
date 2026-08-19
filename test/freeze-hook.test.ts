@@ -96,6 +96,28 @@ describe("Claude freeze hook wrapper", () => {
         }
     });
 
+    test("state file outside the boundary is denied without a Write/Edit exception", () => {
+        const stateDir = join(home, ".parax");
+        mkdirSync(stateDir, {recursive: true});
+        const stateFile = join(stateDir, "freeze-dir.txt");
+        writeFileSync(stateFile, boundary);
+
+        const hook = output({tool_input: {file_path: stateFile}}) as {
+            hookSpecificOutput?: {permissionDecision?: string};
+        };
+        expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
+        expect(denyReason({tool_input: {file_path: stateFile}})).toContain("outside the frozen boundary");
+
+        const skill = readFileSync(join(ROOT, "skills", "freeze", "SKILL.md"), "utf8");
+        expect(skill).toContain(
+            "state file follows the same containment rule (normally outside the boundary → DENY)",
+        );
+        expect(skill).toContain(
+            "/freeze and /unfreeze update the state file through Bash, which this Write/Edit hook does not intercept",
+        );
+        expect(skill).not.toContain("state file itself → PASS");
+    });
+
     test("denies malformed JSON, empty state, relative root, and filesystem root", () => {
         const stateDir = join(home, ".parax");
         mkdirSync(stateDir, {recursive: true});

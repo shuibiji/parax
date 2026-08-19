@@ -5,9 +5,10 @@
  * 之前只有手工验证、没有回归保护。HOME 沙箱化,不碰真实账本。
  */
 import {describe, test, expect, beforeAll, afterAll} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
+import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
 
 const ROOT = join(import.meta.dir, "..");
 let HOME = "";
@@ -91,5 +92,23 @@ describe("search:旗标解析严格化", () => {
         expect(run(["search", "--limit", "5"])).toBe(0);
         expect(run(["search", "--type", "pitfall"])).toBe(0);
         expect(run(["search", "--type", "pitfall", "--query", "contract", "--limit", "3"])).toBe(0);
+    });
+});
+
+describe("generated /learn machine-subcommand contract", () => {
+    test("documents the complete production subcommand set", () => {
+        const skill = readFileSync(join(ROOT, "skills", "learn", "SKILL.md"), "utf8");
+        const start = skill.indexOf("## Operations");
+        const end = skill.indexOf("\n## Prune", start);
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        const operations = skill.slice(start, end);
+        const documented = [...operations.matchAll(/^\| `([^`]+)` \|/gm)]
+            .map((match) => match[1]!)
+            .sort();
+        expect(documented).toEqual([...LEARNING_SUBCOMMANDS].sort());
+        expect(operations).toContain(
+            `provides ${LEARNING_SUBCOMMANDS.length} machine subcommands:`,
+        );
     });
 });

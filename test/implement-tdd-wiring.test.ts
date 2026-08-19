@@ -1,5 +1,5 @@
 /**
- * @fileoverview /implement loads the TDD skill before it starts building, in both host outputs.
+ * @fileoverview /implement loads TDD before building and audits loaded checklists before completing, in both host outputs.
  *
  * Tier: gate · Cost: free · Method: static template and generated-host path contract.
  */
@@ -42,5 +42,20 @@ describe("implement → tdd 接线", () => {
         expect(body).toContain(instruction);
         expect(body.indexOf(instruction)).toBeLessThan(body.indexOf("Then build:"));
         expect(body).not.toContain("${PARAX_ROOT}/skills/tdd/SKILL.md");
+    });
+
+    test("模板和两种宿主产物在完成前逐份复查已加载的清单", () => {
+        const instruction = "**Before the implementation is complete:** re-read each loaded checklist";
+        for (const body of [template(), claude(), codex()]) {
+            expect(body).toContain(instruction);
+            expect(body.indexOf(instruction)).toBeGreaterThan(body.indexOf("Then build:"));
+            expect(body.indexOf(instruction)).toBeLessThan(body.indexOf("## Step 3 — Exit"));
+            expect(body).toContain("for every loaded checklist identify the items");
+            expect(body).toContain("a checklist-level `PASS` without named-item evidence is invalid");
+            expect(body).toContain("no loaded checklist may be omitted");
+            expect(body).toContain("repeated URLs, ports, or hostnames make the maintainability item applicable");
+            expect(body).toContain("Do not add speculative behavior or unsupported infrastructure");
+            expect(body).toContain("A GREEN test suite does not replace this two-pass audit.");
+        }
     });
 });

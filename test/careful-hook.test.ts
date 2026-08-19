@@ -32,6 +32,16 @@ describe("Claude careful hook wrapper", () => {
         expect(skill).toContain('command: "${PARAX_ROOT}/hosts/claude/hooks/careful-hook"');
     });
 
+    test("generated prose scopes activation to the current conversation", () => {
+        const skill = readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8");
+        expect(skill).toContain("Active for the current conversation after invocation.");
+        expect(skill).toContain(
+            "To deactivate it, end the conversation or start a new one; this skill's hook is session-scoped.",
+        );
+        expect(skill).not.toContain("Always active once installed.");
+        expect(skill).not.toContain("no need to keep the skill loaded");
+    });
+
     test("malformed JSON fails open with an empty hook result", () => {
         const result = runHook("not-json");
         expect(result.status).toBe(0);

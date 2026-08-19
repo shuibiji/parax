@@ -74,7 +74,7 @@ boundary persists until `/unfreeze` deletes the state file.
 Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
 - no state file → PASS (no freeze active)
 - corrupt / "/" / relative boundary → DENY (fail-closed)
-- state file itself → PASS (must be writable to update/lift)
+- state file follows the same containment rule (normally outside the boundary → DENY)
 - target inside boundary → PASS
 - target outside boundary → DENY (user cannot override)
 
@@ -83,4 +83,5 @@ Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
 - Freeze applies to Write and Edit tools only — Read, Bash, Glob, Grep are unaffected
 - Containment is path-relative (resolve + relative), so `/src` never matches `/src-old`
 - Bash writes (echo >, cp, sed -i) are NOT caught — this is an edit guard, not a security boundary
+- /freeze and /unfreeze update the state file through Bash, which this Write/Edit hook does not intercept
 - To deactivate, run `/unfreeze`

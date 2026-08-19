@@ -39,6 +39,8 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {getHostConfig} from "../hosts/index.ts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import {
     genChecklistSelection,
     genReviewParallelChecklists,
@@ -46,6 +48,17 @@ import {
 
 const REPO = join(import.meta.dir, "..");
 const skill = (): string => readFileSync(join(REPO, "skills/checklists/SKILL.md"), "utf8");
+const reviewProducts = (): {claude: string; codex: string} => {
+    const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
+    const generated = buildExternalSkill(
+        getHostConfig("codex"),
+        "review",
+        join(REPO, "skills/review/SKILL.md.tmpl"),
+        REPO,
+    );
+    const codex = generated.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
+    return {claude, codex};
+};
 
 /** 取 `## The reference files` 那一节。到下一个不在围栏里的 `##` 为止。 */
 function section(): string {
@@ -266,6 +279,55 @@ describe("★ 真正驱动派发的那一份（本文件此前完全没盖到）
     });
 });
 
+
+describe("评审父会话与执行代理逐份读取派发规则", () => {
+    test("Claude 与 Codex 产物都要求父会话和执行代理读取同一准确路径", () => {
+        const instruction =
+            "Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full";
+        const gapInstruction =
+            "When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch";
+        const dispatchInstruction =
+            "pass that exact path in the matching dispatch prompt";
+        for (const body of Object.values(reviewProducts())) {
+            expect(body).toContain(instruction);
+            expect(body).toContain(gapInstruction);
+            expect(body).toContain(dispatchInstruction);
+            expect(body).toContain(
+                "must independently read the same exact path in full before reviewing",
+            );
+            expect(body.indexOf(instruction)).toBeLessThan(body.indexOf("Each subagent's prompt:"));
+            expect(body.indexOf(gapInstruction)).toBeLessThan(
+                body.indexOf("CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"),
+            );
+        }
+    });
+
+    test("Claude 产物要求父会话与子代理各自准确调用 Read", () => {
+        const {claude} = reviewProducts();
+        expect(claude).toContain(
+            "the parent MUST call the `Read` tool on each exact checklist path",
+        );
+        expect(claude).toContain(
+            "A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step",
+        );
+        expect(claude).toContain(
+            "the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit",
+        );
+        expect(claude).toContain(
+            "the parent MUST call the `Read` tool on the exact gap-sweep path",
+        );
+    });
+
+    test("Codex 产物要求父会话和 spawned agent 各自读取准确路径", () => {
+        const {codex} = reviewProducts();
+        expect(codex).toContain(
+            "the parent must perform each read itself before `spawn_agent`",
+        );
+        expect(codex).toContain(
+            "the spawned agent must read that exact path itself in full",
+        );
+    });
+});
 
 describe("评审派发覆盖未提交实现", () => {
     const dispatch = genReviewParallelChecklists("review");

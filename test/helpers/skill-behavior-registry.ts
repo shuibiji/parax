@@ -160,6 +160,21 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "代理执行真实测试、修改源码并让失败用例转绿",
     },
     {
+        skill: "implement",
+        kind: "agent-e2e",
+        mode: "standalone",
+        testFile: "test/skill-e2e-checklist-consumption.test.ts",
+        testName: "implement reads six selected references and builds their rules into the result",
+        observable: "真代理完整读取六份领域规则并把各自要求落实为可执行行为、兼容 API、批量访问和可回滚迁移",
+    },
+    {
+        skill: "checklists",
+        kind: "consumer-agent-e2e",
+        testFile: "test/skill-e2e-checklist-consumption.test.ts",
+        testName: "implement reads six selected references and builds their rules into the result",
+        observable: "implement 真代理消费六份领域规则，六类植入缺陷都必须改变最终代码或迁移且通过行为探针",
+    },
+    {
         skill: "tdd",
         kind: "consumer-agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
@@ -204,6 +219,21 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "review standalone 读取清单并抓住植入的密码泄漏",
         observable: "review 真代理消费 checklists 规则并抓住植入缺陷",
+    },
+    {
+        skill: "review",
+        kind: "agent-e2e",
+        mode: "standalone",
+        testFile: "test/skill-e2e-checklist-consumption.test.ts",
+        testName: "review dispatches six domain references and gap sweep, then merges their findings",
+        observable: "父会话和对应子代理逐份完整读取七份规则，每个植入缺陷都从清单 JSON 进入合并报告且源码不变",
+    },
+    {
+        skill: "checklists",
+        kind: "consumer-agent-e2e",
+        testFile: "test/skill-e2e-checklist-consumption.test.ts",
+        testName: "review dispatches six domain references and gap sweep, then merges their findings",
+        observable: "review 真代理消费六份领域规则和 gap-sweep，七类发现均绑定对应清单并进入最终报告",
     },
     {
         skill: "plan-review",

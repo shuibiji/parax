@@ -96,6 +96,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/fixtures/forcing-finding-seeds.ts",
     ],
 
+    // 清单消费效果:implement 把六份领域规则写进代码，review 派发并合并七份规则的发现。
+    "test/skill-e2e-checklist-consumption.test.ts": [
+        "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
+        "bin/parax-base-branch.ts", "bin/parax-case-validate.ts", "bin/parax-config.ts",
+        "bin/parax-diff-scope.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-slug.ts", "test/helpers/checklist-consumption.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
+
     // 分段 A/B:分段版 vs 单体版,同一道题比产出。
     // 依赖里必须有 gen-sections.ts —— 对照组就是照它的非 claude 分支造出来的,
     // 那条分支一改,对照组跟着变,这条 A/B 的结论也就跟着变。
