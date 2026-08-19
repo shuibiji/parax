@@ -1,6 +1,6 @@
-# 21 skills full-dimension inventory — working draft
+# 21 skills full-dimension inventory
 
-Legend per cell: **Covered**, **Not applicable**, or **Missing**. “Covered” names both the production contract and the current test that reaches it. This draft records inventory only; it is not an implementation plan.
+Legend per cell: **Covered**, **Not applicable**, or **Missing**. “Covered” names both the production contract and the current test that reaches it. This inventory records coverage facts only; it is not an implementation plan.
 
 ## Shared build and host layer
 
@@ -264,8 +264,8 @@ These anchors are the production behavior and the observing test used for each r
 Before classifying absent evidence, each search was checked against a known positive and a fabricated negative:
 
 - Checklist reference scan found `testing.md` in three test files and the fabricated `never-a-real-checklist-9f3a.md` in zero; only `testing.md` and `engineering.md` appear in the real full-chain read assertion at `test/skill-e2e-pipeline-handoffs.test.ts:1117`.
-- Gap-sweep scan found the name three times at `test/checklists-selection-rules.test.ts:220`-`224`, found its distinctive behavior clauses zero times, and found fabricated `never-gap-sweep-sentinel-71d9` zero times.
+- Gap-sweep scan originally found only selection-rule references and no behavioral effect. `test/helpers/checklist-consumption.ts:73` and `test/skill-e2e-checklist-consumption.test.ts:551` now require the parent and matching executor to read the real reference, find the planted integration gap, and carry the checklist-labelled finding into the merged report. Fabricated `never-gap-sweep-sentinel-71d9` remains at zero matches.
 - Learning scan originally found `learnings.jsonl` in five test files and no outcome-effect assertion; `test/learning-application-contract.test.ts` and `test/skill-e2e-learning-consumption.test.ts` now provide the production application contract and distinguishable effects. The fabricated `never-learning-sentinel-4ab8` still has zero matches in `bin/`, `scripts/`, `skills/`, and `test/`.
 - Codegraph scan now finds the exact `mcp__codegraph__codegraph_explore` spelling in the real success test and its decision-evidence row (two test files total), while fabricated `never-codegraph-sentinel-c4e1` remains at zero matches across `bin/`, `scripts/`, `skills/`, and `test/`.
-- Codex continuity scan found production adapter references in eight Codex/E2E files, found no real `CODEX_SAVE_SESSION=1` call, and found fabricated `never-codex-resume-sentinel-18b4` zero times.
+- Codex continuity scan originally found adapter references but no real session-saving call. `test/skill-e2e-codex-continuity.test.ts:191` now runs the production adapter with `CODEX_SAVE_SESSION: "1"`, verifies the saved pointer, and resumes with only the follow-up delta. Fabricated `never-codex-resume-sentinel-18b4` remains at zero matches.
 - Careful scan found direct hook evidence in three test files and the real activation fixture at `test/skill-e2e-careful-activation.test.ts:123`; the fabricated `never-careful-sentinel-a877` still has zero matches.
