@@ -1,9 +1,8 @@
 /**
- * @fileoverview /plan-case consumes every planning-review ledger combination through production CLIs.
+ * @fileoverview /plan-case 通过生产 CLI 消费每种计划评审台账组合。
  *
- * Tier: periodic · Cost: paid · Method: real agent plus production locator, review ledger,
- * and isolated filesystem effects. Runs stop at BDD entry except accepted-risk coverage, which
- * stops after the staged CASE body exposes whether the recorded mitigation was carried forward.
+ * 层级：periodic · 成本：付费 · 方法：真实代理加生产定位器、评审台账和隔离文件系统。
+ * 除已接受风险外，运行都停在进入 BDD 时；已接受风险则在暂存 CASE 正文呈现缓解措施后停止。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";

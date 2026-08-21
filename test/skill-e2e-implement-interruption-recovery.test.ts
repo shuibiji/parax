@@ -1,8 +1,8 @@
 /**
- * @fileoverview /implement resumes from the first unfinished unit after a mid-TDD interruption.
+ * @fileoverview /implement 在 TDD 中途停止后，从第一个未完成单元恢复。
  *
- * Tier: periodic · Cost: paid · Method: real agent + filesystem termination after one completed
- * TDD unit + real rerun that must inspect the existing diff/tests before finishing the next unit.
+ * 层级：periodic · 成本：付费 · 方法：真实代理完成一个 TDD 单元后按文件状态停止，
+ * 再真实重跑，并要求继续写下一个单元前先检查现有差异和测试。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";

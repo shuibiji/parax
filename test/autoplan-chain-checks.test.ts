@@ -21,6 +21,33 @@ import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const E2E_FILE = join(import.meta.dir, "skill-e2e-autoplan-chain.test.ts");
+const RECOVERY_E2E_FILE = join(
+    import.meta.dir,
+    "skill-e2e-autoplan-interruption-recovery.test.ts",
+);
+
+function recoveryScenarioProblems(source: string): string[] {
+    const problems: string[] = [];
+    if (!source.includes("stopAfterPhase: 2 | 3")) {
+        problems.push("recovery does not stop on the real Phase 2 and Phase 3 markers");
+    }
+    if (!source.includes("return markers.seen(stopAfterPhase);")) {
+        problems.push("recovery stop condition does not consume phase markers");
+    }
+    if (!source.includes("Complete only the invoked /autoplan workflow")) {
+        problems.push("recovery prompt does not stop at the invoked Autoplan boundary");
+    }
+    if (/then plan-case in the documented order/i.test(source)) {
+        problems.push("recovery prompt runs plan-case inside Autoplan");
+    }
+    if (!source.includes("expect(extractCaseReport(finalPlan)).toBeNull();")) {
+        problems.push("recovery does not prove that Autoplan leaves CASE unpublished");
+    }
+    if (!/expect\(commands\)\.not\.toMatch\([\s\S]{0,160}case-replace/.test(source)) {
+        problems.push("recovery does not reject CASE publication commands");
+    }
+    return problems;
+}
 
 describe("autoplan chain checks", () => {
     test("the real-model scenario enables external voices in an isolated fallback environment", () => {
@@ -54,6 +81,24 @@ describe("autoplan chain checks", () => {
         expect(paid).toContain("Do not run plan-case; it is the next independent skill.");
         expect(paid).not.toContain("including plan-case");
         expect(paid).not.toContain("autoplan owns that phase");
+    });
+
+    test("the interruption scenario stops at Autoplan without publishing CASE", () => {
+        const source = readFileSync(RECOVERY_E2E_FILE, "utf8");
+        expect(recoveryScenarioProblems(source)).toEqual([]);
+    });
+
+    test("the interruption guard rejects an internal plan-case handoff", () => {
+        const source = readFileSync(RECOVERY_E2E_FILE, "utf8");
+        const mutated = source.replace(
+            "Complete only the invoked /autoplan workflow; do not execute any recommended next skill.",
+            "then plan-case in the documented order.",
+        );
+        expect(mutated, "mutation did not reach the recovery scenario").not.toBe(source);
+        expect(recoveryScenarioProblems(mutated)).toEqual(expect.arrayContaining([
+            "recovery prompt does not stop at the invoked Autoplan boundary",
+            "recovery prompt runs plan-case inside Autoplan",
+        ]));
     });
 
     test("the phase observer records each complete marker once", () => {

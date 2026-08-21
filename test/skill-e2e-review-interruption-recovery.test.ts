@@ -1,8 +1,8 @@
 /**
- * @fileoverview /review does not treat partial auto-fixes as terminal clearance after interruption.
+ * @fileoverview /review 中断后不会把部分自动修复当成最终放行。
  *
- * Tier: periodic · Cost: paid · Method: injected partial-fix state without clearance plus one
- * real rerun through production plan locator, embedded CASE checks, tests, and review ledger.
+ * 层级：periodic · 成本：付费 · 方法：注入尚未放行的部分修复状态，
+ * 再真实重跑生产计划定位、内嵌 CASE 检查、测试和评审台账。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";

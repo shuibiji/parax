@@ -1,8 +1,8 @@
 /**
- * @fileoverview Standalone /plan-review recovers when the plan changed but no verdict was published.
+ * @fileoverview 独立 /plan-review 在计划已改但结论未发布时恢复。
  *
- * Tier: periodic · Cost: paid · Method: real agent + termination after a real plan mutation +
- * real rerun through production plan discovery, atomic review-report publication, and review JSONL writer.
+ * 层级：periodic · 成本：付费 · 方法：真实代理在实际计划变更后停止，
+ * 再通过生产计划发现、单文件评审报告替换和 JSONL 写入器真实重跑。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";

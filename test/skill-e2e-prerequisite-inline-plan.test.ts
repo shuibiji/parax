@@ -1,8 +1,8 @@
 /**
- * @fileoverview Required-plan skills execute the shared prerequisite offer and resume correctly.
+ * @fileoverview 必须有计划的技能执行共享前置提议，并正确恢复原技能。
  *
- * Tier: gate/periodic · Cost: free/paid · Method: generated-prose guard plus real-agent execution
- * against production locators, atomic plan publication, and isolated filesystem state.
+ * 层级：gate/periodic · 成本：免费/付费 · 方法：生成散文守卫加真实代理执行，
+ * 对着生产定位器、单文件计划发布和隔离文件系统核对结果。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";

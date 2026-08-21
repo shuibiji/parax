@@ -1,8 +1,8 @@
 /**
- * @fileoverview Workflow prose uses technical checks and evidence, not person-role framing.
+ * @fileoverview 工作流散文只使用技术检查和证据，不使用人物角色框架。
  *
- * Tier: gate · Cost: free · Method: registered literal guard across templates and both host products.
- * This guard recognizes only the exact registered terms; it does not infer negation or paraphrases.
+ * 层级：gate · 成本：免费 · 方法：扫描模板和两个宿主产物中的登记字面词。
+ * 守卫只识别登记的字面词，不推断否定或改写。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";

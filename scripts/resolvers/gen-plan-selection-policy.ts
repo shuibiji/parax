@@ -1,8 +1,8 @@
 /**
- * @fileoverview Shared project-plan discovery and selection instructions.
+ * @fileoverview 生成项目级计划发现与选择指令。
  *
- * Required planning stages stop at the prerequisite offer when no plan exists. Operational
- * skills continue standalone, while a standalone Codex report simply has nothing to update.
+ * 必须有计划的阶段在无计划时进入前置技能提议；操作型技能进入独立模式，
+ * 独立 Codex 报告则跳过计划文件报告。
  */
 
 const NO_PLAN_ACTIONS = {
@@ -14,7 +14,7 @@ const NO_PLAN_ACTIONS = {
 
 export type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
 
-/** Render one selection policy with only the no-plan action varying by consumer. */
+/** 生成选择规则，只有无计划时的动作随消费方变化。 */
 export function genPlanSelectionPolicy(mode: string | undefined): string {
     if (!mode || !Object.prototype.hasOwnProperty.call(NO_PLAN_ACTIONS, mode)) {
         throw new Error(`unknown plan selection mode "${mode ?? ""}"`);

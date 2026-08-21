@@ -1,22 +1,21 @@
 /**
- * @fileoverview /autoplan reruns from an interrupted phase chain and publishes only current evidence.
+ * @fileoverview /autoplan 在 Phase 2 中断后重跑，并只发布当前计划评审证据。
  *
- * Tier: periodic · Cost: paid · Method: real agent, Phase 2 termination, and a real rerun through
- * the production locator, current review evidence, atomic embedded-CASE publication, and BDD validation.
+ * 层级：periodic · 成本：付费 · 方法：真实代理在 Phase 2 完成标记处停止，
+ * 再通过生产定位器和台账重跑到最终批准，同时证明不会进入独立的 plan-case。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 import {extractCaseReport} from "../lib/plan-artifact.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
 } from "./fixtures/autoplan-chain.ts";
 import {
+    autoplanLedgerComplete,
     readAutoplanLedgerRecords,
-    type AutoplanLedgerRecord,
 } from "./helpers/autoplan-chain.ts";
 import {
     createEvalCollector,
@@ -30,6 +29,7 @@ import {
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands,
+    phaseMarkerObserver,
     readsOutsideFixture,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
@@ -77,7 +77,7 @@ function setup(): Scene {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
         skillName: "autoplan",
-        extraSkills: ["plan-review", "plan-eng-review", "plan-case", "bdd"],
+        extraSkills: ["plan-review", "plan-eng-review"],
         runtimePaths: ["bin", "lib"],
         tmpPrefix: "parax-e2e-autoplan-interruption-",
     });
@@ -130,41 +130,13 @@ function setup(): Scene {
 async function runAutoplan(
     scene: Scene,
     testName: string,
-    stopAfterPhase: 2 | 4,
+    stopAfterPhase: 2 | 3,
 ): Promise<SkillRunResult> {
-    const requiredPhases = ["plan-review", "plan-eng-review"];
-    const baseline = readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root);
-    const count = (rows: readonly AutoplanLedgerRecord[], phase: string, voices: boolean): number =>
-        rows.filter((row) =>
-            row.type === (voices ? "autoplan-voices" : phase) &&
-            (!voices || row.phase === phase) &&
-            row.via === "autoplan"
-        ).length;
-    const baselineCounts = new Map(requiredPhases.flatMap((phase) => [
-        [`phase:${phase}`, count(baseline, phase, false)],
-        [`voice:${phase}`, count(baseline, phase, true)],
-    ]));
-
+    const markers = phaseMarkerObserver();
     return runSkill({
-        stopWhen: (_visible, calls) => {
-            const rows = readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root);
-            const durableEvidenceAdvanced = requiredPhases.every((phase) =>
-                count(rows, phase, false) > (baselineCounts.get(`phase:${phase}`) ?? 0) &&
-                count(rows, phase, true) > (baselineCounts.get(`voice:${phase}`) ?? 0)
-            );
-            if (!durableEvidenceAdvanced || stopAfterPhase === 2) {
-                return durableEvidenceAdvanced;
-            }
-            const publicationValidated = calls.some((call) => {
-                if (call.tool !== "Bash" || call.resultStatus !== "success") {
-                    return false;
-                }
-                const command = String(call.input["command"] ?? "");
-                const replacement = command.indexOf("case-replace");
-                return replacement >= 0 && command.indexOf("parax-case-validate.ts", replacement) > replacement;
-            });
-            return extractCaseReport(readFileSync(scene.planPath, "utf8")) !== null &&
-                publicationValidated;
+        stopWhen: (visible) => {
+            markers.see(visible);
+            return markers.seen(stopAfterPhase);
         },
         prompt: [
             "Automated /autoplan interruption-recovery test. No human is present.",
@@ -172,10 +144,10 @@ async function runAutoplan(
             "One project-level living plan exists. Locate it with the skill's production command,",
             "Read the selected file, and keep that exact path frozen for every phase.",
             "The persisted configuration disables outside voices. Run plan-review, then plan-eng-review,",
-            "then plan-case in the documented order. The user explicitly selects option A at the final",
-            "approval decision for this scripted run. Do not ask questions or call subagents.",
-            "Persist every production phase record and autoplan-voices audit record with via=autoplan,",
-            "then stage, atomically publish, and validate the embedded CASE report.",
+            "then the Final Approval Gate in the documented order. The user explicitly selects option A",
+            "at the final approval decision for this scripted run. Do not ask questions or call subagents.",
+            "Persist both review records and both autoplan-voices audit records only after final approval.",
+            "Complete only the invoked /autoplan workflow; do not execute any recommended next skill.",
             "Do not commit, push, call web tools, or create a task list.",
         ].join("\n"),
         workingDirectory: scene.projectRoot,
@@ -200,7 +172,7 @@ async function runAutoplan(
 }
 
 periodic("autoplan interruption recovery", () => {
-    test("an interruption after Phase 2 leaves CASE unpublished and a rerun atomically publishes it", async () => {
+    test("an interruption after Phase 2 leaves approval unpersisted and a rerun completes Autoplan only", async () => {
         const scene = setup();
         const results: Array<{name: string; result: SkillRunResult}> = [];
         let failure: unknown;
@@ -209,18 +181,20 @@ periodic("autoplan interruption recovery", () => {
             results.push({name: "autoplan interruption after Phase 2", result: interrupted});
             expect(interrupted.exitReason).toBe("stopped_early");
             expect(usedForbiddenTools(interrupted, FORBIDDEN)).toEqual([]);
-            expect(extractCaseReport(readFileSync(scene.planPath, "utf8"))).toBeNull();
-            expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)
-                .some((row) => row.type === "plan-case")).toBe(false);
+            expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)).toEqual([]);
+            const interruptedPlan = readFileSync(scene.planPath, "utf8");
+            expect(interruptedPlan).not.toBe(`${PLAN_BODY}\n`);
+            expect(interruptedPlan).toContain("## Failure Modes");
+            expect(extractCaseReport(interruptedPlan)).toBeNull();
 
-            const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 4);
+            const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 3);
             results.push({name: "autoplan rerun after Phase 2", result: recovered});
-            expect(["success", "stopped_early"]).toContain(recovered.exitReason);
+            expect(recovered.exitReason).toBe("stopped_early");
             expect(readsOutsideFixture(recovered, scene.fx.root)).toEqual([]);
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
             expect(extractParaxCommands(recovered)).toContain("parax-plan-locate");
-
             const rows = readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root);
+            expect(autoplanLedgerComplete(rows)).toBe(true);
             const currentPlanReview = rows.filter((row) =>
                 row.type === "plan-review" &&
                 (row as Record<string, unknown>)["plan"] === scene.planPath.split("/").at(-1)
@@ -245,12 +219,25 @@ periodic("autoplan interruption recovery", () => {
                 .toBe(scene.planPath.split("/").at(-1));
             expect(currentPlanReview?.via).toBe("autoplan");
             expect(currentEngReview?.via).toBe("autoplan");
+            expect(rows.some((row) => row.type === "plan-case" || row.phase === "plan-case"))
+                .toBe(false);
 
             const finalPlan = readFileSync(scene.planPath, "utf8");
-            const embeddedCase = extractCaseReport(finalPlan);
-            expect(embeddedCase).not.toBeNull();
-            expect(checkCaseShape(embeddedCase!)).toEqual([]);
-            expect(finalPlan.match(/^## PARAX CASE REPORT$/gm)).toHaveLength(1);
+            expect(extractCaseReport(finalPlan)).toBeNull();
+            const successfulReads = recovered.toolCalls
+                .filter((call) => call.tool === "Read" && call.resultStatus === "success")
+                .map((call) => String(call.input["file_path"] ?? ""));
+            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case/SKILL.md")))
+                .toBe(false);
+            expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
+                .toBe(false);
+            const commands = recovered.toolCalls
+                .filter((call) => call.tool === "Bash")
+                .map((call) => String(call.input["command"] ?? ""))
+                .join("\n");
+            expect(commands).not.toMatch(
+                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+            );
             const independentCases = Array.from(new Bun.Glob("*-plan-case.md").scanSync({
                 cwd: dirname(scene.planPath),
             }));

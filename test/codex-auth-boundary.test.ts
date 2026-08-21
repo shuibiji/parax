@@ -1,7 +1,7 @@
 /**
- * @fileoverview Codex credential isolation keeps auth.json as a symlink while observing refresh writes.
+ * @fileoverview Codex 凭据隔离以符号链接使用 auth.json，并允许观察刷新写入。
  *
- * Tier: gate · Cost: free · Method: synthetic filesystem links fed to the shared boundary inspector.
+ * 层级：gate · 成本：免费 · 方法：把合成文件系统链接交给共享边界检查器。
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {

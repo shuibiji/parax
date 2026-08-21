@@ -1,7 +1,7 @@
 /**
- * @fileoverview Paid evaluations inherit the active Claude Code route unless explicitly overridden.
+ * @fileoverview 付费评测默认继承当前 Claude Code 路由，只有显式覆盖才改用指定模型。
  *
- * Tier: gate · Cost: free · Method: static completeness guard plus production helper contracts.
+ * 层级：gate · 成本：免费 · 方法：静态完整性守卫加生产辅助函数契约。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
