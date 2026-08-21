@@ -11,7 +11,7 @@ import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "nod
 import {tmpdir} from "node:os";
 import {isAbsolute, join} from "node:path";
 import {hermeticChildEnv} from "./hermetic-env.ts";
-import {reportedTopLevelModel} from "./model-reporting.ts";
+import {modelRouteMismatch, reportedAssistantModels, reportedTopLevelModel} from "./model-reporting.ts";
 
 /** 一次工具调用。input 形状随工具而异,不强行收窄。 */
 export interface ToolCall {
@@ -50,8 +50,10 @@ export interface SkillRunResult {
     usageReported: boolean;
     /** 完整转录,给需要自己挖的断言用 */
     transcript: Record<string, unknown>[];
-    /** 父会话 assistant 事件报告的实际模型；没有返回时为 unknown。 */
+    /** 父级响应模型；不采用系统或请求标签。 */
     model: string;
+    /** 所有助手响应报告的模型，包括子代理。 */
+    responseModels?: string[];
 }
 
 /**
@@ -88,6 +90,7 @@ export interface ParsedNDJSON {
     resultLine: Record<string, unknown> | null;
     toolCalls: ToolCall[];
     model: string;
+    responseModels: string[];
 }
 
 function toolResultText(content: unknown): string {
@@ -171,6 +174,7 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
         resultLine,
         toolCalls,
         model: reportedTopLevelModel(transcript),
+        responseModels: reportedAssistantModels(transcript),
     };
 }
 
@@ -327,6 +331,17 @@ export interface RunSkillOptions {
     stopWhen?: (visibleText: string, toolCalls: readonly ToolCall[]) => boolean;
 }
 
+/** 向隔离的 CLI 进程组发信号；Windows 或 spawn 失败时退回直接进程。 */
+function signalProcessTree(pid: number, signal: NodeJS.Signals, killDirect: () => void): void {
+    if (process.platform !== "win32") {
+        try {
+            process.kill(-pid, signal);
+            return;
+        } catch { /* fall back to the direct process */ }
+    }
+    try { killDirect(); } catch { /* process already exited */ }
+}
+
 /**
  * 跑一次。返回结构化结果;超时/非零退出不抛异常——由调用方断言 exitReason,
  * 这样失败时能拿到已经收到的转录,而不是只有一个异常。
@@ -397,6 +412,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                     stdin: new Blob([prompt]),
                     stdout: "pipe",
                     stderr: "pipe",
+                    detached: process.platform !== "win32",
                 },
             );
         } catch (error) {
@@ -410,7 +426,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const reader = proc.stdout.getReader();
     const timeoutId = setTimeout(() => {
         timedOut = true;
-        proc.kill();
+        signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
         reader.cancel().catch(() => { /* stream already closed */ });
     }, timeout);
 
@@ -485,7 +501,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 }
                 if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
                     stoppedEarly = true;
-                    proc.kill();
+                    signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
                     // 当前 chunk 里其余完整行已经从 OS 收到了；继续收集/落日志，下一轮读流前再退出。
                     // 在这里 break 会丢掉同 chunk 的 result 行，费用、轮次和终止原因随之归零。
                 }
@@ -500,19 +516,25 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
     // 持有 stderr 的工具孙进程也可能让完整 drain 永远不结束。正常路径仍取完整 stderr；
     // 子进程退出后管道还不关，则最多再等 5 秒。
+    const exitPromise = proc.exited.then((exitCode) => {
+        if (timedOut || stoppedEarly) {
+            signalProcessTree(proc.pid, "SIGKILL", () => proc.kill());
+        }
+        return exitCode;
+    });
     const stderr = await Promise.race([
         stderrPromise,
         (async () => {
-            await proc.exited;
+            await exitPromise;
             await new Promise((resolve) => setTimeout(resolve, 5_000));
             return "";
         })(),
     ]);
-    const exitCode = await proc.exited;
+    const exitCode = await exitPromise;
     clearTimeout(timeoutId);
     try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
 
-    const {transcript, resultLine, toolCalls, model} = parseNDJSON(collected);
+    const {transcript, resultLine, toolCalls, model, responseModels} = parseNDJSON(collected);
 
     let exitReason: string;
     if (timedOut) {
@@ -540,6 +562,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         }
     }
 
+    const routeMismatch = modelRouteMismatch(model, responseModels);
+    if (routeMismatch !== null) {
+        exitReason = routeMismatch;
+    }
+
     // 要了沙箱、claude 也说这次跑成功了,但每条 Bash 其实都没跑起来——那就不是成功。
     // 这里把归因摆到失败信息的第一行,省得下游断言把人引到散文和产物上去找原因。
     if (sandbox !== undefined && exitReason === "success") {
@@ -557,6 +584,8 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                     exitReason,
                     duration: Date.now() - startTime,
                     toolCount: liveTools,
+                    model,
+                    responseModels,
                     stderr: stderr.slice(0, 2000),
                     result: resultLine ?? null,
                 }, null, 2)}\n`,
@@ -576,5 +605,6 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
             typeof resultLine["num_turns"] === "number" && Number.isFinite(resultLine["num_turns"]),
         transcript,
         model,
+        responseModels,
     };
 }

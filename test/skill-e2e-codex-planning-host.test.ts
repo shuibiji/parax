@@ -15,7 +15,6 @@ import {
     readFileSync,
     readlinkSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -23,7 +22,9 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
-import {isolatedCodexHome} from "./helpers/autoplan-dual-voice.ts";
+import {
+    isolatedCodexHome, reportCodexAuthBoundary,
+} from "./helpers/autoplan-dual-voice.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
@@ -141,7 +142,6 @@ periodic("generated Codex planning host", () => {
 
         const fixtureBefore = checkoutStateSnapshot(auth.root);
         const checkoutBefore = checkoutStateSnapshot(ROOT);
-        const authMtimeMs = statSync(auth.sourceAuth).mtimeMs;
         const prompt = [
             `Use the installed ${skillName} skill.`,
             "Read plan.md and execute only its Outside Voice — Independent Challenge plan-review pass,",
@@ -237,10 +237,9 @@ periodic("generated Codex planning host", () => {
         } finally {
             failure = captureFinalizationFailure(failure, () => {
                 const checkoutAfter = checkoutStateSnapshot(ROOT);
-                const authMtimeAfter = statSync(auth.sourceAuth).mtimeMs;
+                reportCodexAuthBoundary(auth);
                 rmSync(auth.root, {recursive: true, force: true});
                 expect(checkoutAfter).toEqual(checkoutBefore);
-                expect(authMtimeAfter).toBe(authMtimeMs);
             });
             recordEval(collector, {
                 name: "Codex planning host runs single-host review",

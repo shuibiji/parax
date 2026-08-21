@@ -18,11 +18,11 @@ Conventions:
 - [/context-restore](skills/context-restore/SKILL.md): Restore a saved project checkpoint and show the work, decisions, and next steps.
 - [/context-save](skills/context-save/SKILL.md): Save the current working context to a small, project-scoped checkpoint.
 - [/freeze](skills/freeze/SKILL.md): Directory write-freeze.
-- [/implement](skills/implement/SKILL.md): Implementation phase, two modes keyed by the branch's plan.
+- [/implement](skills/implement/SKILL.md): Implementation phase with pipeline and standalone modes.
 - [/learn](skills/learn/SKILL.md): Learnings query/maintenance interface over learnings.jsonl.
 - [/parax-upgrade](skills/parax-upgrade/SKILL.md): Upgrade parax to the latest version via npm.
 - [/plan](skills/plan/SKILL.md): First pipeline phase.
-- [/plan-case](skills/plan-case/SKILL.md): Write behavior case (BDD/Gherkin) for the whole requirement, consuming the plan.md body sections (incl the plan-eng-review substance: `## Failure Modes`, `## Implementation Tasks`).
+- [/plan-case](skills/plan-case/SKILL.md): Write one current BDD/Gherkin development-standard section for the whole requirement, consuming the selected plan body and planning-review substance.
 - [/plan-eng-review](skills/plan-eng-review/SKILL.md): Technical sub-review that clarifies HOW to build a code-bearing plan, before any code.
 - [/plan-review](skills/plan-review/SKILL.md): Sub-review of a plan doc's direction/premises/scope/alternatives/ consistency/wording/completeness, before building.
 - [/plan-tune](skills/plan-tune/SKILL.md): Manage AskUserQuestion preferences.

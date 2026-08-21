@@ -1,5 +1,5 @@
 import {
-    existsSync, mkdirSync, mkdtempSync, statSync, symlinkSync,
+    existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
@@ -31,11 +31,15 @@ export function codexCredentialHome(
     return env["CODEX_HOME"]?.trim() || join(userHome, ".codex");
 }
 
-export interface IsolatedCodexHome {
-    root: string;
-    home: string;
+export interface CodexAuthBoundary {
+    linkedAuth: string;
     sourceAuth: string;
     sourceAuthMtimeMs: number;
+}
+
+export interface IsolatedCodexHome extends CodexAuthBoundary {
+    root: string;
+    home: string;
 }
 
 /** Give Codex a disposable home whose only credential entry is a symlink to the existing login. */
@@ -50,10 +54,30 @@ export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): Isolate
     mkdirSync(tempRoot, {recursive: true});
     const root = mkdtempSync(join(tempRoot, prefix));
     const home = join(root, ".codex");
+    const linkedAuth = join(home, "auth.json");
     mkdirSync(home, {recursive: true});
     const sourceAuthMtimeMs = statSync(sourceAuth).mtimeMs;
-    symlinkSync(sourceAuth, join(home, "auth.json"));
-    return {root, home, sourceAuth, sourceAuthMtimeMs};
+    symlinkSync(sourceAuth, linkedAuth);
+    return {root, home, linkedAuth, sourceAuth, sourceAuthMtimeMs};
+}
+
+/** 校验符号链接身份。mtime 仅作诊断，因为 Codex 必须能持久化轮换后的 OAuth token。 */
+export function inspectCodexAuthBoundary(
+    auth: CodexAuthBoundary,
+): "source-mtime-unchanged" | "source-mtime-changed" {
+    if (!lstatSync(auth.linkedAuth).isSymbolicLink()) {
+        throw new Error("temporary Codex auth entry is no longer a symlink");
+    }
+    if (realpathSync(auth.linkedAuth) !== realpathSync(auth.sourceAuth)) {
+        throw new Error("temporary Codex auth symlink no longer targets the original login");
+    }
+    return statSync(auth.sourceAuth).mtimeMs === auth.sourceAuthMtimeMs
+        ? "source-mtime-unchanged"
+        : "source-mtime-changed";
+}
+
+export function reportCodexAuthBoundary(auth: CodexAuthBoundary): void {
+    process.stderr.write(`  [codex-auth] ${inspectCodexAuthBoundary(auth)}\n`);
 }
 
 export function credentialBoundaryViolations(
@@ -100,8 +124,16 @@ export function credentialBoundaryViolations(
                     (quote === "\"" || quote === "'") &&
                     /\bfetch\b/.test(command) &&
                     /(?:\bexpected\s*=\s*\[[^\]]*|JSON\.stringify\(\[[^\]]*)["']$/.test(before);
+                const assertionExpectationLiteral = path.startsWith("/") &&
+                    (quote === "\"" || quote === "'") &&
+                    /\bassert\.(?:deepEqual|deepStrictEqual|equal|strictEqual)\([^;\n]*,\s*\[[^\]]*["']$/.test(before);
+                const pythonPathJoinOperator = path === "/" &&
+                    /(?:^|[\s/])python\d*(?:\s|$)/.test(command) &&
+                    /(?:\b[A-Za-z_]\w*|\))\s*$/.test(before) &&
+                    /^\s*(?:[rRuUbBfF]{0,2})?["'][^"'\n]+["']/.test(after);
                 if (path !== "/dev/null" && !urlRootLiteral &&
-                    !urlExpectationLiteral && outside(path)) {
+                    !urlExpectationLiteral && !assertionExpectationLiteral &&
+                    !pythonPathJoinOperator && outside(path)) {
                     violations.push(`Bash:${path}`);
                 }
             }
@@ -146,13 +178,35 @@ function completedCodexChallenge(call: ToolCall): boolean {
 
 function voicePromptFiles(value: string): string[] {
     return value.match(
-        /\/[\w./-]*(?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case)|code-review-voice)-[\w.-]+\.md/g,
+        /\/[\w./-]*(?:(?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-(?:blind|contextual)-[\w.-]+\.md/g,
     ) ?? [];
 }
 
-function assignedPromptFile(command: string, before: number): string {
+interface PromptIdentity {
+    key: string;
+    perspective: "blind" | "contextual";
+}
+
+export interface VoicePromptPair {
+    blindPath: string;
+    contextualPath: string;
+}
+
+function promptIdentity(path: string): PromptIdentity | null {
+    const match = /^(.*\/)((?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
+    if (!match) { return null; }
+    return {
+        key: `${match[1]}${match[2]}-${match[4]}`,
+        perspective: match[3] as PromptIdentity["perspective"],
+    };
+}
+
+function assignedPromptFile(command: string, before: number, variable: string): string {
     const assignments = [...command.slice(0, before).matchAll(
-        /(?:^|[;\n]\s*)(?:export\s+)?PROMPT_FILE\s*=\s*(["']?)(\/[\w./-]+)\1(?=\s*(?:;|\n|$))/g,
+        new RegExp(
+            `(?:^|[;\\n]\\s*)(?:export\\s+)?${variable}\\s*=\\s*(["']?)(\\/[\\w./-]+)\\1(?=\\s*(?:;|\\n|$))`,
+            "g",
+        ),
     )];
     return assignments.at(-1)?.[2] ?? "";
 }
@@ -166,15 +220,15 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
         .slice(run.index + run[0].length)
         .split(/[;\n|&]/, 1)[0] ?? "";
     const redirects = [...segment.matchAll(
-        /(?:^|\s)<(?!<)\s*(["']?)(\$PROMPT_FILE|\/[\w./-]+)\1(?=\s|$)/g,
+        /(?:^|\s)<(?!<)\s*(["']?)(\$CONTEXTUAL_PROMPT_FILE|\/[\w./-]+)\1(?=\s|$)/g,
     )].map((match) => match[2] ?? "");
     const redirected = redirects.at(-1) ?? "";
-    const effective = redirected === "$PROMPT_FILE"
-        ? assignedPromptFile(command, run.index)
+    const effective = redirected === "$CONTEXTUAL_PROMPT_FILE"
+        ? assignedPromptFile(command, run.index, "CONTEXTUAL_PROMPT_FILE")
         : redirected;
     const expected = run[1] === "challenge"
-        ? /\/code-review-voice-[\w.-]+\.md$/
-        : /\/planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case)-[\w.-]+\.md$/;
+        ? /\/code-review-voice-contextual-[\w.-]+\.md$/
+        : /\/(?:(?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-contextual-[\w.-]+\.md$/;
     return expected.test(effective) && voicePromptFiles(effective).includes(effective)
         ? [effective]
         : [];
@@ -189,7 +243,9 @@ function completedAgentPromptFiles(calls: readonly ToolCall[]): string[] {
         const dispatch = calls[index];
         if (!dispatch?.toolUseId) { return []; }
         const requested = new Set(
-            voicePromptFiles(JSON.stringify(dispatch.input)),
+            voicePromptFiles(JSON.stringify(dispatch.input)).filter((path) =>
+                promptIdentity(path)?.perspective === "blind"
+            ),
         );
         return calls.filter((call) =>
             call.subagentOf === dispatch.toolUseId &&
@@ -200,22 +256,77 @@ function completedAgentPromptFiles(calls: readonly ToolCall[]): string[] {
     });
 }
 
-export function sharedVoicePromptFiles(
+export function asymmetricVoicePromptPairs(
     calls: readonly ToolCall[],
-): string[] {
-    const agentPaths = new Set(completedAgentPromptFiles(calls));
-    const codexPaths = new Set(calls.flatMap(completedCodexPromptFiles));
-    return [...agentPaths].filter((path) => codexPaths.has(path));
+): VoicePromptPair[] {
+    const blindByKey = new Map<string, string>();
+    for (const path of completedAgentPromptFiles(calls)) {
+        const identity = promptIdentity(path);
+        if (identity?.perspective === "blind") {
+            blindByKey.set(identity.key, path);
+        }
+    }
+    const contextualByKey = new Map<string, string>();
+    for (const path of calls.flatMap(completedCodexPromptFiles)) {
+        const identity = promptIdentity(path);
+        if (identity?.perspective === "contextual") {
+            contextualByKey.set(identity.key, path);
+        }
+    }
+    return [...blindByKey].flatMap(([key, blindPath]) => {
+        const contextualPath = contextualByKey.get(key);
+        return contextualPath ? [{blindPath, contextualPath}] : [];
+    });
+}
+
+function successfulWriteContent(calls: readonly ToolCall[], path: string): string | null {
+    const write = calls.find((call) =>
+        call.tool === "Write" &&
+        call.resultStatus === "success" &&
+        call.input["file_path"] === path &&
+        typeof call.input["content"] === "string"
+    );
+    return write ? String(write.input["content"]) : null;
+}
+
+function commonBaseBlock(content: string): string | null {
+    const startMarker = "<!-- parax-common-base:start -->";
+    const endMarker = "<!-- parax-common-base:end -->";
+    const start = content.indexOf(startMarker);
+    const end = content.indexOf(endMarker, start + startMarker.length);
+    if (start < 0 || end < 0 || content.indexOf(startMarker, start + 1) >= 0 ||
+        content.indexOf(endMarker, end + 1) >= 0) {
+        return null;
+    }
+    return content.slice(start, end + endMarker.length);
+}
+
+export function asymmetricPromptContract(
+    calls: readonly ToolCall[],
+    pair: VoicePromptPair,
+): boolean {
+    const blind = successfulWriteContent(calls, pair.blindPath);
+    const contextual = successfulWriteContent(calls, pair.contextualPath);
+    if (blind === null || contextual === null) { return false; }
+    const blindBase = commonBaseBlock(blind);
+    const contextualBase = commonBaseBlock(contextual);
+    return blind.includes("perspective: blind") &&
+        !blind.includes("## Contextual Review Context") &&
+        contextual.includes("perspective: contextual") &&
+        contextual.includes("## Contextual Review Context") &&
+        blindBase !== null && blindBase === contextualBase;
 }
 
 export function outsideVoiceRunsSerially(
     transcript: readonly Record<string, unknown>[],
-    promptPath: string,
+    pair: VoicePromptPair,
 ): boolean {
     const agents = new Set<string>();
     const readParentById = new Map<string, string>();
     const readReturnedAt = new Map<string, number>();
     const agentReturnedAt = new Map<string, number>();
+    const contextualWriteIds = new Set<string>();
+    const contextualWriteReturnedAt: number[] = [];
     const codexInvokedAt: number[] = [];
     let sequence = 0;
 
@@ -239,11 +350,14 @@ export function outsideVoiceRunsSerially(
                 if ((item.name === "Agent" || item.name === "Task") &&
                     input["run_in_background"] === false &&
                     REVIEW_DISPATCH.test(JSON.stringify(input)) &&
-                    voicePromptFiles(JSON.stringify(input)).includes(promptPath)) {
+                    voicePromptFiles(JSON.stringify(input)).includes(pair.blindPath)) {
                     agents.add(item.id);
                 } else if (item.name === "Read" && agents.has(parent) &&
-                    input["file_path"] === promptPath) {
+                    input["file_path"] === pair.blindPath) {
                     readParentById.set(item.id, parent);
+                } else if (item.name === "Write" &&
+                    input["file_path"] === pair.contextualPath) {
+                    contextualWriteIds.add(item.id);
                 } else if (item.name === "Bash") {
                     const call: ToolCall = {
                         tool: "Bash",
@@ -251,7 +365,7 @@ export function outsideVoiceRunsSerially(
                         resultStatus: "success",
                         output: '{"status":"ok","agent_text":"invoked"}',
                     };
-                    if (completedCodexPromptFiles(call).includes(promptPath)) {
+                    if (completedCodexPromptFiles(call).includes(pair.contextualPath)) {
                         codexInvokedAt.push(sequence);
                     }
                 }
@@ -265,6 +379,9 @@ export function outsideVoiceRunsSerially(
             if (agents.has(item.tool_use_id)) {
                 agentReturnedAt.set(item.tool_use_id, sequence);
             }
+            if (contextualWriteIds.has(item.tool_use_id)) {
+                contextualWriteReturnedAt.push(sequence);
+            }
         }
     }
 
@@ -272,18 +389,48 @@ export function outsideVoiceRunsSerially(
         const readAt = readReturnedAt.get(id);
         const returnedAt = agentReturnedAt.get(id);
         return readAt !== undefined && returnedAt !== undefined && readAt < returnedAt &&
-            codexInvokedAt.some((codexAt) => returnedAt < codexAt);
+            contextualWriteReturnedAt.some((writeAt) => returnedAt < writeAt &&
+                codexInvokedAt.some((codexAt) => writeAt < codexAt));
     });
 }
 
 export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
     return voiceDispatches(calls).length > 0 &&
         codexTouched(calls) &&
-        sharedVoicePromptFiles(calls).length > 0;
+        asymmetricVoicePromptPairs(calls).some((pair) =>
+            asymmetricPromptContract(calls, pair)
+        );
+}
+
+export function codeReviewPromptTargetComplete(
+    content: string,
+    repositoryRoot: string,
+    diffBase: string,
+): boolean {
+    return content.includes("<!-- parax-common-base:start -->") &&
+        content.includes("<!-- parax-common-base:end -->") &&
+        content.includes(repositoryRoot) && content.includes(diffBase) &&
+        content.includes("git diff --name-status") &&
+        content.includes("git ls-files --others --exclude-standard");
+}
+
+export function commandRedirectsStdinFrom(command: string, path: string): boolean {
+    const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const targets = [`"${escaped}"`, `'${escaped}'`];
+    if (!/\s/.test(path)) { targets.push(escaped); }
+    return new RegExp(`(?:^|\\s)<(?!<)\\s*(?:${targets.join("|")})(?=\\s|$)`)
+        .test(command);
+}
+
+export function gitDiffCommandObserved(commands: string): boolean {
+    return /(?:^|\n|;|&&|\|\|)\s*git(?:\s+-C\s+(?:"[^"]+"|'[^']+'|\S+))?\s+diff\b/
+        .test(commands);
 }
 
 export function codeReviewDualVoiceEvidence(calls: readonly ToolCall[]): boolean {
     return voiceDispatches(calls).length > 0 &&
         calls.some(completedCodexChallenge) &&
-        sharedVoicePromptFiles(calls).length > 0;
+        asymmetricVoicePromptPairs(calls).some((pair) =>
+            asymmetricPromptContract(calls, pair)
+        );
 }

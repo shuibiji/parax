@@ -126,6 +126,11 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
+        file: "scripts/resolvers/gen-plan-selection-policy.ts", exports: ["genPlanSelectionPolicy"],
+        guards: ["test/plan-discovery.test.ts", "test/plan-selection-prose.test.ts"],
+        upstream: "compared",
+    },
+    {
         file: "scripts/resolvers/gen-plan-sections.ts", exports: ["genPlanSections"],
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "compared",

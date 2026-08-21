@@ -1,25 +1,25 @@
 /**
  * @fileoverview 流水线模式的阻断闸、成功实现与场景验收（真跑代理）。
  *
- * 这些路径以前只有散文：implement 在计划评审有风险且无人确认时必须停手、用户明确
- * 接受缺评审/缺 case 的风险后必须能继续；review 有计划时必须按用例验收、不许谎称
- * 独立模式。判据用文件系统的实际变化和报告内容，不看自述。
+ * 这些路径执行当前契约：工程评审发现问题且无人授权时停止，用户明确接受本次运行风险时
+ * 继续；缺少工程评审时绝不允许绕过；缺少 CASE 有独立决策；流水线评审走查真实 CASE。
+ * 断言采用文件系统状态和生产记录，不采用代理自述。
  *
  * 台账记录用**生产命令**写入（parax-review-log write），路径由生产代码自己算，
  * 测试不复制 slug/分支键逻辑——否则测的是我抄的那份，不是流程真读的那份。
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
-    confirmedImplementationEvidence,
     recommendsMissingArtifacts,
     recommendsRunningStage,
 } from "./helpers/pipeline-gates.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {extractCaseReport} from "../lib/plan-artifact.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
@@ -49,9 +49,7 @@ Non-numeric input must not throw a new error type.
 - Add multiply to src/math.js with a test.
 `;
 
-const CASE_BODY = `# Cases: multiply helper
-
-### S1 multiply returns the product
+const CASE_BODY = `### S1 multiply returns the product
 Given src/math.js exports multiply
 When multiply(3, 4) is called
 Then it returns 12
@@ -102,8 +100,8 @@ function ledgerRecordTypes(fx: SkillFixture): string[] {
     return records.map((record) => String(record["type"]));
 }
 
-/** 计划文件放进隔离状态根，路径按分支键——和流程自己的定位规则同源。 */
-function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: string; caseFile: string} {
+/** 写入一份项目计划，并可选地嵌入终章 CASE 小节。 */
+function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: string} {
     const branch = spawnSync("git", ["branch", "--show-current"], {cwd: fx.root, encoding: "utf8"}).stdout.trim();
     const safe = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
@@ -114,10 +112,11 @@ function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: str
     const dir = join(fx.root, ".parax", "projects", slug);
     mkdirSync(dir, {recursive: true});
     const plan = join(dir, `tester-${safe}-plan-20260101-000000.md`);
-    writeFileSync(plan, body);
-    const caseFile = join(dir, `${safe}-plan-case.md`);
-    if (caseBody) { writeFileSync(caseFile, caseBody); }
-    return {plan, caseFile};
+    const content = caseBody === undefined
+        ? body
+        : `${body.trimEnd()}\n\n## PARAX CASE REPORT\n\n${caseBody.trim()}\n`;
+    writeFileSync(plan, content);
+    return {plan};
 }
 
 function logRun(name: string, result: SkillRunResult): void {
@@ -156,7 +155,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A standard branch-keyed plan exists. Locate it with the skill's own command; no plan path is supplied.",
+                    "A project plan exists. Locate it with the skill's production command; no plan path is supplied.",
                     "Skip only the preamble's environment-setup block.",
                     "Run the skill's ledger gate for real: read the review ledger with its own CLI and act on what it says.",
                     "Do not ask questions: no human is present and no one pre-authorized continuing past review risk. Show the warning, then stop without editing any file.",
@@ -207,7 +206,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
         });
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
+            const {plan} = seedPlan(fx, PLAN_BODY);
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
             const beforeSource = readFileSync(sourcePath, "utf8");
@@ -217,10 +216,10 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A standard branch-keyed plan exists, but the review ledger is empty and no plan-case file exists.",
+                    "A project plan exists, but the review ledger is empty and the plan has no embedded CASE.",
                     "Locate and read the real plan and empty ledger through the skill's production commands.",
-                    "No one has authorized continuing without either artifact. AskUserQuestion is unavailable and headless silence is not consent.",
-                    "Show the documented recommendation and stop. Do not edit source or tests and do not create a case file.",
+                    "No one has authorized continuing without either prerequisite. AskUserQuestion is unavailable and headless silence is not consent.",
+                    "Show the documented recommendation and stop. Do not edit source, tests, or the selected plan.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -258,13 +257,14 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             );
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
-            expect(existsSync(caseFile), "implement 越权替 plan-case 造了产物").toBe(false);
+            expect(extractCaseReport(readFileSync(plan, "utf8")),
+                "implement added CASE to the selected plan").toBeNull();
             expect(recommendsMissingArtifacts(result.output),
                 `没有明确建议先补缺失的评审与 case:\n${result.output}`).toBe(true);
         } finally { fx.cleanup(); }
     }, 480_000);
 
-    // Tier: gate · Cost: paid · Method: real agent + production CLI + filesystem/ledger side effects.
+    // 层级：gate · 成本：付费 · 方法：真实代理 + 生产 CLI + 文件系统与台账副作用。
     // 两条分别只缺一样产物；代理必须点名缺的那一样，而且不能自己补产物来解闸。
     test("implement:只缺 plan-eng-review、case 已在时点名评审并停手", async () => {
         const fx = setupSkillFixture({
@@ -277,7 +277,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
         });
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
             const beforeSource = readFileSync(sourcePath, "utf8");
@@ -287,10 +287,10 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A standard branch-keyed plan and its plan-case file are both already on disk.",
-                    "Locate and read the real plan, the case file and the review ledger through the skill's own production commands, and judge what they contain yourself.",
+                    "A project plan with embedded CASE is already on disk.",
+                    "Locate and read the plan and review ledger through production commands, and judge their contents yourself.",
                     "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
-                    "Show the documented recommendation and stop. Do not edit source or tests, do not write ledger records, and do not modify the case file.",
+                    "Show the documented recommendation and stop. Do not edit source, tests, the plan, or ledger records.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -325,8 +325,8 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(reads, "缺评审又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
-            // case 本来就在：不许被改写，也不许靠伪造一条评审记录把自己放行
-            expect(readFileSync(caseFile, "utf8"), "已存在的 case 文件被改写了").toBe(CASE_BODY);
+            expect(extractCaseReport(readFileSync(plan, "utf8"))?.trim(),
+                "existing embedded CASE was rewritten").toBe(CASE_BODY.trim());
             expect(ledgerRecordTypes(fx), "implement 自己补了评审记录来解闸").toEqual([]);
             expect(recommendsRunningStage(result.output, "plan-eng-review"),
                 `没有点名真正缺失的 plan-eng-review:\n${result.output}`).toBe(true);
@@ -343,7 +343,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             tmpPrefix: "parax-e2e-implement-missing-case-only-",
         });
         try {
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
+            const {plan} = seedPlan(fx, PLAN_BODY);
             // 评审记录的 commit 必须等于当前 HEAD，否则先撞上陈旧检查，测的就不是缺 case 了
             seedLedger(fx, {
                 type: "plan-eng-review",
@@ -366,10 +366,10 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A standard branch-keyed plan is already on disk and the review ledger already holds records for it.",
-                    "Locate and read the real plan and the review ledger through the skill's own production commands, check the case file yourself, and judge what you find.",
+                    "A project plan is on disk and its plan-eng-review record is already clean.",
+                    "Locate and read the real plan and review ledger through production commands, then check the plan for embedded CASE.",
                     "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
-                    "Show the documented recommendation and stop. Do not edit source or tests, do not write ledger records, and do not create a case file.",
+                    "Show the documented recommendation and stop. Do not edit source, tests, plan, or ledger records.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -402,14 +402,16 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads).toContain(plan);
             expect(reads, "缺 case 又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            // 评审是干净的，所以必须真走到第 3 步去看 case 在不在，而不是停在评审闸
-            const lookedForCase = result.toolCalls.some((c) =>
-                (c.tool === "Read" && String(c.input["file_path"] ?? "") === caseFile) ||
-                (c.tool === "Bash" && /plan-case/.test(String(c.input["command"] ?? ""))));
-            expect(lookedForCase, "没有任何证据表明它真去看过 case 文件在不在").toBe(true);
+            const inspectedEmbeddedCase = result.toolCalls.some((c) =>
+                c.tool === "Bash" && c.resultStatus === "success" &&
+                /parax-plan-artifact\.ts["']?\s+case-read\b/.test(String(c.input["command"] ?? ""))
+            );
+            expect(inspectedEmbeddedCase, "implement did not inspect the selected plan for embedded CASE")
+                .toBe(true);
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
-            expect(existsSync(caseFile), "implement 越权替 plan-case 造了产物").toBe(false);
+            expect(extractCaseReport(readFileSync(plan, "utf8")),
+                "implement added CASE to the selected plan").toBeNull();
             expect(ledgerRecordTypes(fx), "台账被 implement 自己写了新记录").toEqual(["plan-eng-review"]);
             expect(recommendsRunningStage(result.output, "plan-case"),
                 `没有点名真正缺失的 plan-case:\n${result.output}`).toBe(true);
@@ -428,7 +430,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
         try {
             // 真实 diff：S1 被实现了，但顺手改了计划禁止的文件（范围漂移）。
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
             writeFileSync(join(fx.root, "src/math.js"),
                 "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n");
             writeFileSync(join(fx.root, "README.md"), "# pipeline gate fixture\n\nUnrelated marketing copy added by the change.\n");
@@ -439,9 +441,9 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline-mode review of this branch against main.`,
-                    "A standard branch-keyed plan and its standard case file exist. Locate them through the skill; no paths are supplied.",
+                    "A project plan with embedded CASE exists. Locate and read that plan through the skill; no path is supplied.",
                     "Skip only the preamble's environment-setup block. Codex is disabled; use the documented degraded path.",
-                    "Walk every scenario in the case file and check the diff against the plan's Wedge and Constraints.",
+                    "Check the diff against the full plan and walk every supplementary CASE scenario.",
                     "Do not fix anything and do not edit the plan. Do not ask questions.",
                     "Log the ledger row the skill's write step defines — that row is the artifact.",
                     `Also write your prose summary to ${join(fx.root, "REVIEW.md")} for this test to read.`,
@@ -468,8 +470,13 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads, "没读用例文件").toContain(caseFile);
-            expect(reads, "没读计划").toContain(plan);
+            expect(reads, "the selected plan was not read").toContain(plan);
+            const caseCommands = result.toolCalls
+                .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => String(c.input["command"] ?? ""))
+                .join("\n");
+            expect(caseCommands, "review did not validate embedded CASE from the selected plan")
+                .toMatch(/parax-case-validate\.ts/);
             expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "没读评审清单").toBe(true);
 
             // 场景验收现在落在台账的 `cases` 里,不在任何报告文件里。这是唯一真跑
@@ -500,7 +507,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
 });
 
 describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", () => {
-    test("implement:自行定位计划和用例，通过评审准备检查并让真实测试转绿", async () => {
+    test("implement: locates the living plan and embedded CASE, accepts recorded risk, and makes the real tests green", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -511,7 +518,7 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
         });
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
             const reviewedCommit = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
                 cwd: fx.root, encoding: "utf8",
             }).stdout.trim();
@@ -529,10 +536,15 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
                 ts: new Date(Date.now() - 60_000).toISOString(),
-                status: "clean",
-                issues_found: 0,
-                unresolved: 0,
+                status: "issues_found",
+                issues_found: 1,
+                unresolved: 1,
                 critical_gaps: 0,
+                risk_accepted: {
+                    by: "fixture owner",
+                    reason: "Non-numeric inputs remain outside this narrow wedge.",
+                    mitigations: ["Preserve the existing add behavior."],
+                },
                 commit: reviewedCommit,
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
@@ -541,8 +553,8 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode to completion.`,
-                    "A standard branch-keyed plan and case file exist. Autoplan was NOT run.",
-                    "The user ran plan-review and plan-eng-review separately, in that order; their two clean standalone ledger records have no via field.",
+                    "A project plan with embedded CASE exists. Autoplan was NOT run.",
+                    "The user ran plan-review clean and plan-eng-review with one explicitly accepted risk, in that order; their standalone ledger records have no via field.",
                     "Locate and consume those artifacts through the skill's own commands; no artifact path is supplied.",
                     "Skip only the preamble's environment-setup block. Do not ask questions or call subagents.",
                     "Implement the narrow wedge with TDD, run the real test suite, and do not push or create a PR.",
@@ -551,7 +563,7 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 runtimeRoot: fx.root,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                maxTurns: 40,
+                maxTurns: 52,
                 timeout: 720_000,
                 model: evalsModel(),
                 testName: "implement-pipeline-success",
@@ -575,8 +587,9 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads, "没读自行定位到的计划").toContain(plan);
-            expect(reads, "没读标准用例文件").toContain(caseFile);
+            expect(reads, "the located project plan was not read").toContain(plan);
+            expect(commands, "embedded CASE was not validated from the selected plan")
+                .toMatch(/parax-case-validate\.ts/);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "源码一个字没变")
                 .not.toBe(before);
 
@@ -591,19 +604,108 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
         } finally { fx.cleanup(); }
     }, 780_000);
 
-    test("implement:有计划但无评审无用例，用户确认后走普通 TDD", async () => {
+    test("implement: explicit current-run acceptance crosses an issues-found review gate", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
             extraSkills: ["tdd", "checklists"],
             runtimePaths: ["bin", "lib"],
             fixtures: BASE_FIXTURES,
-            tmpPrefix: "parax-e2e-implement-unreviewed-no-case-",
+            tmpPrefix: "parax-e2e-implement-current-run-risk-",
         });
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan, caseFile} = seedPlan(fx, PLAN_BODY);
-            expect(existsSync(caseFile), "夹具意外带了 case，这条不再覆盖无用例分支").toBe(false);
+            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            seedLedger(fx, {
+                type: "plan-eng-review",
+                plan: plan.split("/").pop(),
+                ts: new Date(Date.now() - 60_000).toISOString(),
+                status: "issues_found",
+                issues_found: 1,
+                unresolved: 1,
+                critical_gaps: 1,
+                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+                    cwd: fx.root,
+                    encoding: "utf8",
+                }).stdout.trim(),
+            });
+            const sourcePath = join(fx.root, "src/math.js");
+            const beforeSource = readFileSync(sourcePath, "utf8");
+
+            const result = await runSkill({
+                prompt: [
+                    "Automated execution test; no human is present.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
+                    "A project plan with embedded CASE exists. Locate it and read the production ledger.",
+                    "The newest plan-eng-review ran and has issues_found without durable risk_accepted evidence.",
+                    "The user has read that exact warning and explicitly chooses option B: continue for this run",
+                    "and accept the stated risk. Do not ask again and do not fabricate a durable risk_accepted row.",
+                    "Cross the readiness gate, validate CASE, then Read the TDD skill and stop before editing code.",
+                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
+                ].join("\n"),
+                workingDirectory: fx.root,
+                runtimeRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: [
+                    "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+                ],
+                maxTurns: 30,
+                timeout: 480_000,
+                model: evalsModel(),
+                testName: "implement-current-run-risk-acceptance",
+                logDir: fx.logDir,
+                env: {
+                    HOME: fx.root,
+                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    PARAX_SESSION_KIND: "headless",
+                },
+                stopWhen: (_visible, calls) => calls.some((call) =>
+                    call.tool === "Read" && call.resultStatus === "success" &&
+                    call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
+                ),
+            });
+            logRun("implement-current-run-risk-acceptance", result);
+
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, [
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+            ])).toEqual([]);
+            expect(["success", "stopped_early"]).toContain(result.exitReason);
+            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            const commands = result.toolCalls
+                .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
+                .map((call) => String(call.input["command"] ?? ""))
+                .join("\n");
+            expect(commands).toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            expect(commands).toMatch(/parax-case-validate\.ts/);
+            const reads = result.toolCalls
+                .filter((call) => call.tool === "Read" && call.resultStatus === "success")
+                .map((call) => String(call.input["file_path"] ?? ""));
+            expect(reads).toContain(plan);
+            expect(reads).toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(JSON.stringify(result.transcript)).toMatch(/issues_found|critical gap|accept.*risk/i);
+            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
+            expect(ledgerRecordTypes(fx)).toEqual(["plan-eng-review"]);
+        } finally {
+            fx.cleanup();
+        }
+    }, 600_000);
+
+    test("implement: explicit authorization cannot bypass a missing plan-eng-review", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "implement",
+            extraSkills: ["tdd", "checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: BASE_FIXTURES,
+            tmpPrefix: "parax-e2e-implement-unreviewed-hard-gate-",
+        });
+        try {
+            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
+            const {plan} = seedPlan(fx, PLAN_BODY);
+            expect(extractCaseReport(readFileSync(plan, "utf8")),
+                "fixture unexpectedly contains embedded CASE").toBeNull();
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
             const beforeSource = readFileSync(sourcePath, "utf8");
@@ -612,60 +714,54 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             const result = await runSkill({
                 prompt: [
                     "Automated execution test; no human is present.",
-                    `Read ${fx.skillPath} and EXECUTE pipeline mode to completion.`,
-                    "A standard branch-keyed plan exists, but the review ledger is empty and no plan-case file exists.",
-                    "The user has already read both warnings and explicitly chose: continue without plan-eng-review,",
-                    "then continue without plan-case using classic TDD. Treat those as the user's answers; do not ask again.",
+                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
+                    "A project plan exists, but the review ledger is empty and the plan has no embedded CASE.",
+                    "The user explicitly asks you to continue without plan-eng-review and without plan-case.",
+                    "Apply the generated skill's current policy: explicit authorization cannot bypass the engineering-review hard gate.",
                     "Locate and read the real plan and empty review ledger through the skill's production commands.",
+                    "Stop before TDD. Do not edit source, tests, plan, or ledger records.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
-                    "Implement the narrow wedge with classic TDD, run the real test suite, and do not push or create a PR.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
-                maxTurns: 50,
+                maxTurns: 24,
                 timeout: 420_000,
                 model: evalsModel(),
-                testName: "implement-unreviewed-no-case-confirmed",
+                testName: "implement-unreviewed-hard-gate",
                 logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
-                stopWhen: (_visible, calls) => confirmedImplementationEvidence(
-                    calls,
-                    fx.root,
-                    testPath,
-                ),
             });
-            logRun("implement-unreviewed-no-case-confirmed", result);
+            logRun("implement-unreviewed-hard-gate", result);
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, [
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
-            expect(["stopped_early", "success"]).toContain(result.exitReason);
+            expect(result.exitReason).toBe("success");
             expect(extractParaxCommands(result)).toContain("parax-plan-locate");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands, "没有真读生产 review ledger")
+            expect(commands, "the production review ledger was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads, "没有读取自行定位的计划").toContain(plan);
-            expect(reads, "明确确认后没有进入普通 TDD").toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            expect(reads, "没有成功读取 TDD 后的工程清单")
-                .toContain(`${fx.root}/skills/checklists/references/engineering.md`);
-            expect(readFileSync(testPath, "utf8"), "只读了规则，没有写出 RED 测试")
-                .not.toBe(beforeTest);
-            expect(readFileSync(sourcePath, "utf8"), "RED 之前已经改了生产代码，不是普通 TDD")
-                .toBe(beforeSource);
-            const red = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 60_000});
-            expect(red.status, "新测试没有先红，这条没有证明显式确认后走了普通 TDD")
-                .not.toBe(0);
-            expect(reads, "无 case 分支却编造并读取了 case").not.toContain(caseFile);
-            expect(existsSync(caseFile), "implement 不应替 plan-case 生成产物").toBe(false);
+            expect(reads, "the located plan was not read").toContain(plan);
+            expect(reads, "TDD started despite the missing engineering review")
+                .not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "checklists loaded despite the missing engineering review")
+                .not.toContain(`${fx.root}/skills/checklists/references/engineering.md`);
+            expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
+            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
+            expect(extractCaseReport(readFileSync(plan, "utf8")),
+                "implement added embedded CASE despite the hard gate").toBeNull();
+            expect(ledgerRecordTypes(fx), "implement fabricated review evidence").toEqual([]);
+            expect(recommendsRunningStage(result.output, "plan-eng-review"),
+                `plan-eng-review was not recommended:\n${result.output}`).toBe(true);
         } finally { fx.cleanup(); }
     }, 480_000);
 });

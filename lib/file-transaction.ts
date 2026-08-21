@@ -74,7 +74,7 @@ function reclaimStaleLock(lockDir: string): void {
     rmSync(lockDir, {recursive: true, force: true});
 }
 
-/** Serialize one complete read/modify/write transaction for a filesystem record. */
+/** 用目录锁串行化一条文件记录的完整读改写事务。 */
 export function withFileLock<T>(target: string, label: string, action: () => T): T {
     const lockDir = `${target}.lock`;
     const token = `${process.pid}-${randomUUID()}`;
@@ -113,7 +113,7 @@ export function withFileLock<T>(target: string, label: string, action: () => T):
     }
 }
 
-/** Replace a file atomically without a fixed temporary path shared by other writers. */
+/** 用每次唯一的临时路径一次性替换目标文件。 */
 export function writeFileAtomic(target: string, content: string): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
     try {

@@ -262,7 +262,7 @@ describe("用量状态接入收集器", () => {
                 passed: true,
                 result: {
                     costUsd: 0, duration: 1000, turnsUsed: 0, usageReported: false,
-                    exitReason: "stopped_early", model: "gpt-5.6-sol", toolCalls: [],
+                    exitReason: "stopped_early", model: "fixture-response-model", toolCalls: [],
                 },
             });
             const saved = JSON.parse(readFileSync(collector.finalize()!, "utf8")) as EvalResult;

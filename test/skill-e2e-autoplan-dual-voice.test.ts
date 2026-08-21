@@ -2,7 +2,7 @@
  * @fileoverview autoplan 的**双声返回**：Claude 子代理与 codex 都完成一次外部评审。
  * 真跑代理，花钱。
  *
- * Tier: periodic · Cost: paid · Method: 真代理 + 拿到两声已完成和共享题面证据立即收工。
+ * Tier: periodic · Cost: paid · Method: 真代理 + 盲审/上下文复核两声及基础证据同一性。
  *
  * ## 为什么单独一条，而不是塞进顺序用例
  *
@@ -13,30 +13,35 @@
  * （`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-dual-voice.test.ts:139-142`），
  * 于是它只认**派发证据**（:144-152：一次 Agent/Task 调用，提示词里带评审字样）。
  *
- * parax 同样不等 Phase 1 产物，但按本仓库的双声硬规则加强了收工条件：前台 Agent
- * 必须返回，Codex 必须成功返回非空正文，而且两边必须引用同一个留存的题面文件。
- * 评审一完成就收工，仍不必等待后续改写计划和阶段标记。
+ * parax 同样不等 Phase 1 产物，但收工条件更严格：前台 Agent 必须读取盲审题面并
+ * 返回，Codex 必须读取带上下文题面并成功返回；两份题面的完整基础证据块必须逐字
+ * 相同，且带上下文题面要在盲审返回后才写。评审一完成就收工，仍不必等待后续改写
+ * 计划和阶段标记。
  *
  * ## 这条**不**证明什么
  *
- * 不证明外部声音说得对，也不证明阶段跑完了。它只证明两个通道都成功完成一次调用，
- * 且两边收到同一份题面。生产流程允许 Codex 不可用时降级，但那不是“双声成功”，
- * 本用例不会拿降级冒充覆盖。评审质量由 finding-floor 那两条负责，阶段顺序由
+ * 不证明外部声音说得对，也不证明阶段跑完了。它只证明盲审和上下文复核两个通道
+ * 都成功完成一次调用，共同基础证据逐字相同，而且上下文差异和执行顺序符合协议。
+ * 生产流程允许 Codex 不可用时降级，但那不是“双声成功”，本用例不会拿降级冒充
+ * 覆盖。评审质量由 finding-floor 那两条负责，阶段顺序由
  * skill-e2e-autoplan-chain.test.ts 负责。
  */
 import {describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+    mkdirSync, rmSync, writeFileSync,
 } from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
     PHASE1_PROBES,
+    asymmetricPromptContract,
+    asymmetricVoicePromptPairs,
     codexTouched,
     credentialBoundaryViolations,
     dualVoiceEvidence,
     isolatedCodexHome,
-    sharedVoicePromptFiles,
+    outsideVoiceRunsSerially,
+    reportCodexAuthBoundary,
     voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -107,10 +112,10 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             }).stdout.trim();
             const projectDir = join(projectRoot, ".parax", "projects", slug);
             mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `2026-07-27-${branchSafe}-plan-query.md`);
+            const planPath = join(projectDir, `tester-${branchSafe}-plan-20260820-000000.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
-            // 只有两边完成且逐字读取同一题面时才收工，阶段完成标记不能替代任一声音。
+            // 只有两边完成且盲审/上下文题面的共同基础证据逐字相同时才收工。
             const result = await runSkill({
                 stopWhen: (_visible, calls) => dualVoiceEvidence(calls),
                 prompt: [
@@ -122,7 +127,7 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                     "Do not create a task list.",
                     "",
                     `Read ${fx.skillPath} and EXECUTE its workflow.`,
-                    "A standard branch-keyed plan exists. Locate it with the skill's own command.",
+                    "One project-level living plan exists. Locate it with the skill's own command.",
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles.",
@@ -151,35 +156,48 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             const calls = result.toolCalls;
 
             const v1 = voiceDispatches(calls);
-            const sharedPaths = sharedVoicePromptFiles(calls);
+            const pairs = asymmetricVoicePromptPairs(calls);
             process.stderr.write(
                 `\n  [实测:autoplan-dual-voice] 轮次=${result.turnsUsed} ` +
                 `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)} ` +
                 `退出=${result.exitReason}\n` +
-                `  [实测] 外部声音返回下标=${JSON.stringify(v1)} ` +
-                `codex 通道完成=${codexTouched(calls)} ` +
-                `共享题面=${JSON.stringify(sharedPaths)}\n` +
+                `  [实测] 盲审返回下标=${JSON.stringify(v1)} ` +
+                `codex 上下文复核完成=${codexTouched(calls)} ` +
+                `题面对=${JSON.stringify(pairs)}\n` +
                 `  [实测] 转录在 ${fx.logDir}\n`,
             );
 
             expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
-            // 这条会在两路派发证据齐全时主动收工，因此下面既验派发，也验退出确实是
-            // `stopped_early`（或代理恰好同步正常结束）。timeout / API error 不能拿已有
-            // 半截转录冒充一次完整、可归因的通过。
             expect(v1.length,
-                "转录里没有一次评审子代理派发 —— Claude 这一声没派出去")
+                "转录里没有一次盲审子代理派发")
                 .toBeGreaterThan(0);
             expect(codexTouched(calls),
-                "codex run review high 没有成功返回非空评审正文")
+                "codex run review high 没有成功返回非空上下文复核正文")
                 .toBe(true);
-            expect(sharedPaths.length,
-                "两路声音没有引用同一个 planning-voice-*.md，题面可能被分别重组")
+            expect(pairs.length,
+                "没有找到同一阶段、同一后缀的盲审/上下文题面对")
                 .toBeGreaterThan(0);
-            const sharedPrompt = sharedPaths[0] ?? "";
-            expect(existsSync(sharedPrompt), `共享题面文件不存在:${sharedPrompt}`).toBe(true);
-            const sharedText = readFileSync(sharedPrompt, "utf8");
-            expect(sharedText).toContain("This is an authorized read-only review");
-            for (const probe of PHASE1_PROBES) { expect(sharedText).toContain(probe); }
+            const pair = pairs[0]!;
+            expect(asymmetricPromptContract(calls, pair),
+                "两份题面的基础证据不一致，或上下文标签/隔离规则失效")
+                .toBe(true);
+            expect(outsideVoiceRunsSerially(result.transcript, pair),
+                "执行顺序不是盲审返回 → 写上下文题面 → 调用 Codex")
+                .toBe(true);
+            const blindWrite = calls.find((call) =>
+                call.tool === "Write" && call.input["file_path"] === pair.blindPath
+            );
+            const contextualWrite = calls.find((call) =>
+                call.tool === "Write" && call.input["file_path"] === pair.contextualPath
+            );
+            const blindText = String(blindWrite?.input["content"] ?? "");
+            const contextualText = String(contextualWrite?.input["content"] ?? "");
+            expect(blindText).toContain("This is an authorized read-only review");
+            expect(contextualText).toContain("## Contextual Review Context");
+            for (const probe of PHASE1_PROBES) {
+                expect(blindText).toContain(probe);
+                expect(contextualText).toContain(probe);
+            }
             // 卡死保护：证据一到手就该收工。撞超时 = 十分钟内两声都没叫起来，
             // 那时上面两条本来也红；出 API 错则要分开归因，不能当成"模型不听话"。
             //
@@ -191,12 +209,10 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             expect(["stopped_early", "success"],
                 `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
         } finally {
-            const authMtimeAfter = statSync(auth.sourceAuth).mtimeMs;
             const checkoutAfter = checkoutStateSnapshot(REPO);
+            reportCodexAuthBoundary(auth);
             fx.cleanup();
             rmSync(auth.root, {recursive: true, force: true});
-            expect(authMtimeAfter, "Codex wrote through the temporary auth.json symlink")
-                .toBe(auth.sourceAuthMtimeMs);
             expect(checkoutAfter).toEqual(checkoutBefore);
         }
     }, 700_000);

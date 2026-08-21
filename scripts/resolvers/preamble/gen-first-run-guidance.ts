@@ -14,7 +14,7 @@
  * 建上,免得下次又来一遍。
  *
  * 还有第二条提示:已经激活过、但还没提示过完整流程的,说一次"跑完一整圈才划算:
- * plan → autoplan → implement → review → ship",同样只说一次。两个提示都
+ * plan → autoplan → plan-case → implement → review → ship",同样只说一次。两个提示都
  * 说过了,整段跳过。
  *
  * 消费方(带开场白的 12 个 skill,全都有):
@@ -44,7 +44,7 @@ If \`ACTIVATED\` is \`no\` but \`FIRST_TASK:\` is empty or \`nongit\` (headless,
 
 Else if \`ACTIVATED\` is \`yes\` AND \`FIRST_LOOP_SHOWN\` is \`no\`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: \`/parax-plan\` to shape it, then \`/parax-autoplan\` to lock it, then \`/parax-implement\`, then \`/parax-ship\` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: \`/parax-plan\` to shape it, \`/parax-autoplan\` to lock it, \`/parax-plan-case\` to turn it into development scenarios, then \`/parax-implement\`, \`/parax-review\`, and \`/parax-ship\` to deliver.
 
 Then run \`touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true\`.
 

@@ -7,11 +7,11 @@
  * "这计划太薄了,改还是留着",而不是替他删。
  *
  * 计划不是写完就定稿:后面的评审(plan-review / plan-eng-review / autoplan)
- * 发现问题会直接改正文,plan-eng-review 还会往末尾追加三节技术内容(实现契约、
- * 失败模式、任务清单)。评审报告永远追加在文件最末尾。
+ * 发现问题会直接改正文,plan-eng-review 还会追加失败模式和任务清单。评审报告在没有
+ * CASE 时位于末尾；有 CASE 时紧挨在它前面。plan-case 把一份当前 BDD 开发标准写进
+ * 同一计划末尾，计划正文仍是完整需求。
  *
- * 另外两件事这里不管:验收标准不是 plan.md 的章节(plan-case 产出的用例文件
- * 才是验收标准);哪一节给谁读,由读的那一方在自己手册里声明,这里不替别人记账。
+ * 哪一节给谁读,由读的那一方在自己手册里声明,这里不替别人记账。
  *
  * 模板里写 {{PLAN_SECTIONS}},构建时换成这个函数的返回值。
  *
@@ -24,8 +24,9 @@ export function genPlanSections(): string {
 plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
 when they find problems, rather than routing back to /plan. There is no supersede
-mechanism and no frontmatter. A standalone plan-review / plan-eng-review / codex run
-also appends a \`## PARAX REVIEW REPORT\` section (delete-old-write-new).
+mechanism and no frontmatter. A standalone plan-review / plan-eng-review / codex run validates and
+replaces one \`## PARAX REVIEW REPORT\` section through the shared plan-artifact writer. It is
+terminal without CASE and immediately precedes terminal CASE when one exists.
 
 #### Template sections (plan writes the ones that apply)
 
@@ -56,7 +57,7 @@ sections it consumes; plan-eng-review walks \`## Dependencies\` and
 
 #### Outside-Voice section (conditional — written at plan creation only)
 
-\`## Cross-Model Perspective\` is a CONDITIONAL section, NOT part of the plan template
+\`## Independent Review Evidence\` is a CONDITIONAL section, NOT part of the plan template
 above. It is written exactly once, by /plan Step 6.2, when the second opinion ran during
 /plan. Its substance is the second opinion's independent cold read — steelman, key
 insight, challenged premise; verbatim or close paraphrase. If the second opinion did NOT
@@ -66,14 +67,18 @@ outside voice in conversation and persist a \`type:"outside-voice"\` ledger reco
 autoplan's per-phase dual voices persist as \`autoplan-voices\` ledger records
 (audit-trail-only) and surface at the final gate's consensus tables.
 
-Acceptance criteria are NOT a doc section: the per-plan cases produced by
-plan-case ARE the acceptance standard (so there is no separate Success Criteria section).
+CASE is not a substitute for a Success Criteria section or any other plan content. When
+/plan-case runs, it appends or replaces one terminal
+\`## PARAX CASE REPORT\` whose flat scenarios are supplementary product-to-development
+behavior standards. The plan remains the primary requirement.
 
 #### Write Rules (write → readback)
 
-- Create a new plan file (flat) under ~/.parax/projects/<slug>/ (Step 6.2).
-  The filename convention is \`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
-  the per-branch case file is \`{branch_safe}-plan-case.md\`.
+- For a separate requirement, create a new flat plan under ~/.parax/projects/<slug>/
+  (Step 6.2). For a correction to the exact active plan, keep its path and publish the complete
+  staged revision through \`parax-plan-artifact.ts plan-replace\`; do not rename or duplicate it.
+  The filename convention is \`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
+  the branch segment records provenance and does not own the project plan.
 - Write the draft to the staged \`.md.partial\` path beside the final plan, NOT to the final
   \`.md\` path or a bare \`plan.md\` in the cwd. Then Read the staged file back and confirm it
   is readable and communicates an identifiable requirement and a chosen direction — as
@@ -83,13 +88,13 @@ plan-case ARE the acceptance standard (so there is no separate Success Criteria 
 - Publish with the Step 6.3 \`mv\` only after readback and user approval. Until that rename,
   plan locators ignore the staged file; after publication, plan.md is the living design doc.
 - Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
-  needed. The \`## PARAX REVIEW REPORT\` section is appended (delete-old-write-new) by a
-  standalone plan-review / plan-eng-review / codex run — NOT by autoplan, which only
-  logs the review to the ledger; the next standalone review writes the report from that
-  ledger. plan-eng-review additionally appends technical sections (Failure Modes,
-  Implementation Tasks).
+  needed. A standalone plan-review / plan-eng-review / codex run replaces the
+  \`## PARAX REVIEW REPORT\`; it is terminal when CASE is absent and immediately precedes
+  \`## PARAX CASE REPORT\` when CASE exists. Autoplan logs reviews to the ledger instead;
+  the next standalone review rebuilds the report from that ledger. plan-eng-review also
+  maintains Failure Modes and Implementation Tasks.
 - If the plan is too thin to identify a requirement or a direction, tell the user it is
   thin and ask whether to revise or keep it — do NOT delete it for missing headings.
   Revise and re-read the staged draft, or publish it only when the user explicitly keeps it.
-  A user who walks away leaves no final plan; remove the staged file and its lock.`;
+  A user who walks away leaves no final plan; remove the staged file.`;
 }

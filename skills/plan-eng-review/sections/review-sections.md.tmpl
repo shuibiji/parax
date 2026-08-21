@@ -238,13 +238,12 @@ concurrent edit changed the content), re-read plan.md and retry once:
 - `## Implementation Contract` — delete only. This section is no longer written; a plan
   that still carries one predates the change, and leaving it would let a stale interface
   spec outlive the decision to stop pinning interfaces at plan time.
-Do NOT delete `## PARAX REVIEW REPORT` here. The report's own write step
-(Plan File Review Report) uses a delete-then-append flow that removes any prior
-copy — mid-file included — before re-emitting it at the end, so it never
-accumulates. Deleting it here would erase the report on the `/autoplan` path,
-which runs this 5.1 cleanup but intentionally skips the report-write step (the
-report is rebuilt from the ledger by the next standalone review).
-A re-run overwrites in place; this must never leave a second copy behind.
+Do NOT delete `## PARAX REVIEW REPORT` or `## PARAX CASE REPORT` here. The shared
+Plan File Review Report step validates and replaces the report once while preserving terminal CASE.
+Deleting either section here would erase generated planning state on the `/autoplan` path,
+which runs this 5.1 cleanup but intentionally skips the report-write step (the report is rebuilt
+from the ledger by the next standalone review). A re-run overwrites its owned body sections in
+place and must never leave a second copy behind.
 	(Task JSONL files from prior runs are NOT deleted — the aggregator scopes to this
 	branch and keeps only the latest run per phase, so stale files are inert.)
 
@@ -262,18 +261,18 @@ substance that downstream (plan-case, implement) reads directly:
 One row per new codepath the plan introduces. A failure mode with no test AND no error
 handling AND a silent user outcome → **critical gap**.
 
-Place `## Failure Modes` above the plan's tail block — before the FIRST existing of
-`## Implementation Tasks` / `## Decision Audit Trail` / `## PARAX REVIEW REPORT`
-(none present → append at end of file). The tail keeps one fixed order:
-Implementation Tasks → Decision Audit Trail → PARAX REVIEW REPORT (always last).
-It is a body section — reviews can edit it in place on re-run.
+Place `## Failure Modes` above the plan's generated tail — before the FIRST existing of
+`## Implementation Tasks` / `## Decision Audit Trail` / `## PARAX REVIEW REPORT` /
+`## PARAX CASE REPORT` (none present → append at end of file). The ordered tail is:
+Implementation Tasks → Decision Audit Trail → optional PARAX REVIEW REPORT → optional terminal
+PARAX CASE REPORT. It is a body section — controlled planning reviews can edit it on re-run.
 
 ### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
 
 {{TASKS_SECTION_EMIT:plan-eng-review}}
 
-The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
-by the Plan File Review Report step below — do not hand-write it here.
+The shared Plan File Review Report step below writes `## PARAX REVIEW REPORT` from the ledger
+and preserves optional terminal CASE — do not hand-write either generated section here.
 
 ### 5.4 Implementation worktree split (advisory)
 

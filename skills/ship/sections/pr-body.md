@@ -72,7 +72,7 @@ isn't reflected in the summary, you missed it.>
 
 ## Plan Completion
 <Pipeline mode: completion checklist summary from Step 8; list any deferred items>
-<Standalone mode: "No plan on this branch — standalone ship.">
+<Standalone mode: "No project plan selected — standalone ship.">
 
 ## Verification Results
 <If verification ran: summary from Step 8.1 (N PASS, M FAIL, K SKIPPED)>

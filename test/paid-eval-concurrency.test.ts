@@ -13,6 +13,7 @@ const PACKAGE_JSON = JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as {scripts: Record<string, string>};
 const RUNNER = join(ROOT, "test/helpers/agent-sdk-runner.ts");
+const E2E_FIXTURE = join(ROOT, "test/helpers/e2e-fixture.ts");
 const CLAUDE_SCRIPTS = ["test:e2e", "test:gate", "test:periodic"] as const;
 const PAID_SCRIPTS = [...CLAUDE_SCRIPTS, "test:codex"] as const;
 
@@ -28,6 +29,26 @@ function bunConcurrency(command: string): number {
     expect(match, "paid Claude tests need an explicit, overridable concurrency limit")
         .not.toBeNull();
     return Number(match![1]);
+}
+
+function modelProbe(model?: string): {exitCode: number; stdout: string; stderr: string} {
+    const env = {...process.env};
+    if (model === undefined) {
+        delete env["PARAX_EVALS_MODEL"];
+    } else {
+        env["PARAX_EVALS_MODEL"] = model;
+    }
+    const child = Bun.spawnSync([
+        process.execPath,
+        "-e",
+        `import {evalsModel} from ${JSON.stringify(E2E_FIXTURE)}; ` +
+        'const value = evalsModel(); process.stdout.write(value === undefined ? "<unset>" : value);',
+    ], {cwd: ROOT, env, stdout: "pipe", stderr: "pipe"});
+    return {
+        exitCode: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
 }
 
 describe("paid eval execution limits", () => {
@@ -47,6 +68,21 @@ describe("paid eval execution limits", () => {
         const command = script("test:codex");
         expect(command).not.toMatch(/(?:^|\s)--concurrent(?:\s|$)/);
         expect(command).not.toMatch(/(?:^|\s)--max-concurrency(?:\s|=)/);
+    });
+
+    test("standard paid scripts leave model selection to the runtime", () => {
+        for (const name of PAID_SCRIPTS) {
+            expect(script(name), `${name} must not require one maintainer's model access`)
+                .not.toContain("PARAX_EVALS_MODEL");
+        }
+
+        const inherited = modelProbe();
+        expect(inherited.exitCode, inherited.stderr).toBe(0);
+        expect(inherited.stdout).toBe("<unset>");
+
+        const explicit = modelProbe("fixture-model-not-installed");
+        expect(explicit.exitCode, explicit.stderr).toBe(0);
+        expect(explicit.stdout).toBe("fixture-model-not-installed");
     });
 
     test("paid scripts do not retry every failure", () => {

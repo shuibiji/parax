@@ -220,17 +220,20 @@ describe("判「活下来」的门槛 —— 松了闸就成橡皮图章", () =>
     });
 });
 
-describe("反证复核不看主流程结论", () => {
-    test("fresh Claude 子代理先跑，Codex 随后读取同一题面", () => {
+describe("反证复核采用盲审与带上下文视角", () => {
+    test("盲审 Claude 先跑，Codex 随后读取带上下文题面", () => {
         const output = step(STEP3);
         expect(output).toContain("Claude subagent (Agent tool, foreground)");
-        expect(output).toMatch(/Wait for the Claude subagent to return, then feed Codex stdin from that exact file/);
-        expect(output).toContain("one byte-identical shared prompt file");
+        expect(output).toContain("planning-voice-plan-falsification-blind-<unique>.md");
+        expect(output).toContain("planning-voice-plan-falsification-contextual-<unique>.md");
+        expect(output).toContain('run review high < "$CONTEXTUAL_PROMPT_FILE"');
     });
 
-    test("题面不含计划作者的结论，作者上下文不判自己的证据", () => {
+    test("共同基础证据不含作者结论，只有 Codex 上下文段接收它", () => {
         const output = step(STEP3);
-        expect(output).toContain("do not include the plan author's conclusions");
+        expect(output).toContain("Keep the plan author's conclusions out of that marked");
+        expect(output).toContain("the plan author's current conclusions");
+        expect(output).toContain("Do not include the blind reviewer's output in the contextual prompt");
         expect(output).toMatch(/authoring context MUST NOT grade its own evidence/);
     });
 });

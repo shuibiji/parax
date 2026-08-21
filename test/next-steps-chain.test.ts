@@ -42,8 +42,8 @@ const ALL_SKILLS: readonly string[] = readdirSync(SKILLS, {withFileTypes: true})
  */
 const EXPECTED: ReadonlyArray<readonly [from: string, to: readonly string[]]> = [
     ["plan", ["autoplan"]],
-    // autoplan 已在编排内固定生成 case，完成后只交给 implement。
-    ["autoplan", ["implement"]],
+    // Autoplan 完成规划评审；plan-case 仍是独立的 required-plan 阶段。
+    ["autoplan", ["plan-case"]],
     ["plan-case", ["implement"]],
     ["implement", ["review"]],
     ["review", ["ship"]],
@@ -112,9 +112,8 @@ describe("★ 推荐链：登记表 ↔ 散文，双向对账", () => {
     });
 
     test("★ 主链首尾相连，中间不许断", () => {
-        // 逐跳走一遍 plan → … → ship。任一跳断了，这条就红。
-        // plan-case 已内联进 autoplan，不再是 autoplan 完成后的下一项推荐。
-        const main = ["plan", "autoplan", "implement", "review", "ship"];
+        // 从 plan 开始，依次走过每个独立阶段直到交付。
+        const main = ["plan", "autoplan", "plan-case", "implement", "review", "ship"];
         for (let i = 0; i < main.length - 1; i += 1) {
             const from = main[i]!;
             const next = main[i + 1]!;

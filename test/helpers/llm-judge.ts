@@ -179,7 +179,8 @@ export async function judgeRecommendation(
  * 默认值会让免费用例一不小心就真花钱。上面那个模块刻意不 import 任何 SDK，
  * 有一条测试盯着这件事。
  *
- * 用便宜模型、单轮、不给工具：判官只需读一段文字吐一个 JSON。
+ * 单轮且不开放工具：判官只读取文本并返回 JSON。除非调用方明确覆盖，否则不指定模型，
+ * 让当前 Claude Code 路由生效。
  */
 export async function makeAgentSdkCaller(opts: {
     runtimeRoot: string;
@@ -195,7 +196,7 @@ export async function makeAgentSdkCaller(opts: {
             userPrompt: prompt,
             workingDirectory: opts.workingDirectory,
             runtimeRoot: opts.runtimeRoot,
-            model: opts.model ?? "claude-haiku-4-5-20251001",
+            model: opts.model,
             maxTurns: 1,
             allowedTools: [],
             disallowedTools: ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch"],

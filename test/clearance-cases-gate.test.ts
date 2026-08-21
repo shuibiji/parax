@@ -62,11 +62,9 @@ function verdictBlock(): string {
 }
 
 describe("★ 放行判定必须把 cases 算进去", () => {
-    test("★ CLEARED 的条件里写着 cases 每条都要 implemented 且 asserted", () => {
-        // 少了这一条,一个"计划里的场景压根没建"的分支会被判成可以发布 ——
-        // 因为 status:"clean" 报的是已写出的代码有没有问题,没写的东西产不出 finding。
-        expect(verdictBlock(), "CLEARED 的条件里没有 cases 这一关")
-            .toMatch(/AND — when that record carries a `cases` array — every entry in it has both\s+`implemented: true` and `asserted: true`/);
+    test("★ embedded CASE requires a complete non-empty cases array", () => {
+        expect(verdictBlock())
+            .toMatch(/when CASE is present — its non-empty `cases` array has one entry per scenario with\s+both `implemented: true` and `asserted: true`/);
     });
 
     test("★ 没建的场景要被点名，并说清为什么 clean 盖不住它", () => {
@@ -88,16 +86,12 @@ describe("★ 放行判定必须把 cases 算进去", () => {
             .toMatch(/the\s+behaviour is unguarded from the next commit onward/);
     });
 
-    test("★ 分清「没有 cases 字段」与「cases 是空数组」", () => {
-        // 这两者混为一谈会走向两个反面:都放行 → 空数组这种"该走没走验收"的溜过去;
-        // 都拦 → 本来就没有用例文件的计划永远发不出去。
+    test("★ absent CASE differs from missing or empty evidence for a present CASE", () => {
         const v = verdictBlock();
-        expect(v, "没说清「没有 cases 字段」不该被这条拦住")
-            .toMatch(/A record with \*\*no\*\* `cases` field is not blocked by this rule/);
-        expect(v, "没说清空数组要拦")
-            .toMatch(/treat `"cases": \[\]` on a record whose plan HAS a\s+case file as NOT CLEARED/);
-        expect(v, "没给出空数组该拦的理由")
-            .toMatch(/the acceptance walk did not happen/);
+        expect(v).toMatch(/A record with no `cases` field is allowed only when the selected plan has no embedded CASE/);
+        expect(v).toMatch(/When CASE exists, a missing or empty `cases` array is NOT CLEARED/);
+        expect(v).toMatch(/required scenario walk\s+did not happen/);
+        expect(v).toMatch(/CASE absence never waives the full-plan review/);
     });
 
     test("★ 判定段里这一关在 CLEARED 那一条上，不是只写在 NOT CLEARED 里", () => {

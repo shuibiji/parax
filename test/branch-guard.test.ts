@@ -45,9 +45,9 @@ function body(rel: string): string {
     return readFileSync(join(ROOT, rel), "utf8");
 }
 
-/** "定位计划"那一段的起点。 */
+/** 共享的项目计划选择段从这里开始。 */
 function locateStart(text: string): number {
-    return text.indexOf("**Locate the plan");
+    return text.indexOf("**Select the exact project plan");
 }
 
 describe("每个代码块自给自足", () => {
@@ -90,8 +90,8 @@ describe("分支闸独立于定位计划", () => {
         test(`${site.name}:分支闸不在"否则才扫盘"的分支里`, () => {
             // 闸若落在 Otherwise 之后,用户指定计划时整段不跑,闸跟着失效。
             const text = body(site.file);
-            const otherwise = text.indexOf("Otherwise scan");
-            expect(otherwise, `${site.name} 找不到 Otherwise scan`).toBeGreaterThan(-1);
+            const otherwise = text.indexOf("Otherwise run the shared project locator");
+            expect(otherwise, `${site.name} 找不到共享项目 locator 入口`).toBeGreaterThan(-1);
             for (const guard of site.guards) {
                 const guardAt = text.indexOf(guard);
                 // 先断存在:闸整个消失时 indexOf 返回 -1,而 -1 < 任何正数都成立,
@@ -106,7 +106,7 @@ describe("分支闸独立于定位计划", () => {
             // "仅当用户未指定计划时才执行以下检查",闸的位置没动,却被条件包住了。
             // 所以还要求这一步自称"永远跑"。
             const text = body(site.file);
-            const step = text.slice(text.indexOf("**Check the branch.**"), text.indexOf("**Locate the plan"));
+            const step = text.slice(text.indexOf("**Check the branch.**"), text.indexOf("**Select the exact project plan"));
             expect(step.length, `${site.name} 找不到分支检查步`).toBeGreaterThan(0);
             expect(
                 step.includes("runs first and always"),

@@ -4,7 +4,7 @@
 
 - `SHIP_MODE=standalone` → {{SHIP_SUBAGENT_PROTOCOL:completion-standalone}} and do not run or invent
   plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
-  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No plan on this branch —
+  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No project plan selected —
   standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
   directly to Step 9.
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.

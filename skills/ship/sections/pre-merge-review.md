@@ -37,7 +37,29 @@ instance different.
 2. Run `git diff origin/<base>` to get the full diff (scoped to feature changes against
    the freshly-fetched base branch).
 
-3. Apply the review checklist in two passes:
+3. **Check the selected plan and embedded CASE in pipeline mode.** Reuse Step 8's completion
+   evidence for full-plan obligations; CASE adds a per-scenario check and never replaces that audit.
+   Standalone mode has no plan or CASE and skips this item.
+
+   ```bash
+   : "${PLAN_PATH:?set PLAN_PATH to the frozen selected plan path}"
+   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_PATH" >/dev/null
+   CASE_READ_STATUS=$?
+   case "$CASE_READ_STATUS" in
+     0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_PATH" || exit $? ;;
+     3) echo "NO_CASE" ;;
+     *) exit "$CASE_READ_STATUS" ;;
+   esac
+   ```
+
+   `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or unreadable plan → STOP; rerun `/plan-case` or
+   the affected planning stage. With valid CASE, walk every `### S<n>` against the diff and tests:
+   record whether its behavior is implemented and whether a real test asserts its Then outcome.
+   Any false result is an ASK finding and follows the same fix-or-explicit-skip gate as other ASK
+   findings. No CASE → continue against the full plan evidence from Step 8 and omit `cases` from
+   this run.
+
+4. Apply the review checklist in two passes:
    - **Pass 1 (CRITICAL):** SQL & Data Safety, LLM Output Trust Boundary
    - **Pass 2 (INFORMATIONAL):** All remaining categories
 
@@ -530,31 +552,31 @@ rather than presenting it as new.
 Only `skipped` drives future suppression. When uncertain whether two findings
 are the same, raise rather than suppress.
 
-4. **Classify each finding from both the inline pass and the parallel-checklist
+5. **Classify each finding from both the inline pass and the parallel-checklist
    subagents as AUTO-FIX or ASK**, per the Fix-First Heuristic in the file read in Step 1.
    Critical findings lean toward ASK; informational lean toward AUTO-FIX.
 
-5. **Auto-fix all AUTO-FIX items.** Apply each fix. Output one line per fix:
+6. **Auto-fix all AUTO-FIX items.** Apply each fix. Output one line per fix:
    `[AUTO-FIXED] [file:line] Problem → what you did`
 
-6. **If ASK items remain,** present them in ONE AskUserQuestion:
+7. **If ASK items remain,** present them in ONE AskUserQuestion:
    - List each with number, severity, problem, recommended fix
    - Per-item options: A) Fix  B) Skip
    - Overall RECOMMENDATION
    - If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead
 
-7. **After all fixes (auto + user-approved):**
+8. **After all fixes (auto + user-approved):**
    - If ANY fixes were applied: commit fixed files by name
      (`git add <fixed-files> && git commit -m "fix: pre-landing review fixes"`), then
      **STOP** and tell the user to run `/ship` again to re-test.
    - If no fixes applied (all ASK items skipped, or no issues found): continue to
      Step 11.
 
-8. Output summary: `Pre-Landing Review: N issues — M auto-fixed, K asked (J fixed, L skipped)`
+9. Output summary: `Pre-Landing Review: N issues — M auto-fixed, K asked (J fixed, L skipped)`
 
    If no issues found: `Pre-Landing Review: No issues found.`
 
-9. Persist the review result to the ledger. `plan` is the located plan's basename
+10. Persist the review result to the ledger. `plan` is the located plan's basename
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
@@ -566,12 +588,12 @@ Substitute real values from the summary counts above.
 - `checklists` = the per-checklist stats object from the parallel round. Each checklist
   that was considered gets an entry: `{"dispatched":true/false,"findings":N}` if
   dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped
-- `cases` = the scenario acceptance array, same shape and same rules as `/review` Step 4
-  (`{"id":"S1","implemented":true,"asserted":true}`, one entry per `### S<n>` block in the
-  plan's case file, no omissions; drop the whole field when there is no case file).
-  **This row is not optional here.** The dashboard takes the most recent record per type,
-  so this row supersedes the one `/review` wrote — omitting `cases` silently discards the
-  scenario acceptance data that was already collected.
+- `cases` = this run's additional embedded-CASE check, using the same object shape as `/review`
+  (`{"id":"S1","implemented":true,"asserted":true}`), one entry per `### S<n>` block with no
+  omissions. Omit the whole field when CASE is absent or ship is standalone. Do not copy a prior
+  `/review` row blindly: the pre-landing review must re-check current code and tests because this
+  newer row supersedes the earlier review record. `cases` does not summarize full-plan completion;
+  Step 8 and the findings/verdict carry obligations outside CASE.
 - `findings` = array of per-finding records. For a `skipped` entry, `file`, `file_sha`
   and `confidence` are NOT optional: next round's cross-review dedup needs all three to
   verify the skip, and an entry missing any of them is unverifiable — the finding the

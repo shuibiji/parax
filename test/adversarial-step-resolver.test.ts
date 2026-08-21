@@ -103,32 +103,32 @@ describe("Pass 3 的门是三态,不是通过/不通过", () => {
     });
 });
 
-describe("两声必须各自独立", () => {
-    test("不把 Pass 1 的发现喂给 Codex", () => {
-        // 锚定的第二声会让"多源同发现"这个确认信号失真。
-        expect(out).toMatch(/Do NOT include Pass 1 findings/);
-        expect(out).toMatch(/anchored second voice corrupts the\s+CONFIRMED signal/);
+describe("盲审输出不进入同阶段 Codex 上下文", () => {
+    test("不把盲审发现喂给 Codex", () => {
+        expect(out).toContain("Do not include the blind reviewer's output in the contextual prompt");
+        expect(out).toMatch(/Do\s+not append the blind reviewer's findings to Codex/);
     });
 
     test("同发现才标 CONFIRMED,分歧不自己拍板", () => {
-        expect(out).toMatch(/Same finding from multiple sources.*CONFIRMED/);
+        expect(out).toMatch(/Same finding surfaced from both context sets.*CONFIRMED/);
         expect(out).toContain("do not auto-pick one");
     });
 });
 
-describe("代码双声逐字共用一份题面", () => {
-    test("题面只组装一次并写到隔离状态目录", () => {
-        expect(out).toContain("code-review-voice-<unique>.md");
-        expect(out).toContain("${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/");
+describe("代码双声采用盲审与带上下文题面对", () => {
+    test("两份题面写到隔离状态目录并共用逐字基础证据", () => {
+        expect(out).toContain("code-review-voice-blind-<unique>.md");
+        expect(out).toContain("code-review-voice-contextual-<unique>.md");
+        expect(out).toContain("${PARAX_STATE_ROOT:-$HOME/.parax}/tmp");
         expect(out).toContain('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"');
-        expect(out).toMatch(/Assemble the complete challenge once/);
-        expect(out).toMatch(/Write tool/);
-        expect(out).toMatch(/byte-identical shared prompt file/);
-        expect(out).toMatch(/not an inline heredoc/i);
+        expect(out).toContain("<!-- parax-common-base:start -->");
+        expect(out).toContain("<!-- parax-common-base:end -->");
+        expect(out).toContain("copy that marked common-base block byte-for-byte");
+        expect(out).toMatch(/not an inline\s+heredoc/i);
     });
 
-    test("题面以代码差异为主,有前置产物时一并核对", () => {
-        expect(out).toMatch(/review diff is the primary review target/i);
+    test("共同基础题面以代码差异为主,有前置产物时一并核对", () => {
+        expect(out).toMatch(/review diff is the common review target/i);
         expect(out).toMatch(/Pipeline mode[\s\S]*full plan[\s\S]*full case/i);
         expect(out).toMatch(/implementation satisfies[\s\S]*plan[\s\S]*case/i);
         expect(out).toMatch(/Standalone mode[\s\S]*no plan[\s\S]*no case/i);
@@ -137,19 +137,19 @@ describe("代码双声逐字共用一份题面", () => {
     });
 
     test("effective diff 读取失败与 merge-base 失败采用同一不可用语义", () => {
-        const shared = out.slice(out.indexOf("### Shared prompt"));
-        expect(shared).toMatch(
+        const promptPair = out.slice(out.indexOf("### Prompt pair"));
+        expect(promptPair).toMatch(
             /unresolvable review target[\s\S]*merge-base\s+or effective diff could not be read/i,
         );
-        expect(shared).not.toContain("For an unresolvable base");
+        expect(promptPair).not.toContain("For an unresolvable base");
     });
 
-    test("Claude 先读共享文件并返回,Codex 再从同一路径读 stdin", () => {
+    test("Claude 盲审返回后才写上下文题面并调用 Codex", () => {
         expect(out).toMatch(/Agent tool[\s\S]*foreground/i);
-        expect(out).toMatch(/name only the absolute shared-prompt path[\s\S]*read that file in full/i);
-        expect(out).toMatch(/Wait for the Claude subagent to return[\s\S]*parax-codex\.ts run challenge high < "\$PROMPT_FILE"/);
-        expect(out).toMatch(/Keep the shared file[\s\S]*then remove it/);
-        expect(out).toMatch(/Do not reconstruct, paraphrase, or separately append content/);
+        expect(out).toMatch(/absolute blind-prompt path[\s\S]*read that file in full/i);
+        expect(out).toMatch(/Do not write the contextual prompt until the blind Agent attempt[\s\S]*CONTEXTUAL_PROMPT_FILE/);
+        expect(out).toMatch(/run challenge high < "\$CONTEXTUAL_PROMPT_FILE"/);
+        expect(out).toMatch(/Keep both prompt files[\s\S]*then remove them/);
     });
 
     test("两路可用状态和共识计数与规划双声同构", () => {
@@ -159,6 +159,8 @@ describe("代码双声逐字共用一份题面", () => {
         expect(out).toContain("consensus_confirmed");
         expect(out).toContain("consensus_disagree");
         expect(out).toMatch(/one usable outside voice[\s\S]*both consensus counts are zero/i);
+        expect(out).toContain("intentionally different context");
+        expect(out).toContain("Never claim\ndual-voice consensus from a degraded run");
     });
 });
 

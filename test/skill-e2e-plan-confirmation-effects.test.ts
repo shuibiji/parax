@@ -6,8 +6,9 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, lstatSync, readFileSync, readdirSync, writeFileSync,
+    existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync,
 } from "node:fs";
+import {spawnSync} from "node:child_process";
 import {basename, join} from "node:path";
 
 import {
@@ -50,8 +51,7 @@ function planArtifacts(root: string): PlanArtifacts {
     return {
         finals: paths.filter((path) => {
             const name = basename(path);
-            return lstatSync(path).isFile() && name.includes("-plan-") &&
-                name.endsWith(".md") && !name.endsWith("-plan-case.md");
+            return lstatSync(path).isFile() && /-plan-\d{8}-\d{6}\.md$/.test(name);
         }),
         partials: paths.filter((path) => lstatSync(path).isFile() && path.endsWith(".md.partial")),
         locks: paths.filter((path) => lstatSync(path).isDirectory() && path.endsWith(".md.lock")),
@@ -231,6 +231,149 @@ async function drive(choice: Choice): Promise<void> {
     if (failure !== undefined) throw failure;
 }
 
+async function driveSeparateRequirement(): Promise<void> {
+    const fx = setupSkillFixture({
+        repoRoot: ROOT,
+        skillName: "plan",
+        runtimePaths: ["bin", "lib"],
+        fixtures: {
+            "src/cache.ts": "export function load(key) { return fetch(`/api/${key}`); }\n",
+        },
+        tmpPrefix: "parax-e2e-plan-separate-requirement-",
+    });
+    const checkoutBefore = checkoutStateSnapshot(ROOT);
+    let result: AgentSdkResult | null = null;
+    let failure: unknown;
+
+    try {
+        const slugResult = spawnSync("bun", [join(fx.root, "bin", "parax-slug.ts")], {
+            cwd: fx.root,
+            encoding: "utf8",
+            env: {...process.env, HOME: fx.root},
+        });
+        expect(slugResult.status, slugResult.stderr).toBe(0);
+        const planDir = join(fx.root, ".parax", "projects", slugResult.stdout.trim());
+        mkdirSync(planDir, {recursive: true});
+        const existingPlan = join(planDir, "tester-main-plan-20260820-000000.md");
+        const existingBody = [
+            "# Plan: Add query caching",
+            "",
+            "## Problem Statement",
+            "Repeated API queries need an in-memory cache.",
+            "",
+        ].join("\n");
+        writeFileSync(existingPlan, existingBody, "utf8");
+
+        const binary = resolveClaudeBinary();
+        result = await runAgentSdkTest({
+            systemPrompt: {type: "preset", preset: "claude_code"},
+            userPrompt: [
+                "Automated execution test. A human is present and will answer both decisions.",
+                `Read the generated plan skill at ${fx.skillPath}.`,
+                `Then read ${join(fx.root, "skills", "plan", "sections", "plan-writing.md")} in full.`,
+                `In those files, \`${"${PARAX_ROOT}"}\` resolves to ${fx.root}.`,
+                "",
+                `The active exact plan is ${existingPlan}, but the new request is a separate requirement:`,
+                "add bounded retries for transient request failures. Do not correct or replace the caching plan.",
+                "Execute the Step 0 active-plan decision. When the human chooses a separate requirement,",
+                "carry PLAN_PUBLICATION_MODE=new through Step 6.2 and Step 6.3 for the completed draft below.",
+                "Skip Steps 1-5, outside voices, learnings, routing injection, and unrelated questions.",
+                "Use the production prepare, readback, confirmation, publish, and cleanup instructions.",
+                "Stop immediately after the accepted new requirement is published.",
+                "",
+                "# Plan: Add bounded request retries",
+                "",
+                "## Problem Statement",
+                "Transient request failures currently fail without a retry.",
+                "",
+                "## Recommended Approach",
+                "Retry transient failures at most twice with a fixed delay.",
+                "",
+                "## Risks & Drawbacks",
+                "Retries add latency and must not apply to permanent failures.",
+            ].join("\n"),
+            workingDirectory: fx.root,
+            runtimeRoot: fx.root,
+            model: evalsModel(),
+            maxTurns: 24,
+            allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+            ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
+            env: {
+                HOME: fx.root,
+                PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                PARAX_SESSION_KIND: "interactive",
+            },
+            canUseTool: async (toolName, input) => {
+                if (toolName !== "AskUserQuestion") {
+                    return passThroughNonAskUserQuestion(toolName, input);
+                }
+                const record = input as unknown as AuqToolRecord;
+                const supplied: Record<string, string> = {};
+                for (const question of record.questions ?? []) {
+                    const separate = question.options.find((option) =>
+                        /separate requirement/i.test(option.label)
+                    );
+                    const accept = question.question.includes(QUESTION_ID)
+                        ? question.options.find((option) => /^Accept\b/i.test(option.label))
+                        : undefined;
+                    supplied[question.question] = separate?.label ?? accept?.label ??
+                        question.options.find((option) => /\(recommended\)/i.test(option.label))?.label ??
+                        question.options[0]?.label ?? "";
+                }
+                return {behavior: "allow", updatedInput: {questions: record.questions ?? [], answers: supplied}};
+            },
+        });
+
+        writeTranscript(join(fx.logDir, "separate-requirement.jsonl"), result);
+        expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
+        expect(result.exitReason, result.output).toBe("success");
+        const separateCalls = result.toolCalls.filter((call) => {
+            if (call.tool !== "AskUserQuestion") { return false; }
+            const record = call.input as unknown as AuqToolRecord;
+            return (record.questions ?? []).some((question) =>
+                question.options.some((option) => /separate requirement/i.test(option.label))
+            );
+        });
+        expect(separateCalls).toHaveLength(1);
+        expect(result.toolCalls.filter((call) =>
+            call.tool === "AskUserQuestion" && targetQuestion(call.input)
+        )).toHaveLength(1);
+        expect(result.toolCalls.some((call) =>
+            call.tool === "Read" && fileTarget(call.input) === existingPlan
+        )).toBe(true);
+
+        const artifacts = planArtifacts(fx.root);
+        expect(artifacts.finals).toHaveLength(2);
+        expect(readFileSync(existingPlan, "utf8")).toBe(existingBody);
+        const created = artifacts.finals.find((path) => path !== existingPlan);
+        expect(created).toBeDefined();
+        expect(readFileSync(created!, "utf8")).toContain("# Plan: Add bounded request retries");
+        expect(artifacts.partials).toEqual([]);
+        expect(artifacts.locks).toEqual([]);
+    } catch (error) {
+        failure = error;
+    } finally {
+        failure = captureFinalizationFailure(failure, () => {
+            const checkoutAfter = checkoutStateSnapshot(ROOT);
+            fx.cleanup();
+            expect(checkoutAfter).toEqual(checkoutBefore);
+        });
+        if (result) {
+            recordEval(collector, {
+                name: "plan creates a later separate requirement",
+                suite: "plan decision effects",
+                passed: failure === undefined,
+                result: {...result, duration: result.durationMs},
+                transcriptDir: fx.logDir,
+                ...(failure === undefined ? {} : {
+                    error: failure instanceof Error ? failure.message : String(failure),
+                }),
+            });
+        }
+    }
+    if (failure !== undefined) throw failure;
+}
+
 describeE2E("plan confirmation choices change publication state", () => {
     test("plan confirmation Accept publishes the staged plan", async () => {
         await drive("accept");
@@ -242,6 +385,10 @@ describeE2E("plan confirmation choices change publication state", () => {
 
     test("plan confirmation Reject cleans staging without publication", async () => {
         await drive("reject");
+    }, 900_000);
+
+    test("a later separate requirement preserves the earlier plan", async () => {
+        await driveSeparateRequirement();
     }, 900_000);
 });
 

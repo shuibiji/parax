@@ -83,7 +83,7 @@ afterEach(() => {
 describe("版本队列查询：退出码分三档，不许塌成两档", () => {
     /** 把那段里的 next-version 调用换成一个可控退出码的假命令。 */
     function withFakeNextVersion(rc: number, stdout: string, stderr = ""): string {
-        const blk = extractBlock("case \"$STATE\" in");
+        const blk = extractBlock("VERSION_FOR_QUEUE=");
         const fake = `_fake() { printf '%s' '${stdout}'; printf '%s' '${stderr}' >&2; return ${rc}; }`;
         return [
             'STATE=CLEAN CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0 BUMP_LEVEL=patch',
@@ -120,20 +120,26 @@ describe("版本队列查询：退出码分三档，不许塌成两档", () => {
         expect(out).not.toMatch(/___NEW=\d/);
     });
 
-    test("已经 bump 过时用当前版本，否则用基线版本", () => {
-        const blk = extractBlock("case \"$STATE\" in");
-        for (const [state, expected] of [["ALREADY_BUMPED", "1.0.0.0"], ["CLEAN", "0.9.0.0"]] as const) {
-            const script = [
-                `STATE=${state} CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0 BUMP_LEVEL=patch`,
-                blk.split("\n").slice(0, 4).join("\n"),
-                'echo "___Q=$VERSION_FOR_QUEUE"',
-            ].join("\n");
-            expect(sh(script).out, `${state} 取错了版本`).toContain(`___Q=${expected}`);
-        }
+    test("already-bumped reruns recompute the desired slot from the unchanged base", () => {
+        const text = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
+        const stepStart = text.indexOf("## Step 12: Version bump");
+        const stepEnd = text.indexOf("\n## ", stepStart + 1);
+        expect(stepStart).toBeGreaterThan(-1);
+        expect(stepEnd).toBeGreaterThan(stepStart);
+        const step = text.slice(stepStart, stepEnd);
+        const assignment = step.match(/^\s*VERSION_FOR_QUEUE=.*$/m)?.[0]?.trim();
+        expect(assignment, "Step 12 has no queue-basis assignment").toBeDefined();
+        const {out} = sh([
+            "CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0",
+            assignment!,
+            'echo "___Q=$VERSION_FOR_QUEUE"',
+        ].join("\n"));
+        expect(out).toContain("___Q=0.9.0.0");
+        expect(step).not.toContain('VERSION_FOR_QUEUE="$CURRENT_VERSION"');
     });
 
     test("临时文件用完就删,不留垃圾", () => {
-        const blk = extractBlock("case \"$STATE\" in");
+        const blk = extractBlock("VERSION_FOR_QUEUE=");
         expect(blk, "mktemp 出来的文件没清").toContain('rm -f "$QUEUE_ERR"');
     });
 });

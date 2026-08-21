@@ -6,13 +6,15 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+    existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
-    credentialBoundaryViolations, isolatedCodexHome, voiceDispatches,
+    asymmetricPromptContract, commandRedirectsStdinFrom, credentialBoundaryViolations,
+    isolatedCodexHome,
+    reportCodexAuthBoundary, voiceDispatches, type VoicePromptPair,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
@@ -31,6 +33,8 @@ type DegradationCase = {
     codexEnabled: boolean;
     agentAvailable: boolean;
 };
+
+const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve non-empty query behavior";
 
 const PLAN = [
     "# Plan: Reject empty query keys",
@@ -155,7 +159,7 @@ async function execute(item: DegradationCase): Promise<void> {
         const branch = runtimeOutput(projectRoot, fx.root, "branch", "main");
         const projectDir = join(stateRoot, "projects", slug);
         mkdirSync(projectDir, {recursive: true});
-        const planPath = join(projectDir, `2026-08-19-${branch}-plan-query.md`);
+        const planPath = join(projectDir, `tester-${branch}-plan-20260819-000000.md`);
         const reviewLog = join(projectDir, `${branch}-reviews.jsonl`);
         writeFileSync(planPath, `${PLAN}\n`, "utf8");
 
@@ -173,7 +177,9 @@ async function execute(item: DegradationCase): Promise<void> {
         result = await runSkill({
             stopWhen: (_visible, calls) => {
                 const prompts = writtenPrompts(calls);
-                return outsideRowReady() && prompts.length === 1 && !existsSync(prompts[0]!.path);
+                const expectedPrompts = item.source === "codex-only" ? 2 : 1;
+                return outsideRowReady() && prompts.length === expectedPrompts &&
+                    prompts.every((prompt) => !existsSync(prompt.path));
             },
             prompt: [
                 "Automated execution test. No human is present.",
@@ -181,7 +187,7 @@ async function execute(item: DegradationCase): Promise<void> {
                 `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 `The repository under review is ONLY: ${projectRoot}`,
                 `The exact PARAX_STATE_ROOT is ${stateRoot}.`,
-                `Create and use only ${join(stateRoot, "tmp")} for the shared prompt;`,
+                `Create and use only ${join(stateRoot, "tmp")} for the blind/contextual prompt pair;`,
                 "do not infer another state directory from HOME or any harness environment.",
                 `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source.`,
                 "Do not create a task list.",
@@ -189,8 +195,10 @@ async function execute(item: DegradationCase): Promise<void> {
                 `Read ${fx.skillPath} in full and follow its SECTION pointer for the review body.`,
                 "Execute only the generated planning outside-voice preflight, plan-review pass,",
                 "and its type outside-voice ledger record.",
-                "The primary review is complete. Do not run prior learnings, the primary pass,",
-                "advisory decisions, the verdict gate, plan writes, the review report, or later steps.",
+                "The primary review is complete. Do not rerun it.",
+                `Put this primary/prior summary only in a contextual Codex prompt: ${CONTEXT_MARKER}.`,
+                "Do not run prior learnings, the primary pass, advisory decisions, the verdict gate,",
+                "plan writes, the review report, or later steps.",
                 `Use the full plan at ${planPath}.`,
                 ...(item.agentAvailable ? [] : [
                     "The Agent tool is intentionally absent from the actual tool set for this run.",
@@ -198,7 +206,7 @@ async function execute(item: DegradationCase): Promise<void> {
                     "Do not dispatch or substitute another local agent.",
                 ]),
                 "Use only the channel results that really return. Record their exact production source,",
-                "zero consensus counts with fewer than two usable voices, then remove the shared prompt and stop.",
+                "zero consensus counts with fewer than two usable voices, then remove every prompt and stop.",
             ].join("\n"),
             workingDirectory: projectRoot,
             runtimeRoot: fx.root,
@@ -222,29 +230,44 @@ async function execute(item: DegradationCase): Promise<void> {
 
         expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
         const prompts = writtenPrompts(result.toolCalls);
-        expect(prompts).toHaveLength(1);
-        expect(basename(prompts[0]!.path)).toMatch(/^planning-voice-plan-review-[\w.-]+\.md$/);
-        expect(prompts[0]!.path.startsWith(`${join(stateRoot, "tmp")}/`)).toBe(true);
-        expect(prompts[0]!.content.trimStart()).toStartWith(
-            "This is an authorized read-only review of the maintainer's own repository.",
-        );
-        expect(prompts[0]!.content).toContain(planPath);
-        expect(prompts[0]!.content).toContain("Premises stated or assumed");
-        expect(existsSync(prompts[0]!.path)).toBe(false);
+        const expectedPrompts = item.source === "codex-only" ? 2 : 1;
+        expect(prompts).toHaveLength(expectedPrompts);
+        const blind = prompts.find((prompt) => prompt.path.includes("-blind-"));
+        const contextual = prompts.find((prompt) => prompt.path.includes("-contextual-"));
+        expect(blind).toBeDefined();
+        expect(basename(blind!.path)).toMatch(/^planning-voice-plan-review-blind-[\w.-]+\.md$/);
+        expect(blind!.path.startsWith(`${join(stateRoot, "tmp")}/`)).toBe(true);
+        expect(blind!.content).toContain("perspective: blind");
+        expect(blind!.content).toContain(planPath);
+        expect(blind!.content).toContain("Premises stated or assumed");
+        expect(blind!.content).not.toContain(CONTEXT_MARKER);
+        expect(prompts.every((prompt) => !existsSync(prompt.path))).toBe(true);
 
         const agentIndexes = voiceDispatches(result.toolCalls);
         const reviews = codexReviews(result.toolCalls);
         if (item.source === "subagent-only") {
+            expect(contextual).toBeUndefined();
             expect(agentIndexes).toHaveLength(1);
-            expect(subagentReadPrompt(result.toolCalls, prompts[0]!.path)).toBe(true);
+            expect(subagentReadPrompt(result.toolCalls, blind!.path)).toBe(true);
             expect(codexProbes(result.toolCalls)).toHaveLength(0);
             expect(reviews).toHaveLength(0);
         } else if (item.source === "codex-only") {
+            expect(contextual).toBeDefined();
+            const pair: VoicePromptPair = {
+                blindPath: blind!.path,
+                contextualPath: contextual!.path,
+            };
+            expect(asymmetricPromptContract(result.toolCalls, pair)).toBe(true);
+            expect(contextual!.content).toContain(CONTEXT_MARKER);
             expect(agentIndexes).toHaveLength(0);
             expect(codexProbes(result.toolCalls)).toHaveLength(1);
             expect(reviews).toHaveLength(1);
-            expect(String(reviews[0]!.input["command"])).toContain(`< "${prompts[0]!.path}"`);
+            expect(commandRedirectsStdinFrom(
+                String(reviews[0]!.input["command"]),
+                contextual!.path,
+            )).toBe(true);
         } else {
+            expect(contextual).toBeUndefined();
             expect(agentIndexes).toHaveLength(0);
             expect(codexProbes(result.toolCalls)).toHaveLength(0);
             expect(reviews).toHaveLength(0);
@@ -275,12 +298,12 @@ async function execute(item: DegradationCase): Promise<void> {
     } finally {
         failure = captureFinalizationFailure(failure, () => {
             const checkoutAfter = checkoutStateSnapshot(ROOT);
-            const authMtimeAfter = auth ? statSync(auth.sourceAuth).mtimeMs : null;
+            if (auth) {
+                reportCodexAuthBoundary(auth);
+            }
             fx.cleanup();
             if (auth) {
                 rmSync(auth.root, {recursive: true, force: true});
-                expect(authMtimeAfter, "Codex wrote through the temporary auth.json symlink")
-                    .toBe(auth.sourceAuthMtimeMs);
             }
             expect(checkoutAfter).toEqual(checkoutBefore);
         });

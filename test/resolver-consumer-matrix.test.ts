@@ -67,6 +67,7 @@ describe("resolver 注册表和模板双向对账", () => {
     test("带参数 token 都提供参数，其他 resolver 不接受参数", () => {
         const requiringArg = new Set([
             "AUTOPLAN_VOICE_RULES",
+            "PLAN_SELECTION_POLICY",
             "SECTION",
             "SECTION_INDEX",
             "SHIP_SUBAGENT_PROTOCOL",

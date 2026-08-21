@@ -5,7 +5,7 @@
 
 - `SHIP_MODE=standalone` → do **not** call an Agent for Step 8 and do not run or invent
   plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
-  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No plan on this branch —
+  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No project plan selected —
   standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
   directly to Step 9.
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
@@ -56,8 +56,8 @@ never a relevance re-ranking. Reordering makes the same plan pass one run and bl
 If the plan has more, note: "Showing first 50 of N plan items." The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.
 
-Acceptance standards are NOT work items: case-file `### S<n>` scenarios are the review
-phase's acceptance bar, checked scenario-by-scenario there. Do not count them here.
+Embedded CASE scenarios are additional development checks, not duplicate work items. Step 9
+checks each scenario and writes the `cases` audit; do not count the same scenarios again here.
 
 **Plan has no extractable items** → skip with "Plan file contains no actionable items —
 skipping completion audit."
@@ -224,8 +224,8 @@ record that both read as if delivery was verified when nothing checked it.
 Each `## Implementation Tasks` entry carries a **Verify** field. For every item
 classified DONE or CHANGED whose Verify field is an executable check (a command, a
 test name, a curl probe): run it now, one at a time, and record PASS / FAIL /
-SKIPPED (not executable — prose criteria). This is the plan's own acceptance
-evidence, distinct from the test suite.
+SKIPPED (not executable — prose criteria). This is the plan's own requirement-verification
+evidence, distinct from the general test suite.
 
 - Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
   claim was false. Return to gate 1 with that item as NOT DONE.

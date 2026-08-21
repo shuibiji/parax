@@ -17,7 +17,7 @@ const testUnreadableFile = process.platform !== "win32" &&
 
 function validate(text: string): {status: number; stdout: string; stderr: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-case-validate-"));
-    const file = join(dir, "feature-plan-case.md");
+    const file = join(dir, "case-body.md");
     try {
         writeFileSync(file, text);
         const result = Bun.spawnSync(["bun", CLI, file], {stdout: "pipe", stderr: "pipe"});
@@ -36,8 +36,27 @@ Then the saved value is returned
 `;
 
 describe("plan-case production shape validator", () => {
-    test("accepts a complete flat Given/When/Then file", () => {
+    test("accepts a complete flat Given/When/Then body", () => {
         const result = validate(VALID);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe("VALID_CASE");
+    });
+
+    test("extracts and validates the terminal CASE section from a plan", () => {
+        const result = validate([
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "Build it.",
+            "",
+            "## PARAX REVIEW REPORT",
+            "",
+            "NO UNRESOLVED DECISIONS",
+            "",
+            "## PARAX CASE REPORT",
+            "",
+            VALID,
+        ].join("\n"));
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout.trim()).toBe("VALID_CASE");
     });
@@ -56,16 +75,16 @@ describe("plan-case production shape validator", () => {
     });
 
     test("rejects an unreadable path instead of treating it as no case", () => {
-        const missing = Bun.spawnSync(["bun", CLI, join(tmpdir(), "no-such-parax-case.md")], {
+        const missing = Bun.spawnSync(["bun", CLI, join(tmpdir(), "no-such-case-body.md")], {
             stdout: "pipe", stderr: "pipe",
         });
         expect(missing.exitCode).toBe(2);
         expect(missing.stderr.toString()).toContain("UNREADABLE_CASE");
     });
 
-    testUnreadableFile("rejects an existing case file without read permission", () => {
+    testUnreadableFile("rejects an existing CASE input without read permission", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-case-unreadable-"));
-        const file = join(dir, "feature-plan-case.md");
+        const file = join(dir, "case-body.md");
         try {
             writeFileSync(file, VALID);
             chmodSync(file, 0o000);
@@ -81,33 +100,42 @@ describe("plan-case production shape validator", () => {
 });
 
 describe("the producer and consumers use the same case validator", () => {
-    test("plan-case validates the final artifact after the adversarial record and before completion", () => {
+    test("plan-case completes review before validating and atomically publishing the staged body", () => {
         const text = readFileSync(join(ROOT, "skills", "plan-case", "SKILL.md"), "utf8");
-        const finalAppend = text.indexOf("Record the adversarial outcome in the file");
-        const validation = text.indexOf("parax-case-validate.ts", finalAppend);
+        const stagedValidation = text.indexOf('parax-case-validate.ts "$CASE_TEMP"');
+        const publication = text.indexOf('parax-plan-artifact.ts case-replace "$PLAN_FILE" "$CASE_TEMP"');
+        const planValidation = text.indexOf('parax-case-validate.ts "$PLAN_FILE"', publication);
+        const planCaseAudit = text.indexOf(`echo '{"type":"plan-case"`, planValidation);
+        const outsideVoiceAudit = text.indexOf(`echo '{"type":"outside-voice"`, planCaseAudit);
         const completionGate = text.indexOf("## Step 4.5 — Completion Gate");
-        expect(finalAppend).toBeGreaterThan(-1);
-        expect(validation).toBeGreaterThan(finalAppend);
-        expect(completionGate).toBeGreaterThan(validation);
-        expect(text.slice(validation, completionGate)).toContain("INVALID_CASE");
+        expect(stagedValidation).toBeGreaterThan(-1);
+        expect(completionGate).toBeGreaterThan(stagedValidation);
+        expect(publication).toBeGreaterThan(completionGate);
+        expect(planValidation).toBeGreaterThan(publication);
+        expect(planCaseAudit).toBeGreaterThan(planValidation);
+        expect(outsideVoiceAudit).toBeGreaterThan(planCaseAudit);
     });
 
     for (const skill of ["implement", "review"] as const) {
-        test(`${skill} stops on INVALID_CASE instead of accepting a damaged artifact`, () => {
+        test(`${skill} reads and validates the embedded CASE from the exact plan`, () => {
             const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+            expect(text).toContain("parax-plan-artifact.ts case-read");
             expect(text).toContain("parax-case-validate.ts");
-            if (skill === "implement") {
-                expect(text).toMatch(/if \[ -f "\$CASE" \]; then\s+\n?\s*bun \$\{PARAX_ROOT\}\/bin\/parax-case-validate\.ts "\$CASE" \|\| exit \$\?/);
-            }
             expect(text).toContain("INVALID_CASE");
-            expect(text).toMatch(/re-run `?\/plan-case`?/);
+            expect(text).toMatch(/rerun `?\/plan-case`?/);
             expect(text).toMatch(/STOP|BLOCKED/);
+            expect(text).not.toMatch(/\$CASE(?:\"|\s)/);
         });
     }
 
-    test("ship keeps case validation out of its completion inputs", () => {
-        const text = readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
-        expect(text).toContain("the case file is the review phase's acceptance bar, not a ship completion");
-        expect(text).not.toContain("parax-case-validate.ts");
+    test("ship revalidates embedded CASE during its own pre-landing review", () => {
+        const review = readFileSync(
+            join(ROOT, "skills", "ship", "sections", "pre-merge-review.md"),
+            "utf8",
+        );
+        expect(review).toContain("## Step 9: Pre-Landing Review");
+        expect(review).toContain("parax-plan-artifact.ts case-read");
+        expect(review).toContain("parax-case-validate.ts");
+        expect(review).toContain("Any false result is an ASK finding");
     });
 });

@@ -1,5 +1,11 @@
 # gstack 测试验证体系对齐审计
 
+> **Historical audit record.** Counts, file lines, open items, and artifact claims below describe
+> earlier repository states and are not the current contract. Use `.notes/mechanism-alignment.md`,
+> `.notes/skill-full-coverage-inventory.md`, and `.notes/workflow-acceptance-matrix.md` for the
+> current 21-skill business/mechanism result. This file remains only as evidence of which upstream
+> sources and test methods were read.
+
 **方法约定（每次续做都照这条）**：只写读过原文、能指行号的结论。凡是靠文件名、
 靠一句描述、靠推理得出的，一律标 `【未读·推理】`，不得当作事实排进计划。
 gstack 未建 codegraph 索引，只能用 Read 完整读；parax 侧用 codegraph。

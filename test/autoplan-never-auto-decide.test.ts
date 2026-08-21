@@ -110,7 +110,6 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
 const P1 = "## Phase 1 — plan-review (inline + auto-decide)";
 const P2 = "## Phase 2 — plan-eng-review (inline + auto-decide)";
 const P3 = "## Phase 3 — Final Approval Gate (user decides)";
-const P4 = "## Phase 4 — plan-case (mandatory after approval) <!-- parax-decision:planning-phase:plan-case -->";
 /** 三类决策（机械/口味/挑战）在这里分类。 */
 const DEF = "## Decision Classification";
 /** 「两件事绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */
@@ -124,7 +123,7 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
         // 从 45 行涨到 87 行、把整个 Phase 2 吞进去,而 20 条判据全绿 ——
         // 此后每条"Phase 1 有 X"都是在别处的文本上通过的。
         const all = ([
-            ["P1", P1], ["P2", P2], ["P3", P3], ["P4", P4],
+            ["P1", P1], ["P2", P2], ["P3", P3],
             ["DEF", DEF], ["MEANS", MEANS], ["PRE", PREGATE],
         ] as const)
             .map(([n, h]) => [n, phase(h)] as const);
@@ -138,7 +137,7 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
 
     test("★ 每段都在下一段开始前结束", () => {
         // 直接钉边界:任一段的正文里不许出现别段的标题行。
-        const heads = [P1, P2, P3, P4, DEF, MEANS, PREGATE];
+        const heads = [P1, P2, P3, DEF, MEANS, PREGATE];
         for (const h of heads) {
             const body = phase(h);
             for (const other of heads) {
@@ -161,25 +160,15 @@ describe("两条规矩的定义本身还在（它们不在任何 Phase 里）", 
             .toMatch(/\*\*User Challenges\*\* — when both voices agree the user's stated direction should change/);
     });
 
-    test("★ 两处点名的两道评审决策门一致，plan-case 只保留产物安全确认", () => {
-        /*
-         * Phase 4 新增 plan-case 后，已有 case 的覆盖确认仍必须保留；它不是方向/范围
-         * 决策，不能反过来让评审阶段多出一个中途决策门。两处都要明确限定为
-         * review-decision，且把覆盖确认单独归为 artifact safety。
-         */
+    test("the two review decision gates end at a plan-case handoff", () => {
         const md = skill();
-        expect(md, "「两道评审决策门」那句没了")
-            .toMatch(/\*\*Two review-decision gates only:\*\*/);
-        expect(md, "那句没指向 Phase 3 最终闸")
-            .toMatch(/Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final/);
-        expect(md, "没写明用户挑战在最终闸决定、不许中途停")
-            .toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 3/);
-        expect(md, "plan-case 阶段没保留覆盖确认")
-            .toMatch(/case file already exists[\s\S]{0,160}overwrite confirmation/);
-        expect(md, "plan-case 覆盖确认没被限定成产物安全")
-            .toMatch(/confirmation before overwriting an existing case[\s\S]{0,80}artifact\s+safety, not a third review decision gate/);
-        expect(md, "Phase 3 那侧没有同样限定为评审决策门")
-            .toMatch(/the only\s+review-decision human gate in \/autoplan besides premise confirmation/);
+        expect(md).toMatch(/\*\*Two review-decision gates only:\*\*/);
+        expect(md).toMatch(/Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final/);
+        expect(md).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 3/);
+        expect(md).toMatch(/Next:\s*\/plan-case/);
+        expect(md).not.toContain("## Phase 4 — plan-case");
+        expect(md).not.toContain("parax-plan-artifact.ts case-replace");
+        expect(md).toMatch(/the only\s+review-decision human gate in \/autoplan besides premise confirmation/);
     });
 
     test("三类决策的定义都在，且挑战那类是「绝不自动」", () => {
@@ -273,7 +262,7 @@ describe("两个声音都认为方向该改 → 交回用户，不许自动", ()
         // 缺一个声音时若默认算"同意",单声就能触发方向改动。
         const s = phase(P1);
         expect(s, "共识表的状态没写全")
-            .toMatch(/CONFIRMED = both agree; DISAGREE = differ → taste decision;\s*missing voice = N\/A/);
+            .toMatch(/CONFIRMED = both surfaced the issue;\s*DISAGREE = findings differ → taste decision; missing voice = N\/A/);
     });
 });
 
@@ -295,7 +284,7 @@ describe("Phase 2：自动决定不等于跳过分析", () => {
 
 describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
     test("明写这是除前提确认外唯一的评审决策门", () => {
-        // 说清楚才拦得住评审阶段再加一个中途自动分支；plan-case 的覆盖确认另守。
+        // 这条防止两个评审阶段在运行中途再加一道决策门。
         const s = phase(P3);
         expect(s, "没写清评审决策门只有这两道")
             .toMatch(/the only\s*review-decision human gate in \/autoplan besides premise confirmation/);

@@ -56,38 +56,36 @@ describe("没有 plan 时的三类分流", () => {
         expect(prerequisiteProblems(mutated)).toContain(HEADLESS_NEXT_STEP);
     });
 
-    test("implement:有 plan 走 pipeline；无 plan 的 headless 阻断，交互可选 standalone", () => {
+    test("implement: selected plan is pipeline; no-plan stays an explicit choice", () => {
         const text = skill("implement");
-        expect(text).toContain("NO_PLAN → do NOT stop");
-        // 判据锚在"定位到了",不锚"是不是本分支的":用户点名的计划可以在默认位置
-        // 之外、文件名也可以不带分支键,按分支筛会把它判成没有计划。
-        expect(text).toContain("Step 0.2 located a plan");
+        expect(text).toContain("NO_PLAN → continue to the consumer's explicit no-plan mode fork; do not assume a mode");
+        expect(text).toContain("Step 0.2 selected a plan");
         expect(text).toContain("if SESSION_KIND is headless, BLOCKED");
         expect(text).toContain("explicitly request standalone implement");
         expect(text).toContain("If B: standalone mode");
         expect(text).toContain("skip Steps 1.1–1.3");
     });
 
-    test("review:无 plan 自动 standalone，不写不存在的 plan", () => {
+    test("review: no selected project plan becomes diff-first standalone", () => {
         const text = skill("review");
-        expect(text).toContain("No plan found → standalone review mode");
-        expect(text).toContain("no plan.md exists to edit");
+        expect(text).toContain("NO_PLAN → continue in standalone mode; no plan-scoped checks apply");
+        expect(text).toContain("Standalone mode (no plan.md — reference-aligned: diff-first, audit only)");
         expect(text).toContain('Standalone mode (plan: "none"): records audit trail only');
     });
 
-    test("ship:plan 存在走 pipeline，无 plan 自动 standalone 并跳过计划步骤", () => {
+    test("ship: selection freezes pipeline or standalone state", () => {
         const text = skill("ship");
-        expect(text).toContain("Pipeline (a plan exists for this branch)");
-        expect(text).toContain("Standalone (no plan)");
-        expect(text).toContain("every plan-scoped step prints one line and skips itself");
+        expect(text).toContain("NO_PLAN → continue in standalone mode; no plan-scoped checks apply");
+        expect(text).toContain("Pipeline: SHIP_MODE=pipeline, PLAN_PATH=<selected absolute path>");
+        expect(text).toContain("Standalone: SHIP_MODE=standalone, PLAN_PATH is empty, PLAN_BASE=none");
     });
 });
 
 describe("pipeline 与 standalone 的闸不能混用", () => {
-    test("implement standalone 跳过计划评审准备，不冒充通过", () => {
+    test("implement standalone skips plan-scoped readiness without granting it", () => {
         const text = skill("implement");
-        expect(text).toContain("skip Steps 1.1–1.3 (no plan, no review-readiness");
-        expect(text).toContain("Standalone mode has no plan from which /plan-case could work");
+        expect(text).toContain("skip Steps 1.1–1.3 (no plan, review-readiness check, or embedded CASE to consume)");
+        expect(text).toContain("review clearance stays with the pipeline");
     });
 
     test("review standalone 记录不授予 plan-scoped clearance", () => {

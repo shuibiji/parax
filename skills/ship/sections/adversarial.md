@@ -74,16 +74,18 @@ review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
 to be available per the Pass 2 probe). The override applies only when a review
 diff exists — `no-diff` remains unforceable (nothing to review).
 
-### Shared prompt — one evidence packet for both outside voices
+### Prompt pair — byte-identical common base, fixed context asymmetry
 
-Assemble the complete challenge once and write it with the Write tool to one
-byte-identical shared prompt file named `code-review-voice-<unique>.md` under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
-`mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
-the shell must never interpolate repository, plan, or case content. Set `PROMPT_FILE` to its
-absolute path after the Write succeeds.
+Before writing either prompt, run
+`mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an inline
+heredoc, so the shell never interpolates repository, plan, or CASE content. Use the same unique
+suffix for `code-review-voice-blind-<unique>.md` and
+`code-review-voice-contextual-<unique>.md`. Set `BLIND_PROMPT_FILE` and
+`CONTEXTUAL_PROMPT_FILE` to their absolute paths after each Write succeeds.
 
-The review diff is the primary review target. Put all of the following in that one file:
+The review diff is the common review target. Assemble one complete common-base block, delimited
+exactly by `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Put all of
+the following inside that marked block:
 
 1. The repository root, the resolved `baseState`, and the exact `DIFF_BASE` value when
    it resolved. For a resolved base, require `git diff --name-status "$DIFF_BASE"` and
@@ -118,21 +120,29 @@ The review diff is the primary review target. Put all of the following in that o
    compliance defects. Require file and line evidence, classify findings as FIXABLE or
    INVESTIGATE, mark merge-blocking critical findings as P1, and end with
    `Recommendation: <action> because <specific finding or no-fix rationale>`.
-6. State that each reader has fresh context. Do NOT include findings from the primary
-   review or checklist agents. Do NOT include Pass 1 findings in any Codex call. Do NOT
-   include a pre-digested diff summary; an anchored second voice corrupts the CONFIRMED signal.
+
+Write the blind prompt first. Label it `perspective: blind`, include the marked common-base block,
+and state that this reviewer has not seen primary review and checklist findings, earlier review
+summaries, contextual findings, or the other voice's output.
+
+Do not write the contextual prompt until the blind Agent attempt has returned or failed and Pass 2
+has established that Codex is available. Then label it `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
+`## Contextual Review Context` section containing the primary review and checklist findings,
+earlier review summaries, and explicit disagreements that need re-evaluation. If any source does
+not exist, say so. Preserve those findings accurately and do not replace the complete base diff,
+plan, or CASE with a summary. Do not include the blind reviewer's output in the contextual prompt.
 
 ### Pass 1 — Claude Adversarial Subagent (runs whenever a review diff exists)
 
-Always invoke the Claude subagent first via the Agent tool, foreground. Its instruction
-must name only the absolute shared-prompt path and require it to read that file in full,
-then execute the review described there. Do not paste or restate any shared-prompt content
+Always invoke the blind Claude subagent first via the Agent tool, foreground. Its instruction
+must name only the absolute blind-prompt path and require it to read that file in full,
+then execute the review described there. Do not paste or restate any prompt content
 in the Agent instruction.
 
-Place its findings under `ADVERSARIAL REVIEW (Claude subagent):`. A failed or timed-out
-subagent is non-blocking: tag `[subagent-unavailable]` and continue to the Codex path.
+Place its findings under `BLIND ADVERSARIAL REVIEW (Claude subagent):`. A failed or timed-out
+subagent is non-blocking: tag `[subagent-unavailable]` and continue to the contextual Codex path.
 
-### Pass 2 — External Voice (Codex)
+### Pass 2 — Contextual External Voice (Codex)
 
 Wait for the Claude subagent to return before invoking Codex. Check the master switch
 first (it gates Pass 2 AND Pass 3):
@@ -145,26 +155,28 @@ first (it gates Pass 2 AND Pass 3):
   available; every other result is unavailable and requires `[codex-unavailable]`.
   Never infer availability from the JSON `available` field alone.
 
-When available, feed Codex stdin from the exact shared file, which starts with the filesystem
-boundary above:
-`bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge high < "$PROMPT_FILE"`.
+When available, feed Codex stdin from the contextual prompt, which starts with the same marked
+common-base evidence and adds the labeled review context:
+`bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge high < "$CONTEXTUAL_PROMPT_FILE"`.
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
 only `status:"ok"` with non-empty `agent_text` is usable. Paste usable output under
-`EXTERNAL VOICE (codex):`. Auth failure, timeout, or empty output is non-blocking and
+`CONTEXTUAL EXTERNAL VOICE (codex):`. Auth failure, timeout, or empty output is non-blocking and
 requires `[codex-unavailable]`.
 
-Do not reconstruct, paraphrase, or separately append content for either voice. Do NOT
-include Pass 1 findings in the Codex call; both voices must independently read the exact
-same evidence and challenge.
+The blind and contextual prompts deliberately differ outside their marked common-base blocks. Do
+not append the blind reviewer's findings to Codex. That same-phase output is reserved for synthesis
+after both voices return.
 
 ### Pass 3 — Codex Structured Review (large diff or review target unresolved)
 
-(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
-`bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`
+The contextual prompt used here includes the filesystem boundary inside its exact common-base block.
 
-This is a supplementary structured pass by the same Codex source, not a third independent
-voice. It reads the same shared evidence packet, including its filesystem boundary, never a
-separately assembled prompt. Its findings enter the verdict, but a duplicate between Pass 2 and
+(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
+`bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`
+
+This is a supplementary structured pass by the same contextual Codex source, not a third
+independent voice. It reads the same contextual prompt as Pass 2, including the marked common-base
+block and labeled context. Its findings enter the verdict, but a duplicate between Pass 2 and
 Pass 3 does not count as cross-model confirmation and does not add another consensus vote.
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:
@@ -183,9 +195,9 @@ user did not request it (see User override above) — small diffs are covered by
 Pass 1+2. When the review target is unresolvable (`diffLines` is a fake 0), the skip
 branch must not fire.
 
-Keep the shared file until both attempted outside-voice calls and any required structured
-call have completed and their evidence has been recorded, then remove it. A cleanup failure
-must be reported but does not erase completed review evidence.
+Keep both prompt files until both attempted outside-voice calls and any required structured call
+have completed and their evidence has been recorded, then remove them. A cleanup failure must be
+reported but does not erase completed review evidence.
 
 ### Cross-model synthesis
 
@@ -200,16 +212,20 @@ Use exactly these result states:
 - Neither model produced a usable result: `source: unavailable`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable:
-- Same finding from multiple sources → mark **CONFIRMED**, confidence +1 (cap 10).
+When both outside voices are usable, synthesize only after both returned. The synthesis table must
+label the Claude input as blind and the Codex input as contextual, and state that they had
+intentionally different context:
+- Same finding surfaced from both context sets → mark **CONFIRMED**, confidence +1 (cap 10).
+  This is complementary corroboration, not same-input replication.
 - Divergence between sources → mark **DISAGREE**, present both views via
   AskUserQuestion; do not auto-pick one.
-- Record `consensus_confirmed` and `consensus_disagree` from the Claude-versus-Codex
-  comparison only. Pass 2 and Pass 3 cannot confirm each other.
+- Record `consensus_confirmed` and `consensus_disagree` from the blind-Claude-versus-
+  contextual-Codex comparison only. Pass 2 and Pass 3 cannot confirm each other.
 
-With one usable outside voice, consensus is N/A and both consensus counts are zero. With
-neither, tag `[outside-voices-unavailable]`. Use `[codex-disabled]`,
-`[codex-unavailable]`, or `[subagent-unavailable]` for the corresponding degradation.
+With one usable outside voice, consensus is N/A and both consensus counts are zero. Never claim
+dual-voice consensus from a degraded run. With neither, tag `[outside-voices-unavailable]`. Use
+`[codex-disabled]`, `[codex-unavailable]`, or `[subagent-unavailable]` for the corresponding
+degradation.
 
 FIXABLE / CONFIRMED findings enter the verdict gate. Unresolved adversarial findings
 block APPROVE just like ASK findings do.

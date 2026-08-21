@@ -41,7 +41,8 @@ describe("宿主感知代理 resolver", () => {
     test("所有规划复核在 Claude 共用双声，在 Codex 明确 single-host", () => {
         const claudeGate = genPlanFalsificationGate(CLAUDE_CONTEXT);
         expect(claudeGate).toContain("Claude subagent (Agent tool, foreground)");
-        expect(claudeGate).toContain("one byte-identical shared prompt file");
+        expect(claudeGate).toContain("planning-voice-plan-falsification-blind-<unique>.md");
+        expect(claudeGate).toContain("planning-voice-plan-falsification-contextual-<unique>.md");
 
         const codexGate = genPlanFalsificationGate(CODEX_CONTEXT);
         expect(codexGate).toContain("[external-claude-unavailable]");

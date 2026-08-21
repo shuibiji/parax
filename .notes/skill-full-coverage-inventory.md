@@ -1,271 +1,71 @@
-# 21 skills full-dimension inventory
+# 21-Skill Business and Coverage Inventory
 
-Legend per cell: **Covered**, **Not applicable**, or **Missing**. “Covered” names both the production contract and the current test that reaches it. This inventory records coverage facts only; it is not an implementation plan.
+This inventory reflects the current 21 templates. It records business behavior, producer/consumer wiring, and present test evidence. It does **not** approve atomic publication, transaction/recovery semantics, or the review-log write protocol.
 
-## Shared build and host layer
+## Shared generation layer
 
-- **Covered — discovery/rendering:** all `skills/*/SKILL.md.tmpl` directories are discovered by `scripts/gen-skill-docs.ts`; placeholders resolve through `scripts/resolvers/index.ts`; recursive resolution stops only when stable and unresolved braces fail the build. Claude keeps section Read pointers; Codex inlines section templates (`scripts/resolvers/gen-sections.ts`).
-- **Covered — generated-product freshness and completeness:** `test/skill-validation.test.ts`, `test/skill-check-freshness.test.ts`, `test/resolver-sections-contract.test.ts`, `test/host-suppression.test.ts`, and `test/codex-agent-generation.test.ts` discover the current skill/resolver/section sets rather than relying only on a hand list.
-- **Covered — Claude/Codex transformation:** Claude retains full frontmatter and skill-scoped hooks; Codex emits 17 prefixed skills with name/description-only frontmatter, `${PARAX_ROOT:-$HOME/.codex/skills/parax}`, `agents/openai.yaml`, host-native agent prose, and explicit single-host downgrade for planning. The shared planning resolver emits `planning-host:claude` or `planning-host:codex` in the matching generated product. Codex skips `codex`, `careful`, `freeze`, and `unfreeze`; it suppresses the self-recursive review adversarial resolver. Tests: `test/npm-install-codex.test.ts`, `test/host-suppression.test.ts`, `test/codex-agent-generation.test.ts`, `test/codex-boundary-coverage.test.ts`, `test/skill-decision-coverage.test.ts`, and `test/skill-e2e-codex-planning-host.test.ts`.
-- **Covered — decision applicability/completeness:** `test/helpers/skill-decision-discovery.ts` derives 66 decisions from the production question registry, exported runtime taxonomies, and markers rendered from both Claude and Codex products. `test/helpers/skill-decision-coverage.ts` classifies each as Covered or Missing; route evidence comes from `SKILL_BEHAVIOR_COVERAGE`, not a second route list. `test/skill-decision-coverage.test.ts` enforces exact production/evidence set equality and generated-product marker parity. `test/skill-decision-coverage-negative.test.ts` proves a new production-shaped marker, an orphan row, a duplicate row, a removed row, a nonexistent test, static-prose evidence, and direct `test.skip`/`test.todo` declarations are rejected. Current ledger: 66 Covered, 0 Missing.
-- **Covered — paid-E2E checkout isolation:** `test/helpers/checkout-state.ts` fingerprints HEAD, symbolic HEAD, every ref, local Git config, index entries and diffs, tracked bytes, and non-ignored untracked bytes. `test/checkout-state.test.ts` proves unchanged porcelain status cannot hide changed dirty bytes. Paid Agent/Codex E2Es compare this exact snapshot on terminal paths, including external failures; Git-ignored files remain explicitly outside this shared-checkout assertion.
-- **Gstack same-type decision method read:** `/home/wjq/.cache/parax-gstack-ref/test/skill-coverage-matrix.test.ts`, `carve-guard-completeness.test.ts`, and `carve-guards-negative.test.ts` were read completely. The adopted method is production-derived applicability, an explicit evidence registry, exact-set equality, and a production-shaped negative fixture.
-- **Gstack same-type method read:** complete host config/generator/config tests, generated-product golden/freshness tests, section loading tests, and Codex host tests under `/home/wjq/.cache/parax-gstack-ref/test/host-config.test.ts`, `/home/wjq/.cache/parax-gstack-ref/test/gen-skill-docs.test.ts`, and the Codex tests listed below.
+- **21 Claude skills and 10 carved sections:** discovered from templates and rendered through the resolver registry.
+- **17 Codex skills:** `hosts/codex.ts:41` intentionally skips `codex`, `careful`, `freeze`, and `unfreeze`.
+- **Both hosts:** `test/resolver-render-matrix.test.ts` renders every current template, checks unresolved placeholders, host suppression, and path rewriting.
+- **Freshness:** `scripts/gen-skill-docs.ts --dry-run` checks Claude and Codex generated products.
+- **Role-free vocabulary:** `test/no-persona-workflow.test.ts` scans templates, resolvers, and both host products for the registered role/perspective terms.
+- **Model routing:** `test/model-inheritance.test.ts` requires paid callers to omit a model or use the explicit `PARAX_EVALS_MODEL` override.
+- **Dual-voice context:** planning and code review use blind Claude plus contextual Codex. Both receive one exact complete base block; only Codex receives primary/prior findings, and degraded runs cannot claim consensus (`scripts/resolvers/planning-voice-protocol.ts:139-186`, `scripts/resolvers/gen-review-adversarial-step.ts:147-148`).
 
 ## Skill matrix
 
-### 1. plan
+| # | Skill | Direct input / prerequisite | Output or state | Downstream consumer | Current evidence |
+|---:|---|---|---|---|---|
+| 1 | `plan` | User request; always direct-runnable | One project-level timestamped plan Markdown file | Planning reviews, CASE, implement, review, ship | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/skill-e2e-plan-preference-effect.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts` |
+| 2 | `autoplan` | Existing selected plan; otherwise offer/run `plan` | Updates the selected plan through plan-review, plan-eng-review, and final approval | `plan-case` | `test/skill-e2e-autoplan-chain.test.ts`, `test/skill-e2e-autoplan-dual-voice.test.ts`, `test/skill-e2e-autoplan-interruption-recovery.test.ts` |
+| 3 | `plan-review` | Existing selected plan; otherwise offer/run `plan` | Corrected plan body plus one current REVIEW section | `plan-eng-review`, `plan-case`, `implement` readiness context | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts`, `test/skill-e2e-prerequisite-inline-plan.test.ts` |
+| 4 | `plan-eng-review` | Existing selected plan; otherwise offer/run `plan` | Engineering corrections, failure modes/tasks, one current REVIEW section | Required review pass for pipeline `implement`; input to CASE | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-pipeline-gates.test.ts`, `test/skill-e2e-prerequisite-inline-plan.test.ts` |
+| 5 | `plan-case` | Existing selected plan; otherwise offer/run `plan` | Replaces one terminal `## PARAX CASE REPORT` in the same plan | `implement`, `review`, `ship` | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts`, `test/bdd-format-contract.test.ts` |
+| 6 | `implement` | Explicit pipeline/standalone choice when no plan is selected | Project source/test diff and real test evidence | `review` | `test/skill-e2e-main-workflows.test.ts`, `test/skill-e2e-pipeline-gates.test.ts`, `test/skill-e2e-implement-interruption-recovery.test.ts` |
+| 7 | `review` | Selected plan/CASE in pipeline, or current diff in standalone | Findings/verdict; never edits plan or CASE | `ship` clearance in pipeline; audit only in standalone | `test/skill-e2e-main-workflows.test.ts`, `test/skill-e2e-review-dual-voice.test.ts`, `test/skill-e2e-review-interruption-recovery.test.ts` |
+| 8 | `ship` | Selected plan in pipeline, or no-plan standalone | Tests, pre-landing review, version/changelog/commits, push/PR when authorized | Terminal delivery | `test/skill-e2e-ship-mode-routing.test.ts`, `test/skill-e2e-ship-outward.test.ts`, `test/skill-e2e-ship-release-steps.test.ts`, `test/skill-e2e-ship-subagent-steps.test.ts`, `test/skill-e2e-ship-interruption-recovery.test.ts` |
+| 9 | `bdd` | Direct rule reference; normally read by `plan-case` | No state; flat CASE quality contract | `plan-case` | `test/bdd-format-contract.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` |
+| 10 | `tdd` | Direct methodology or `implement` consumption | No parax artifact; RED/GREEN/REFACTOR evidence in project/tests | `implement` | `test/skill-e2e-tdd-branches.test.ts`, `test/skill-e2e-main-workflows.test.ts` |
+| 11 | `checklists` | Direct technical reference or selected by code scope | Read-only domain standards | `implement` and `review` | `test/skill-e2e-checklist-consumption.test.ts`, `test/checklists-selection-rules.test.ts` |
+| 12 | `careful` | Direct activation in Claude session | Session-scoped hook behavior; no durable business artifact | Claude Bash approval boundary | `test/careful-hook.test.ts`, `test/careful-prose-hook-parity.test.ts`, `test/skill-e2e-careful-activation.test.ts` |
+| 13 | `freeze` | Direct path restriction | Freeze-boundary state | Claude Write/Edit hook and `unfreeze` | `test/freeze-hook.test.ts`, `test/freeze-setup-run.test.ts` |
+| 14 | `unfreeze` | Existing or absent freeze state | Clears freeze-boundary state idempotently | Claude Write/Edit hook | `test/freeze-hook.test.ts`, `test/skill-behavior-coverage.test.ts` |
+| 15 | `context-save` | Current project/session state | Project checkpoint Markdown | `context-restore` | `test/skill-e2e-context-checkpoint.test.ts`, `test/context-checkpoint-flow.test.ts` |
+| 16 | `context-restore` | Saved checkpoint or empty state | Read-only handoff in conversation; no auto-execution | Human/current session | `test/skill-e2e-context-checkpoint.test.ts`, `test/context-checkpoint-flow.test.ts` |
+| 17 | `learn` | Search/log/remove request | Project learning records | Templates carrying `PRIOR_LEARNINGS` | `test/learning-application-contract.test.ts`, `test/skill-e2e-learning-consumption.test.ts`, `test/learning-cli-contract.test.ts` |
+| 18 | `plan-tune` | Direct preferences/stats request or question hook | Question preference/log state | AskUserQuestion resolution | `test/skill-e2e-plan-tune-installed-chain.test.ts`, `test/question-hooks.test.ts`, `test/resolver-question-tuning.test.ts` |
+| 19 | `codegraph` | Direct probe/advice or generated preflight | No parax-owned graph artifact | Planning, implementation, review consumers | `test/codegraph-advisory-contract.test.ts`, `test/skill-e2e-codegraph-success.test.ts` |
+| 20 | `parax-upgrade` | Direct upgrade or preamble upgrade state | Installed runtime and ownership state | All installed skills/hosts | `test/upgrade-check.test.ts`, `test/upgrade-identity-run.test.ts`, `test/upgrade-install-repair.test.ts` |
+| 21 | `codex` | Direct external review request; plan optional | Review answer/trace and optional continuity pointer | Planning and diff-review workflows | `test/skill-e2e-codex-real.test.ts`, `test/skill-e2e-codex-planning-host.test.ts`, `test/skill-e2e-codex-continuity.test.ts` |
 
-- **Covered — production/prose/commands:** `skills/plan/SKILL.md.tmpl` provides investigation, deduplication, falsification, decision, and STOP-Read handoff to `skills/plan/sections/plan-writing.md.tmpl`. The published prepare/publish Bash is extracted and executed by plan writer tests.
-- **Covered — artifact lifecycle:** writes one branch-keyed plan under `~/.parax/projects/<slug>/` through `.partial` + same-directory `mv`, guarded by a lock and collision check; the fixed ten-section body is a writing template, not a structural refusal condition. Existing plan revision gets `> Continues:` metadata. Tests cover standard naming, collision, duplicate history, partial files, interrupt-before-rename, rename failure, lock cleanup failure, and reader location.
-- **Covered — direct/flow:** real Claude-agent direct run writes and reads the standard artifact; a separate real handoff has `/autoplan` locate that artifact without receiving its path. Missing-plan is not applicable because `/plan` is the producer.
-- **Covered — Claude/Codex:** Claude uses outside voices when available; Codex-generated plan visibly degrades to a full single-host review rather than recursively invoking Codex. Generated host shape is tested.
-- **Covered — prior-learning effect:** `test/skill-e2e-learning-consumption.test.ts` seeds a distinguishable `skill:"ship"` record through the production learning CLI, requires the real plan run to retrieve its key through production `search --limit 10`, and observes `expiryPolicy=sable-37` in `PLAN.md`. `test/learning-application-contract.test.ts` dynamically renders every `{{PRIOR_LEARNINGS}}` consumer for Claude and Codex and rejects search-only application.
-- **Covered — premises decision effects:** `test/skill-e2e-plan-confirmation-effects.test.ts` runs the generated plan skill through the Agent SDK and answers the real `plan-premises-confirm` question. Accept atomically publishes the staged plan, Revise edits and reads back `.partial` before a second Accept publishes the revision, and Reject removes `.partial` and its lock without publishing.
-- **Covered — falsification outside voice:** `test/skill-e2e-planning-voice-phases.test.ts` test `plan falsification sends one retained prompt to both outside voices in order` runs the generated plan skill through the real Claude harness and production Codex adapter. The foreground Claude subagent returns before Codex reads the same retained byte-identical prompt; both return usable findings, while project source, HEAD, refs, and the real Codex credential file remain unchanged.
-- **Covered — completed-draft outside voice:** `test/skill-e2e-planning-voice-phases.test.ts` test `plan completed draft sends one retained prompt to both outside voices in order` runs the generated plan skill after the plan body exists. The foreground Claude subagent returns before Codex reads the same retained byte-identical prompt; both return usable reviews, while project source, HEAD, refs, and the real Codex credential file remain unchanged.
-- **Covered — codegraph success effect:** `test/skill-e2e-codegraph-success.test.ts` isolates the shared graph preflight/consumer path used by planning: the real production probe returns exit 0, the same Agent SDK session calls the actual `mcp__codegraph__codegraph_explore` tool, and a random value available only in the graph changes the final concrete result. Generated preamble tests cover the plan-side wiring; this row does not claim that the isolated semantic-effect test is itself a full plan run.
-- **Covered — stored question-preference effect:** `test/skill-e2e-plan-preference-effect.test.ts` test `stored never-ask preference auto-accepts and publishes a real staged plan` writes `plan-premises-confirm=never-ask` through the production preference CLI, observes `ASK_NORMALLY` change to `AUTO_DECIDE`, then runs the generated plan skill. The real run skips AskUserQuestion, chooses Accept, atomically publishes the staged plan, and logs one `source:"auto-decided"` row with the registered `accept` key.
-- **Gstack method read:** full plan E2E, plan-format, pro/con substance, output publication, AUQ, and workflow tests including `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan.test.ts` and `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan-format.test.ts`.
+## Flow coverage
 
-### 2. autoplan
+| Flow | Evidence |
+|---|---|
+| Direct `plan`, including Accept/Revise/Reject and a later separate requirement | `test/skill-e2e-plan-confirmation-effects.test.ts` |
+| Required-plan skill with no plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-exception-branches.test.ts` |
+| Direct planning outside reviews | `test/skill-e2e-planning-voice-phases.test.ts` |
+| Planning reviews in either order and CASE combinations | `test/skill-e2e-plan-case-review-combinations.test.ts` |
+| Standalone implement | `test/skill-e2e-main-workflows.test.ts` |
+| Standalone review, including review-before-implement with no diff | `test/skill-e2e-main-workflows.test.ts`, `test/skill-e2e-review-dual-voice.test.ts`, `test/skill-e2e-exception-branches.test.ts` |
+| Standalone ship | `test/skill-e2e-ship-mode-routing.test.ts` |
+| `plan → autoplan` | `test/skill-e2e-pipeline-handoffs.test.ts` |
+| `plan → plan-review → plan-eng-review → plan-case` | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` |
+| `plan → plan-eng-review → implement → review → ship` | `test/skill-e2e-pipeline-gates.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts` |
+| Standalone `implement → review → ship` | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` |
+| Full `plan → autoplan → plan-case → implement → review → ship` | `test/skill-e2e-pipeline-handoffs.test.ts` |
 
-- **Covered — production/prose/commands:** orchestrates plan-review → plan-eng-review → plan-case, freezes one located plan path, records phase markers, aggregates findings, and uses the shared planning outside-voice protocol.
-- **Covered — artifact lifecycle:** does not create a second plan summary. Before edits it atomically publishes `<branch>-autoplan-restore-<datetime>.md`; interrupted/failed rename leaves only `.partial`, and recovery is tested. It writes three `via:"autoplan"` review-ledger records and the standard case artifact.
-- **Covered — direct/required-plan/flow:** real direct chain proves phase order, actual locator use, review ledger records, BDD consumption, case validation, and source-tree immutability. `NO_PLAN` stops with zero business writes. Real dual-voice test requires Claude subagent and production Codex adapter to read one byte-identical shared prompt, in order, before completion.
-- **Covered — Claude/Codex:** Claude has outside voices; Codex host runs full single-host reviews with explicit `Cross-model: N/A` and cannot masquerade a second Codex as another model.
-- **Covered — prior-learning effect:** the existing real autoplan chain proves ordered execution of its three production phases; the shared render contract proves autoplan receives the application rule; and the standalone real plan-review, plan-eng-review, and plan-case scenarios in `test/skill-e2e-learning-consumption.test.ts` each retrieve the same planted record and change their report or case. This composes phase evidence without rerunning the full autoplan chain.
-- **Covered — engineering-review outside voice:** `test/skill-e2e-planning-voice-phases.test.ts` test `Autoplan plan-eng-review sends one retained prompt to both outside voices in order` runs the generated Autoplan engineering-review phase through the real Claude harness and production Codex adapter. A complete foreground Claude subagent result precedes the Codex invocation against the same retained byte-identical prompt; both results are usable, while project source, HEAD, refs, and the real Codex credential file remain unchanged.
-- **Covered — plan-case outside voice:** `test/skill-e2e-plan-case-outside-review.test.ts` test `Autoplan plan-case outside voices repair the planted invalid-input omission` sends the staged case through one complete foreground Claude subagent and the production Codex adapter against the same retained prompt. Both results identify the empty-key omission; the repaired case passes the production validator, publishes atomically, and leaves the required `plan-case` and `autoplan-voices` rows with `via:"autoplan"`, dual source, and consensus counts.
-- **Gstack method read:** full autoplan chain, phase-marker enforcement, restore/interruption handling, and dual-voice E2E including `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts` and `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-autoplan-dual-voice.test.ts`.
+## Deferred cells
 
-### 3. plan-review
+The following are intentionally **not classified as Covered or Missing** until the user chooses a contract:
 
-- **Covered — production/prose/commands:** locates and reads the complete plan, treats thin/missing sections as findings rather than refusing review, challenges premises and direction, updates the plan body, and rebuilds `## PARAX REVIEW REPORT` from the ledger for standalone runs.
-- **Covered — artifact lifecycle:** no separate report file. Writes a typed `plan-review` JSONL record with plan fingerprint/commit; report replacement and interrupted standalone review recovery are tested. Missing/unreadable plan stops; partial plan remains reviewable; stale fingerprint/commit states are distinguished.
-- **Covered — direct/required-plan/flow:** real direct test with a planted unsupported premise requires at least one finding and verifies production ledger write/read. `NO_PLAN` stops without ledger/report writes. `/autoplan` also consumes the inline version.
-- **Covered — Claude/Codex:** shared protocol gives Claude outside voices and Codex visible single-host behavior. `test/skill-e2e-codex-planning-host.test.ts` installs the generated Codex `parax-plan-review` product into an isolated host root, runs the real local Codex CLI, requires reads of the generated skill and a randomized contradictory plan, observes the inline finding and `source:"unavailable"` ledger row, and rejects nested Codex or `parax-codex.ts` calls.
-- **Covered — prior-learning effect:** the standalone real `plan-review` scenario retrieves the planted production record, reports the `sable-60` versus `sable-37` conflict, and changes the reviewed result.
-- **Covered — standalone outside voice:** `test/skill-e2e-planning-voice-phases.test.ts` test `standalone plan-review sends one retained prompt to both outside voices in order` runs the generated standalone skill through the real Claude harness and production Codex adapter. The foreground Claude subagent and Codex both return usable results from one retained byte-identical prompt in production order; project source, HEAD, refs, and the real Codex credential file remain unchanged.
-- **Covered — subagent-only degradation:** `test/skill-e2e-planning-voice-degradation.test.ts` test `plan-review records subagent-only when Codex is disabled` disables Codex through the production config. One complete foreground Claude subagent reads the retained prompt; no Codex probe or review runs; the prompt is removed; and the `outside-voice` row records `source:"subagent-only"` with zero consensus counts.
-- **Covered — codex-only degradation:** `test/skill-e2e-planning-voice-degradation.test.ts` test `plan-review records codex-only when the Agent channel is absent` removes the Agent tool from the real tool set. The production Codex probe succeeds and its review reads the retained prompt with a non-empty result; no Agent call occurs; the prompt is removed; the `outside-voice` row records `source:"codex-only"` with zero consensus counts; and the real Codex credential file remains unchanged.
-- **Covered — unavailable degradation:** `test/skill-e2e-planning-voice-degradation.test.ts` test `plan-review records unavailable when both outside channels are absent` disables Codex through the production config and removes Agent from the real tool set. Neither outside channel runs; the retained prompt is removed; and the `outside-voice` row records `source:"unavailable"` with zero consensus counts.
-- **Gstack method read:** plan-CEO review finding-floor/count, plan mode, section-loading, and interruption tests including `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan-ceo-finding-floor.test.ts`.
+- plan/CASE/report atomic-write design;
+- transaction boundaries and multi-file consistency;
+- interruption recovery semantics for artifact publication;
+- final review-log write protocol, ordering, idempotency, and relationship to Markdown publication.
 
-### 4. plan-eng-review
+Existing uncommitted code and tests in those areas remain frozen. They must not be used to claim that the contract is approved.
 
-- **Covered — production/prose/commands:** locates the plan, checks direction-review staleness, runs architecture/scope/complexity/error/security/test review, edits decisions one finding at a time, and rebuilds the report in standalone mode.
-- **Covered — artifact lifecycle:** no separate report file. Writes typed `plan-eng-review` JSONL with `critical_gaps`, fingerprint/commit, and optional accepted-risk payload. Missing/unreadable plan, partial plan, stale prior-review evidence, interruption, and report replacement are covered.
-- **Covered — direct/required-plan/flow:** planted hand-rolled UUID design must yield a finding; production ledger write/read and `critical_gaps` are observed. `NO_PLAN` stops cleanly. `/implement` readiness consumes this record.
-- **Covered — Claude/Codex:** same shared host split as plan-review.
-- **Covered — prior-learning effect:** the standalone real `plan-eng-review` scenario retrieves the planted production record and turns the `sable-60` versus `sable-37` mismatch into an engineering finding.
-- **Covered — standalone outside voice:** `test/skill-e2e-planning-voice-phases.test.ts` test `standalone plan-eng-review sends one retained prompt to both outside voices in order` runs the generated standalone engineering-review skill through the real Claude harness and production Codex adapter. A complete foreground Claude subagent result precedes the Codex invocation against the same retained byte-identical prompt; both results are usable, while project source, HEAD, refs, and the real Codex credential file remain unchanged.
-- **Gstack method read:** engineering-review finding floor/count, multi-finding batching, plan-mode, and section tests including `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan-eng-finding-floor.test.ts`.
+## Current result
 
-### 5. plan-case
-
-- **Covered — production/prose/commands:** reads the plan, BDD rules, review readiness, and full counter-evidence protocol; emits flat `### S<n>` Given/When/Then scenarios and validates them with `parax-case-validate.ts`.
-- **Covered — artifact lifecycle:** one branch-keyed `<branch-safe>-plan-case.md`; prepare uses `.partial` and `.lock`, validates staged content, then same-directory rename. Existing case, partial/lock residue, duplicate/collision, invalid structure, empty scenarios, validation failure, publish failure, and lock-cleanup failure are tested. It writes a typed `plan-case` ledger record only after publication.
-- **Covered — direct/required-plan/flow:** real direct output consumes `bdd/SKILL.md`; latest-plan selection and `NO_PLAN` stop are observed. Real plan→autoplan handoff and downstream implement/review case consumption are observed.
-- **Covered — Claude/Codex:** same independent outside-voice mechanism for standalone and autoplan; Codex host uses single-host review.
-- **Covered — prior-learning effect:** the standalone real plan-case scenario retrieves the planted production record and publishes a branch-keyed, validator-accepted Given/When/Then case containing `expiryPolicy=sable-37`.
-- **Covered — standalone outside-voice and semantic effect:** `test/skill-e2e-plan-case-outside-review.test.ts` test `standalone plan-case outside voices repair the planted invalid-input omission` sends one retained prompt to a complete foreground Claude subagent and then the production Codex adapter. Both usable results identify the planted empty-key omission; the run repairs the staged case, adds its cross-model record, passes the production validator, and atomically publishes the branch-keyed artifact without changing source, HEAD, or the real Codex credential file.
-- **Covered — Autoplan outside-voice effect:** the Autoplan scenario in `test/skill-e2e-plan-case-outside-review.test.ts` sends the staged case through the same retained-prompt protocol, repairs the planted empty-key omission from both usable outside findings, validates and atomically publishes it, and records the two required `via:"autoplan"` audit rows.
-- **Gstack method read:** no same business skill exists; method basis comes from complete gstack plan artifact, BDD-shaped workflow output, planted-omission review, atomic publication, and real-agent finding-floor tests. No gstack-only business was copied.
-
-### 6. implement
-
-- **Covered — production/prose/commands:** production locator chooses pipeline or standalone. Pipeline reads plan, plan-eng-review readiness, optional case, TDD, and scoped checklists; standalone reads TDD/checklists without fabricating prerequisites. Progress is branch diff + real tests, not a shadow state file.
-- **Not applicable — own durable artifact:** implement edits project source/tests; it does not own a parax result file. It consumes plan/case/ledger and later review/ship consume the Git diff and test result.
-- **Covered — modes/flow:** real standalone test performs RED→implementation→GREEN and reads TDD/checklists. Real pipeline tests cover clean prerequisites, explicit no-review/no-case override, headless no-confirm stop, and unresolved-risk stop. Full chain verifies exact plan/case handoff and ordered TDD evidence.
-- **Covered — host generation:** Claude and Codex products are generated; host-native subagent suggestions are tested structurally.
-- **Covered — rule effect:** `test/skill-e2e-checklist-consumption.test.ts` (`implement reads six selected references and builds their rules into the result`) runs standalone implement against six planted requirements, requires the six exact reference Reads, and observes each rule in the final code: duplicated hostnames are centralized, invalid pagination is guarded, traversal is rejected, profile compatibility is retained, owner lookup is batched, and the schema rollout expands, backfills, and supports rollback.
-- **Covered — prior-learning effect:** the standalone real implement scenario retrieves the planted production record, performs RED→GREEN against the real test command, and changes `src/session.ts` to return `expiryPolicy: "sable-37"`.
-- **Gstack method read:** parax has an implementation phase that gstack lacks. Same-type basis is gstack command extraction/real subprocess tests, planted-defect review tests, real artifact handoff, and real source/test mutation; no nonexistent gstack `/implement` was invented.
-
-### 7. review
-
-- **Covered — production/prose/commands:** computes the effective branch/worktree target, refuses to substitute a different diff when base resolution fails, reads review checklist/domain checklists, runs adversarial passes, and reports findings without modifying source.
-- **Covered — artifact lifecycle:** writes typed `review` JSONL only when a review actually ran; pipeline records plan/case scenario results, standalone records `plan:"none"`. Schema, malformed record rejection, plan fingerprint, no-diff/no-usable-pass suppression, and unreadable-target BLOCKED behavior are tested.
-- **Covered — modes/flow:** standalone real agent catches a planted password leak; pipeline real agent consumes plan+case and records scenario findings/scope drift. Real dual-voice tests cover both pipeline and standalone shared prompts, ordering, diff payload, credential boundary, and zero repository mutation.
-- **Covered — Claude/Codex:** Claude adversarial dual voice is active; Codex-generated review removes self-recursive Codex pass while preserving inline scope/completion checks and host-native checklist agents.
-- **Covered — rule effect:** `test/skill-e2e-checklist-consumption.test.ts` (`review dispatches six domain references and gap sweep, then merges their findings`) requires the parent and its matching Agent to each read the exact full reference for all six domains plus `gap-sweep.md`; every corresponding planted defect must appear in that Agent's checklist-labelled JSON and in the merged report, while every planted source file remains byte-identical.
-- **Covered — prior-learning effect:** the standalone real review scenario retrieves the planted production record, reports the `sable-60` versus `sable-37` defect against `src/session.ts`, and leaves the reviewed source byte-identical.
-- **Gstack method read:** full review E2E, review army, planted defects, diff fixtures, and self-verification regression tests including `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-review.test.ts` and `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-review-army.test.ts`.
-
-### 8. ship
-
-- **Covered — production/prose/commands:** pipeline and standalone branch explicitly; resolves base, runs tests, pre-landing review, plan completion, version derivation/bump, VERSION/package.json sync, CHANGELOG, bisectable commits, push/PR, and one-time plan-tune nudge.
-- **Covered — artifacts:** updates VERSION/package.json/CHANGELOG and writes typed `ship` JSONL. Tests cover version synchronization, changelog coverage, commit split, plan completion, existing nudge marker, and no outward action in focused/plan-mode scenarios. Packed/fake-remote flows exercise release mechanics without touching the real remote.
-- **Covered — modes/flow:** real agents distinguish pipeline vs standalone in plan mode; section-loading, release-file edits, plan-completion subagent, and complete-ship fixture wiring are observed.
-- **Covered — host:** Claude and Codex use host-native audit dispatch; Codex generation waits for its agents and does not use Claude-only parameters.
-- **Covered — learning handoff effect:** `skills/ship/SKILL.md.tmpl` renders the shared production capture contract with `skill:"ship"`; `test/skill-e2e-learning-consumption.test.ts` writes that exact ship-shaped record through production `parax-learning.ts log`, then requires later real plan/review/case/implement consumers to retrieve its key through production search and change their result. This local producer→consumer evidence does not claim a real GitHub publish; fake remote/CLI coverage remains the safe same-type release substitute.
-- **Gstack method read:** ship version-sync, plan-completion invariants, section loading, idempotency, changelog/redaction, and fake external command methods including `/home/wjq/.cache/parax-gstack-ref/test/ship-version-sync.test.ts` and `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-ship-idempotency.test.ts`.
-
-### 9. bdd
-
-- **Covered — production/prose:** rule-only skill defines flat scenario form, observable Then clauses, source traceability, negative/failure/boundary coverage, and no implementation details.
-- **Not applicable — own artifact/CLI:** BDD owns no writer or state. `plan-case` is the producer of the case artifact.
-- **Covered — consumption:** real plan-case agent reads BDD and writes flat Given/When/Then; static format tests and the production validator reject structural violations.
-- **Covered — host:** generated for Claude and Codex; no host-specific behavior beyond normal prose transformation.
-- **Covered — semantic effect:** `test/skill-e2e-plan-case-outside-review.test.ts` starts from a structurally valid case that covers only a non-empty key, requires the real plan-case run to read the complete BDD skill, and sends one retained case review prompt through both outside voices. The published case adds the missing empty/invalid-key scenario and passes the production validator; this proves coverage of a planted plan requirement rather than keyword presence in BDD prose.
-- **Gstack method read:** same-type workflow-output shape and LLM outcome/finding methods; gstack has no same-named business skill.
-
-### 10. tdd
-
-- **Covered — production/prose:** rule-only skill defines RED→GREEN→REFACTOR, test-first evidence, real command output, anti-fake-test rules, and exceptions. An exception becomes active only after explicit human approval; without approval, ordinary TDD applies or the agent stops to ask. A failed configuration verifier is explicitly not RED because RED requires a failing automated behavior test.
-- **Not applicable — own artifact/CLI:** project tests/source and command results are the observable state.
-- **Covered — standard consumption:** standalone and full pipeline real agents read TDD; ordered tool evidence proves test write, failing run with expected failure, production edit, and passing run.
-- **Covered — four nonstandard branches:** `test/skill-e2e-tdd-branches.test.ts` applies Superpowers' process-documentation TDD method to the same pressured task without and with the skill. The pure-refactor treatment runs the existing suite before and after its source-only change; the unapproved configuration treatment adds a behavior test and observes `3001` versus `3000` before changing configuration, while explicit approval permits the documented exception; the missing-infrastructure treatment stops when unplanned and creates a runnable failing test before production when the plan authorizes bootstrap; the anti-pattern treatment reads `testing-anti-patterns.md`, avoids mock-call assertions, records RED, and reaches GREEN. Controls exhibit the shortcut each treatment prevents.
-- **Not applicable — neutral direct trigger:** Superpowers' adoption-era `evals/scenarios/triggering-test-driven-development.yaml` expects its TDD skill to load for a neutral feature request. Parax advertises direct TDD activation only for explicit test-first/TDD requests, while ordinary implementation consumes TDD through the Implement workflow. The broader Superpowers trigger is therefore not a parax production claim.
-- **Covered — host:** generated for both hosts with no special state.
-- **Superpowers business and test method read:** the complete adoption-era TDD skill, `testing-anti-patterns.md`, trigger scenario, trigger runner, and `skills/writing-skills/testing-skills-with-subagents.md` were read at `obra/superpowers@9ea7e2b6cb27161545e8d906aebd831d5311f5dd`; the skill-testing guide is unchanged at current upstream. Superpowers is the business/prose and control-versus-treatment source. Gstack has no corresponding TDD business skill and supplies only same-type real-agent, command-execution, fixture-isolation, and outcome-verification mechanics.
-
-### 11. checklists
-
-- **Covered — production/prose:** one selection table controls eight domain checklists at write/review time; `gap-sweep.md` is explicitly review-only and `skills/review/checklist.md` is a separate inline pass.
-- **Not applicable — durable artifact/CLI:** reference files are read-only inputs; implement/review outputs are the observables.
-- **Covered — selection/wiring:** deterministic selection tests cover always-on, scope flags, small-diff/adaptive review behavior, defensive all-eight fallback, and generated inline dispatch. Real chain reads `testing.md` and `engineering.md`; standalone review catches a planted defect.
-- **Covered — host:** Claude/Codex generate host-native dispatch and wait semantics; all generated Codex artifacts are checked.
-- **Covered — rule effect:** the two real-agent cases in `test/skill-e2e-checklist-consumption.test.ts` plant separate observable defects and require the six write-time domain rules to change implementation plus the same six review rules and `gap-sweep.md` to produce checklist-labelled findings that survive the merge. Parent and matching executor Reads are checked separately; a mere Read is insufficient.
-- **Gstack method read:** complete gstack review planted-defect, specialist dispatch, and checklist-finding methods; parax-specific shared write-time selection remains grounded in parax production code.
-
-### 12. careful
-
-- **Covered — production hook logic:** skill-scoped PreToolUse hook runs the real wrapper; tests cover destructive patterns, safe exceptions, malformed input fail-open, and exact Claude permission-decision shape.
-- **Not applicable — durable artifact:** no state file; activation is session-scoped by the host.
-- **Not applicable — Codex:** deliberately skipped because this is a Claude hook capability.
-- **Covered — generated prose correctness:** `skills/careful/SKILL.md.tmpl` and the generated product now state that activation begins after `/careful`, lasts for the current conversation, and ends with that conversation; `test/careful-hook.test.ts` guards those exact claims.
-- **Covered — real activation effect:** `test/skill-e2e-careful-activation.test.ts` installs the generated careful skill and its real skill-scoped hook in a disposable repository. A real Claude session loads it through the Skill tool, then issues the exact destructive Bash command. The hook returns its production warning, the unapproved call is denied, the sentinel survives, and HEAD, refs, and repository status remain unchanged.
-- **Gstack method read:** full `/home/wjq/.cache/parax-gstack-ref/careful/SKILL.md` and hook-script tests; gstack states the hook is session-scoped and deactivates when the conversation ends.
-
-### 13. freeze
-
-- **Covered — production hook/commands:** plugin-level PreToolUse hook reads the state file every Write/Edit. Extracted setup Bash resolves an absolute boundary, rejects invalid paths, writes trailing slash, and the wrapper covers inside/root/sibling/outside/malformed/missing-path states fail-closed.
-- **Covered — artifact lifecycle:** `~/.parax/freeze-dir.txt` is the state producer/consumer; setup and unfreeze tests run against isolated HOME. Missing state passes, corrupt/root/relative state denies.
-- **Covered — flow:** setup and later hook invocations are tested separately against the same state shape; unfreeze removal is tested.
-- **Not applicable — Codex:** skipped because it depends on Claude hooks.
-- **Covered — generated prose correctness:** `skills/freeze/SKILL.md.tmpl` and the generated product say the state file follows the ordinary containment rule and that `/freeze` and `/unfreeze` update it through Bash; `test/freeze-hook.test.ts` sends the outside state-file path through the real hook and requires DENY.
-- **Gstack method read:** full freeze/unfreeze skills, hook scripts, path investigation, and generated hook tests including `/home/wjq/.cache/parax-gstack-ref/test/hook-scripts.test.ts` and `/home/wjq/.cache/parax-gstack-ref/test/investigate-freeze-path.test.ts`.
-
-### 14. unfreeze
-
-- **Covered — production command:** published Bash deletes `~/.parax/freeze-dir.txt`, prints status, and is idempotent.
-- **Covered — artifact lifecycle/flow:** test extracts the exact generated Bash, executes it in isolated HOME, verifies deletion, and repeats successfully; freeze hook then sees no state.
-- **Not applicable — Codex:** skipped with freeze.
-- **Covered — prose:** no distinct contradiction found after complete comparison with gstack.
-- **Gstack method read:** complete unfreeze skill and hook tests.
-
-### 15. context-save
-
-- **Covered — production/prose/commands:** discovers project/branch/source skill, assigns timestamp+sequence+slug name, uses a lock, writes exact frontmatter plus Summary/Decisions/Remaining Work/Notes, and atomically publishes `.partial` via rename.
-- **Covered — artifact lifecycle:** tests cover same-second sequence, unsafe slug, lock contention, interrupt-before-rename, rename failure, post-publish lock-cleanup failure, no overwrite, and Git immutability.
-- **Covered — direct/flow:** real agent saves; repository changes; a separate restore agent finds and reads it.
-- **Covered — host:** generated for both; paths rewrite under Codex.
-- **Covered — prose:** no concrete contradiction found.
-- **Gstack method read:** `/home/wjq/.cache/parax-gstack-ref/test/context-save-hardening.test.ts`, `skill-e2e-context-skills.test.ts`, and session-intelligence tests fully read.
-
-### 16. context-restore
-
-- **Covered — production/prose/commands:** discovers only published `.md` checkpoints, lists current-branch or `--all`, selects latest/index/title, reports HEAD/dirty drift, and treats `source_skill` as a suggestion rather than auto-executing it.
-- **Covered — failure states:** `NO_CHECKPOINTS`, invalid selector, partial exclusion, cross-branch ordering, HEAD yes/no/unknown, dirty yes/no/unknown, and read-only behavior are tested.
-- **Covered — direct/flow:** separate real agent reads the save artifact after code changes and performs no writes/cross-skill invocation.
-- **Covered — host/prose:** generated for both; no concrete contradiction found.
-- **Gstack method read:** same complete context tests as context-save.
-
-### 17. learn
-
-- **Covered — production CLI/store:** `log`, `remove`, and `search` use validated argv/stdin schemas; JSONL append/search/dedup/decay/cross-project behavior and atomic remove rewrite are tested, including malformed/corrupt records. Real Claude and real Codex agents execute search against preloaded state.
-- **Covered — artifact lifecycle:** `~/.parax/projects/<slug>/learnings.jsonl`; writer, reader, prune/remove, corrupt-line filtering, atomic rename failure, and no-op removal are tested.
-- **Covered — consumers/writers wiring:** planning/implement/review read prior learnings; planning/review/ship/codegraph capture learnings. Command presence and direct retrieval are covered.
-- **Covered — host:** real generated Codex `parax-learn` is discovered and executes production CLI; credential mtime and repo immutability are checked.
-- **Covered — prose correctness:** `skills/learn/SKILL.md.tmpl` and the generated product list all three production machine subcommands, `log`, `remove`, and `search`, and explain that prune composes `search` with `remove`; `test/learning-cli-contract.test.ts` derives the expected set from `LEARNING_SUBCOMMANDS`.
-- **Covered — consumer effect:** `test/skill-e2e-learning-consumption.test.ts` preloads a distinguishable record through production `log`, verifies the control search was empty, requires production search output to contain the record, and observes changed plan, case, source, and review results. Search execution alone is not credited.
-- **Gstack method read:** full learn skill, storage/search/injection, and real-agent learnings tests including `/home/wjq/.cache/parax-gstack-ref/test/learnings.test.ts`, `gstack-learnings-search.test.ts`, `learnings-injection.test.ts`, and `skill-e2e-learnings.test.ts`.
-
-### 18. plan-tune
-
-- **Covered — production hooks/CLI:** preference/log/fallback hooks, config, stats, AUQ native/MCP answer shapes, question id/source/tool-use dedupe, corrupt/plain-object/prototype-key defenses, one-way and split-chain refusal, and interactive/headless/spawned fallback are deterministically tested.
-- **Covered — artifact lifecycle:** isolated config/preference/question JSON/JSONL paths; malformed registry/config/log, duplicate events, partial lines, and corrupt preference preservation are covered.
-- **Covered — direct/consumer wiring:** real agent runs `plan-tune` stats; real plan AUQ invocation and fallback tests observe AskUserQuestion behavior. Setup tests prove Claude settings receives the hook entries and that opt-in state survives reinstall.
-- **Covered — Codex generated behavior:** Codex prose states tuning is unavailable where hooks/AUQ semantics do not exist; it does not silently claim Claude hook support.
-- **Covered — installed end-to-end chain:** `test/skill-e2e-plan-tune-installed-chain.test.ts` packs and installs the real package under isolated `HOME`/`CLAUDE_CONFIG_DIR`, runs production setup, and verifies every owned hook command points to the durable installed runtime. A real `AskUserQuestion` input and answer reach the installed PostToolUse hook, the installed `parax-plan-tune` skill writes `never-ask` through the production preference CLI, and the byte-identical later question is resolved by the installed PreToolUse hook without a second human callback. Preference/log state and checkout Git state are checked after the chain.
-- **Gstack method read:** plan-tune, question log/preference, hook, noninteractive setup, AUQ consistency/matrix, and auto-decide E2E tests fully read.
-
-### 19. codegraph
-
-- **Covered — production CLI/prose:** probe returns exit 0 fresh/unknown-age, 1 unavailable, 2 stale; stale remains available, untracked sources count, grammar-read failure does not flip availability, and every nonzero result is advisory.
-- **Not applicable — parax-owned durable artifact:** `.codegraph` is external tool state; parax only probes it.
-- **Covered — direct/consumer wiring:** CLI fixtures cover fresh/stale/unavailable/mtime/error shapes. Real agent executes unavailable probe and visibly falls back instead of blocking. Preamble wiring into main skills is statically covered.
-- **Covered — host:** generated paths/tools are host-safe; no host-specific durable state.
-- **Covered — real success path:** `test/skill-e2e-codegraph-success.test.ts` creates and indexes an isolated Git fixture containing a random graph-only decision value, runs the production probe to exit 0, and passes the fixture's real stdio MCP server directly through Agent SDK configuration. The real agent calls `mcp__codegraph__codegraph_explore`, the linked tool result contains the random value, and the final answer is derived from it. Fixture source/Git state, checkout Git state, persistent operator configuration, and credential metadata remain unchanged.
-- **Gstack method read:** analogous brain/gbrain probe/detection/MCP verification tests, including `/home/wjq/.cache/parax-gstack-ref/test/brain-preflight.test.ts`, `gstack-gbrain-detect-mcp-mode.test.ts`, and `gstack-gbrain-mcp-verify.test.ts`.
-
-### 20. parax-upgrade
-
-- **Covered — production/prose/commands:** preamble check, explicit standalone flow, auto-update choices, identity validation before install, host-set preservation/repair, and doctor output are wired through production CLI/setup/runtime ownership.
-- **Covered — state/artifact lifecycle:** disabled/force, newer/current registry, snooze, JUST_UPGRADED, CHECK_FAILED vs UP_TO_DATE, IDENTITY_MISMATCH, malformed cache, 10/60-minute cache classes, missing/legacy/invalid/partial/unreadable/conflicting ownership, and repair failure are tested under isolated HOME/prefix.
-- **Covered — direct/flow:** packed package tests perform real install→upgrade→repair, refresh Claude canonical skills and regenerate Codex skills, preserve selected hosts, and leave source checkout HEAD/refs/status unchanged. Real agent disabled path proves no registry/install call.
-- **Covered — Claude/Codex:** explicit both-host flow and per-host repair are tested; failure does not claim success.
-- **Covered — prose:** no concrete contradiction confirmed after complete comparison. npm’s own replacement is not claimed to be transactionally rollbackable; doctor/repair covers detectable half-installed states.
-- **Gstack method read:** full upgrade skill, three version migrations, migration checkpoint/ownership, relink, uninstall, and upgrade LLM tests.
-
-### 21. codex
-
-- **Covered — production adapter/prose:** `probe`, `detect`, `parse`, `run`, and `resume`; read-only sandbox, repository cwd, timeout, auth/version detection, JSONL parsing, answer/trace/tokens/session/recommendation/P1 fields, and explicit failure status taxonomy.
-- **Covered — artifacts/state:** optional `codex-session.json` has exactly session_id/branch/saved_at and is saved only for explicit consult continuity; writer and generated-skill reader use the same slug. Missing/corrupt/truncated/invalid pointers are removed, pipeline calls do not clobber them. Session-import handles markers/fallback IDs, event pairing, dedupe, newest/--since selection, unanswered/no-session states.
-- **Covered — direct/flow:** real adapter starts local Codex and obtains nonempty answer, command-execution trace, usage, session id, and read-only failure. A real new session is saved through the production adapter and resumed with only a follow-up delta while recovering a random value from the prior turn. Real Claude agent runs `/codex` through production adapter and reproduces exact answer/token evidence. Real Codex discovers generated `parax-learn` and executes it.
-- **Covered — security/host:** temporary CODEX_HOME symlink supplies real auth; auth mtime, repository HEAD/refs/status, and external harness-boundary violations are checked. The `codex` skill is intentionally skipped on Codex host to prevent recursion.
-- **Covered — adapter dispatch/status branches:** isolated production CLI executions cover `detect` and actual `resume` dispatch as well as `auth_failed`, `failed`, `no_content`, `timeout`, `unavailable`, and `version_bad`; existing executions cover `parse`, `probe`, `run`, and `ok`. Tests inspect exact argv, stdin, cwd, status JSON, and saved-pointer preservation rather than copying adapter decisions.
-- **Covered — consult continuity behavior:** a real local Codex new session saves a production pointer and resumes from an exact follow-up delta. Real Claude sessions read the generated Codex skill and consume production `failed` with content, `no_content`, stale-session, and authentication-failure results, proving partial-answer use, trace rejection, stale restart with full context, and pointer preservation.
-- **Gstack method read:** complete codex skill, E2E, plan-format, recommendation-substance, hardening, resume semantics, session import, and host config tests.
-
-## Remaining missing cells
-
-None. The exact production-derived ledger classifies all 66 current decisions as Covered, including the distinct Claude and Codex planning-host protocols. The installed plan-tune producer→installed hook→store→consumer chain, Codegraph successful probe→real MCP→graph-derived result chain, Codex adapter statuses and dispatch, and Codex session recovery branches all have behavioral evidence. TDD and Careful remain behaviorally covered. Every added test was selected from a production decision branch or real producer/consumer chain; no generic 21-skill judge was added.
-
-## Cells explicitly not missing
-
-- No separate artifacts for implement, BDD, TDD, checklists, or codegraph are expected.
-- No Codex versions of hook-only careful/freeze/unfreeze, and no Codex-host `/codex`, are expected.
-- No gstack-only browser/iOS/design/gbrain/QA business should be added.
-- A real public push/PR is not required for safe test coverage when the exact production argv/state is exercised against fake remotes/CLIs.
-
-
-## Evidence anchors
-
-These anchors are the production behavior and the observing test used for each row. The full gstack files named in each row were read; `:1` anchors their file-level method declaration when the method spans the whole test.
-
-- Shared renderer/hosts/isolation: `scripts/gen-skill-docs.ts:84`, `scripts/resolvers/index.ts:74`, `scripts/resolvers/gen-sections.ts:111`, `scripts/resolvers/planning-voice-protocol.ts:110`, `hosts/codex.ts:41`, `test/helpers/skill-behavior-registry.ts:46`, `test/skill-e2e-codex-planning-host.test.ts:90`, `test/helpers/checkout-state.ts:84`, `test/checkout-state.test.ts:22`.
-- plan: writer `skills/plan/sections/plan-writing.md.tmpl:74`; real producer `test/skill-e2e-main-workflows.test.ts:202`; real handoff `test/skill-e2e-pipeline-handoffs.test.ts:430`; confirmation effects `test/skill-e2e-plan-confirmation-effects.test.ts:235`; learning effect `test/skill-e2e-learning-consumption.test.ts:259`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan.test.ts:1`.
-- autoplan: restore writer `skills/autoplan/SKILL.md.tmpl:138`; ledger writers `skills/autoplan/SKILL.md.tmpl:393`; real chain `test/skill-e2e-autoplan-chain.test.ts:101`; real dual voice `test/skill-e2e-autoplan-dual-voice.test.ts:76`; learning render matrix `test/learning-application-contract.test.ts:1`; phase effects `test/skill-e2e-learning-consumption.test.ts:283`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts:1`.
-- plan-review: locator/review contract `skills/plan-review/SKILL.md.tmpl:43`; planted finding `test/skill-e2e-review-finding-floor.test.ts:76`; learning finding `test/skill-e2e-learning-consumption.test.ts:283`; missing-plan stop is registered at `test/helpers/skill-behavior-registry.ts:416`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan-ceo-finding-floor.test.ts:1`.
-- plan-eng-review: locator/staleness contract `skills/plan-eng-review/SKILL.md.tmpl:55`; planted finding `test/skill-e2e-review-finding-floor.test.ts:76`; learning finding `test/skill-e2e-learning-consumption.test.ts:283`; readiness consumer `skills/implement/SKILL.md.tmpl:152`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-plan-eng-finding-floor.test.ts:1`.
-- plan-case: writer `skills/plan-case/SKILL.md.tmpl:174`; validator/publish `skills/plan-case/SKILL.md.tmpl:362`; real BDD consumer `test/skill-e2e-main-workflows.test.ts:242`; learning case effect `test/skill-e2e-learning-consumption.test.ts:306`; structural-only semantic boundary `test/plan-case-coverage-gate.test.ts:1`.
-- implement: mode fork `skills/implement/SKILL.md.tmpl:29`; standalone real behavior `test/skill-e2e-main-workflows.test.ts:361`; pipeline behavior `test/skill-e2e-pipeline-gates.test.ts:503`; six-domain rule effects `test/skill-e2e-checklist-consumption.test.ts:1`; learning source effect `test/skill-e2e-learning-consumption.test.ts:336`.
-- review: ledger schema `skills/review/SKILL.md.tmpl:437`; standalone planted finding `test/skill-e2e-main-workflows.test.ts:383`; pipeline scenario audit `test/skill-e2e-pipeline-gates.test.ts:419`; dual voice `test/skill-e2e-review-dual-voice.test.ts:318`; six-domain plus gap-sweep effects `test/skill-e2e-checklist-consumption.test.ts:1`; learning finding effect `test/skill-e2e-learning-consumption.test.ts:367`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-review.test.ts:1`.
-- ship: ledger schema `skills/ship/SKILL.md.tmpl:423`; capture contract `skills/ship/SKILL.md.tmpl:494`; real release edits `test/skill-e2e-ship-release-steps.test.ts:43`; mode split `test/skill-e2e-ship-mode-routing.test.ts:1`; later-consumer effect `test/skill-e2e-learning-consumption.test.ts:123`; gstack method `/home/wjq/.cache/parax-gstack-ref/test/ship-version-sync.test.ts:1`.
-- bdd: format contract `skills/bdd/SKILL.md.tmpl:37`; real consumer `test/skill-e2e-main-workflows.test.ts:242`; semantic omission setup and full BDD read `test/skill-e2e-plan-case-outside-review.test.ts:56`, `test/skill-e2e-plan-case-outside-review.test.ts:198`; repaired published scenario `test/skill-e2e-plan-case-outside-review.test.ts:247`.
-- tdd: cycle and exception contract `skills/tdd/SKILL.md.tmpl:43`, `skills/tdd/SKILL.md.tmpl:101`; standard real cycle `test/skill-e2e-main-workflows.test.ts:361`; pure-refactor, configuration-exception, missing-infrastructure, and anti-pattern pressure tests `test/skill-e2e-tdd-branches.test.ts:263`, `test/skill-e2e-tdd-branches.test.ts:339`, `test/skill-e2e-tdd-branches.test.ts:455`, `test/skill-e2e-tdd-branches.test.ts:547`; Superpowers control/treatment method `obra/superpowers@9ea7e2b6cb27161545e8d906aebd831d5311f5dd:skills/writing-skills/testing-skills-with-subagents.md`.
-- checklists: selection table `skills/checklists/SKILL.md.tmpl:38`; selection tests `test/checklists-selection-rules.test.ts:108`; six implement domain effects and six review domain effects plus gap-sweep are observed in `test/skill-e2e-checklist-consumption.test.ts:1`.
-- careful: current-session activation wording `skills/careful/SKILL.md.tmpl:6`; direct hook behavior `test/careful-hook.test.ts:51`; real Skill→destructive Bash ordering and sentinel survival `test/skill-e2e-careful-activation.test.ts:123`; upstream session-scoped wording `/home/wjq/.cache/parax-gstack-ref/careful/SKILL.md:34`.
-- freeze: truthful state-file containment wording `skills/freeze/SKILL.md.tmpl:77`; production containment `hosts/claude/hooks/freeze-hook.ts:32`; state tests `test/freeze-hook.test.ts:82`, `test/freeze-hook.test.ts:99`; upstream method `/home/wjq/.cache/parax-gstack-ref/test/hook-scripts.test.ts:1`.
-- unfreeze: command `skills/unfreeze/SKILL.md.tmpl:34`; exact generated-Bash execution `test/skill-behavior-coverage.test.ts:37`.
-- context-save: name/writer `skills/context-save/SKILL.md.tmpl:56`; publication guard `skills/context-save/SKILL.md.tmpl:150`; real save/restore chain `test/skill-e2e-context-checkpoint.test.ts:51`; gstack hardening `/home/wjq/.cache/parax-gstack-ref/test/context-save-hardening.test.ts:1`.
-- context-restore: discovery `skills/context-restore/SKILL.md.tmpl:40`; real chain `test/skill-e2e-context-checkpoint.test.ts:51`; gstack agent method `/home/wjq/.cache/parax-gstack-ref/test/skill-e2e-context-skills.test.ts:1`.
-- learn: production-derived command count `skills/learn/SKILL.md.tmpl:45`; production command set `bin/parax-learning.ts:306`; direct real agent `test/skill-e2e-support-workflows.test.ts:110`; application contract `test/learning-application-contract.test.ts:1`; real result effects `test/skill-e2e-learning-consumption.test.ts:123`; gstack injection method `/home/wjq/.cache/parax-gstack-ref/test/learnings-injection.test.ts:1`.
-- plan-tune: stats/preferences `skills/plan-tune/SKILL.md.tmpl:43`; installed hook merge `test/npm-install-setup.test.ts:308`; direct hook behavior `test/question-hooks.test.ts:129`; real stats `test/skill-e2e-support-workflows.test.ts:141`; packed install→real question→installed PostToolUse→installed skill/CLI→installed PreToolUse chain `test/skill-e2e-plan-tune-installed-chain.test.ts:1`; gstack installed-hook method `/home/wjq/.cache/parax-gstack-ref/test/setup-plan-tune-hooks-noninteractive.test.ts:1`.
-- codegraph: status contract `skills/codegraph/SKILL.md.tmpl:114`; CLI fresh success `test/codegraph-cli.test.ts:91`; real unavailable path `test/skill-e2e-support-workflows.test.ts:178`; real exit-0 probe→actual MCP→graph-derived result `test/skill-e2e-codegraph-success.test.ts:1`; gstack MCP method `/home/wjq/.cache/parax-gstack-ref/test/gstack-gbrain-mcp-verify.test.ts:1`.
-- parax-upgrade: standalone flow `skills/parax-upgrade/SKILL.md.tmpl:24`; packed upgrade/repair `test/upgrade-install-repair.test.ts:1`; state taxonomy `test/upgrade-check.test.ts:1`; gstack migration method `/home/wjq/.cache/parax-gstack-ref/test/upgrade-migration-v1.test.ts:1`.
-- codex: adapter contract `skills/codex/SKILL.md.tmpl:30`; subcommand set `bin/parax-codex.ts:565`; pointer round-trip `test/codex-session.test.ts:108`; real adapter/skill/host tests `test/skill-e2e-codex-real.test.ts:176`; real new-session→saved-pointer→delta-resume continuity `test/skill-e2e-codex-continuity.test.ts:127`; production status/detect/resume branches `test/codex-adapter-decision-branches.test.ts:195`; generated-skill partial/no-content/stale/auth recovery `test/skill-e2e-codex-recovery.test.ts:348`; gstack resume method `/home/wjq/.cache/parax-gstack-ref/test/codex-resume-flag-semantics.test.ts:1`.
-
-## Negative-search self-checks
-
-Before classifying absent evidence, each search was checked against a known positive and a fabricated negative:
-
-- Checklist reference scan found `testing.md` in three test files and the fabricated `never-a-real-checklist-9f3a.md` in zero; only `testing.md` and `engineering.md` appear in the real full-chain read assertion at `test/skill-e2e-pipeline-handoffs.test.ts:1117`.
-- Gap-sweep scan originally found only selection-rule references and no behavioral effect. `test/helpers/checklist-consumption.ts:73` and `test/skill-e2e-checklist-consumption.test.ts:551` now require the parent and matching executor to read the real reference, find the planted integration gap, and carry the checklist-labelled finding into the merged report. Fabricated `never-gap-sweep-sentinel-71d9` remains at zero matches.
-- Learning scan originally found `learnings.jsonl` in five test files and no outcome-effect assertion; `test/learning-application-contract.test.ts` and `test/skill-e2e-learning-consumption.test.ts` now provide the production application contract and distinguishable effects. The fabricated `never-learning-sentinel-4ab8` still has zero matches in `bin/`, `scripts/`, `skills/`, and `test/`.
-- Codegraph scan now finds the exact `mcp__codegraph__codegraph_explore` spelling in the real success test and its decision-evidence row (two test files total), while fabricated `never-codegraph-sentinel-c4e1` remains at zero matches across `bin/`, `scripts/`, `skills/`, and `test/`.
-- Codex continuity scan originally found adapter references but no real session-saving call. `test/skill-e2e-codex-continuity.test.ts:191` now runs the production adapter with `CODEX_SAVE_SESSION: "1"`, verifies the saved pointer, and resumes with only the follow-up delta. Fabricated `never-codex-resume-sentinel-18b4` remains at zero matches.
-- Careful scan found direct hook evidence in three test files and the real activation fixture at `test/skill-e2e-careful-activation.test.ts:123`; the fabricated `never-careful-sentinel-a877` still has zero matches.
+Within the accepted scope, all 21 skills have a production business role, a named consumer or observable terminal effect, and free or paid evidence. No new skill is required. No auxiliary business artifact is known to be producer-only. Final no-eval verification passed on 2026-08-21 with 2714 pass, 167 skip, and 0 fail across 2881 tests in 253 files. Typecheck, lint, both host dry-runs, skill health, and 34 corpus/directory budget tests also passed. Exact paid reruns passed for the no-diff review stop, current-run engineering-risk acceptance, plan-case warning continuation, later separate-plan publication, the three-run standalone implement/review/ship handoff, and plan-falsification dual voices on the inherited `gpt-5.6-sol` route. Deferred artifact-write and review-log mechanics remain outside that result.

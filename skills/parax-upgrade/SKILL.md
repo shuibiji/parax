@@ -186,7 +186,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 

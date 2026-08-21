@@ -3,8 +3,8 @@ name: plan-review
 description: |
   Sub-review of a plan doc's direction/premises/scope/alternatives/
   consistency/wording/completeness, before building. Always runs. Edits
-  plan.md directly (each finding → AskUserQuestion → Edit) and writes the
-  ## PARAX REVIEW REPORT section (delete-old-write-new).
+  plan.md directly (each finding → AskUserQuestion → Edit) and atomically
+  replaces its one ## PARAX REVIEW REPORT section while preserving terminal CASE.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
@@ -189,7 +189,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -619,24 +619,28 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch.
+1. **Select the exact project plan.** If this workflow already has an active plan path,
+including one named by the user, keep that exact path and do not scan. If it cannot be read,
+STOP and report the path; silently substituting another plan would act on the wrong requirement.
+Otherwise run the shared project locator:
+
 ```bash
-# One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
-# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
-# `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
-  Offer section below.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
-  older plan files are a revision chain (each records `> Continues:` pointing at its
-  predecessor), i.e. superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
-  AND `<keys>`, so it may be another branch's plan. Do NOT use it as the current plan.
-  If there is no unambiguous `PLAN:` line either, stop and tell the user to rename one of
-  the colliding branches — proceeding would review the wrong requirement.
+
+Interpret its output once:
+- `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
+- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
+  hint, not ownership; a sole project plan may remain active after a branch switch.
+- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
+  and ask the user which exact plan applies; never select the first or newest candidate. In an
+  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
+  with the candidates so the parent or user can choose.
+
+Read the selected plan in full and confirm that its stated goal matches the current request or
+work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+do not switch silently: ask for the intended exact plan in an interactive session, or report
+BLOCKED in a spawned or headless session.
 2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
    whatever it contains: a thin or partial plan (a missing or empty section) is itself a
@@ -790,30 +794,28 @@ Standalone review done.
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Read the plan file with the Read tool (after your most recent write to it).
-2. Confirm the LAST `## ` heading in the file is `## PARAX REVIEW REPORT`.
-   In-body prose that mentions "outside voice", "codex findings", or similar
-   does NOT count — only the structured `## PARAX REVIEW REPORT` section
-   satisfies this check.
-3. Confirm the report has a Runs / Status / Findings table and a VERDICT line
-   (CODEX / CROSS-MODEL absorbed if applicable).
-4. Confirm the report's FINAL non-whitespace line is the unresolved-decisions
-   status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a bullet of a final
-   `**UNRESOLVED DECISIONS:**` block. BLOCKING, no "if applicable" escape — a
-   bolded sentinel, any trailing CODEX/CROSS-MODEL/VERDICT/prose, or a missing
-   status each FAILS the gate.
-5. If a plan file is in context for this skill invocation: confirm
-   `parax-review-log.ts write` was called and `parax-review-log.ts read`
-   was run at least once. If no plan file is in context (e.g. `/codex consult`
-   against a diff with no plan), this check short-circuits — checks 1-4 already
-   short-circuit when no plan file exists.
+1. Read the exact selected plan file with the Read tool after the most recent report publication.
+2. Run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE"`. It must print
+   `VALID_PLAN_ARTIFACT`. Confirm there is exactly one `## PARAX REVIEW REPORT` section.
+3. Confirm generated-section ordering:
+   - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;
+   - with CASE, `## PARAX CASE REPORT` is final and `## PARAX REVIEW REPORT` immediately
+     precedes it.
+   In-body prose that mentions outside voice or Codex findings does not count.
+4. Confirm the review-report section has a Runs / Status / Findings table and a VERDICT line
+   (CODEX / CROSS-MODEL absorbed when applicable).
+5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading,
+   is the unresolved-decisions status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a
+   bullet of a final `**UNRESOLVED DECISIONS:**` block. A bolded sentinel, trailing report
+   prose, or a missing status fails this gate. CASE content after the report does not.
+6. If a plan file is in context for this skill invocation, confirm `parax-review-log.ts write`
+   was called and `parax-review-log.ts read` ran at least once. If no plan was selected (for
+   example, a standalone `/codex consult` against a diff), all six plan-scoped checks
+   short-circuit.
 
-Failing this gate and calling ExitPlanMode anyway is a contract violation —
-the user will see a plan whose review report is missing or stale, and will
-(correctly) reject it. Self-deception failure mode to watch for: feeling
-"done" after writing review prose into the plan body. The body prose is not
-the report. The report is a separate, structured, table-bearing section that
-must be the file's terminal heading.
+Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
+plan body is not the report; only the structured table-bearing section in the valid generated
+section order satisfies the gate.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

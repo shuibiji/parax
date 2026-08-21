@@ -4,8 +4,8 @@ preamble-tier: 2
 description: |
   Ship workflow, the pipeline's final phase: detect + merge base branch, run
   tests, pre-landing review, bump VERSION, update CHANGELOG, commit in
-  bisectable chunks, push, create the PR. Two modes: pipeline (a plan exists on
-  this branch — audits plan completion and records the ship in the ledger) and
+  bisectable chunks, push, create the PR. Two modes: pipeline (an exact project
+  plan is selected — audits plan completion and records the ship in the ledger) and
   standalone (no plan — pure ship; plan-scoped steps skip themselves).
   Use when asked to "ship", "deploy", "push to main", "create a PR", "merge and
   push", or "get it deployed". Proactively invoke this skill (do NOT push/PR
@@ -196,7 +196,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -600,52 +600,38 @@ workflow. Do NOT ask for confirmation at any step. The user said `/ship` which m
 DO IT. Run straight through and output the PR URL at the end.
 
 **Two modes, determined once before Step 1:**
-- **Pipeline** (a plan exists for this branch): the plan-completion audit runs against
-  plan.md (the case file is the review phase's acceptance bar, not a ship completion
-  input), and Step 20 records the ship in the ledger scoped to that plan's basename. <!-- parax-decision:route:pipeline -->
+- **Pipeline** (a plan is selected): the plan-completion audit checks the full primary plan;
+  the pre-landing review additionally validates and walks every embedded CASE scenario when
+  present. Step 20 records the ship against that plan's basename. <!-- parax-decision:route:pipeline -->
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
   nothing blocks a plain "merge, test, push, PR" ship. <!-- parax-decision:route:standalone -->
 
 ### Locate the plan and freeze the mode
 
-Do this now, before reading the review ledger. If the user named a plan file in this
-conversation, use that exact path. Otherwise run the shared production locator:
+Do this now, before reading the review ledger.
+
+**Select the exact project plan.** If this workflow already has an active plan path,
+including one named by the user, keep that exact path and do not scan. If it cannot be read,
+STOP and report the path; silently substituting another plan would act on the wrong requirement.
+Otherwise run the shared project locator:
 
 ```bash
-branch=$(git branch --show-current)
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
 
-Interpret the result once:
-- A user-named plan that cannot be read → STOP: `Named plan file unreadable: <path>.`
-  Do not fall back to scanning; silently shipping against a different plan is worse.
-- `NO_PLAN` → standalone mode.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest); older files are superseded history.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → do not use that candidate.
-  If at least one unambiguous `PLAN:` exists, use its first line and report that the
-  ambiguous candidate was skipped. If every candidate is ambiguous, STOP and report:
-  `plan file ambiguous between branches <keys> — rename one branch's plan, or pass the
-  intended file explicitly.`
-- `DETACHED_HEAD` → STOP. A branch-keyed plan lookup cannot distinguish "no plan" from
-  "no branch" in that state.
+Interpret its output once:
+- `NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
+- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
+  hint, not ownership; a sole project plan may remain active after a branch switch.
+- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
+  and ask the user which exact plan applies; never select the first or newest candidate. In an
+  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
+  with the candidates so the parent or user can choose.
 
-For a selected plan, read its first 20 lines and compare its stated goal with the branch
-name and branch commits:
-
-```bash
-head -20 "<plan-path>"
-git log "$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo HEAD)"..HEAD --oneline
-```
-
-- It describes this branch's work → pipeline mode.
-- It clearly describes another project or feature → report that mismatch and use
-  standalone mode. Auditing this branch against unrelated requirements is worse than
-  having no completion audit.
-- It is genuinely unclear → keep pipeline mode and report that the relevance check was
-  inconclusive. This guard catches obviously wrong files; it is not a second ambiguity gate.
-- A selected plan that cannot be read → STOP. An unreadable plan is not `NO_PLAN`.
+Read the selected plan in full and confirm that its stated goal matches the current request or
+work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+do not switch silently: ask for the intended exact plan in an interactive session, or report
+BLOCKED in a spawned or headless session.
 
 Freeze these workflow values and reuse them through Step 20; later steps must not rerun
 the locator or select another plan:
@@ -677,10 +663,12 @@ the locator or select another plan:
 **Re-run behavior (idempotency):**
 Re-running `/ship` means "run the whole checklist again." Every verification step
 (tests, coverage audit, plan completion, pre-landing review, adversarial review,
-VERSION/CHANGELOG check) runs on every invocation. Only *actions* are idempotent:
+VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idempotent:
 - Step 12: If VERSION already bumped, skip the bump but still read the version
 - Step 17: If already pushed, skip the push command
 - Step 19: If PR exists, update the body instead of creating a new PR
+Step 20 is append-only audit: every completed invocation writes one metrics row, including reruns.
+That row never decides whether an outward action should repeat.
 Never skip a verification step because a prior `/ship` run already performed it.
 
 ---
@@ -765,7 +753,7 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — clean review, cases accepted; cleared for /ship |
+| VERDICT: CLEARED — clean review; plan and optional CASE accepted |
 +====================================================================+
 ```
 
@@ -773,10 +761,16 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
+Before judging a plan-scoped review row, determine whether the current selected plan has an
+embedded CASE by running `parax-plan-artifact.ts case-read` against that exact plan. Exit 0 means
+CASE is present; validate the same plan with `parax-case-validate.ts` before using the review row.
+Exit 3 means absent. Any other result or validation failure means the plan artifact is unreadable or
+invalid and therefore NOT CLEARED. Do not look for a separate case file.
+
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
   within 7 days, its `commit` matches the current HEAD from the `---HEAD---` trailer,
-  AND — when that record carries a `cases` array — every entry in it has both
-  `implemented: true` and `asserted: true`. The branch is cleared for /ship.
+  AND — when CASE is present — its non-empty `cases` array has one entry per scenario with
+  both `implemented: true` and `asserted: true`. The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no `review` record for this plan → the plan still needs review;
   - the most recent one is `issues_found` → blocking findings remain;
@@ -792,10 +786,9 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
     fails when its Then is broken. Name each one by its `id`. Shipping it means the
     behaviour is unguarded from the next commit onward.
 
-  A record with **no** `cases` field is not blocked by this rule — it means there was no
-  case file to check against (see /review Step 4). An **empty** `cases` array is different:
-  /review is told never to emit one, so treat `"cases": []` on a record whose plan HAS a
-  case file as NOT CLEARED — the acceptance walk did not happen.
+  A record with no `cases` field is allowed only when the selected plan has no embedded CASE.
+  When CASE exists, a missing or empty `cases` array is NOT CLEARED: the required scenario walk
+  did not happen. CASE absence never waives the full-plan review; that remains primary.
 
   List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 
@@ -922,10 +915,11 @@ stay agent judgment; the slot pick stays `parax-next-version`.
 
    Dispatch on `$STATE`:
    - **FRESH** → do the bump (steps 2-4).
-   - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3) with
-     the reported `currentVersion`. If the queue moved (next free version differs),
-     **AskUserQuestion**: rebump to the new version (rewrites CHANGELOG header + PR
-     title) or keep current (a version-gate in CI may reject until resolved).
+   - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3).
+     Recompute the desired slot from the unchanged `baseVersion`, excluding this branch's own
+     PR, then compare that result with `currentVersion`. If they differ, **AskUserQuestion**:
+     rebump to the new version (rewrites CHANGELOG header + PR title) or keep current (a
+     version-gate in CI may reject until resolved).
    - **DRIFT_STALE_PKG** → run `parax-version-bump.ts repair` (syncs package.json to
      VERSION). Then **skip steps 2-4 entirely** — no bump, and no queue check either:
      the version on disk is already claimed and repair did not change it. Reuse
@@ -941,14 +935,12 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    accepts `major|minor|patch|micro` and rejects any other casing. The level is the
    user-intended bump; queue-aware placement may advance the slot without changing it.
 
-3. **Queue-aware pick** (workspace-aware ship). Only FRESH and ALREADY_BUMPED reach this
-   step, and they queue from different versions — derive the basis from `$STATE`, never by
-   hand:
+3. **Queue-aware pick** (workspace-aware ship). FRESH and ALREADY_BUMPED both recompute
+   the desired slot from the unchanged base version. On ALREADY_BUMPED, compare that result
+   with `$CURRENT_VERSION`; using the current version as the queue basis would always advance
+   it again even when the queue did not move.
    ```bash
-   case "$STATE" in
-     ALREADY_BUMPED) VERSION_FOR_QUEUE="$CURRENT_VERSION" ;;
-     *)              VERSION_FOR_QUEUE="$BASE_VERSION" ;;
-   esac
+   VERSION_FOR_QUEUE="$BASE_VERSION"
    QUEUE_ERR=$(mktemp)
    QUEUE_JSON=$(bun ${PARAX_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" 2>"$QUEUE_ERR")
    QUEUE_RC=$?
@@ -962,7 +954,8 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    path, which would hide the bug behind a plausible version number. (An EMPTY
    `--current-version` does not error at all — the util silently falls back to reading
    VERSION at `origin/<base>` and exits 0 — which is exactly why `$VERSION_FOR_QUEUE` is
-   assigned from `$STATE` above instead of being left to prose.)
+   explicitly assigned from `$BASE_VERSION` above instead of being left empty or derived
+   from the already-bumped version.)
    If genuinely `offline`/util fails: fall back to local `BUMP_LEVEL` arithmetic and print
    `⚠ workspace-aware ship offline — using local bump only`. If `claimed` is non-empty,
    render the queue table so the user sees landing order. If an active sibling
@@ -1098,6 +1091,11 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 ```bash
 echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
+
+Each completed invocation appends one audit row. A rerun may therefore produce another row with the
+same plan, version, and commit; that is intentional history, not a duplicate outward action. Decide
+whether to bump, push, or create a PR only from the VERSION, local/remote SHA, and existing PR/MR
+state checked in the earlier steps, never from this ledger.
 
 Substitute from earlier steps:
 - **COVERAGE_PCT**: coverage percentage from Step 7 (integer, or -1 if undetermined)

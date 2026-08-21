@@ -1,25 +1,10 @@
 /*
- * @fileoverview autoplan 三个阶段的**机器可读完成标记**。
+ * @fileoverview Autoplan 的两个串行评审和最终闸都带机器可读的完成标记。
  *
- * Tier: gate · Cost: free · Method: static guard + guard mutation.
+ * 层级：gate · 成本：免费 · 方法：静态守卫 + 守卫变异。
  *
- * ## 为什么要有标记
- *
- * 顺序这件事，gstack 是靠标记验的：它的付费用例轮询屏幕，抓
- * `**Phase N complete.**` 第一次出现的时刻，按时刻比先后
- * （`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts:87-89` 的
- * `phasePattern`，:126-131 看到 Phase 3 标记就 break）。
- *
- * parax 此前只有 Phase 4 一个标记（`skills/autoplan/SKILL.md.tmpl:527`），
- * 前两个阶段没有。于是顺序只能靠**间接证据**去猜（子代理派发下标、台账写入下标），
- * 而那些证据要等整条流程跑完才拿得到 —— 一次 26 分钟，连续三次撞 1600 秒超时，
- * 一个结论都没拿到。有了标记，付费用例可以像 gstack 那样**看到终局标记就收工**。
- *
- * ## 这份守卫钉什么
- *
- * 三个标记逐字存在、各自落在自己的阶段段落里、文档顺序为 1 → 2 → 4 → Next Steps。
- * 判据只认逐字与结构（CLAUDE.md 6.4）：它不保证模型一定会把标记打出来 ——
- * 那由付费用例观测。
+ * 三个标记必须逐字出现在各自阶段中，并按 1 → 2 → 3 → Next Steps 排列。
+ * 静态检查只承诺字面结构；付费测试负责观察真实运行行为。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -28,31 +13,33 @@ import {join} from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
-/** 三个阶段：段落标题行 → 该阶段结束时必须打出的标记。 */
+/** 阶段标题与仅在该阶段完成后打印的标记。 */
 const PHASES: ReadonlyArray<{heading: string; marker: string}> = [
     {heading: "## Phase 1 — plan-review (inline + auto-decide)", marker: "**Phase 1 complete.**"},
     {heading: "## Phase 2 — plan-eng-review (inline + auto-decide)", marker: "**Phase 2 complete.**"},
-    {heading: "## Phase 4 — plan-case (mandatory after approval)", marker: "**Phase 4 complete.**"},
+    {heading: "## Phase 3 — Final Approval Gate (user decides)", marker: "**Phase 3 complete.**"},
 ];
 
 /**
  * 标记问题清单。空数组 = 合契约。
  *
- * 归属按**段落切片**判，不是全文 includes：全文判会放过"三个标记都堆在 Phase 4 里"
- * 这种写法 —— 那样模型会在最后一次性打印三行，时刻全挤在一起，顺序判据当场作废。
+ * 阶段归属按已知阶段标题划界，不按任意 `##` 行划界；最终批准闸包含一个围栏示例，
+ * 示例正文同样以 `##` 开头。
  */
 function markerProblems(skill: string): string[] {
     const problems: string[] = [];
     const positions: number[] = [];
 
-    for (const {heading, marker} of PHASES) {
+    for (const [index, {heading, marker}] of PHASES.entries()) {
         const start = skill.indexOf(`\n${heading}`);
         if (start < 0) {
             problems.push(`missing phase heading: ${heading}`);
             continue;
         }
-        // 段落终点 = 下一个 `## ` 标题（同级），没有就到文末。
-        const nextHeading = skill.indexOf("\n## ", start + 1);
+        const nextPhase = PHASES[index + 1]?.heading;
+        const nextHeading = nextPhase
+            ? skill.indexOf(`\n${nextPhase}`, start + 1)
+            : skill.indexOf("\n## Important Rules", start + 1);
         const body = skill.slice(start, nextHeading < 0 ? skill.length : nextHeading);
         const at = body.indexOf(marker);
         if (at < 0) {
@@ -65,7 +52,7 @@ function markerProblems(skill: string): string[] {
     if (positions.length === PHASES.length) {
         for (let i = 1; i < positions.length; i++) {
             if (positions[i]! <= positions[i - 1]!) {
-                problems.push("completion markers are not in phase order 1 -> 2 -> 4");
+                problems.push("completion markers are not in phase order 1 -> 2 -> 3");
                 break;
             }
         }

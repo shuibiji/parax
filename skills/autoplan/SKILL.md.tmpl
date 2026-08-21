@@ -2,8 +2,8 @@
 name: autoplan
 description: |
   Review orchestrator, second pipeline phase. Runs plan-review and
-  plan-eng-review INLINE (always), then runs plan-case (always) against the
-  approved, reviewed plan. All three complete before the implement handoff.
+  plan-eng-review INLINE, always and in strict serial order, then presents the
+  Final Approval Gate. Both reviews complete before the plan-case handoff.
   Intermediate review decisions use six principles; premise confirmation and
   user challenges remain human decisions. Logs both reviews to the ledger
   (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the ledger by
@@ -29,16 +29,14 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the plan.md and auto-decide it to an approved verdict, then generate the
-requirement's plan-case before handing off to implementation. plan.md is the living
-design doc — reviews edit it directly. autoplan runs each review's methodology IN
-ITS OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding
-every intermediate question with the six principles below. After approval it runs
-plan-case's complete case-writing, coverage, validation, and adversarial workflow.
-The summary, the decision audit trail, and each review's findings are written into
-the ledger (via:"autoplan") and the standalone `## Decision Audit Trail` section in
-plan.md. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
-plan-review / plan-eng-review / codex runs next.
+Review the selected plan through both planning reviews and reach an approved verdict. The plan is
+one living requirement artifact; both reviews edit its body directly. Autoplan runs each review's
+methodology IN ITS OWN context (it does NOT dispatch a subagent for the primary review),
+auto-deciding every intermediate question with the six principles below. It does not generate CASE;
+that remains the next independent required-plan stage. The summary, the decision audit trail, and
+each review's findings are written into the ledger (via:"autoplan") and the standalone
+`## Decision Audit Trail` section in plan.md. The `## PARAX REVIEW REPORT` is written from the
+ledger by whichever plan-review / plan-eng-review / codex runs next.
 
 (Running a review standalone — `/plan-review`, `/plan-eng-review` — also edits the
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
@@ -72,8 +70,8 @@ These rules auto-answer every intermediate question:
 ## Sequential Execution — MANDATORY
 
 Phases MUST execute in strict order: {{AUTOPLAN_VOICE_RULES:phase-order}}.
-Each phase MUST complete fully before the next begins. The `/implement` handoff does
-not exist until plan-case passes its completion gate.
+Each phase MUST complete fully before the next begins. The `/plan-case` handoff does
+not exist until the Final Approval Gate completes.
 NEVER run phases in parallel — each builds on the previous.
 
 Between each phase, emit a phase-transition summary and verify that all required
@@ -106,24 +104,7 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
 ## Phase 0 — Intake
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch.
-```bash
-# One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
-# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
-# `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
-```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
-  Offer section below.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
-  older plan files are a revision chain (each records `> Continues:` pointing at its
-  predecessor), i.e. superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
-  AND `<keys>`, so it may be another branch's plan. Do NOT use it as the current plan.
-  If there is no unambiguous `PLAN:` line either, stop and tell the user to rename one of
-  the colliding branches — proceeding would review the wrong requirement.
+1. {{PLAN_SELECTION_POLICY:required}}
 2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
    as the source of truth. Review whatever it contains: a thin or partial plan (a missing
    or empty section) is itself a finding the inline reviews raise — never "BLOCKED
@@ -189,11 +170,9 @@ printf 'RESTORE_PUBLISHED=%s\n' "$restore_file"
 
 4. **Load prior learnings.** `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
-5. **Load every fixed phase from disk:**
+5. **Load both fixed review phases from disk:**
    - `${PARAX_ROOT}/skills/plan-review/SKILL.md` (always)
    - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
-   - `${PARAX_ROOT}/skills/plan-case/SKILL.md` (always, after approval)
-   - `${PARAX_ROOT}/skills/bdd/SKILL.md` (always; plan-case's format authority)
 
    **Section skip list for review phases — when following plan-review /
    plan-eng-review inline, SKIP these (autoplan handles them itself):**
@@ -227,8 +206,8 @@ printf 'RESTORE_PUBLISHED=%s\n' "$restore_file"
    is written from the ledger by whichever plan-review / plan-eng-review / codex runs
    next. Do NOT create an autoplan-<dt>.md file.
 
-7. Output: "Working with: [plan summary]. Loaded the two review skills plus plan-case
-   and BDD. Starting the fixed review pipeline with auto-decisions."
+7. Output: "Working with: [plan summary]. Loaded both review skills.
+   Starting the fixed review pipeline with auto-decisions."
 
 ---
 
@@ -303,10 +282,10 @@ Once every Phase 2 output above exists in plan.md, print exactly:
 
 After each auto-decision, append a row to the `## Decision Audit Trail` section via Edit,
 so the audit lives on disk, not in conversation context. This is a standalone
-section — not part of `## PARAX REVIEW REPORT`. It sits at the tail of the plan, immediately
-before `## PARAX REVIEW REPORT` when a report already exists (autoplan preserves that report);
-otherwise it is the last section until the next standalone review appends the report after it.
-The report always remains the last `## ` heading:
+section — not part of `## PARAX REVIEW REPORT`. Keep the generated tail ordered as:
+`## Decision Audit Trail` → optional `## PARAX REVIEW REPORT` → optional terminal
+`## PARAX CASE REPORT`. When neither generated section exists, the audit trail is terminal.
+Autoplan preserves an existing report and CASE; it does not rebuild the report:
 
 ```markdown
 ## Decision Audit Trail
@@ -359,7 +338,7 @@ objects. Use the AUQ format from the preamble for every question.
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — accept all recommendations; verdict final; write logs (3.1-3.3), then run mandatory plan-case.
+- **A) Approve** — accept all recommendations; verdict final; write logs (3.1-3.3), then hand off to plan-case.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
@@ -394,10 +373,9 @@ echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clea
 echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-(plan-eng-review line always written — Phase 2 always runs.) `parax-review-log.ts write`
-stamps each record with `plan_body_sha256` for that review type; do not add that field to
-the JSON by hand. Autoplan writes NO record under its own name — these sub-review entries
-are what downstream reads.
+(plan-eng-review line always written — Phase 2 always runs.) Autoplan writes NO record
+under its own name — these plan-bound sub-review entries are what downstream reads, including
+after the selected plan moves to another branch.
 On **C / D / E**, log nothing.
 
 **`status` uses the same rule the standalone reviews use** — one field, one meaning,
@@ -438,65 +416,22 @@ waived, and never use it to make a red review look green.
 
 {{AUTOPLAN_VOICE_RULES:audit}}
 
----
+After task aggregation and all four review/audit rows are written successfully, print exactly:
 
-## Phase 4 — plan-case (mandatory after approval) <!-- parax-decision:planning-phase:plan-case -->
-
-Only A or B from the Final Approval Gate reaches this phase. The two review records
-already exist, so now turn the approved plan into its acceptance standard before any
-`/implement` handoff.
-
-Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md` at full depth, with only these
-orchestration skips:
-
-- Skip its Preamble, Step 0 locator, Prerequisite Skill Offer, prior-learning load,
-  Review gate, standalone ledger write, Exit, and Next Steps. autoplan already froze
-  the plan, loaded learnings, ran both reviews, and writes the sourced case row below.
-- Use the exact plan path frozen in Phase 0; do not rerun the locator or substitute a
-  different revision.
-- Read `${PARAX_ROOT}/skills/bdd/SKILL.md` before writing. It remains the format
-  authority for flat `### S<n>` blocks with Given + When + Then.
-- Run plan-case Steps 2, 3, 4, and 4.5: write the standard
-  `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`, walk every applicable plan source,
-  validate structure, run the adversarial check, and tick every completion box.
-- If a case file already exists, keep plan-case's overwrite confirmation. Autoplan does
-  not turn replacement of an existing user-visible artifact into a silent auto-decision.
-- A scenario-level finding is fixed in the case. A design-level finding returns to the
-  affected review phase, then the Final Approval Gate, then this phase again. Maximum 3
-  cycles, matching plan-case; unresolved after that → BLOCKED, with the partial case named.
-
-Before completing autoplan, re-read the case file and verify every `### S<n>` block has
-Given + When + Then. Missing/unreadable/invalid case → BLOCKED; do not recommend
-`/implement`.
-
-After validation, append the case audit/provenance row:
-
-```bash
-echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-```
-
-Use the actual basename, time, and short HEAD. Write exactly one `type:"plan-case"` row;
-`/implement` reads the case file, not this row.
-
-{{AUTOPLAN_VOICE_RULES:plan-case-audit}}
-
-Retry one failed ledger write; a second failure → BLOCKED with no completion marker.
-Once both Phase 4 rows are written successfully, print:
-
-> **Phase 4 complete.** Reviewed plan and validated case are ready for implementation.
+> **Phase 3 complete.** Final approval is persisted; the reviewed plan is ready for plan-case.
 
 ---
 
 ## Important Rules
 
 - **Never abort the review phases.** The user chose /autoplan. Surface taste decisions and
-  user challenges; never silently redirect to interactive review. Phase 4 may end BLOCKED
-  only when its case artifact cannot satisfy plan-case's own completion gate.
+  user challenges; never silently redirect to interactive review. Only the Final Approval
+  Gate may reject or return the plan for revision.
 {{AUTOPLAN_VOICE_RULES:important-gates}}
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** {{AUTOPLAN_VOICE_RULES:phase-order}}. Each phase builds on the last; no `/implement` handoff before the case completion gate.
+- **Sequential order.** {{AUTOPLAN_VOICE_RULES:phase-order}}. Each phase builds on the last; no `/plan-case` handoff before final approval is persisted.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. The thin `## PARAX REVIEW REPORT`
@@ -506,9 +441,8 @@ Once both Phase 4 rows are written successfully, print:
 
 ## Next Steps
 
-Reviews are written to plan.md and the validated case file is the acceptance standard.
-- Review FAIL → fix the problem in plan.md, then re-run the affected review and plan-case.
-- Case BLOCKED → finish or repair plan-case; do not hand off incomplete acceptance criteria.
-- PASS → Next: /implement (build against the reviewed plan and its case).
+The selected plan now carries both planning reviews and the final approval decision.
+- Review FAIL → correct the plan, then rerun the affected review stages.
+- PASS → Next: /plan-case (turn the reviewed behavior and failure modes into development scenarios).
 
 {{CAPTURE_LEARNINGS}}

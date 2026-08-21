@@ -15,9 +15,9 @@ metadata:
   version: "1.0.0"
 ---
 
-A reference rule-set, not a flow. Read by plan-case during Step 2 (write the case file),
-and consultable directly. Case are concrete examples of behavior —
-specification by example, readable as living documentation.
+A reference rule-set, not a flow. Read by plan-case while drafting the embedded CASE body,
+and consultable directly. CASE scenarios are concrete examples of behavior — specification by
+example, readable as living documentation and handed to development alongside the primary plan.
 
 ## Two levels — apply abstraction rules to the requirement's level
 
@@ -36,13 +36,11 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 ## Format contract (our machine shape — do not change)
 
-Case live in one per-plan case file (`{branch_safe}-plan-case.md`) in the project dir. The case file IS the
-acceptance standard — there is no separate numbered criteria list it points back to. The
-file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping. Cover happy-path,
-boundary, failure, and invalid-input behaviour across the sequence; that spread is a coverage
-goal you self-check (see /plan-case' coverage walk), not a set of mandatory `##` headings.
-(One trailing `## Cross-Model Perspective` section may follow the scenarios — plan-case's
-adversarial step appends it when problems were found; it is a record, not a scenario group.)
+CASE lives in the selected plan's optional terminal `## PARAX CASE REPORT`. The plan remains the
+primary requirement; CASE supplies product-authored behavior examples as additional development
+obligations. The CASE body is a FLAT sequence of `### S<n>` scenario blocks with no `##` grouping
+or review-record subsection. Cover happy-path, boundary, failure, and invalid-input behaviour across
+the sequence; that spread is a coverage goal checked by /plan-case, not mandatory group headings.
 
 Each scenario is:
 
@@ -51,13 +49,12 @@ Each scenario is:
 - containing `Given` / `When` / `Then` in strict order.
 
 Machine shape is script-enforced by
-`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-case.md>`: it checks that at
-least one `### ` scenario exists, each scenario contains Given/When/Then in strict order,
-`##` grouping is absent, and the optional trailing `## Cross-Model Perspective` record is
-well placed. Semantic quality remains LLM-judged: verify the title, the abstraction level,
-that each Then is observable, and that the scenarios cover the requirement. The `S<n>:`
-form is a convention, not enforced. The validator accepts any `### ` heading; that does not
-relax the FLAT rule — grouping remains forbidden.
+`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>`: it extracts an embedded
+CASE when a plan is supplied, then checks that at least one `### ` scenario exists, each scenario
+contains Given/When/Then in strict order, and every `##` grouping is absent. Semantic quality
+remains LLM-judged: verify the title, abstraction level, observable Then, and coverage against the
+primary plan. The `S<n>:` form is a convention, not enforced. The validator accepts any `### `
+heading; that does not relax the FLAT rule — grouping remains forbidden.
 
 ## Guiding principles (universal)
 
@@ -151,4 +148,4 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 "Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
 principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
 Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat per-plan case-file (\`{branch_safe}-plan-case.md\`) artifact contract.
+Reconciled to this project's flat CASE body embedded in the selected living plan.

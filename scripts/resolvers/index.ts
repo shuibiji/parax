@@ -51,6 +51,7 @@ import {
 } from "./gen-plan-falsification-gate.ts";
 import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
 import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
+import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -94,6 +95,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     /** plan-eng-review 只产出宿主支持的并行工作区建议。 */
     IMPLEMENTATION_PARALLELISM_ADVISORY: (ctx) =>
         genImplementationParallelismAdvisory(ctx),
+    /** 项目级计划选择：先用明确的活跃路径，再安全兜底，不按最新文件猜测。 */
+    PLAN_SELECTION_POLICY: (_ctx, arg) => genPlanSelectionPolicy(arg),
     /** 缺前置产物时的提议:当场跑 /plan 接着评审,或干净停下。 */
     BENEFITS_FROM: () => genBenefitsFrom(),
     /** 反证(证伪):拿外部证据质疑方案/用例/选型;与 preamble 的 search-before-building(证据)成对。 */
@@ -135,9 +138,9 @@ export const RESOLVERS: Record<string, Resolver> = {
         genReviewParallelChecklists(ctx.skillName, ctx.hostName ?? "claude"),
     /** 维度选择规则表:写码/评审两侧同源渲染,选择逻辑不再各自手写。 */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
-    /** ExitPlanMode 前自检门禁:确认 PARAX REVIEW REPORT 已写入、台账已落盘。 */
+    /** ExitPlanMode 前自检门禁:确认报告/可选 CASE 顺序合法、报告内容与台账齐全。 */
     EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
-    /** 计划文件评审报告:从台账重画汇总表,删整节→追加末尾。 */
+    /** 计划文件评审报告:从台账重画汇总表,经共享写入器替换并保留终章 CASE。 */
     PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
     /** 分段指针:claude 出"STOP 先读分段文件"指针,其他宿主内联分段内容。 */
     SECTION: (ctx, arg) => genSection(ctx, arg),

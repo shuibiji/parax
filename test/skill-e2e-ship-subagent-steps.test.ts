@@ -192,7 +192,7 @@ describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
                 steps: "Step 8 (the plan completion audit)",
                 situation: [
                     "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
-                    "- A plan exists for this branch; locate it the way the section says.",
+                    "- A project-level living plan exists; locate it the way the section says.",
                     "- The branch implements the rejection path and a unit test.",
                 ],
                 report: "STEP8.md",

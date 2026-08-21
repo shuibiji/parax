@@ -280,6 +280,39 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-slug.ts", "bin/parax-case-validate.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
+    "test/skill-e2e-autoplan-interruption-recovery.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
+        "skills/plan-case/**", "skills/bdd/**", "bin/**", "lib/**",
+        "test/fixtures/autoplan-chain.ts", "test/helpers/autoplan-chain.ts",
+        "test/helpers/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-implement-interruption-recovery.test.ts": [
+        "skills/implement/**", "skills/tdd/**", "skills/checklists/**", "skills/codegraph/**",
+        "bin/**", "lib/**", "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-plan-case-review-combinations.test.ts": [
+        "skills/plan-case/**", "skills/bdd/**", "bin/**", "lib/**",
+        "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-plan-review-interruption-recovery.test.ts": [
+        "skills/plan-review/**", "bin/**", "lib/**",
+        "test/helpers/ship-subagent-steps.ts", "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-prerequisite-inline-plan.test.ts": [
+        "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
+        "skills/plan-eng-review/**", "skills/plan-case/**", "bin/**", "lib/**",
+        "scripts/resolvers/gen-benefits-from.ts", "test/helpers/checkout-state.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-review-interruption-recovery.test.ts": [
+        "skills/review/**", "skills/checklists/**", "bin/**", "lib/**",
+        "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-ship-interruption-recovery.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**", "bin/**", "lib/**",
+        "test/helpers/complete-ship-fixture.ts", "test/helpers/ship-outward.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-tdd-branches.test.ts": [
         "skills/tdd/**", "test/helpers/transcript-analysis.ts",
     ],

@@ -52,10 +52,25 @@ describe("review-log 写读往返", () => {
         expect(records[0]!.type).toBe("review");
     });
 
+    test("write appends repeated ship audits without identity deduplication", () => {
+        const ship = JSON.stringify({
+            type: "ship",
+            plan: "tester-main-plan-20260821-000000.md",
+            ts: "2026-08-21T00:00:00Z",
+            status: "shipped",
+            version: "0.1.0.0",
+            commit: "appendcontract",
+        });
+        expect(write(ship).exitCode).toBe(0);
+        expect(write(ship).exitCode).toBe(0);
+        const records = read().records.filter((record) => record.commit === "appendcontract");
+        expect(records).toHaveLength(2);
+    });
+
     test("新规划评审没有 plan 时拒绝写入", () => {
         const result = write('{"type":"plan-review","status":"issues_found"}');
         expect(result.exitCode).toBe(1);
-        expect(result.stderr).toContain("requires a plan basename");
+        expect(result.stderr).toContain("requires a valid plan basename");
         expect(read().records.some((record) => record.type === "plan-review")).toBe(false);
     });
 

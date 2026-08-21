@@ -20,6 +20,7 @@ import {
 } from "./helpers/transcript-analysis.ts";
 import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {modelRouteMismatch} from "./helpers/model-reporting.ts";
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -129,7 +130,7 @@ describe("NDJSON 解析", () => {
 
     test("模型归因取父会话实际返回值，不拿启动标签或子代理冒充", () => {
         const p = parseNDJSON([
-            JSON.stringify({type: "system", subtype: "init", model: "claude-opus-5"}),
+            JSON.stringify({type: "system", subtype: "init", model: "fixture-model"}),
             JSON.stringify({
                 type: "assistant",
                 parent_tool_use_id: "agent-1",
@@ -138,10 +139,18 @@ describe("NDJSON 解析", () => {
             JSON.stringify({
                 type: "assistant",
                 parent_tool_use_id: null,
-                message: {model: "gpt-5.6-sol", content: []},
+                message: {model: "parent-route-model", content: []},
             }),
         ]);
-        expect(p.model).toBe("gpt-5.6-sol");
+        expect(p.model).toBe("parent-route-model");
+        expect(p.responseModels).toEqual(["subagent-model", "parent-route-model"]);
+        expect(modelRouteMismatch(p.model, p.responseModels))
+            .toBe("model_mismatch(parent=parent-route-model, responses=subagent-model,parent-route-model)");
+    });
+
+    test("matching parent and child response models keep the inherited route", () => {
+        expect(modelRouteMismatch("inherited-route-model", ["inherited-route-model"])).toBeNull();
+        expect(modelRouteMismatch("unknown", ["fixture-child-model"])).toBeNull();
     });
 
     test("API 超时的 synthetic assistant 不覆盖实际响应模型", () => {
@@ -157,15 +166,15 @@ describe("NDJSON 解析", () => {
         const actual = JSON.stringify({
             type: "assistant",
             parent_tool_use_id: null,
-            message: {model: "gpt-5.6-sol", content: []},
+            message: {model: "response-route-model", content: []},
         });
-        expect(parseNDJSON([actual, apiError]).model).toBe("gpt-5.6-sol");
+        expect(parseNDJSON([actual, apiError]).model).toBe("response-route-model");
         expect(parseNDJSON([apiError]).model).toBe("unknown");
     });
 
     test("没有父会话 assistant 返回时模型是 unknown，不回退到请求值", () => {
         const p = parseNDJSON([
-            JSON.stringify({type: "system", subtype: "init", model: "claude-opus-5"}),
+            JSON.stringify({type: "system", subtype: "init", model: "fixture-model"}),
             JSON.stringify({
                 type: "assistant",
                 parent_tool_use_id: "agent-1",
@@ -432,8 +441,10 @@ describe("付费评测分档", () => {
         }
     };
 
-    test("默认关闭；只开 PARAX_EVALS 时跑 gate", () => {
+    test("默认关闭；只有 PARAX_EVALS=1 才开启 gate", () => {
         withEnv({}, () => expect(evalsEnabled("gate")).toBe(false));
+        withEnv({PARAX_EVALS: "0"}, () => expect(evalsEnabled("gate")).toBe(false));
+        withEnv({PARAX_EVALS: "false"}, () => expect(evalsEnabled("gate")).toBe(false));
         withEnv({PARAX_EVALS: "1"}, () => {
             expect(evalsEnabled("gate")).toBe(true);
             expect(evalsEnabled("periodic")).toBe(false);
@@ -454,8 +465,8 @@ describe("付费评测分档", () => {
     test("不指定模型时沿用当前 Claude Code 配置，显式值才覆盖", () => {
         withEnv({}, () => expect(evalsModel()).toBeUndefined());
         withEnv({PARAX_EVALS_MODEL: "   "}, () => expect(evalsModel()).toBeUndefined());
-        withEnv({PARAX_EVALS_MODEL: " claude-opus-5 "}, () => {
-            expect(evalsModel()).toBe("claude-opus-5");
+        withEnv({PARAX_EVALS_MODEL: " fixture-model "}, () => {
+            expect(evalsModel()).toBe("fixture-model");
         });
     });
 });

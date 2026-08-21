@@ -172,8 +172,7 @@ periodic("stored plan preference changes a later plan decision", () => {
             const paths = pathsBelow(join(fx.root, ".parax", "projects"));
             const finals = paths.filter((path) => {
                 const name = basename(path);
-                return lstatSync(path).isFile() && name.includes("-plan-") &&
-                    name.endsWith(".md") && !name.endsWith("-plan-case.md");
+                return lstatSync(path).isFile() && /-plan-\d{8}-\d{6}\.md$/.test(name);
             });
             expect(finals).toHaveLength(1);
             expect(readFileSync(finals[0]!, "utf8")).toContain("# Plan: Add query caching");

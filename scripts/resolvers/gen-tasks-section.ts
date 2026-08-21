@@ -31,9 +31,9 @@ export function genTasksSectionEmit(phase?: string): string {
     );
   }
   return `Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
-the same tail order: immediately before \`## Decision Audit Trail\` when present,
-else before \`## PARAX REVIEW REPORT\` when present, else at end of file.
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section before the
+first existing tail heading: \`## Decision Audit Trail\`, \`## PARAX REVIEW REPORT\`, or
+\`## PARAX CASE REPORT\`; when none exists, append it at end of file.
 
 **Markdown section** (write into plan body):
 
@@ -123,13 +123,12 @@ either every task or the intentional empty file for a completed zero-task run.
  * 所以 `test/tasks-aggregate-run.test.ts` 把这段 bash 抽出来真跑。
  */
 export function genTasksSectionAggregate(): string {
-  return `1. **Read plan.md** in full. Do NOT touch any existing \`## PARAX REVIEW REPORT\` —
-   autoplan neither writes nor deletes it; whichever plan-review / plan-eng-review /
-   codex runs next rebuilds it from the ledger (delete-old-write-new). The
-   \`## Decision Audit Trail\` section sits at the tail of the plan — immediately
-   before \`## PARAX REVIEW REPORT\` when one exists, otherwise last — and stays
-   untouched too: it is a standalone record of every auto-decision, not part
-   of the report.
+  return `1. **Read plan.md** in full. Do NOT touch existing \`## PARAX REVIEW REPORT\` or
+   \`## PARAX CASE REPORT\` sections — autoplan neither writes nor deletes them. The next
+   standalone plan-review / plan-eng-review / codex run rebuilds the report from the ledger
+   through the shared validated replacer. Keep \`## Decision Audit Trail\` immediately before the
+   report when present, otherwise immediately before CASE when present, otherwise terminal. It is
+   a standalone record of auto-decisions, not part of either generated section.
 
 2. **Aggregate per-phase tasks** into the plan body — rendered as the \`T1 (P1)\`
    markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
@@ -227,18 +226,16 @@ esac
      \`## Implementation Tasks\` section exactly as-is; do NOT delete or rewrite it. It
      was written by plan-eng-review Step 5.3 and is the most trustworthy content. Only
      if the plan body has NO \`## Implementation Tasks\` section at all (Step 5.3 never
-     ran) write \`$AGG\` as a placeholder section (before \`## Decision Audit Trail\` when
-     present, else before \`## PARAX REVIEW REPORT\`, else at end of file), so implement's
-     gate does not misread the plan as gutted. If \`$AGG\` is the MALFORMED note (a
+     ran) write \`$AGG\` as a placeholder section before the first existing of
+     \`## Decision Audit Trail\`, \`## PARAX REVIEW REPORT\`, or \`## PARAX CASE REPORT\`
+     (none present → append at end), so implement's gate does not misread the plan as gutted. If \`$AGG\` is the MALFORMED note (a
      corrupt task record was found), also tell the user plainly — that is a data
      problem to fix, not a normal "no tasks" outcome.
 
    - **\`OVERWRITE=1\`** (AGG is a real task list) — Write \`$AGG\` verbatim as the body of
-     the \`## Implementation Tasks\` section, delete-old-write-new (same convention as the
-     review report): first delete every existing \`## Implementation Tasks\` section — from
-     its heading up to, but NOT including, the next \`## \` heading (or end of file) — then
-     write exactly one fresh \`## Implementation Tasks\` section immediately before
-     \`## Decision Audit Trail\` (if that heading is absent: before \`## PARAX REVIEW REPORT\`
-     when a report exists, otherwise at end of file — the report must stay the last \`## \`
-     heading). Never delete or move the \`## Decision Audit Trail\` heading itself.`;
+     the \`## Implementation Tasks\` section. First delete every existing section from its
+     heading up to, but not including, the next \`## \` heading or end of file. Then write
+     exactly one fresh section before the first existing of \`## Decision Audit Trail\`,
+     \`## PARAX REVIEW REPORT\`, or \`## PARAX CASE REPORT\`; when none exists, append it at
+     end. Never delete or move the audit trail, review report, or CASE headings.`;
 }

@@ -174,7 +174,7 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
 
     test("--tools 真正收窄可用工具；--disallowedTools 保持绝对末尾", () => {
         const args = buildClaudeCliArgs(
-            "claude-sonnet-5",
+            "fixture-model",
             7,
             ["Read", "Bash", "Agent"],
             ["WebSearch", "WebFetch"],
@@ -193,7 +193,7 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
 
     test("plan mode 在变长工具参数之前接入，不启用 Bash sandbox", () => {
         const args = buildClaudeCliArgs(
-            "claude-sonnet-5",
+            "fixture-model",
             7,
             ["Read", "Bash", "Agent"],
             ["WebSearch"],
@@ -208,7 +208,7 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
     });
 
     test("不启用 sandbox 的既有调用不产生 --settings", () => {
-        expect(buildClaudeCliArgs("claude-sonnet-5", 7, ["Read"], [], undefined))
+        expect(buildClaudeCliArgs("fixture-model", 7, ["Read"], [], undefined))
             .not.toContain("--settings");
     });
 
@@ -216,10 +216,10 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
         const inherited = buildClaudeCliArgs(undefined, 7, ["Read"], []);
         expect(inherited).not.toContain("--model");
 
-        const overridden = buildClaudeCliArgs("claude-opus-5", 7, ["Read"], []);
+        const overridden = buildClaudeCliArgs("fixture-override-model", 7, ["Read"], []);
         const modelIndex = overridden.indexOf("--model");
         expect(overridden.slice(modelIndex, modelIndex + 2))
-            .toEqual(["--model", "claude-opus-5"]);
+            .toEqual(["--model", "fixture-override-model"]);
     });
 
     test("prompt 不落盘，settings 按一次运行建随机目录并整棵清理", () => {
@@ -239,7 +239,7 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
             prompt: "must not reach claude",
             workingDirectory: ROOT,
             runtimeRoot: ROOT,
-            model: "claude-sonnet-5",
+            model: "fixture-model",
             sandbox: {allowWrite: ["relative-path-must-fail"]},
         })).rejects.toThrow("sandbox paths must be absolute: relative-path-must-fail");
         const after = readdirSync(tmpdir()).filter((name) => name.startsWith(prefix)).sort();

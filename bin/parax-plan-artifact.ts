@@ -1,0 +1,117 @@
+#!/usr/bin/env bun
+/** 校验完整替换内容后，通过唯一临时文件一次性覆盖计划产物。 */
+import {readFileSync} from "node:fs";
+import {checkCaseShape} from "../lib/bdd-case-shape.ts";
+import {writeFileAtomic} from "../lib/file-transaction.ts";
+import {
+    checkPlanArtifactShape,
+    extractCaseReport,
+    replaceCaseReport,
+    replaceReviewReport,
+} from "../lib/plan-artifact.ts";
+
+function read(path: string, label: string): string {
+    try {
+        return readFileSync(path, "utf8");
+    } catch {
+        throw new Error(`UNREADABLE_${label}: ${path}`);
+    }
+}
+
+function caseProblems(body: string): string[] {
+    return checkCaseShape(body).map((problem) =>
+        `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
+    );
+}
+
+function assertPlanShape(text: string): void {
+    const problems = checkPlanArtifactShape(text);
+    if (problems.length > 0) {
+        throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
+    }
+}
+
+function rewrite(
+    planPath: string,
+    bodyPath: string,
+    replace: (plan: string, body: string) => string,
+): void {
+    const body = read(bodyPath, "SECTION");
+    const plan = read(planPath, "PLAN");
+    assertPlanShape(plan);
+    const next = replace(plan, body);
+    assertPlanShape(next);
+    writeFileAtomic(planPath, next);
+}
+
+function replacePlan(planPath: string, bodyPath: string): void {
+    const revised = read(bodyPath, "PLAN_REVISION");
+    assertPlanShape(revised);
+    const caseBody = extractCaseReport(revised);
+    if (caseBody !== null) {
+        const problems = caseProblems(caseBody);
+        if (problems.length > 0) { throw new Error(problems.join("\n")); }
+    }
+    assertPlanShape(read(planPath, "PLAN"));
+    writeFileAtomic(planPath, revised);
+}
+
+function main(): number {
+    const command = process.argv[2] ?? "";
+    const planPath = process.argv[3] ?? "";
+    if (planPath === "") {
+        throw new Error(
+            "usage: parax-plan-artifact.ts <check|case-read|case-replace|report-replace|plan-replace> <plan.md> [body.md]",
+        );
+    }
+    if (command === "check" && process.argv.length === 4) {
+        assertPlanShape(read(planPath, "PLAN"));
+        process.stdout.write("VALID_PLAN_ARTIFACT\n");
+        return 0;
+    }
+    if (command === "case-read" && process.argv.length === 4) {
+        const plan = read(planPath, "PLAN");
+        assertPlanShape(plan);
+        const body = extractCaseReport(plan);
+        if (body === null) {
+            process.stdout.write("NO_CASE\n");
+            return 3;
+        }
+        process.stdout.write(body);
+        return 0;
+    }
+    const bodyPath = process.argv[4] ?? "";
+    if (bodyPath === "" || process.argv.length !== 5) {
+        throw new Error(
+            "usage: parax-plan-artifact.ts <case-replace|report-replace|plan-replace> <plan.md> <body.md>",
+        );
+    }
+    if (command === "case-replace") {
+        const body = read(bodyPath, "CASE");
+        const problems = caseProblems(body);
+        if (problems.length > 0) { throw new Error(problems.join("\n")); }
+        rewrite(planPath, bodyPath, replaceCaseReport);
+        process.stdout.write("CASE_REPLACED\n");
+        return 0;
+    }
+    if (command === "report-replace") {
+        rewrite(planPath, bodyPath, replaceReviewReport);
+        process.stdout.write("REVIEW_REPORT_REPLACED\n");
+        return 0;
+    }
+    if (command === "plan-replace") {
+        replacePlan(planPath, bodyPath);
+        process.stdout.write("PLAN_REPLACED\n");
+        return 0;
+    }
+    throw new Error(`unknown command: ${command}`);
+}
+
+if (import.meta.main) {
+    try {
+        process.exitCode = main();
+    } catch (error) {
+        process.stderr.write(`${(error as Error).message}\n`);
+        process.exitCode = 2;
+    }
+}

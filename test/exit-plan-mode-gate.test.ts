@@ -67,14 +67,14 @@ describe("① 报告消费者的散文里，强制未决状态的措辞还在", 
     }
 });
 
-describe("② 带闸技能的产物里，闸的第 4 条在且明写不过即失败", () => {
+describe("② generated skills enforce the terminal unresolved status", () => {
     for (const skill of GATE_SKILLS) {
-        test(`${skill}: 闸挡住「未决状态不在最后一行」`, () => {
+        test(`${skill}: unresolved status must terminate the review report body`, () => {
             const md = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(md, "缺哨兵字样").toContain("NO UNRESOLVED DECISIONS");
-            expect(md, "缺第 4 条的判据")
-                .toContain("FINAL non-whitespace line is the unresolved-decisions");
-            expect(md, "闸不再声明「不过即失败」").toContain("FAILS the gate");
+            expect(md, "missing unresolved-decisions sentinel").toContain("NO UNRESOLVED DECISIONS");
+            expect(md, "missing report-body final-line requirement")
+                .toContain("BODY'S final non-whitespace line, before the optional CASE heading");
+            expect(md, "missing explicit gate failure").toContain("missing status fails this gate");
         });
     }
 
@@ -92,66 +92,54 @@ describe("② 带闸技能的产物里，闸的第 4 条在且明写不过即失
     });
 });
 
-describe("③ 生成器源码：强制措辞在，且软措辞没回来", () => {
-    /**
-     * 五条自检查在**渲染输出**上，不查源码文本。
-     *
-     * 源码是模板字符串，里面的反引号被转义成 `\``，于是源码里第 2 条长这样：
-     *   Confirm the LAST \`## \` heading ...
-     * 拿渲染后的形态（`` `## ` ``）去匹配源码必然落空 —— 我第一版就是这么写的，
-     * 当场报红。反过来，"源码里有没有这段话"这个问题，问渲染输出更准：
-     * 输出才是代理真正读到的东西。源码层单独留下面那条 not-软措辞 的守卫。
-     */
-    test("闸的渲染输出带着五条自检与阻断措辞", () => {
+describe("③ generator source remains blocking", () => {
+    test("the rendered gate keeps all six checks and blocking language", () => {
         const gate = genExitPlanModeGate();
-        expect(gate, "缺第 1 条：写入后 Read 重读").toContain("Read the plan file with the Read tool");
-        expect(gate, "缺第 2 条：报告须是最后一个 ## 标题").toContain("the LAST `## ` heading");
-        expect(gate, "缺第 3 条：表 + VERDICT")
+        expect(gate, "missing check 1: exact selected plan re-read")
+            .toContain("Read the exact selected plan file with the Read tool");
+        expect(gate, "missing check 2: shared artifact validation")
+            .toContain("parax-plan-artifact.ts check");
+        expect(gate, "missing check 2: exactly one review report")
+            .toContain("exactly one `## PARAX REVIEW REPORT` section");
+        expect(gate, "missing check 3: no-CASE ordering")
+            .toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
+        expect(gate, "missing check 3: embedded-CASE ordering")
+            .toContain("with CASE, `## PARAX CASE REPORT` is final");
+        expect(gate, "missing check 4: table and verdict")
             .toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
-        expect(gate, "缺第 4 条：末行是未决状态")
-            .toContain("FINAL non-whitespace line is the unresolved-decisions");
-        // 真文本是 `parax-review-log.ts write` was called / `parax-review-log.ts read`
-        // was run —— 命令连同子命令一起在反引号里，中间隔着换行。
-        // 先前写成 "`…ts` write" 是我按印象编的形态，当场报红。
-        expect(gate, "缺第 5 条的 write").toContain("`parax-review-log.ts write` was called");
-        expect(gate, "缺第 5 条的 read").toContain("`parax-review-log.ts read`");
-        expect(gate.indexOf("parax-review-log.ts write"), "write 与 read 的先后被调换了")
+        expect(gate, "missing check 5: terminal unresolved status")
+            .toContain("BODY'S final non-whitespace line, before the optional CASE heading");
+        expect(gate, "missing check 5: explicit failure condition")
+            .toContain("missing status fails this gate");
+        expect(gate, "missing check 6 ledger write").toContain("`parax-review-log.ts write`");
+        expect(gate, "missing check 6 ledger read").toContain("`parax-review-log.ts read`");
+        expect(gate.indexOf("parax-review-log.ts write"), "ledger read precedes ledger write")
             .toBeLessThan(gate.indexOf("parax-review-log.ts read"));
-        expect(gate, "闸不再阻断").toContain("do NOT call ExitPlanMode");
-        expect(gate, "第 4 条丢了「不过即失败」").toContain("FAILS the gate");
-        // 第 5 条的短路条件：丢了会让"无计划文件时也硬要台账"变成误判
-        expect(gate, "第 5 条丢了无计划文件时的短路").toContain("this check short-circuits");
-        // 五条编号一条不少（防"改写时把某条并进另一条"）
-        for (const n of [1, 2, 3, 4, 5]) {
-            expect(gate, `第 ${n} 条的编号不见了`).toMatch(new RegExp(`^${n}\\. `, "m"));
+        expect(gate, "gate no longer blocks ExitPlanMode").toContain("do NOT call ExitPlanMode");
+        expect(gate, "missing no-plan short circuit")
+            .toMatch(/all six plan-scoped checks\s+short-circuit/);
+        for (const n of [1, 2, 3, 4, 5, 6]) {
+            expect(gate, `missing check number ${n}`).toMatch(new RegExp(`^${n}\\. `, "m"));
         }
     });
 
-    test("第 4 条没有「if applicable」逃生口，软措辞不许回来", () => {
-        // 契约原文自己写着 `BLOCKING, no "if applicable" escape`。
-        // 参考实现用一条 not.toContain 钉住一段曾被判定太软的旧措辞不许复辟
-        // （test/gen-skill-docs.test.ts:3302 挡的是
-        //  "absorbs CODEX / CROSS-MODEL / UNRESOLVED lines if applicable"）。
-        // parax 当前无该残留（查过全仓 scripts/ 与 skills/），这里钉住它别回来。
+    test("the unresolved-status check has no optional escape", () => {
         const gate = genExitPlanModeGate();
-        const item4Start = gate.indexOf("4. Confirm the report's FINAL");
-        const item5Start = gate.indexOf("5. If a plan file is in context");
-        expect(item4Start, "第 4 条不见了").toBeGreaterThan(-1);
-        expect(item5Start, "第 5 条不见了").toBeGreaterThan(item4Start);
+        const item5Start = gate.indexOf("5. Confirm the review-report BODY'S final");
+        const item6Start = gate.indexOf("6. If a plan file is in context");
+        expect(item5Start, "check 5 is missing").toBeGreaterThan(-1);
+        expect(item6Start, "check 6 is missing").toBeGreaterThan(item5Start);
 
-        const item4 = gate.slice(item4Start, item5Start);
-        expect(item4, "第 4 条不再自称没有 if applicable 逃生口")
-            .toContain('no "if applicable" escape');
-        // 第 4 条**自身**不得带上软化限定 —— 第 3 条那句合法的
-        // "(CODEX / CROSS-MODEL absorbed if applicable)" 不在这一段里，不会误伤
-        expect(item4.includes("if applicable)"),
-            `第 4 条里出现了 "if applicable)" 形态的软化限定：${JSON.stringify(item4)}`).toBe(false);
+        const item5 = gate.slice(item5Start, item6Start);
+        expect(item5, "check 5 no longer rejects a missing status")
+            .toContain("missing status fails this gate");
+        expect(item5.toLowerCase(), "check 5 gained an if-applicable escape")
+            .not.toContain("if applicable");
 
-        // 参考实现点名的那段旧软措辞，全仓不得复辟
         const STALE = "absorbs CODEX / CROSS-MODEL / UNRESOLVED lines if applicable";
         for (const f of [GATE_RESOLVER, REPORT_RESOLVER]) {
             expect(readFileSync(f, "utf8").includes(STALE),
-                `${f} 里出现了参考实现已判定太软的旧措辞`).toBe(false);
+                `${f} restored stale optional wording`).toBe(false);
         }
     });
 

@@ -67,8 +67,29 @@ look right? Anything missing, wrong, or out of scope?"
 
 ### 6.2 Write plan.md
 
-The plan is keyed by the git branch you are on (the branch is read, never invented).
-Generate the filename and write the file:
+The plan is a project-level requirement artifact. Choose the publication path from Step 0 once:
+
+- **Correct the active requirement in place:** set `PLAN_PUBLICATION_MODE=revise` and
+  `PLAN_FILE` to the exact active/user-named plan path. Validate the current artifact and reserve
+  a unique staging path without changing the plan:
+
+```bash
+# PARAX_PLAN_PREPARE_REVISION_BEGIN
+: "${PLAN_FILE:?set PLAN_FILE to the exact revision target selected in Step 0}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+state_root="${PARAX_STATE_ROOT:-$HOME/.parax}"
+mkdir -p "$state_root/tmp"
+PLAN_TEMP="$state_root/tmp/plan-revision-${BASHPID:-$$}-$(date +%Y%m%d-%H%M%S)-$(date +%N).md"
+if [ -e "$PLAN_TEMP" ]; then
+  echo "PLAN: REVISION_TEMP_COLLISION $PLAN_TEMP"; exit 1
+fi
+printf 'PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=%s\nPLAN_TEMP=%s\n' "$PLAN_FILE" "$PLAN_TEMP"
+# PARAX_PLAN_PREPARE_REVISION_END
+```
+
+- **Create a separate requirement:** set `PLAN_PUBLICATION_MODE=new`. The current git branch is
+  recorded in the filename only as origin provenance and a discovery hint; it does not own the
+  plan. Generate the filename and reserve the new file:
 
 ```bash
 # PARAX_PLAN_PREPARE_WRITE_BEGIN
@@ -80,17 +101,6 @@ if [ -z "$branch" ]; then
 fi
 user=$(git config user.name)
 branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
-# Collision guard: equal keys, or one nested as a suffix of the other (a-b vs b — the
-# globs eat each other), cross-file two branches' plans. Stop before filing.
-COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$b")
-  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
-    echo "$b"
-  fi
-done)
-if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
-  echo "KEY_COLLISION: $COLLIDING"; exit 1
-fi
 slug=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
 plan_dir="$HOME/.parax/projects/$slug"
 mkdir -p "$plan_dir"
@@ -99,77 +109,80 @@ ts=$(date +%Y%m%d-%H%M%S)
 plan_id="${user_safe}-${branch_safe}-plan-${ts}"
 plan_file="$plan_dir/${plan_id}.md"
 plan_temp="$plan_file.partial"
-plan_lock="$plan_file.lock"
-if ! mkdir "$plan_lock" 2>/dev/null; then
-  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
-fi
 if [ -e "$plan_file" ] || [ -e "$plan_temp" ]; then
-  rmdir "$plan_lock" 2>/dev/null || true
   echo "PLAN: NAME_COLLISION $plan_file"; exit 1
 fi
-printf 'PLAN_FILE=%s\nPLAN_TEMP=%s\nPLAN_LOCK=%s\n' "$plan_file" "$plan_temp" "$plan_lock"
+printf 'PLAN_PUBLICATION_MODE=new\nPLAN_FILE=%s\nPLAN_TEMP=%s\n' "$plan_file" "$plan_temp"
 # PARAX_PLAN_PREPARE_WRITE_END
 ```
 
-`PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch first;
-the plan is keyed by branch." `KEY_COLLISION` printed → STOP: "Branches <list>
-collide around key <branch_safe> — rename one (`git branch -m <old> <new>`) so
-each requirement keys apart, then re-run."
+`PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch so the plan
+filename can retain its origin provenance."
 
-The filename format is `{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`.
-On `main`? The plan keys to `main` — allowed, but several plans on main pile up
-together; be on a feature branch if you want each requirement keyed apart.
+The filename format is `{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`. Creating another
+requirement creates another timestamped plan, including on `main` or on the same feature branch.
+The files are project alternatives until the active workflow or the user selects one; they are not
+automatically a revision chain and the newest file is not automatically authoritative.
 
-Write the draft with the Write tool to the exact `$plan_temp` path printed above, not
-`$plan_file`. The `.partial` suffix keeps an interrupted or half-written draft out of every plan
-locator until readback succeeds. It is a flat file beside the final plan under
-`~/.parax/projects/<slug>/`, NOT a bare `plan.md` in the repo. There is NO frontmatter — the file starts with an optional
-`> Continues: <old-plan-file>` lineage line (only when this plan was spawned from Related
-Plan Discovery's "Build on" choice). If Step 4 drafted any gate outcome sections
+Write the complete draft with the Write tool to the exact `$PLAN_TEMP` path printed by the chosen
+preparation block. Never write directly to `$PLAN_FILE`.
+
+- **New mode:** the `.partial` file sits beside the final plan and stays invisible to project plan
+  discovery until readback succeeds. The plan is a flat file under
+  `~/.parax/projects/<slug>/`, not a bare `plan.md` in the repository. It has no frontmatter and
+  starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
+  "Build on" choice created this separate requirement.
+- **Revise mode:** stage the complete current file with the corrected requirement body. Preserve
+  the existing `## PARAX REVIEW REPORT` and `## PARAX CASE REPORT` bodies unchanged and in their
+  valid tail order; `/plan` owns neither generated section. The required follow-up reviews and
+  `/plan-case` replace them later. Do not add lineage, rename the plan, or create another plan.
+
+If Step 4 drafted any gate outcome sections
 (`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
 include them after the lineage line, before `## Problem Statement`. Then `## Problem Statement`.
-If the Outside Voice step ran and produced a second opinion, also write a
-`## Cross-Model Perspective` section (its substance, per that step) into the plan body here —
-there is no `## PARAX REVIEW REPORT` yet (reviews append it later), so it simply sits among
+If the Outside Voice step ran and produced a second opinion, also write an
+`## Independent Review Evidence` section (its substance, per that step) into the plan body here —
+there is no `## PARAX REVIEW REPORT` yet (reviews create or replace it later through the shared
+plan-artifact writer), so it simply sits among
 the sections. If the outside voice did not run, omit the section.
-Reviews and /plan itself can edit any section directly in place; there is no supersede
-mechanism — one file, edited over time.
+Controlled planning skills can edit applicable plan sections directly in place; there is no
+supersede mechanism for correcting the current requirement — one file, edited over time.
 
 ### 6.3 Readback
 
-Read the staged `$plan_temp` file back (LLM-read, not script-enforced — there is no
-programmatic content validator). Confirm it is readable and communicates an identifiable
-requirement and a chosen direction — as concepts found anywhere in the body, not a checklist
-of headings.
+Read the staged `$PLAN_TEMP` file back in full. First run
+`bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP"`; any invalid generated-section
+ordering blocks publication. Confirm the draft is readable and communicates an identifiable
+requirement and chosen direction as concepts found anywhere in the body, not a heading checklist.
+In revise mode, also confirm the existing report and CASE bodies were not changed by `/plan`.
 The 10 sections (Problem Statement, Motivation, Constraints, Narrowest Wedge, Non-goals,
 Premises, Recommended Approach, Risks & Drawbacks, Dependencies, Open Questions) are the
 writing template: include the ones that apply; a section with nothing to say may be
 marked "none" or omitted. A missing heading is never "structurally broken".
 - **readback OK** → ask once via AskUserQuestion:
   `Premises confirmed — proceed, revise, or reject? <parax-qid:plan-premises-confirm>`
-  - **Accept (recommended)** → publish the staged file with the block below. Only the final
-    `mv` makes the plan discoverable. The plan file is then the living design doc; downstream
-    reviews edit its body; a standalone plan-review / plan-eng-review / codex run appends the
-    `## PARAX REVIEW REPORT` section (delete-old-write-new), while autoplan logs to the ledger.
-  - **Revise** → edit `$plan_temp`, repeat readback, and ask this confirmation again.
-  - **Reject** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
+  - **Accept (recommended)** → publish with the block matching `PLAN_PUBLICATION_MODE` below.
+    The exact plan path remains active for downstream reviews and CASE generation.
+  - **Revise** → edit `$PLAN_TEMP`, repeat readback, and ask this confirmation again.
+  - **Reject** → remove `$PLAN_TEMP`. In revise mode the current plan is unchanged; in new
+    mode no plan is published.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Revise `$plan_temp` and repeat readback, or return to the
-  confirmation above if the user explicitly keeps it. Do NOT delete it for missing headings.
-- **user walks away** → remove `$plan_temp` and `$plan_lock`; no final plan was published.
+  whether to revise or keep it. Revise `$PLAN_TEMP` and repeat readback, or return to the
+  confirmation above if the user explicitly keeps it. Do not reject it for missing headings.
+- **user walks away** → clean up the staged file. Revise mode leaves the current plan
+  unchanged; new mode publishes no plan.
 
-Run this block with `PLAN_FILE`, `PLAN_TEMP`, and `PLAN_LOCK` set to the exact values printed
-by Step 6.2:
+**New requirement publication:** run this block only with `PLAN_PUBLICATION_MODE=new` and the
+exact final/staged paths printed by Step 6.2:
 
 ```bash
 # PARAX_PLAN_PUBLISH_BEGIN
+: "${PLAN_PUBLICATION_MODE:?set publication mode}"
+[ "$PLAN_PUBLICATION_MODE" = "new" ] || { echo "PLAN: WRONG_PUBLICATION_MODE"; exit 1; }
 : "${PLAN_FILE:?set PLAN_FILE to the path printed by Step 6.2}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the path printed by Step 6.2}"
-: "${PLAN_LOCK:?set PLAN_LOCK to the path printed by Step 6.2}"
 if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ] ||
-   [ "$PLAN_LOCK" != "$PLAN_FILE.lock" ] ||
    [ ! -f "$PLAN_TEMP" ] ||
-   [ ! -d "$PLAN_LOCK" ] ||
    [ -e "$PLAN_FILE" ]; then
   echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
 fi
@@ -179,12 +192,29 @@ fi
 if ! mv -- "$PLAN_TEMP" "$PLAN_FILE"; then
   echo "PLAN: PUBLISH_FAILED $PLAN_TEMP"; exit 1
 fi
-if ! rmdir "$PLAN_LOCK" 2>/dev/null; then
-  echo "PLAN: PUBLISHED_LOCK_REMAINS $PLAN_LOCK"; exit 1
-fi
 printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
 # PARAX_PLAN_PUBLISH_END
 ```
+
+**Current requirement revision:** run this block only with `PLAN_PUBLICATION_MODE=revise` and
+the exact current/staged paths printed by Step 6.2:
+
+```bash
+# PARAX_PLAN_REVISION_PUBLISH_BEGIN
+: "${PLAN_PUBLICATION_MODE:?set publication mode}"
+[ "$PLAN_PUBLICATION_MODE" = "revise" ] || { echo "PLAN: WRONG_PUBLICATION_MODE"; exit 1; }
+: "${PLAN_FILE:?set PLAN_FILE to the exact revision target}"
+: "${PLAN_TEMP:?set PLAN_TEMP to the staged complete revision}"
+[ -f "$PLAN_FILE" ] && [ -f "$PLAN_TEMP" ] || { echo "PLAN: REVISION_STATE_INVALID"; exit 1; }
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+rm -f -- "$PLAN_TEMP"
+printf 'PLAN_REVISED=%s\n' "$PLAN_FILE"
+# PARAX_PLAN_REVISION_PUBLISH_END
+```
+
+A revision keeps the filename, validates the staged complete plan, and replaces that one file once.
+After it publishes, the old planning-review and CASE runs are historical only: rerun every affected
+planning review and then `/plan-case` before `/implement`.
 
 ### 6.4 (Optional) Learnings
 
@@ -192,6 +222,7 @@ Only if this session produced a durable insight (see Capture learnings below).
 
 ### 6.5 Exit
 
-plan.md passed readback and the user approved it. The plan file on disk is the artifact;
-downstream skills locate it by branch.
+plan.md passed readback and the user approved it. The plan file on disk is the project-level
+artifact; this workflow keeps its exact path. Later skills use that active/user-named path first,
+then the shared project locator only when no exact path is available.
 

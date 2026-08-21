@@ -103,24 +103,40 @@ describe("SDK 运行器：正常路径", () => {
     test("模型归因忽略启动标签和子代理，只取父会话实际返回值", async () => {
         resetSemaphoreForTests(3);
         const init = {
-            type: "system", subtype: "init", model: "claude-opus-5",
+            type: "system", subtype: "init", model: "fixture-init-label",
             claude_code_version: "1.2.3",
         } as unknown as SDKMessage;
+        const responseRoute = "fixture-response-route";
         const stub: Stub = {
             calls: [],
             streams: [[
                 init,
-                assistantText("subagent", "subagent-model", "agent-1"),
-                assistantText("main", "gpt-5.6-sol"),
+                assistantText("subagent", responseRoute, "agent-1"),
+                assistantText("main", responseRoute),
                 resultOk(),
             ]],
         };
         const r = await runAgentSdkTest({
             ...baseOpts,
-            model: "claude-opus-5",
+            model: "fixture-request-model",
             queryProvider: makeStub(stub),
         });
-        expect(r.model).toBe("gpt-5.6-sol");
+        expect(r.model).toBe(responseRoute);
+        expect(r.responseModels).toEqual([responseRoute]);
+    });
+
+    test("rejects a child response routed to a different model", async () => {
+        resetSemaphoreForTests(3);
+        const stub: Stub = {
+            calls: [],
+            streams: [[
+                assistantText("main", "parent-route-model"),
+                assistantText("subagent", "different-route-model", "agent-1"),
+                resultOk(),
+            ]],
+        };
+        await expect(runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)}))
+            .rejects.toThrow("model_mismatch(parent=parent-route-model");
     });
 
     test("流结束却没有 result 事件 → 抛错，不假装成功", async () => {
@@ -144,7 +160,7 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         const stub: Stub = {calls: [], streams: [[resultOk()]]};
         await runAgentSdkTest({
             ...baseOpts,
-            model: "claude-haiku-4-5-20251001",
+            model: "fixture-model",
             maxTurns: 9,
             allowedTools: ["Read"],
             disallowedTools: ["Bash"],
@@ -152,7 +168,7 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
             queryProvider: makeStub(stub),
         });
         const o = stub.calls[0]!.options;
-        expect(o.model).toBe("claude-haiku-4-5-20251001");
+        expect(o.model).toBe("fixture-model");
         expect(o.cwd).toBe("/tmp");
         expect(o.maxTurns).toBe(9);
         // 没有 canUseTool 时:可用即免批准,两个清单一致

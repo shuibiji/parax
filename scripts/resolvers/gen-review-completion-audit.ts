@@ -18,9 +18,9 @@
  * - ship 分叉:计划文件定位与"没有就整步跳过"、发布闸(NOT DONE 逐条问、
  *   UNVERIFIABLE 一条一条确认)、任务 Verify 字段的实跑。
  *
- * ship 只问"计划里说要交的活交齐了没",不做验收判定——验收标准(用例场景)由
- * review 逐场景核,不在这里数。契约里的错误返回是要写的代码,算活,ship 单列
- * 一条抓它(它是陈述句形态,通用的祈使句规则未必抓得住)。
+ * ship 只问计划里说要交的活交齐了没，不把内嵌 CASE 场景再抽成第二套任务；CASE
+ * 由 review/ship 的代码审查逐场景核，结果写 cases。契约里的错误返回是要写的代码，
+ * 算活，ship 单列一条抓它(它是陈述句形态,通用的祈使句规则未必抓得住)。
  *
  * 消费方:
  * - {{REVIEW_COMPLETION_AUDIT}} → review,排在范围漂移步之后、主审计步之前;
@@ -195,7 +195,7 @@ file being touched is not proof — the specific functionality described must be
 
 **Branch this FIRST — it decides where the items come from.**
 
-- **plan.md exists on this branch** → source = PLAN. Go to "Extract from the plan".
+- **An exact project plan was selected for this workflow** → source = PLAN. Go to "Extract from the plan".
 - **No plan.md** (standalone review) → source = FALLBACK. Go to "Extract from fallback sources".
 
 Whichever source you land on, every item you extract carries its source. The classification,
@@ -353,8 +353,8 @@ to stop.
 
 ${EXTRACTION_MATCHERS}
 
-Acceptance standards are NOT work items: case-file \`### S<n>\` scenarios are the review
-phase's acceptance bar, checked scenario-by-scenario there. Do not count them here.
+Embedded CASE scenarios are additional development checks, not duplicate work items. Step 9
+checks each scenario and writes the \`cases\` audit; do not count the same scenarios again here.
 
 **Plan has no extractable items** → skip with "Plan file contains no actionable items —
 skipping completion audit."
@@ -406,8 +406,8 @@ export function genShipPlanVerification(): string {
 Each \`## Implementation Tasks\` entry carries a **Verify** field. For every item
 classified DONE or CHANGED whose Verify field is an executable check (a command, a
 test name, a curl probe): run it now, one at a time, and record PASS / FAIL /
-SKIPPED (not executable — prose criteria). This is the plan's own acceptance
-evidence, distinct from the test suite.
+SKIPPED (not executable — prose criteria). This is the plan's own requirement-verification
+evidence, distinct from the general test suite.
 
 - Any FAIL → **STOP**: show the failing verification and its output; the item's DONE
   claim was false. Return to gate 1 with that item as NOT DONE.

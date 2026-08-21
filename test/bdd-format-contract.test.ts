@@ -50,16 +50,14 @@ describe("BDD format contract", () => {
         // 分组之后 `/review` 的 `cases` 逐条对不上,而没有任何东西会报错。
         const s = contract();
         expect(s, "flat-sequence rule is missing")
-            .toMatch(/The\s*file is a FLAT sequence of `### S<n>` scenario blocks — no `##` grouping/);
+            .toMatch(/CASE body is a FLAT sequence of `### S<n>` scenario blocks with no `##` grouping/);
     });
 
-    test("allows one trailing perspective record and does not treat it as a scenario group", () => {
-        // 不写清"它不是场景组"的话,下一个人会觉得既然能有一个 `##`,再加一个也无妨。
+    test("forbids review or evidence subsections inside CASE", () => {
         const s = contract();
-        expect(s, "allowed trailing perspective section is missing")
-            .toMatch(/One trailing `## Cross-Model Perspective` section may follow the scenarios/);
-        expect(s, "trailing section is not identified as a record")
-            .toMatch(/it is a record, not a scenario group/);
+        expect(s).toMatch(/no `##` grouping\s+or review-record subsection/);
+        expect(s).not.toContain("One trailing `## Independent Review Evidence`");
+        expect(planCaseSkill()).toMatch(/Do not write an\s+`Independent Review Evidence` section into the CASE/i);
     });
 
     test("requires complete Given, When, and Then stages in strict order", () => {
@@ -67,16 +65,17 @@ describe("BDD format contract", () => {
             .toMatch(/containing `Given` \/ `When` \/ `Then` in strict order/);
     });
 
-    test("uses the case file itself as the acceptance standard", () => {
-        // 指向"另一份编号清单"的话,验收标准就有两份,而两份一定会漂移。
-        expect(contract(), "case-file acceptance-standard rule is missing")
-            .toMatch(/The case file IS the\s*acceptance standard — there is no separate numbered criteria list/);
+    test("keeps the plan primary and CASE supplementary for development", () => {
+        const s = contract();
+        expect(s).toMatch(/plan remains the\s+primary requirement/);
+        expect(s).toMatch(/additional development\s+obligations/);
+        expect(s).not.toContain("CASE is the acceptance standard");
     });
 
     test("★ `S<n>:` is a convention, not a validator requirement", () => {
         const s = contract();
         expect(s, "production validator no longer accepts arbitrary ### headings")
-            .toMatch(/validator accepts any `### ` heading/);
+            .toMatch(/validator accepts any `### `\s*heading/);
         expect(s, "the numbering convention became an enforced requirement")
             .toMatch(/`S<n>:`\s*form is a convention, not enforced/i);
     });
@@ -88,7 +87,7 @@ describe("BDD format contract", () => {
         expect(s, "machine validator is not wired into the contract")
             .toContain("parax-case-validate.ts");
         expect(s, "machine validation is claiming to judge semantic quality")
-            .toMatch(/Semantic quality remains LLM-judged/);
+            .toMatch(/Semantic quality\s+remains LLM-judged/);
     });
 
     test("names all four coverage categories", () => {
@@ -102,15 +101,15 @@ describe("BDD format contract", () => {
 
     test("★ contract names the production validator and its semantic boundary", () => {
         const s = contract();
-        expect(s).toContain("bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-case.md>");
-        expect(s).toContain("Semantic quality remains LLM-judged");
+        expect(s).toContain("bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>");
+        expect(s).toMatch(/Semantic quality\s+remains LLM-judged/);
         expect(s).not.toContain("no validator exists");
     });
 
     test("keeps coverage categories as self-check goals rather than mandatory headings", () => {
         // 写成强制标题的话,与"扁平序列"直接打架。
         expect(contract(), "coverage categories became mandatory headings")
-            .toMatch(/that spread is a coverage\s*goal you self-check .*, not a set of mandatory `##` headings/);
+            .toMatch(/that spread is a coverage goal checked by \/plan-case, not mandatory group headings/);
     });
 
     test("keeps implementation constraints in the plan for code review", () => {
@@ -125,8 +124,6 @@ describe("production case-shape validator", () => {
     const ok = [
         "### S1: 正常\nGiven a user\nWhen they click\nThen it works\n",
         "### S1: 一个\nGiven a\nWhen b\nThen c\n\n### S2: 两个\nGiven d\nWhen e\nThen f\n",
-        // 允许的那个尾部小节
-        "### S1: x\nGiven a\nWhen b\nThen c\n\n## Cross-Model Perspective\n\n- 某个问题\n",
         // 编号形式不强制 —— 任何 `### ` 标题都算
         "### 用户登录失败\nGiven a\nWhen b\nThen c\n",
         // 加粗写法也认
@@ -197,30 +194,28 @@ describe("production case-shape validator", () => {
         expect(p.some((x) => x.problem.includes("out of order")), "stage re-entry was not detected").toBe(true);
     });
 
-    test("rejects a trailing perspective section between scenarios", () => {
-        // 只按标题文字放行的话,把它塞在 S1 与 S2 之间也通过 ——
-        // 而契约说的是"在所有场景之后"。
-        const midway = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Cross-Model Perspective\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
+    test("rejects a Independent Review Evidence subsection between scenarios", () => {
+        const midway = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
         const p = checkCaseShape(midway);
-        expect(p.some((x) => x.problem.includes("appears between scenarios")), "mid-sequence perspective section was not detected").toBe(true);
+        expect(p.some((x) => x.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
-    test("rejects duplicate trailing perspective sections", () => {
-        const twice = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Cross-Model Perspective\n\n- a\n\n## Cross-Model Perspective\n\n- b\n";
-        const p = checkCaseShape(twice);
-        expect(p.some((x) => x.problem.includes("allows only one")), "duplicate trailing perspective section was not detected").toBe(true);
+    test("rejects a trailing Independent Review Evidence subsection", () => {
+        const trailing = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- b\n";
+        const p = checkCaseShape(trailing);
+        expect(p.some((x) => x.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
     test("does not let trailing records complete an incomplete scenario", () => {
         // 尾部小节不终结场景块的话,那段记录里一行以 Then 开头就把上一条场景"补全"了。
-        const rescued = "### S1: 只有 Given/When\nGiven a\nWhen b\n\n## Cross-Model Perspective\n\nThen 这行只是记录里的一句话\n";
+        const rescued = "### S1: 只有 Given/When\nGiven a\nWhen b\n\n## Independent Review Evidence\n\nThen 这行只是记录里的一句话\n";
         const p = checkCaseShape(rescued);
         expect(p.some((x) => x.problem.startsWith("Missing")), "trailing record completed an incomplete scenario").toBe(true);
     });
 
     test("rejects an extra second-level section after the scenarios", () => {
-        // 契约只允许一个 `## Cross-Model Perspective`。
-        const two = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Cross-Model Perspective\n\n- a\n\n## Notes\n\n- b\n";
+        // 平铺 CASE 正文中不允许出现这两类二级小节。
+        const two = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n## Notes\n\n- b\n";
         expect(checkCaseShape(two).some((x) => x.problem.includes("Unexpected `##` group")), "extra second-level section was not detected").toBe(true);
     });
 });

@@ -24,6 +24,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
+import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
 import {
     createEvalCollector, evalsEnabled, finalizeEvalCollector, recordEval,
@@ -278,10 +279,13 @@ periodic("real Codex production continuity", () => {
         } finally {
             failure = captureFinalizationFailure(failure, () => {
                 const checkoutAfter = checkoutStateSnapshot(ROOT);
-                const authMtimeAfter = statSync(authPath).mtimeMs;
+                reportCodexAuthBoundary({
+                    linkedAuth: isolatedAuth,
+                    sourceAuth: authPath,
+                    sourceAuthMtimeMs: authMtimeMs,
+                });
                 rmSync(sandbox, {recursive: true, force: true});
                 expect(checkoutAfter).toEqual(checkoutBefore);
-                expect(authMtimeAfter).toBe(authMtimeMs);
             });
             recordEval(collector, {
                 name: "Codex new session resumes with delta only",

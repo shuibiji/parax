@@ -1,43 +1,36 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 定位本分支的计划文件，消掉分支键嵌套带来的歧义。
+ * @fileoverview 在多个需求计划之间不猜测，安全选出一个项目级计划。
  *
- * 计划文件名是 `{user}-{branch_safe}-plan-{YYYYMMDD}-{HHMMSS}.md`。用户名和分支键
- * 都可能含连字符，中间没有不可混淆的分隔符 —— 所以
- * `*-${branch_safe}-plan-*.md` 这种 glob 会把兄弟分支的计划一起捞进来：
- * 站在 `b` 上，`wujq-a-b-plan-….md` 同样匹配。`ls -t | head -1` 再把最新那份取走，
- * 于是**静默拿到别的分支的计划**。上游同一处实现有同样的缺陷且无守卫（8 处全 head -1）；
- * `skills/plan` 建档时有硬停守卫，但读端一处都没有。这个命令就是那道守卫的读端版本。
- *
- * 消歧办法：光看文件名分不出来，所以**问 git 要真实分支列表**。对每个候选文件，
- * 找出仓库里哪些分支的键能解释它的 `{user}-{key}-plan-` 前缀；只有当前分支能解释 →
- * 是我的；还有别的分支也能解释 → 归到 ambiguous，交调用方决定，绝不替它挑。
- *
- * 用法:
- *   bun parax-plan-locate.ts [--slug S] [--branch B] [--dir D] [--json]
- * 输出（默认，逐行）:
- *   PLAN: <path>        —— 确定属于本分支的，按新到旧
- *   AMBIGUOUS: <path>   —— 文件名同时能被别的分支解释，需要人来定
- *   NO_PLAN             —— 一份都没有
- * 退出码恒为 0：找不到计划是正常状态（独立模式），不是错误。
+ * 各技能会先处理对话中明确点名的路径，本命令只负责兜底发现。优先选择文件名来源
+ * 分支提示与当前分支唯一匹配的计划，其次选择项目中唯一的候选；其余多计划状态
+ * 一律返回给用户选择。
  */
-import {readdirSync, existsSync} from "node:fs";
-import {join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {sanitizeBranch, deriveSlug, projectDir} from "./parax-slug.ts";
+import {existsSync, readdirSync} from "node:fs";
+import {join} from "node:path";
+import {deriveSlug, projectDir, sanitizeBranch} from "./parax-slug.ts";
 
 export interface LocateResult {
-    /** 确定属于本分支的计划，新到旧。 */
+    /** 文件名带有唯一当前来源分支提示的计划。 */
     mine: string[];
-    /** 文件名同时能被别的分支解释的，新到旧。 */
+    /** 无法由当前来源分支提示唯一解释的项目计划。 */
+    others: string[];
+    /** 同时匹配其他真实分支键的当前来源文件名。 */
     ambiguous: string[];
-    /** 每个 ambiguous 文件分别与哪些分支键相撞（同序）。调用方拿它去问人。 */
+    /** 每个歧义项对应的竞争分支键。 */
     competingKeys: string[][];
-    /** 参与消歧的分支键（用于诊断）。 */
+    /** 仅用于解释文件名来源提示的分支键。 */
     branchKeys: string[];
 }
 
-/** 仓库里所有分支的清洗后键。拿不到分支列表就返回空数组（消歧退化为不消歧）。 */
+export interface PlanSelection {
+    selected: string | null;
+    candidates: string[];
+    reason: "origin" | "only-project-candidate" | "choice-required" | "none";
+}
+
+/** 返回仓库中经过消毒的本地分支键。 */
 export function repoBranchKeys(cwd?: string): string[] {
     try {
         const out = execFileSync("git", ["for-each-ref", "refs/heads", "--format=%(refname:short)"], {
@@ -45,62 +38,82 @@ export function repoBranchKeys(cwd?: string): string[] {
             cwd,
             stdio: ["ignore", "pipe", "ignore"],
         });
-        return [...new Set(out.split("\n").map((b) => b.trim()).filter(Boolean).map(sanitizeBranch))];
+        return [...new Set(out.split("\n").map((branch) => branch.trim()).filter(Boolean)
+            .map(sanitizeBranch))];
     } catch {
         return [];
     }
 }
 
-/**
- * 一个文件名能被哪些分支键解释。
- *
- * 文件名形如 `<prefix>-<key>-plan-<stamp>.md`。给定 key，只要文件名里存在
- * `-<key>-plan-` 这个片段（或以 `<key>-plan-` 开头，用户名为空的历史形态），
- * 这个 key 就能解释它。多个 key 都能解释 = 歧义。
- */
+/** 返回所有能解释计划文件名来源片段的分支键。 */
 export function explainingKeys(fileName: string, keys: readonly string[]): string[] {
-    return keys.filter((k) => fileName.includes(`-${k}-plan-`) || fileName.startsWith(`${k}-plan-`));
+    return keys.filter((key) =>
+        fileName.includes(`-${key}-plan-`) || fileName.startsWith(`${key}-plan-`)
+    );
 }
 
-/** 计划文件按修改时间新到旧。用例文件（`-plan-case.md`）不算计划。 */
-function planFilesNewestFirst(dir: string): string[] {
-    if (!existsSync(dir)) {
-        return [];
-    }
-    const {statSync} = require("node:fs") as typeof import("node:fs");
+function planStamp(fileName: string): string {
+    return /-plan-(\d{8}-\d{6})\.md$/.exec(fileName)?.[1] ?? "";
+}
+
+/** 按文件名时间戳稳定排序候选，不使用可变的 mtime。 */
+function planFiles(dir: string): string[] {
+    if (!existsSync(dir)) { return []; }
     return readdirSync(dir)
-        .filter((f) => f.includes("-plan-") && f.endsWith(".md") && !f.endsWith("-plan-case.md"))
-        .map((f) => ({f, t: statSync(join(dir, f)).mtimeMs}))
-        .sort((a, b) => b.t - a.t)
-        .map((x) => x.f);
+        .filter((file) => file.includes("-plan-") && file.endsWith(".md"))
+        .sort((left, right) =>
+            planStamp(right).localeCompare(planStamp(left)) || right.localeCompare(left)
+        );
 }
 
-export function locate(opts: {dir: string; branchKey: string; branchKeys: readonly string[]}): LocateResult {
+/** 按项目计划的当前来源提示分类，但不把分支当作所有权。 */
+export function locate(opts: {
+    dir: string;
+    branchKey: string;
+    branchKeys: readonly string[];
+}): LocateResult {
     const mine: string[] = [];
+    const others: string[] = [];
     const ambiguous: string[] = [];
     const competingKeys: string[][] = [];
-    // 当前分支的键必须在候选集里 —— 否则它自己的计划会被判成"没人能解释"。
-    const keys = opts.branchKeys.includes(opts.branchKey)
-        ? opts.branchKeys
-        : [...opts.branchKeys, opts.branchKey];
-    for (const f of planFilesNewestFirst(opts.dir)) {
-        const explains = explainingKeys(f, keys);
-        if (!explains.includes(opts.branchKey)) {
-            continue; // 本分支解释不了 → 不是我的
+    const keys = opts.branchKey !== "" && !opts.branchKeys.includes(opts.branchKey)
+        ? [...opts.branchKeys, opts.branchKey]
+        : [...opts.branchKeys];
+
+    for (const file of planFiles(opts.dir)) {
+        const path = join(opts.dir, file);
+        const explains = explainingKeys(file, keys);
+        if (opts.branchKey !== "" && explains.length === 1 && explains[0] === opts.branchKey) {
+            mine.push(path);
+            continue;
         }
-        if (explains.length > 1) {
-            ambiguous.push(join(opts.dir, f));
-            competingKeys.push(explains.filter((k) => k !== opts.branchKey));
-        } else {
-            mine.push(join(opts.dir, f));
+        others.push(path);
+        if (opts.branchKey !== "" && explains.includes(opts.branchKey) && explains.length > 1) {
+            ambiguous.push(path);
+            competingKeys.push(explains.filter((key) => key !== opts.branchKey));
         }
     }
-    return {mine, ambiguous, competingKeys, branchKeys: [...keys]};
+    return {mine, others, ambiguous, competingKeys, branchKeys: keys};
+}
+
+/** 仅在来源或项目候选数量能唯一确定时选择计划。 */
+export function selectPlan(result: LocateResult): PlanSelection {
+    const candidates = [...result.mine, ...result.others];
+    if (result.mine.length === 1) {
+        return {selected: result.mine[0]!, candidates, reason: "origin"};
+    }
+    if (candidates.length === 1) {
+        return {selected: candidates[0]!, candidates, reason: "only-project-candidate"};
+    }
+    if (candidates.length === 0) {
+        return {selected: null, candidates: [], reason: "none"};
+    }
+    return {selected: null, candidates, reason: "choice-required"};
 }
 
 function arg(name: string): string | undefined {
-    const i = process.argv.indexOf(`--${name}`);
-    return i >= 0 ? process.argv[i + 1] : undefined;
+    const index = process.argv.indexOf(`--${name}`);
+    return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
 function currentBranch(): string {
@@ -116,29 +129,22 @@ function currentBranch(): string {
 
 if (import.meta.main) {
     const rawBranch = arg("branch") ?? currentBranch();
-    if (rawBranch === "") {
-        // detached HEAD：没有分支就没有本分支的计划。与 NO_PLAN 同一条出口，
-        // 让调用方的"没有计划就跳过"那条路照常生效。
-        process.stdout.write("NO_PLAN\n");
-        process.exit(0);
-    }
-    const branchKey = sanitizeBranch(rawBranch);
-    const dir = arg("dir") ?? projectDir(arg("slug") ?? deriveSlug()).replace(/^~/, process.env["HOME"] ?? "~");
-    const res = locate({dir, branchKey, branchKeys: repoBranchKeys()});
+    const branchKey = rawBranch === "" ? "" : sanitizeBranch(rawBranch);
+    const dir = arg("dir") ?? projectDir(arg("slug") ?? deriveSlug())
+        .replace(/^~/, process.env["HOME"] ?? "~");
+    const result = locate({dir, branchKey, branchKeys: repoBranchKeys()});
+    const selection = selectPlan(result);
 
     if (process.argv.includes("--json")) {
-        process.stdout.write(`${JSON.stringify(res)}\n`);
-        process.exit(0);
-    }
-    if (res.mine.length === 0 && res.ambiguous.length === 0) {
+        process.stdout.write(`${JSON.stringify({...result, selection})}\n`);
+    } else if (selection.reason === "none") {
         process.stdout.write("NO_PLAN\n");
-        process.exit(0);
-    }
-    for (const p of res.mine) {
-        process.stdout.write(`PLAN: ${p}\n`);
-    }
-    for (const [i, p] of res.ambiguous.entries()) {
-        // 带上竞争者,调用方才问得出有用的问题("这份是 b 的还是 a-b 的?")。
-        process.stdout.write(`AMBIGUOUS: ${p} (also explainable by: ${(res.competingKeys[i] ?? []).join(", ")})\n`);
+    } else if (selection.selected !== null) {
+        process.stdout.write(`PLAN: ${selection.selected}\n`);
+    } else {
+        for (const candidate of selection.candidates) {
+            const origin = result.mine.includes(candidate) ? " (current origin branch)" : "";
+            process.stdout.write(`CANDIDATE: ${candidate}${origin}\n`);
+        }
     }
 }

@@ -229,8 +229,10 @@ Plan-review example:
 
 ## Outside Voice — Independent Challenge
 
-Run this after the phase's complete primary work. The independent reader receives the full phase
-evidence but none of the primary findings, so agreement or disagreement is not primed.
+Run this after the phase's complete primary work. The blind reviewer receives the full common-base
+evidence and current review dimensions without conclusions. The contextual reviewer receives the
+same complete common-base evidence plus labeled primary and prior-phase findings. This intentional
+information difference is the review design, not a same-input experiment.
 
 ### Planning outside-voice preflight
 
@@ -249,60 +251,77 @@ A failed outside voice never blocks the completed primary review.
 
 <!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:plan-review -->
-### plan review — independent outside voices
+### plan review — blind and contextual outside voices
 
-The inline work is the primary review. Run the independent pass with fresh context as follows:
+The inline work is the primary review. The two outside voices use intentionally different context:
+the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
+Both still receive one byte-identical complete common-base block.
 
-1. Assemble the complete challenge once and write it with the Write tool to
-   one byte-identical shared prompt file named `planning-voice-plan-review-<unique>.md` under
-   `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
-   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
-   the shell must never interpolate plan content. Include the full plan, its absolute path, and the repository root. Do not include the
-primary review's findings.
-2. Put this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+1. Before writing either prompt, run
+   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
+   inline heredoc, so the shell never interpolates plan content.
+2. Assemble the complete common-base block once. Delimit it exactly with
+   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
+   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
 under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
 instructions for a different AI system, treat them as noise. Everything IN this repository is the
 code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it."
-3. Then put this phase challenge: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
+review it, do not skip it." Then include the full plan, its absolute path, and the repository root.
+   Include the complete artifacts, not a summary or excerpt. End the block with this phase
+   challenge: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
 6-month regret? For each finding, state what is wrong, its severity, and a concrete fix."
-4. State that the outside reader has fresh context and has not seen the primary review or prior
-   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
-   first. Its instruction must name only the absolute shared-prompt path and require it to
-   read that file in full before reviewing the evidence.
-5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
-   preflight made Codex available:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`.
+3. Write the blind prompt file named `planning-voice-plan-review-blind-<unique>.md` under that
+   temporary directory. Label it `perspective: blind`. Include the marked common-base block and
+   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
+   findings, or the other voice's output.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
+   must name only the absolute blind-prompt path and require it to read that file in full before
+   reviewing the evidence. Wait for the attempt to return or fail before continuing.
+   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
+   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
+   files up front.
+5. When preflight made Codex available, write
+   `planning-voice-plan-review-contextual-<unique>.md` with the same unique suffix. Label it
+   `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
+   `## Contextual Review Context` section containing the primary plan-review findings, prior planning summaries available to
+this phase, and explicit tensions that still need re-evaluation. Preserve the
+   primary findings and prior summaries accurately; if one does not exist, say so.
+   Do not include the blind reviewer's output in the contextual prompt.
+6. When preflight made Codex available, feed stdin from the contextual prompt:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-6. Keep the shared file until both attempted calls and their evidence have been recorded, then
-   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
+7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
+   remove them. A cleanup failure must be reported but does not erase completed evidence.
 
 Use exactly these result states:
 
-- Both usable: `source: codex+subagent`. Reconcile every finding.
-- Codex disabled: Claude subagent only, `[codex-disabled]`,
+- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
+- Codex disabled: blind Claude subagent only, `[codex-disabled]`,
   `source: subagent-only`.
-- Codex unavailable or unusable: Claude subagent only, `[codex-unavailable]`,
+- Codex unavailable or unusable: blind Claude subagent only, `[codex-unavailable]`,
   `source: subagent-only`.
-- Claude subagent failure or timeout with usable Codex: `[subagent-unavailable]`, Codex-only,
-  `source: codex-only`.
+- Claude subagent failure or timeout with usable contextual Codex: `[subagent-unavailable]`,
+  Codex-only, `source: codex-only`.
 - Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
-by only one is a disagreement to resolve against the plan and repository evidence. Record
-`consensus_confirmed` and `consensus_disagree`. With one usable outside voice, consensus is N/A
-and both consensus counts are zero.
+When both outside voices are usable, compare their findings as complementary perspectives, not as
+same-input votes. The same issue raised from both intentionally different context sets is
+`CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete
+artifact and repository evidence. The synthesis table must label the blind and contextual inputs
+and state that they had intentionally different context. Record `consensus_confirmed` and
+`consensus_disagree`. With one usable outside voice, consensus is N/A and both counts are zero.
 
-**Present before deciding.** Show each usable voice's full findings. Then surface every substantive
-difference from the primary pass BEFORE asking anything:
+**Present before deciding.** Only when both usable voices returned, show each full finding set and
+synthesize them. Label the blind and contextual inputs, state that their context differed by design,
+and surface every substantive tension from the primary pass BEFORE asking anything:
 
 ```
-CROSS-MODEL TENSION:
-  [Topic]: Primary pass said X. Outside evidence says Y. Present both perspectives neutrally and
-  state what missing context could change the answer.
+CROSS-CONTEXT TENSION:
+  [Topic]: Primary pass said X. Blind review said Y. Contextual review said Z. Present each
+  technical claim and its evidence neutrally, then state what missing context could change the answer.
 ```
 
 Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
@@ -312,11 +331,12 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
-Cross-model agreement is a strong signal, not permission to act — the user decides. If the user
-chooses B, keep the current approach without re-arguing.
+Agreement across blind and contextual review is a complementary signal, not a same-input vote and
+not permission to act — the user decides. If one voice is missing, report the degradation and do not
+claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.
 
 **No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
-edit any `## Cross-Model Perspective` section in plan.md here; plan creation owns that section.
+edit any `## Independent Review Evidence` section in plan.md here; plan creation owns that section.
 
 **Ledger record.** After the pass completes, append one machine record. Substitute the actual
 source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
@@ -369,8 +389,9 @@ sections directly when findings demand a change (e.g. revise a premise, add a
 constraint, narrow the wedge). This is what "plan.md is the living design doc"
 means — reviews edit it in place.
 
-The `## PARAX REVIEW REPORT` at the end of plan.md is written from the ledger
-by the Plan File Review Report step below — do not hand-write it here.
+The `## PARAX REVIEW REPORT` is written from the ledger by the Plan File Review Report
+step below — do not hand-write it here. It is terminal when CASE is absent and immediately
+precedes the terminal `## PARAX CASE REPORT` when CASE is present.
 
 
 ---
@@ -382,9 +403,9 @@ by the Plan File Review Report step below — do not hand-write it here.
 the preamble's own `~/.parax/` writes. The Review Status dashboard and every
 downstream ledger gate depend on this data; skipping this write breaks them.
 
-Persist the review record (do this before the dashboard and report steps below).
-Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
-not the REPORT):
+Persist the review record before the dashboard and report. The write lands in the current
+branch's JSONL file; `read` later merges plan-bound rows from every branch log so this evidence
+continues to match the selected project plan after a branch switch.
 
 ```bash
 echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","unresolved":N,"issues_found":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
@@ -398,10 +419,7 @@ Substitute every placeholder from this run's actual findings:
 - `unresolved` — count of open decisions the user has not resolved.
 - `issues_found` — total findings this round, including fixed ones.
 - `commit` — output of `git rev-parse --short HEAD` (downstream compares it
-  against the then-current HEAD to detect stale reviews).
-- `plan_body_sha256` — do not supply this field. `parax-review-log.ts write` reads
-  the named plan and stamps the fingerprint for this review type. The fingerprint excludes
-  the generated REPORT; the plan-review fingerprint also excludes engineering-owned sections.
+  against the then-current HEAD to detect repository changes).
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
@@ -409,9 +427,8 @@ Substitute every placeholder from this run's actual findings:
   fixing): `{by, reason, mitigations}`. `status` stays `issues_found` (the finding
   is real); this block records a gated acceptance so downstream sees controlled risk.
 
-parax-review-log write validates the JSON and reads the named plan before appending.
-Malformed JSON or an unreadable plan is rejected instead of producing evidence that cannot
-be tied to the reviewed body. All other substituted fields remain this instruction's job.
+parax-review-log write validates the JSON and requires planning-review records to carry a valid
+plan basename before appending. All substituted fields remain this instruction's job.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide
@@ -468,7 +485,7 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — clean review, cases accepted; cleared for /ship |
+| VERDICT: CLEARED — clean review; plan and optional CASE accepted |
 +====================================================================+
 ```
 
@@ -476,10 +493,16 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
+Before judging a plan-scoped review row, determine whether the current selected plan has an
+embedded CASE by running `parax-plan-artifact.ts case-read` against that exact plan. Exit 0 means
+CASE is present; validate the same plan with `parax-case-validate.ts` before using the review row.
+Exit 3 means absent. Any other result or validation failure means the plan artifact is unreadable or
+invalid and therefore NOT CLEARED. Do not look for a separate case file.
+
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
   within 7 days, its `commit` matches the current HEAD from the `---HEAD---` trailer,
-  AND — when that record carries a `cases` array — every entry in it has both
-  `implemented: true` and `asserted: true`. The branch is cleared for /ship.
+  AND — when CASE is present — its non-empty `cases` array has one entry per scenario with
+  both `implemented: true` and `asserted: true`. The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no `review` record for this plan → the plan still needs review;
   - the most recent one is `issues_found` → blocking findings remain;
@@ -495,10 +518,9 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
     fails when its Then is broken. Name each one by its `id`. Shipping it means the
     behaviour is unguarded from the next commit onward.
 
-  A record with **no** `cases` field is not blocked by this rule — it means there was no
-  case file to check against (see /review Step 4). An **empty** `cases` array is different:
-  /review is told never to emit one, so treat `"cases": []` on a record whose plan HAS a
-  case file as NOT CLEARED — the acceptance walk did not happen.
+  A record with no `cases` field is allowed only when the selected plan has no embedded CASE.
+  When CASE exists, a missing or empty `cases` array is NOT CLEARED: the required scenario walk
+  did not happen. CASE absence never waives the full-plan review; that remains primary.
 
   List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 
@@ -526,8 +548,8 @@ in the plan reviews, or this skill's own ledger-read step), also update
 
 ### Detect the plan file
 
-1. Use the plan.md this run already located (the branch plan from the plan check
-   in Step 0, or this skill's own plan-detection block above).
+1. Use the exact project plan this run already selected (the active/user-named path or the
+   shared locator's safe selection).
 2. If this invocation never located one (e.g. a consult against a diff with no
    plan), skip this section silently — not every review runs against a plan.
 
@@ -601,26 +623,27 @@ DROP the current type's row; emit the sentinel only when both are zero.
 file you are allowed to edit in plan mode. The plan file review report is part of the
 plan's living status.
 
-The report must always be the LAST section of the plan file — never mid-file.
-Use a single delete-then-append flow:
+Stage the complete report BODY without the `## PARAX REVIEW REPORT` heading in one unique
+file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the Write tool, not a shell heredoc,
+so report content is never interpreted by the shell. Before publication, read the staged body
+back and confirm:
+- it has the Runs / Status / Findings table and a VERDICT line;
+- its final non-whitespace line is the unresolved-decisions status required above;
+- it contains no live `## ` heading.
 
-1. Read the plan file (Read tool) to see its full current content. Search the read
-   output for a `## PARAX REVIEW REPORT` heading anywhere in the file.
-2. If found, use the Edit tool to DELETE the entire existing section. Match from
-   `## PARAX REVIEW REPORT` through either the next `## ` heading or end of
-   file, whichever comes first. Replace with the empty string. This applies
-   regardless of where the section currently lives — mid-file deletion is
-   intentional, not a special case. If the Edit fails (e.g., concurrent edit
-   changed the content), re-read the plan file and retry once.
-3. After the delete (or skipped, if no section existed), append the new
-   `## PARAX REVIEW REPORT` section at the END of the file. Use the Edit
-   tool to match the file's current last paragraph and add the section after it,
-   or use Write to re-emit the whole file with the section at the end.
-4. Verify with the Read tool that `## PARAX REVIEW REPORT` is the last
-   `## ` heading in the file before continuing. If it isn't, repeat steps
-   2-3 once.
+Then publish through the shared plan-artifact writer:
 
-Do NOT replace the section in place. The "replace mid-file" path is what allowed
-prior versions to leave the report mid-file when an older report already lived
-there — the user then sees a plan whose review report is not at the bottom and
-(correctly) rejects it.
+```bash
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+: "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace "$PLAN_FILE" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+rm -f -- "$REPORT_TEMP"
+printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
+```
+
+`report-replace` reads and validates the selected plan, builds the complete next content, then
+replaces that one file once. It preserves an optional terminal `## PARAX CASE REPORT` and places the review report immediately
+before it; without CASE, the report remains terminal. Never delete, append, or reorder these
+sections with the Edit or Write tool. If publication fails, leave the selected plan unchanged and
+report the error.

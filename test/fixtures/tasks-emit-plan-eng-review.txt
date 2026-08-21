@@ -1,7 +1,7 @@
 Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate. Place the section by
-the same tail order: immediately before `## Decision Audit Trail` when present,
-else before `## PARAX REVIEW REPORT` when present, else at end of file.
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section before the
+first existing tail heading: `## Decision Audit Trail`, `## PARAX REVIEW REPORT`, or
+`## PARAX CASE REPORT`; when none exists, append it at end of file.
 
 **Markdown section** (write into plan body):
 

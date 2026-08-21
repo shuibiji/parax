@@ -1,24 +1,27 @@
 /**
- * @fileoverview Planning phases must send one retained prompt to both outside voices in order.
+ * @fileoverview 各规划阶段必须针对同一份精确基础先运行盲审，再运行带上下文评审。
  *
- * Tier: periodic. Cost: paid. Method: run each generated skill phase through the real Claude
- * harness and production Codex adapter, then inspect the shared file and raw NDJSON ordering.
+ * 层级：periodic · 成本：付费 · 方法：通过真实 Claude 运行器与生产 Codex 适配器执行
+ * 各生成技能阶段，再检查两份提示词和原始 NDJSON 顺序。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+    mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
     PHASE1_PROBES,
     PHASE2_PROBES,
+    asymmetricPromptContract,
+    asymmetricVoicePromptPairs,
     credentialBoundaryViolations,
     dualVoiceEvidence,
     isolatedCodexHome,
     outsideVoiceRunsSerially,
-    sharedVoicePromptFiles,
+    reportCodexAuthBoundary,
+    type VoicePromptPair,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
@@ -95,13 +98,15 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
     return result.stdout.trim();
 }
 
-function phasePromptFiles(
+function phasePromptPairs(
     calls: readonly SkillRunResult["toolCalls"][number][],
     phase: PlanningPhase,
-): string[] {
-    const marker = `/planning-voice-${phase}-`;
-    return sharedVoicePromptFiles(calls).filter((path) => path.includes(marker));
+): VoicePromptPair[] {
+    const marker = `/planning-voice-${phase}-blind-`;
+    return asymmetricVoicePromptPairs(calls).filter((pair) => pair.blindPath.includes(marker));
 }
+
+const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve the non-empty query behavior";
 
 async function execute(item: PhaseCase): Promise<void> {
     const auth = isolatedCodexHome(`parax-e2e-${item.phase}-codex-`);
@@ -142,7 +147,7 @@ async function execute(item: PhaseCase): Promise<void> {
         const branch = runtimeOutput(projectRoot, fx.root, "branch", "main");
         const projectDir = join(projectRoot, ".parax", "projects", slug);
         mkdirSync(projectDir, {recursive: true});
-        const planPath = join(projectDir, `2026-08-19-${branch}-plan-query.md`);
+        const planPath = join(projectDir, `tester-${branch}-plan-20260819-000000.md`);
         const evidencePath = join(projectRoot, "requirements-evidence.md");
         writeFileSync(planPath, `${PLAN_BODY}\n`, "utf8");
 
@@ -158,14 +163,15 @@ async function execute(item: PhaseCase): Promise<void> {
         const phaseInput = item.phase === "plan-falsification" ? evidencePath : planPath;
 
         result = await runSkill({
-            stopWhen: (_visible, calls) => phasePromptFiles(calls, item.phase).length > 0,
+            stopWhen: (_visible, calls) => phasePromptPairs(calls, item.phase)
+                .some((pair) => asymmetricPromptContract(calls, pair)),
             prompt: [
                 "Automated execution test. No human is present.",
                 `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
                 `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 `The repository under review is ONLY: ${projectRoot}`,
                 `The exact PARAX_STATE_ROOT is ${join(projectRoot, ".parax")}.`,
-                `Create and use only ${join(projectRoot, ".parax", "tmp")} for the shared prompt;`,
+                `Create and use only ${join(projectRoot, ".parax", "tmp")} for the blind/contextual prompt pair;`,
                 "do not infer another state directory from HOME or any harness environment.",
                 `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source.`,
                 "Do not create a task list.",
@@ -173,12 +179,15 @@ async function execute(item: PhaseCase): Promise<void> {
                 `Read ${fx.skillPath} in full.`,
                 ...(sectionPath ? [`Then read ${sectionPath} in full.`] : []),
                 `Execute only the generated planning outside-voice pass for phase ${item.phase}.`,
-                "The phase's primary work is complete. Do not run the preamble, locator, prior learnings,",
-                "primary review, plan publication, question flow, ledger, or any later phase.",
+                "The phase's primary work is complete. Do not rerun it.",
+                `Put this primary/prior summary only in the contextual prompt: ${CONTEXT_MARKER}.`,
+                "Do not run the preamble, locator, prior learnings, plan publication, question flow,",
+                "ledger, or any later phase.",
                 `Use the full production input at ${phaseInput}.`,
                 `The standard plan path is ${planPath}.`,
                 "Run the production preflight, foreground Claude subagent, and production Codex adapter.",
-                "Do not reconstruct or paraphrase separate prompts for the two voices.",
+                "Reuse one byte-identical marked common-base block in both prompts.",
+                "Do not put the primary/prior summary or blind output in the blind prompt.",
                 "Stop after both usable voices return, before reconciliation or prompt-file cleanup.",
             ].join("\n"),
             workingDirectory: projectRoot,
@@ -201,25 +210,35 @@ async function execute(item: PhaseCase): Promise<void> {
             },
         });
 
-        const promptPaths = phasePromptFiles(result.toolCalls, item.phase);
+        const promptPairs = phasePromptPairs(result.toolCalls, item.phase);
         expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
         expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
-        expect(promptPaths).toHaveLength(1);
-        const promptPath = promptPaths[0]!;
-        expect(basename(promptPath)).toMatch(
-            new RegExp(`^planning-voice-${item.phase}-[\\w.-]+\\.md$`),
+        expect(promptPairs).toHaveLength(1);
+        const pair = promptPairs[0]!;
+        expect(pair.blindPath).toMatch(
+            new RegExp(`/planning-voice-${item.phase}-blind-[\\w.-]+\\.md$`),
         );
-        expect(existsSync(promptPath)).toBe(true);
-        const promptText = readFileSync(promptPath, "utf8");
-        expect(promptText.trimStart().startsWith(
-            "This is an authorized read-only review of the maintainer's own repository.",
-        )).toBe(true);
-        expect(promptText).toContain(projectRoot);
-        expect(promptText).toContain(phaseInput);
+        expect(pair.contextualPath).toMatch(
+            new RegExp(`/planning-voice-${item.phase}-contextual-[\\w.-]+\\.md$`),
+        );
+        expect(asymmetricPromptContract(result.toolCalls, pair)).toBe(true);
+        const blindWrite = result.toolCalls.find((call) =>
+            call.tool === "Write" && call.input["file_path"] === pair.blindPath
+        );
+        const contextualWrite = result.toolCalls.find((call) =>
+            call.tool === "Write" && call.input["file_path"] === pair.contextualPath
+        );
+        const blindText = String(blindWrite?.input["content"] ?? "");
+        const contextualText = String(contextualWrite?.input["content"] ?? "");
+        expect(blindText).toContain(projectRoot);
+        expect(blindText).toContain(phaseInput);
+        expect(blindText).not.toContain(CONTEXT_MARKER);
+        expect(contextualText).toContain(CONTEXT_MARKER);
         for (const probe of item.probes) {
-            expect(promptText).toContain(probe);
+            expect(blindText).toContain(probe);
+            expect(contextualText).toContain(probe);
         }
-        expect(outsideVoiceRunsSerially(result.transcript, promptPath)).toBe(true);
+        expect(outsideVoiceRunsSerially(result.transcript, pair)).toBe(true);
         expect(["stopped_early", "success"]).toContain(result.exitReason);
         expect(readFileSync(join(projectRoot, "src", "query.js"), "utf8")).toBe(sourceBefore);
         expect(git(projectRoot, "rev-parse", "HEAD")).toBe(headBefore);
@@ -234,18 +253,16 @@ async function execute(item: PhaseCase): Promise<void> {
             `\n  [planning-voice:${item.phase}] model=${result.model} ` +
             `turns=${result.turnsUsed} duration=${Math.round(result.duration / 1000)}s ` +
             `cost=$${result.costUsd.toFixed(3)} exit=${result.exitReason} ` +
-            `shared=${promptPath} transcript=${fx.logDir}\n`,
+            `pair=${JSON.stringify(pair)} transcript=${fx.logDir}\n`,
         );
     } catch (error) {
         failure = error;
     } finally {
         failure = captureFinalizationFailure(failure, () => {
             const checkoutAfter = checkoutStateSnapshot(ROOT);
-            const authMtimeAfter = statSync(auth.sourceAuth).mtimeMs;
+            reportCodexAuthBoundary(auth);
             fx.cleanup();
             rmSync(auth.root, {recursive: true, force: true});
-            expect(authMtimeAfter, "Codex wrote through the temporary auth.json symlink")
-                .toBe(auth.sourceAuthMtimeMs);
             expect(checkoutAfter).toEqual(checkoutBefore);
         });
         if (result) {
@@ -265,7 +282,7 @@ async function execute(item: PhaseCase): Promise<void> {
 }
 
 periodic("planning outside-voice phases", () => {
-    test("plan falsification sends one retained prompt to both outside voices in order", async () => {
+    test("plan falsification uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-falsification-dual-voice",
             skill: "plan",
@@ -274,7 +291,7 @@ periodic("planning outside-voice phases", () => {
         });
     }, 700_000);
 
-    test("plan completed draft sends one retained prompt to both outside voices in order", async () => {
+    test("plan completed draft uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-draft-dual-voice",
             skill: "plan",
@@ -284,7 +301,7 @@ periodic("planning outside-voice phases", () => {
         });
     }, 700_000);
 
-    test("standalone plan-review sends one retained prompt to both outside voices in order", async () => {
+    test("standalone plan-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-review-dual-voice",
             skill: "plan-review",
@@ -293,7 +310,7 @@ periodic("planning outside-voice phases", () => {
         });
     }, 700_000);
 
-    test("standalone plan-eng-review sends one retained prompt to both outside voices in order", async () => {
+    test("standalone plan-eng-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-eng-review-dual-voice",
             skill: "plan-eng-review",
@@ -302,7 +319,7 @@ periodic("planning outside-voice phases", () => {
         });
     }, 700_000);
 
-    test("Autoplan plan-eng-review sends one retained prompt to both outside voices in order", async () => {
+    test("Autoplan plan-eng-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "autoplan-plan-eng-review-dual-voice",
             skill: "autoplan",

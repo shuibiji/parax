@@ -19,15 +19,17 @@ export type PlanningVoiceSource = (typeof PLANNING_VOICE_SOURCE)[keyof typeof PL
 
 interface PhaseSpec {
     label: string;
-    inputs: string;
+    baseInputs: string;
+    contextualInputs: string;
     challenge: string;
 }
 
 const PHASES: Record<PlanningVoicePhase, PhaseSpec> = {
     "plan-falsification": {
         label: "requirement falsification",
-        inputs: `the full structured evidence packet, its absolute path, and the repository root.
-Do not include conclusions from the plan author`,
+        baseInputs: `the full structured evidence packet, its absolute path, and the repository root`,
+        contextualInputs: `the plan author's current conclusions, accepted and rejected alternatives,
+and unresolved tensions from intake`,
         challenge: `Try to falsify the requirement along all three axes:
 - **A: Wrong direction** — the problem is real, but this approach will not solve it.
 - **B: Wrong timing** — the approach may be right, but it should not be done now.
@@ -37,30 +39,34 @@ evidence supporting it; absence of counter-evidence is not positive evidence`,
     },
     "plan-draft": {
         label: "completed plan draft",
-        inputs: `the full completed plan draft, its path when one exists, and the repository root.
-Do not include findings from any earlier review`,
+        baseInputs: `the full completed plan draft, its path when one exists, and the repository root`,
+        contextualInputs: `the authoring context's current findings, the falsification summary,
+prior planning decisions, and explicit tensions that still need re-evaluation`,
         challenge: `Find what the completed draft missed: logical gaps, unstated assumptions,
 overcomplexity, feasibility risks, missing dependencies or sequencing issues, and strategic miscalibration.
 Ask whether this is the right thing to build at all. Be direct and terse`,
     },
     "plan-review": {
         label: "plan review",
-        inputs: `the full plan, its absolute path, and the repository root. Do not include the
-primary review's findings`,
+        baseInputs: `the full plan, its absolute path, and the repository root`,
+        contextualInputs: `the primary plan-review findings, prior planning summaries available to
+this phase, and explicit tensions that still need re-evaluation`,
         challenge: `Premises stated or assumed? Right problem? Alternatives dismissed too fast?
 6-month regret? For each finding, state what is wrong, its severity, and a concrete fix`,
     },
     "plan-eng-review": {
         label: "engineering plan review",
-        inputs: `the full plan, its absolute path, and the repository root. Do not include the
-primary engineering review's findings`,
+        baseInputs: `the full plan, its absolute path, and the repository root`,
+        contextualInputs: `the primary engineering-review findings, earlier plan-review summaries,
+and explicit tensions that still need re-evaluation`,
         challenge: `Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
 Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix`,
     },
     "plan-case": {
         label: "plan case review",
-        inputs: `the full plan and case, both absolute paths, and the repository root. Do not
-include findings from the inline structure, coverage, or counter-evidence review`,
+        baseInputs: `the full plan and staged CASE body, both absolute paths, and the repository root`,
+        contextualInputs: `the primary structure, coverage, and counter-evidence findings, relevant
+planning-review summaries, and explicit tensions that still need re-evaluation`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
 a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
 boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding`,
@@ -116,7 +122,7 @@ Tag this pass \`[external-claude-unavailable]\` and apply the following challeng
 depth. Do not dispatch another local agent or invoke a second local Codex as a substitute outside
 voice. Do not call \`parax-codex.ts\` from this Codex host.
 
-Include ${spec.inputs}.
+Include ${spec.baseInputs}.
 
 **Challenge:** ${spec.challenge}.
 
@@ -128,43 +134,59 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
 
     return `<!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:${phase} -->
-### ${spec.label} — independent outside voices
+### ${spec.label} — blind and contextual outside voices
 
-The inline work is the primary review. Run the independent pass with fresh context as follows:
+The inline work is the primary review. The two outside voices use intentionally different context:
+the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
+Both still receive one byte-identical complete common-base block.
 
-1. Assemble the complete challenge once and write it with the Write tool to
-   one byte-identical shared prompt file named \`planning-voice-${phase}-<unique>.md\` under
-   \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Before calling Write, run
-   \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in Bash. Use NOT an inline heredoc —
-   the shell must never interpolate plan content. Include ${spec.inputs}.
-2. Put this filesystem boundary first: "${FILESYSTEM_BOUNDARY}"
-3. Then put this phase challenge: "${spec.challenge}."
-4. State that the outside reader has fresh context and has not seen the primary review or prior
-   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
-   first. Its instruction must name only the absolute shared-prompt path and require it to
-   read that file in full before reviewing the evidence.
-5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
-   preflight made Codex available:
-   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"\`.
+1. Before writing either prompt, run
+   \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in Bash. Use the Write tool, NOT an
+   inline heredoc, so the shell never interpolates plan content.
+2. Assemble the complete common-base block once. Delimit it exactly with
+   \`<!-- parax-common-base:start -->\` and \`<!-- parax-common-base:end -->\`. Inside it put
+   this filesystem boundary first: "${FILESYSTEM_BOUNDARY}" Then include ${spec.baseInputs}.
+   Include the complete artifacts, not a summary or excerpt. End the block with this phase
+   challenge: "${spec.challenge}."
+3. Write the blind prompt file named \`planning-voice-${phase}-blind-<unique>.md\` under that
+   temporary directory. Label it \`perspective: blind\`. Include the marked common-base block and
+   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
+   findings, or the other voice's output.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
+   must name only the absolute blind-prompt path and require it to read that file in full before
+   reviewing the evidence. Wait for the attempt to return or fail before continuing.
+   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
+   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
+   files up front.
+5. When preflight made Codex available, write
+   \`planning-voice-${phase}-contextual-<unique>.md\` with the same unique suffix. Label it
+   \`perspective: contextual\`, copy that marked common-base block byte-for-byte, then append a
+   \`## Contextual Review Context\` section containing ${spec.contextualInputs}. Preserve the
+   primary findings and prior summaries accurately; if one does not exist, say so.
+   Do not include the blind reviewer's output in the contextual prompt.
+6. When preflight made Codex available, feed stdin from the contextual prompt:
+   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
    Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
    \`status:"ok"\` with non-empty \`agent_text\` is a usable Codex result.
-6. Keep the shared file until both attempted calls and their evidence have been recorded, then
-   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
+7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
+   remove them. A cleanup failure must be reported but does not erase completed evidence.
 
 Use exactly these result states:
 
-- Both usable: \`source: ${PLANNING_VOICE_SOURCE.DUAL}\`. Reconcile every finding.
-- Codex disabled: Claude subagent only, \`[codex-disabled]\`,
+- Both usable: \`source: ${PLANNING_VOICE_SOURCE.DUAL}\`. Only now perform dual-voice synthesis.
+- Codex disabled: blind Claude subagent only, \`[codex-disabled]\`,
   \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
-- Codex unavailable or unusable: Claude subagent only, \`[codex-unavailable]\`,
+- Codex unavailable or unusable: blind Claude subagent only, \`[codex-unavailable]\`,
   \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
-- Claude subagent failure or timeout with usable Codex: \`[subagent-unavailable]\`, Codex-only,
-  \`source: ${PLANNING_VOICE_SOURCE.CODEX}\`.
+- Claude subagent failure or timeout with usable contextual Codex: \`[subagent-unavailable]\`,
+  Codex-only, \`source: ${PLANNING_VOICE_SOURCE.CODEX}\`.
 - Neither usable: \`[outside-voices-unavailable]\`, \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
-by only one is a disagreement to resolve against the plan and repository evidence. Record
-\`consensus_confirmed\` and \`consensus_disagree\`. With one usable outside voice, consensus is N/A
-and both consensus counts are zero.`;
+When both outside voices are usable, compare their findings as complementary perspectives, not as
+same-input votes. The same issue raised from both intentionally different context sets is
+\`CONFIRMED\`; a finding raised by only one is \`DISAGREE\` until resolved against the complete
+artifact and repository evidence. The synthesis table must label the blind and contextual inputs
+and state that they had intentionally different context. Record \`consensus_confirmed\` and
+\`consensus_disagree\`. With one usable outside voice, consensus is N/A and both counts are zero.`;
 }

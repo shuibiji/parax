@@ -70,7 +70,7 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — clean review, cases accepted; cleared for /ship |
+| VERDICT: CLEARED — clean review; plan and optional CASE accepted |
 +====================================================================+
 \`\`\`
 
@@ -78,10 +78,16 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
+Before judging a plan-scoped review row, determine whether the current selected plan has an
+embedded CASE by running \`parax-plan-artifact.ts case-read\` against that exact plan. Exit 0 means
+CASE is present; validate the same plan with \`parax-case-validate.ts\` before using the review row.
+Exit 3 means absent. Any other result or validation failure means the plan artifact is unreadable or
+invalid and therefore NOT CLEARED. Do not look for a separate case file.
+
 - **CLEARED** — the most recent plan-scoped \`review\` record has \`status: "clean"\`, is
   within 7 days, its \`commit\` matches the current HEAD from the \`---HEAD---\` trailer,
-  AND — when that record carries a \`cases\` array — every entry in it has both
-  \`implemented: true\` and \`asserted: true\`. The branch is cleared for /ship.
+  AND — when CASE is present — its non-empty \`cases\` array has one entry per scenario with
+  both \`implemented: true\` and \`asserted: true\`. The branch is cleared for /ship.
 - **NOT CLEARED** — anything else. Say which:
   - no \`review\` record for this plan → the plan still needs review;
   - the most recent one is \`issues_found\` → blocking findings remain;
@@ -97,10 +103,9 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
     fails when its Then is broken. Name each one by its \`id\`. Shipping it means the
     behaviour is unguarded from the next commit onward.
 
-  A record with **no** \`cases\` field is not blocked by this rule — it means there was no
-  case file to check against (see /review Step 4). An **empty** \`cases\` array is different:
-  /review is told never to emit one, so treat \`"cases": []\` on a record whose plan HAS a
-  case file as NOT CLEARED — the acceptance walk did not happen.
+  A record with no \`cases\` field is allowed only when the selected plan has no embedded CASE.
+  When CASE exists, a missing or empty \`cases\` array is NOT CLEARED: the required scenario walk
+  did not happen. CASE absence never waives the full-plan review; that remains primary.
 
   List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
 

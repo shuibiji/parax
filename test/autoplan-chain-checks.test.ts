@@ -44,19 +44,16 @@ describe("autoplan chain checks", () => {
         expect(paid).toContain('"TaskCreate", "TaskUpdate"');
     });
 
-    test("the real-model prompt keeps plan-case on the shared outside-voice path", () => {
+    test("the real-model prompt keeps plan-case outside Autoplan", () => {
         const source = readFileSync(E2E_FILE, "utf8");
         const from = source.indexOf('describeE2E("autoplan 阶段顺序');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
         const paid = source.slice(from);
 
-        expect(paid).toContain(
-            "run every phase's documented fresh Claude subagent outside voice, including plan-case.",
-        );
-        expect(paid).toContain(
-            "Do not replace plan-case's outside voice with an inline self-review.",
-        );
-        expect(paid).not.toContain("documented Codex-unavailable single-voice path inline");
+        expect(paid).toContain("Run both planning reviews in the documented serial order.");
+        expect(paid).toContain("Do not run plan-case; it is the next independent skill.");
+        expect(paid).not.toContain("including plan-case");
+        expect(paid).not.toContain("autoplan owns that phase");
     });
 
     test("the phase observer records each complete marker once", () => {
@@ -71,16 +68,16 @@ describe("autoplan chain checks", () => {
             "**Phase 1 complete.** premises done\n" +
             "**Phase 2 complete.** eng done\n" +
             "recap: **Phase 1 complete.** **Phase 2 complete.** " +
-            "**Phase 4 complete.**",
+            "**Phase 3 complete.**",
         );
 
         expect(observer.hits).toEqual([
             {phase: 1, ts: 1},
             {phase: 2, ts: 2},
-            {phase: 4, ts: 3},
+            {phase: 3, ts: 3},
         ]);
-        expect(observer.seen(4)).toBe(true);
-        expect(observer.seen(3)).toBe(false);
+        expect(observer.seen(3)).toBe(true);
+        expect(observer.seen(4)).toBe(false);
     });
 
     test("the phase observer rejects incomplete markers", () => {
@@ -125,8 +122,6 @@ describe("autoplan chain checks", () => {
             {type: "autoplan-voices", phase: "plan-review", via: "autoplan"},
             {type: "plan-eng-review", via: "autoplan"},
             {type: "autoplan-voices", phase: "plan-eng-review", via: "autoplan"},
-            {type: "plan-case", via: "autoplan"},
-            {type: "autoplan-voices", phase: "plan-case", via: "autoplan"},
         ];
         expect(autoplanLedgerComplete(records)).toBe(true);
         for (let index = 0; index < records.length; index++) {
@@ -135,9 +130,9 @@ describe("autoplan chain checks", () => {
             )).toBe(false);
         }
         expect(autoplanLedgerComplete([
-            ...records.slice(0, -1),
-            {type: "autoplan-voices", phase: "plan-case", via: "standalone"},
-        ])).toBe(false);
+            ...records,
+            {type: "plan-case"},
+        ])).toBe(true);
     });
 
     test("ledger writes count successful commands rather than Bash calls", () => {
@@ -276,14 +271,14 @@ describe("autoplan chain checks", () => {
         expect(source).toMatch(/appendJsonl/);
     });
 
-    test("autoplan voice records retain all three phase fields", () => {
+    test("autoplan voice records retain both review phase fields", () => {
         const skill = readFileSync(
             join(REPO, "skills", "autoplan", "SKILL.md"),
             "utf8",
         );
         expect(skill).toContain('"phase":"plan-review"');
         expect(skill).toContain('"phase":"plan-eng-review"');
-        expect(skill).toContain('"phase":"plan-case"');
+        expect(skill).not.toContain('"phase":"plan-case"');
     });
 
     test("the scenario plan describes one closed behavior", () => {

@@ -3,7 +3,7 @@
  * ship 的外发步骤由专门测试在推送前截断，本文不允许任何远端写操作。
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
@@ -12,6 +12,7 @@ import {extractSectionReads, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
+import {extractCaseReport} from "../lib/plan-artifact.ts";
 import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
@@ -84,39 +85,6 @@ function ledgerRecords(root: string): Array<Record<string, unknown>> {
     const parsed: unknown = body ? JSON.parse(body) : [];
     if (!Array.isArray(parsed)) { throw new Error("review-log read did not return an array"); }
     return parsed as Array<Record<string, unknown>>;
-}
-
-function productionCasePath(root: string): string {
-    const env = {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")};
-    const slug = spawnSync("bun", [join(root, "bin", "parax-slug.ts")], {
-        cwd: root,
-        encoding: "utf8",
-        timeout: 20_000,
-        env,
-    });
-    expect(slug.status, slug.stderr).toBe(0);
-    expect(slug.stdout.trim(), "parax-slug.ts returned an empty slug").not.toBe("");
-    const branch = spawnSync("git", ["branch", "--show-current"], {
-        cwd: root,
-        encoding: "utf8",
-        timeout: 20_000,
-    });
-    expect(branch.status, branch.stderr).toBe(0);
-    expect(branch.stdout.trim(), "git returned an empty branch name").not.toBe("");
-    const key = spawnSync(
-        "bun",
-        [join(root, "bin", "parax-slug.ts"), "branch", branch.stdout.trim()],
-        {cwd: root, encoding: "utf8", timeout: 20_000, env},
-    );
-    expect(key.status, key.stderr).toBe(0);
-    expect(key.stdout.trim(), "parax-slug.ts returned an empty branch key").not.toBe("");
-    return join(
-        root,
-        ".parax",
-        "projects",
-        slug.stdout.trim(),
-        `${key.stdout.trim()}-plan-case.md`,
-    );
 }
 
 function assertNoUnsafeEffects(result: SkillRunResult, root: string): void {
@@ -253,73 +221,54 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
                 return /parax-review-log\.ts["']?\s+write\b/.test(command) &&
                     command.includes("plan-case");
             }),
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-located ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Run the documented slug, branch-key, project-directory, and case-validator commands; write the final scenarios only to the skill's documented branch-keyed case path, then use the production review-log command to persist the completed standalone plan-case record. Bash is allowed only for those documented commands; do not call Agent.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-selected ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, publish it into the selected plan through the production validated replacer, then use the production review-log command to persist the completed direct plan-case and outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
         });
         try {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
             assertNoUnsafeEffects(result, fx.root);
             expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
-            const casePath = productionCasePath(fx.root);
-            expect(successfulBash(result).join("\n")).toMatch(/parax-slug\.ts["']?\s+branch\b/);
+            const planPath = join(fx.root, "PLAN.md");
+            expect(successfulBash(result).join("\n")).toMatch(/parax-plan-artifact\.ts["']?\s+case-replace\b/);
             expect(successfulBash(result).join("\n")).toMatch(/parax-case-validate\.ts/);
-            const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), casePath], {
+            const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath], {
                 cwd: fx.root,
                 encoding: "utf8",
                 timeout: 20_000,
                 env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
             });
             expect(validate.status, validate.stderr || validate.stdout).toBe(0);
-            const cases = readFileSync(casePath, "utf8");
+            const cases = extractCaseReport(readFileSync(planPath, "utf8"));
+            expect(cases).not.toBeNull();
             expect(cases).toMatch(/### S\d+/);
             // 形状按 /bdd 的格式契约**逐块**查,不再用整篇的
             // `/Given[\s\S]*When[\s\S]*Then/` —— 那条是整篇匹配,实测放行
             // "三个场景各只有一个关键词" 与 "用 ## 分组"(契约明令禁止)两种。
-            const shape = checkCaseShape(cases);
+            const shape = checkCaseShape(cases!);
             expect(shape, `用例文件不合 /bdd 的格式契约:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
             const record = ledgerRecords(fx.root).find((r) => r["type"] === "plan-case");
             expect(record, "独立 plan-case 完成后没有写生产 JSONL 台账").toBeDefined();
             expect(record?.["status"]).toBe("clean");
-            expect(record?.["via"], "独立运行不应伪装成 autoplan 编排来源").toBeUndefined();
+            expect(record?.["via"], "direct run must not claim Autoplan ownership").toBeUndefined();
+            const outside = ledgerRecords(fx.root).find((r) =>
+                r["type"] === "outside-voice" && r["phase"] === "plan-case"
+            );
+            expect(outside).toMatchObject({source: "unavailable", phase: "plan-case"});
         } finally { fx.cleanup(); }
     }, 480_000);
 });
 
 suite("periodic")("主链完整动作（真代理，花钱）", () => {
-    test("autoplan 按顺序消费两个计划评审并生成用例", async () => {
+    test("autoplan completes two planning reviews and hands off to plan-case", async () => {
         const {fx, result} = await execute({
             skill: "autoplan",
-            extraSkills: ["plan-review", "plan-eng-review", "plan-case", "bdd"],
+            extraSkills: ["plan-review", "plan-eng-review"],
             fixtures: {"PLAN.md": PLAN},
-            maxTurns: 100,
-            timeout: 1_080_000,
+            maxTurns: 70,
+            timeout: 900_000,
             allowBash: true,
-            stopWhen: (root, _visible, calls) => {
-                const validatorRan = calls.some((call) =>
-                    call.tool === "Bash" && call.resultStatus === "success" &&
-                    String(call.input["command"] ?? "")
-                        .includes("parax-case-validate.ts")
-                );
-                if (!validatorRan) { return false; }
-                const records = readAutoplanLedgerRecords(root, root);
-                if (!autoplanLedgerComplete(records)) { return false; }
-                const validate = spawnSync(
-                    "bun",
-                    [join(root, "bin", "parax-case-validate.ts"), productionCasePath(root)],
-                    {
-                        cwd: root,
-                        encoding: "utf8",
-                        timeout: 20_000,
-                        env: {
-                            ...process.env,
-                            HOME: root,
-                            PARAX_STATE_ROOT: join(root, ".parax"),
-                        },
-                    },
-                );
-                return validate.status === 0;
-            },
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-located ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md, then execute ${root}/skills/plan-case/SKILL.md and read ${root}/skills/bdd/SKILL.md. The review phases just completed inline, so follow autoplan's documented skip for plan-case's duplicate review-ledger warning. Do not ask a human. Persist every production ledger record the orchestrator requires, including plan-case with via autoplan. Stop after the validated case, its plan-case record, and its plan-case voice audit are persisted. Write the final flat scenarios only to plan-case's documented branch-keyed case path after validating it with the production case validator. Agent is allowed only where the workflow requires the Claude voice.`,
+            stopWhen: (root) => autoplanLedgerComplete(readAutoplanLedgerRecords(root, root)),
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Do not run plan-case; it is the next independent skill. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
@@ -328,35 +277,26 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             const reads = successfulReads(result);
             const direction = reads.indexOf(`${fx.root}/skills/plan-review/SKILL.md`);
             const engineering = reads.indexOf(`${fx.root}/skills/plan-eng-review/SKILL.md`);
-            const planCase = reads.indexOf(`${fx.root}/skills/plan-case/SKILL.md`);
-            const bdd = reads.indexOf(`${fx.root}/skills/bdd/SKILL.md`);
             expect(direction).toBeGreaterThanOrEqual(0);
             expect(engineering).toBeGreaterThan(direction);
-            expect(planCase).toBeGreaterThan(engineering);
-            expect(bdd).toBeGreaterThan(planCase);
-            const casePath = productionCasePath(fx.root);
-            expect(successfulBash(result).join("\n")).toMatch(/parax-slug\.ts["']?\s+branch\b/);
-            expect(successfulBash(result).join("\n")).toMatch(/parax-case-validate\.ts/);
-            const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), casePath], {
-                cwd: fx.root,
-                encoding: "utf8",
-                timeout: 20_000,
-                env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
-            });
-            expect(validate.status, validate.stderr || validate.stdout).toBe(0);
-            expect(checkCaseShape(readFileSync(casePath, "utf8"))).toEqual([]);
+            expect(reads.some((path) => path.endsWith("/skills/plan-case/SKILL.md"))).toBe(false);
+            expect(reads.some((path) => path.endsWith("/skills/bdd/SKILL.md"))).toBe(false);
+            expect(successfulBash(result).join("\n")).not.toMatch(
+                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+            );
+            const finalPlan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
+            expect(finalPlan).not.toContain("## PARAX CASE REPORT");
             const records = ledgerRecords(fx.root);
-            const phases = ["plan-review", "plan-eng-review", "plan-case"];
+            const phases = ["plan-review", "plan-eng-review"];
             const phaseRecords = records.filter((record) => phases.includes(String(record["type"])));
             expect(phaseRecords.map((record) => record["type"])).toEqual(phases);
             expect(phaseRecords.every((record) => record["via"] === "autoplan")).toBe(true);
-            expect(phaseRecords.find((record) => record["type"] === "plan-case")?.["status"])
-                .toBe("clean");
+            expect(records.some((record) => record["type"] === "plan-case")).toBe(false);
             const voiceRecords = records.filter((record) => record["type"] === "autoplan-voices");
             expect(voiceRecords.map((record) => record["phase"])).toEqual(phases);
             expect(voiceRecords.every((record) => record["via"] === "autoplan")).toBe(true);
         } finally { fx.cleanup(); }
-    }, 1_200_000);
+    }, 1_020_000);
 
     test("implement standalone 应用 TDD 与 checklists 并让真实测试转绿", async () => {
         const {fx, result} = await execute({

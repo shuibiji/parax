@@ -247,10 +247,10 @@ describe("★ 比对查出的三条，现在都有守卫了", () => {
         }
     });
 
-    test("推荐流程不在 autoplan 后重复运行 plan-case", () => {
+    test("the recommended flow keeps plan-case after Autoplan", () => {
         const out = preamble(1);
-        expect(out).toContain("plan → autoplan → implement → review → ship");
-        expect(out).not.toContain("autoplan → plan-case");
+        expect(out).toContain("plan → autoplan → plan-case → implement → review → ship");
+        expect(out).not.toContain("plan → autoplan → implement");
     });
 
     test("★ 计划模式段紧跟 bash 块，排在所有引导闸之前", () => {

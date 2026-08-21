@@ -151,11 +151,9 @@ describe("场景验收进了台账 —— 原来只活在那份没人读的报�
         expect(s, "没给出 cases 每条的形状").toMatch(/"implemented":\s*true/);
         expect(s, "没记「测试有没有断言它」").toMatch(/"asserted":\s*true/);
         expect(s, "没说清 asserted 的判据是「弄坏了测试会不会红」")
-            .toMatch(/fails when\s*that scenario's Then is broken/);
-        // 判据不许限定「diff 里的测试」—— 基线上已有的测试守着也算数,
-        // 否则清单 2.1 判过的场景在这里要记成 asserted:false,两处打架。
-        expect(s, "asserted 被限定成只认 diff 里的测试,与清单 2.1 的判据不一致")
-            .toMatch(/in this diff or already on the base branch/);
+            .toMatch(/fails when\s*that scenario's Then is\s+broken/);
+        expect(s, "asserted was narrowed to tests added in this diff")
+            .not.toMatch(/only (?:a )?test(?:s)? (?:added|changed) in (?:this|the) diff/i);
     });
 
     test("★ 有 case 文件时必须一条不落", () => {
@@ -164,26 +162,18 @@ describe("场景验收进了台账 —— 原来只活在那份没人读的报�
             .toMatch(/one entry per `### S<n>` block, no omissions/);
     });
 
-    test("★ 「没有 case 文件」与「有 case 但全没过」必须能分辨", () => {
-        // 两种情况都写成空数组的话,读的人无从分辨"这次没场景"和"场景全崩了"。
+    test("★ absent CASE and present-but-failing CASE remain distinguishable", () => {
         const s = STEP4BODY();
-        expect(s, "没说清没有 case 文件时该省掉这个字段").toMatch(/Omit the whole field/);
-        // 原来写的是"空数组 = 有场景但全没过"—— 与"一条不落"自相矛盾:全没过也该是
-        // N 条 false,空数组根本不可达。两个写法并存,两次跑会记出互不兼容的形状。
-        expect(s, "没禁掉空数组 —— 它与「一条不落」自相矛盾").toMatch(/Never emit `\[\]`/);
-        expect(s, "没给出「没做」那条长什么样,失败编码留给模型自己发挥")
-            .toMatch(/"implemented":false,"asserted":false/);
+        expect(s, "missing embedded CASE must omit the field").toMatch(/Omit the whole field when CASE is absent/);
+        expect(s, "an empty array would hide readable scenarios").toMatch(/Never emit `\[\]`/);
+        expect(s, "failed scenarios must remain explicit entries")
+            .toMatch(/scenario is recorded false, never dropped/);
     });
 
-    test("写明了它与 /implement 覆盖表的关系 —— 否则会被当成重复删掉", () => {
-        // 这里原来写的是"没有别处在管这件事"——**假的**:/implement 本来就产出逐场景
-        // 覆盖表(skills/implement/SKILL.md:908,"Every scenario or logical unit MUST have
-        // a row. Omit nothing.")。真正的差别是那张表只活在对话里,会话一结束就没了。
-        // 写错了还拿测试钉住,等于把一句假话固化。
+    test("cases supplement rather than replace full-plan compliance", () => {
         const s = STEP4BODY();
-        expect(s, "没提 /implement 已有的覆盖表").toMatch(/skills\/implement\/SKILL\.md:908/);
-        expect(s, "没说清差别在「那张表不落盘」").toMatch(/lives in\s*the conversation/);
-        expect(s, "没说清 cases 是落盘那一份").toMatch(/only record of it that\s*survives on disk/);
+        expect(s).toMatch(/This field does not summarize\s+full-plan compliance/);
+        expect(s).toMatch(/verdict and findings carry obligations outside CASE/);
     });
 });
 
@@ -218,16 +208,14 @@ describe("台账有两个写入端，都得带 cases", () => {
             .toMatch(/"cases":CASES_JSON/);
     });
 
-    test("/ship 侧写明了为什么不能省", () => {
-        // 不写理由的话,"ship 又不是 /review,记这个干嘛"看起来很合理。
+    test("/ship explains why it must regenerate cases", () => {
         const s = shipSection();
-        expect(s, "没说清这行会顶掉前一条").toMatch(/most recent record per type/);
-        expect(s, "没说清省掉的后果").toMatch(/silently discards the\s*scenario acceptance data/);
+        expect(s).toMatch(/newer row supersedes the earlier review record/);
+        expect(s).toMatch(/pre-landing review must re-check current code and tests/);
     });
 
-    test("两个写入端的 cases 形状说的是同一套", () => {
-        // 各写各的会漂移 —— ship 侧明确指回 /review 第 4 步同一套规则。
-        expect(shipSection(), "ship 侧没指回 /review 的同一套规则")
-            .toMatch(/same shape and same rules as `\/review` Step 4/);
+    test("both writers use the same cases object shape", () => {
+        expect(shipSection()).toMatch(/same object shape as `\/review`/);
+        expect(shipSection()).toMatch(/"id":"S1","implemented":true,"asserted":true/);
     });
 });

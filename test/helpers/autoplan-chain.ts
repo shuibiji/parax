@@ -40,16 +40,16 @@ export function ledgerWriteInvocations(calls: readonly ToolCall[]): number {
 
 export function chainExitCanProceed(
     exitReason: string,
-    phase4Seen: boolean,
+    finalPhaseSeen: boolean,
 ): boolean {
-    if (exitReason === "timeout") { return phase4Seen; }
+    if (exitReason === "timeout") { return finalPhaseSeen; }
     return exitReason === "stopped_early" || exitReason === "success";
 }
 
 export function autoplanLedgerComplete(
     records: readonly AutoplanLedgerRecord[],
 ): boolean {
-    const phases = ["plan-review", "plan-eng-review", "plan-case"] as const;
+    const phases = ["plan-review", "plan-eng-review"] as const;
     return phases.every((phase) =>
         records.some(
             (record) => record.type === phase && record.via === "autoplan",

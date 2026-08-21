@@ -3,8 +3,8 @@ name: plan-review
 description: |
   Sub-review of a plan doc's direction/premises/scope/alternatives/
   consistency/wording/completeness, before building. Always runs. Edits
-  plan.md directly (each finding → AskUserQuestion → Edit) and writes the
-  ## PARAX REVIEW REPORT section (delete-old-write-new).
+  plan.md directly (each finding → AskUserQuestion → Edit) and atomically
+  replaces its one ## PARAX REVIEW REPORT section while preserving terminal CASE.
   Use when asked to "review the approach", "critique the plan".
 allowed-tools:
   - Bash
@@ -38,24 +38,7 @@ the authority — reviews edit it in place.
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch.
-```bash
-# One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
-# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
-# `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
-```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
-  Offer section below.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
-  older plan files are a revision chain (each records `> Continues:` pointing at its
-  predecessor), i.e. superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
-  AND `<keys>`, so it may be another branch's plan. Do NOT use it as the current plan.
-  If there is no unambiguous `PLAN:` line either, stop and tell the user to rename one of
-  the colliding branches — proceeding would review the wrong requirement.
+1. {{PLAN_SELECTION_POLICY:required}}
 2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
    whatever it contains: a thin or partial plan (a missing or empty section) is itself a

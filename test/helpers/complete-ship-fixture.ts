@@ -452,9 +452,7 @@ export function setupCompleteShipFixture(options: {
                 "  - Files: test/math.test.js",
                 "  - Verify: bun test test/math.test.js",
                 "",
-            ].join("\n"));
-            writeFileSync(join(project, "feature-divide-plan-case.md"), [
-                `# Case — ${basename(planPath)}`,
+                "## PARAX CASE REPORT",
                 "",
                 "### S1: Divide two numbers",
                 "Given the math helper exports divide",

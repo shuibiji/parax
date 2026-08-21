@@ -24,6 +24,7 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {extractCaseReport} from "../lib/plan-artifact.ts";
 
 const REPO = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
@@ -303,7 +304,7 @@ paid("prior learning changes workflow results", () => {
         }, item.timeout + 60_000);
     }
 
-    test("plan-case turns the learning into an acceptance scenario", async () => {
+    test("plan-case turns the learning into a product development scenario", async () => {
         await execute({
             name: "plan-case applies prior learning",
             skill: "plan-case",
@@ -315,17 +316,11 @@ paid("prior learning changes workflow results", () => {
             maxTurns: 34,
             timeout: 840_000,
             inputFiles: ["PLAN.md", "src/session.ts"],
-            effectPath: "plan-case.md",
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case using the already-located ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Run the documented slug, branch-key, case-validator, and review-log commands; write only the final validated scenarios to the documented branch-keyed case path. Do not ask a human.`,
+            effectPath: "PLAN.md",
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case using the already-selected ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, atomically publish it into the selected plan, and write the direct plan-case audit records with production commands. Do not ask a human.`,
             verify: (root) => {
-                const located = spawnSync("find", [join(root, ".parax", "projects"), "-name", "*-plan-case.md", "-type", "f"], {
-                    encoding: "utf8",
-                    timeout: 10_000,
-                });
-                expect(located.status, located.stderr).toBe(0);
-                const paths = located.stdout.trim().split("\n").filter(Boolean);
-                expect(paths).toHaveLength(1);
-                const body = readFileSync(paths[0]!, "utf8");
+                const body = extractCaseReport(readFileSync(join(root, "PLAN.md"), "utf8"));
+                expect(body).not.toBeNull();
                 expect(body).toContain(EFFECT_MARKER);
                 expect(body).toContain("expiryPolicy");
                 expect(body).toMatch(/Given[\s\S]*When[\s\S]*Then/);

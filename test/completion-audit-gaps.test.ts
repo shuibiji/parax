@@ -18,6 +18,7 @@ const ROOT = join(import.meta.dir, "..");
 const review = genCompletionAudit("review");
 const ship = genCompletionAudit("ship");
 const shipEntry = readFileSync(join(ROOT, "skills/ship/SKILL.md.tmpl"), "utf8");
+const shipProduct = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
 const shipCompletionSection = readFileSync(
     join(ROOT, "skills/ship/sections/plan-completion.md"),
     "utf8",
@@ -94,26 +95,24 @@ describe("★ 计划文件的内容层验证", () => {
      * 判据仍绿 —— 同一段里另一句「treating as no plan」把它顶住了。正则在赌
      * 措辞怎么写，赌输了就成了一条永远不会红的死守卫（CLAUDE.md 6.4）。
      */
-    test("★ ship：冻结模式前真的去读文件开头，不是空口要求'确认相关性'", () => {
-        expect(shipEntry, "模式入口没有读文件的命令 —— " +
-            "只说'确认相关'而不给读法，模型会凭文件名脑补")
-            .toContain('head -20 "<plan-path>"');
+    test("★ ship template uses the shared project-plan selection policy", () => {
+        expect(shipEntry).toContain("{{PLAN_SELECTION_POLICY:standalone}}");
     });
 
-    test("★ ship：冻结模式前写明什么算不相关", () => {
-        expect(shipEntry, "模式入口没写清什么情况算'内容对不上'")
-            .toContain("another project or feature");
+    test("★ ship reads the complete selected plan and checks request relevance", () => {
+        const selection = shipProduct.indexOf("Read the selected plan in full");
+        const freeze = shipProduct.indexOf("Freeze these workflow values");
+        expect(selection).toBeGreaterThan(-1);
+        expect(freeze).toBeGreaterThan(selection);
+        expect(shipProduct.replace(/\s+/g, " "))
+            .toContain("confirm that its stated goal matches the current request or work");
     });
 
-    test("★ ship：内容不相关时冻结为 standalone，不让 Step 8 临时换模式", () => {
-        const relevance = shipEntry.indexOf("another project or feature");
-        const freeze = shipEntry.indexOf("Freeze these workflow values");
-        expect(relevance, "找不到内容不相关分支").toBeGreaterThan(-1);
-        expect(freeze, "找不到模式冻结段").toBeGreaterThan(relevance);
-        expect(shipEntry.slice(relevance, freeze), "内容不相关时没有在冻结前切到 standalone")
-            .toContain("standalone mode");
-        expect(ship, "Step 8 没有坚持使用入口冻结的计划")
-            .toContain("Use the frozen plan from the parent workflow");
+    test("★ a relevance mismatch never silently degrades pipeline to standalone", () => {
+        const flat = shipProduct.replace(/\s+/g, " ");
+        expect(flat).toContain("On a mismatch, do not switch silently");
+        expect(flat).toContain("ask for the intended exact plan in an interactive session");
+        expect(flat).toContain("report BLOCKED in a spawned or headless session");
     });
 
     test("★ ship：完成审计只读父流程冻结的路径，不得又改口读泛指 plan.md", () => {

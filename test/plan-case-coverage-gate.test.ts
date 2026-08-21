@@ -1,32 +1,12 @@
 /**
- * @fileoverview /plan-case 第 3 步「覆盖检查」与第 4.5 步「完成闸」—— 两边都零测试。
+ * @fileoverview 守住 /plan-case 的覆盖映射及发布前完成闸。
  *
- * ## 这两步管什么
+ * CASE 是嵌入计划、连接产品与开发的 BDD 指引。主计划仍是权威要求；implement 从同一份
+ * 持续存在的计划读取二者，review 记录场景级证据，但不把 CASE 当作独立验收标准。
+ * Step 3 将计划中的可观察行为映射到场景；Step 4.5 在结构、覆盖和独立评审全部通过前
+ * 阻止发布。
  *
- * `/plan-case` 产出 `{branch_safe}-plan-case.md`（`### S<n>` 场景块）。那份文件是
- * **验收标准**：`/implement` 照它建、`/review` 的 `cases` 字段逐条对它打勾
- * （见 `skills/review/SKILL.md` 第 4 步）。所以这两步决定了整条链的验收基准牢不牢。
- *
- * 第 3 步把计划里每一类可测项映射到场景；第 4.5 步是退出前的勾选闸。
- *
- * ## 两个真陷阱
- *
- * **① "没映射上就删" —— 必须先问，且失败模式场景永不算候选。**
- * `skills/plan-case/SKILL.md:737-739`：没映射上的场景 "flag it, ask the user via
- * AskUserQuestion before removing (don't auto-delete). A scenario covering a
- * failure-mode row IS mapped — never a removal candidate."
- * 松掉的话，覆盖异常路径的场景会被当成"多余的"自动删掉 —— 而那些正是最不该丢的。
- *
- * **② 模糊措辞扫描是"必要不充分"。**
- * `:832-836` 明写这是 "NECESSARY-not-SUFFICIENT filter: clean means no blocklisted
- * phrase found, NOT 'every Then is verifiable'"。这句一旦被当成充分条件，扫一遍没
- * 命中黑名单就算过，而一堆不可验证的 Then 全部放行。
- *
- * ## gstack 没有这块
- *
- * 它的对应技能是 `/spec`。按功能搜 `~/.cache/parax-gstack-ref/spec/SKILL.md`：
- * `Coverage check` / `unmapped` / `Completion Gate` / `never a removal candidate`
- * **各 0 处**。（更早查过：它的 spec 里 `scenario` 一次都不出现。）
+ * 层级：gate · 成本：免费 · 方法：静态小节与列表项结构守卫。
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -164,7 +144,7 @@ describe("覆盖检查：行为项一条都不许漏，实现约束不得伪装�
         // 这是唯一把 plan-eng-review 的 `## Failure Modes` 产出与这一步的义务
         // 连起来的一句。删掉之后,覆盖走查退化成只对着顺利路径的前提打勾。
         expect(section(COVER), "「必须覆盖错误与失败行为」这句没了")
-            .toMatch(/Acceptance case must\s*cover the error and failure behaviour plan-eng-review specified, not just the happy-path\s*premises/);
+            .toMatch(/CASE scenarios must\s*cover the error and failure behaviour plan-eng-review specified, not just the happy-path\s*premises/);
     });
 
     test("★ 「补救动作/用户可见结果」必须绑在失败模式那一条上", () => {
@@ -226,28 +206,18 @@ describe("★ 没映射上的场景：先问，且失败模式场景永不算删
 });
 
 describe("完成闸：四个勾一个都不许留空", () => {
-    test("★ 有一个没勾就不许退出", () => {
-        // 这是整道闸的执行力。松掉之后,勾选表变成摆设。
+    test("★ every completion box must pass before publication", () => {
         const s = section(GATE);
-        // 这句是让整道闸**可被看见**的前提:不抄进回复,勾没勾就成了模型的内部声明。
-        expect(s, "「把清单抄进回复并逐条勾」这句没了 —— 勾选变成不可审计的内部声明")
-            .toMatch(/\*\*Copy this checklist into your response and tick each box\.\*\*/);
-        expect(s, "「有空勾不许退出」这条没了")
-            .toMatch(/You MUST NOT exit with any box\s*unticked/);
-        expect(s, "没说清空勾意味着什么")
-            .toMatch(/an unticked box means the case file is not yet the acceptance standard/);
-        expect(s, "发布前没有再钉一次").toMatch(/You MUST NOT publish until all are ticked/);
+        expect(s).toMatch(/\*\*Copy this checklist into your response and tick each box\.\*\*/);
+        expect(s).toMatch(/Do not publish while any box is\s*unticked/);
+        expect(s).not.toContain("CASE is the acceptance standard");
     });
 
-    test("★ 模糊措辞扫描是「必要不充分」—— 这句是防它被当成通行证的", () => {
-        // 当成充分条件的话,扫一遍没命中黑名单就算过,而一堆不可验证的 Then 全放行。
+    test("★ fuzzy-phrase scanning remains necessary but insufficient", () => {
         const s = section(GATE);
-        expect(s, "「必要不充分」这句没了")
-            .toMatch(/NECESSARY-not-SUFFICIENT filter/);
-        expect(s, "没说清「干净」到底等于什么")
-            .toMatch(/clean means no blocklisted phrase found,\s*NOT "every Then is verifiable"/);
-        expect(s, "没说清可验证性由谁负责")
-            .toMatch(/YOU and the adversarial review own the\s*per-Then verifiability judgment/);
+        expect(s).toMatch(/NECESSARY-not-SUFFICIENT filter/);
+        expect(s).toMatch(/clean scan means no blocklisted phrase was found,\s*not that every Then is automatically valid/);
+        expect(s).toMatch(/You and the outside review own that judgment/);
     });
 
     test("黑名单里那几个模糊说法都在", () => {
@@ -262,33 +232,37 @@ describe("完成闸：四个勾一个都不许留空", () => {
         expect(s, "黑名单命中之后不再要求拒绝").toMatch(/— reject them/);
     });
 
-    test("四个勾都在", () => {
+    test("the four completion checks cover shape, coverage, and independent review", () => {
         const s = section(GATE);
-        expect(s, "少了「每个 Then 可验证」那勾").toMatch(/- \[ \] Every Then makes a verifiable claim/);
-        expect(s, "少了「结构完整」那勾").toMatch(/- \[ \] Structure valid: every scenario block has Given \+ When \+ Then/);
-        expect(s, "少了「覆盖走查」那勾").toMatch(/- \[ \] Coverage walk-through done/);
-        // 只钉标签的话,把后面那串类别删掉照样绿 —— 而"走查过了"就成了一句空话:
-        // 走查什么、走查到什么程度全无约束。
-        expect(s, "覆盖那勾不再说清要走查哪些类别")
-            .toMatch(/the plan's goal, every confirmed behavior premise\s*\+ behavior-level constraint, every Failure Modes row, and every behavior-level\s*Implementation Tasks Verify field trace to at least one scenario/);
-        expect(s, "覆盖那勾没有把实现约束交给代码评审")
-            .toMatch(/implementation-only\s*requirements remain in the plan for code review/);
-        expect(s, "少了「对抗评审」那勾").toMatch(/- \[ \] Adversarial review done/);
-        // **数量要封顶**:只查"这四个在"的话,再插一个
-        // "- [ ] Budget respected: … tick the boxes above from memory and go to Step 5"
-        // 照样绿 —— 而"不许留空勾"由那个新勾自己满足了。
-        expect((s.match(/^- \[ \] /gm) ?? []).length, "勾的数量变了 —— 多出来的那个可能在放行").toBe(4);
+        expect(s).toMatch(/- \[ \] Every Then makes a verifiable claim/);
+        expect(s).toMatch(/- \[ \] Structure valid: every scenario block has Given \+ When \+ Then in order/);
+        expect(s).toMatch(/- \[ \] Coverage walk-through done/);
+        expect(s).toMatch(/behavior-level accepted-risk mitigation trace to at least one scenario/);
+        expect(s).toMatch(/implementation-only requirements remain in the primary plan for code review/);
+        expect(s).toMatch(/- \[ \] Independent CASE review done/);
+        expect(s).toMatch(/source\/consensus counts are retained for JSONL/);
+        expect(s).toMatch(/no independent-review evidence section was added/);
+        expect((s.match(/^- \[ \] /gm) ?? []).length).toBe(4);
     });
 
-    test("对抗评审干净时不写小节 —— 明写那是通过不是缺口", () => {
-        // 不写清的话,模型会为了"看起来做了"而硬造一节。
-        expect(section(GATE), "没说清干净评审不写小节也算过")
-            .toMatch(/clean review → no section, and that is a pass, not a gap/);
+    test("independent review is applied without adding a plan subsection", () => {
+        const s = section(GATE);
+        expect(s).toMatch(/Independent CASE review done/);
+        expect(s).toMatch(/no independent-review evidence section was added/);
     });
 
-    test("覆盖那勾说明了哪些是脚本数的、哪些是模型读的", () => {
-        // 混起来的话,失败模式行和任务 Verify 会被当成"脚本已经数过了"而不再读。
-        expect(section(GATE), "没区分脚本计数与模型判读")
-            .toMatch(/the\s*failure-mode rows and task Verify fields are LLM-read from\s*the plan body, not script-counted/);
+    test("coverage explicitly spans every behavior source in the selected plan", () => {
+        const s = section(GATE).replace(/\s+/g, " ");
+        for (const source of [
+            "plan's goal",
+            "confirmed behavior premise",
+            "behavior-level constraint",
+            "Failure Modes row",
+            "behavior-level Implementation Tasks Verify field",
+            "behavior-level accepted-risk mitigation",
+        ]) {
+            expect(s).toContain(source);
+        }
+        expect(s).toMatch(/implementation-only requirements remain in the primary plan for code review/);
     });
 });

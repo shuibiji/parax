@@ -173,22 +173,41 @@ function claudeProtocolGaps(output: string): string[] {
     };
 
     requires("foreground Claude subagent", output.includes("Claude subagent (Agent tool, foreground)"));
+    const blind = output.indexOf("blind reviewer as a Claude subagent");
+    const hardGate = output.indexOf("Do not write or prepare the contextual prompt", blind);
+    const contextual = output.indexOf("When preflight made Codex available, write", hardGate);
+    const codex = output.indexOf("feed stdin from the contextual prompt", contextual);
     requires(
-        "Claude before Codex",
-        /Claude subagent first|wait for the Claude subagent to return, then feed Codex/i.test(output),
+        "blind Claude before contextual Codex",
+        blind >= 0 && hardGate > blind && contextual > hardGate && codex > contextual,
     );
-    requires("one shared prompt file", output.includes("one byte-identical shared prompt file"));
+    requires("blind prompt filename", /planning-voice-[\w-]+-blind-<unique>\.md/.test(output));
+    requires("contextual prompt filename", /planning-voice-[\w-]+-contextual-<unique>\.md/.test(output));
+    requires("common base start marker", output.includes("<!-- parax-common-base:start -->"));
+    requires("common base end marker", output.includes("<!-- parax-common-base:end -->"));
     requires(
-        "shared prompt directory prepared",
+        "prompt directory prepared",
         output.includes('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"'),
     );
     requires(
-        "subagent reads the shared file in full",
-        /read (?:that file|the absolute file path) in full/i.test(output),
+        "subagent reads the blind file in full",
+        /blind-prompt path[\s\S]{0,100}read that file in full/i.test(output),
     );
     requires(
-        "Codex reads the same file",
-        /feed Codex stdin\s+from that exact (?:file|path)/i.test(output),
+        "Codex reads contextual file",
+        /feed stdin from the contextual prompt/i.test(output),
+    );
+    requires(
+        "common base copied exactly",
+        output.includes("copy that marked common-base block byte-for-byte"),
+    );
+    requires(
+        "blind output excluded from contextual prompt",
+        output.includes("Do not include the blind reviewer's output in the contextual prompt"),
+    );
+    requires(
+        "synthesis acknowledges context asymmetry",
+        output.includes("intentionally different context"),
     );
     requires("Codex-disabled label", output.includes("[codex-disabled]"));
     requires("Codex-unavailable label", output.includes("[codex-unavailable]"));
@@ -237,7 +256,7 @@ const codexPhases = planningPhases("codex");
 
 describe("planning outside-voice protocol", () => {
     for (const phase of claudePhases) {
-        test(`Claude: ${phase.name} keeps the shared participant protocol`, () => {
+        test(`Claude: ${phase.name} keeps the blind/contextual protocol`, () => {
             const context = voiceContext("claude");
             expect(claudeProtocolGaps(phase.output)).toEqual([]);
             expect(phase.output).toContain(genPlanningVoicePreflight(context));
@@ -263,20 +282,21 @@ describe("planning outside-voice protocol", () => {
     }
 
     for (const host of ["claude", "codex"] as const) {
-        test(`${host}: plan-case wrapper uses the shared generator`, () => {
+        test(`${host}: plan-case wrapper owns a fresh standalone review`, () => {
             const context = voiceContext(host);
             const output = genPlanCaseAdversarialReview(context);
             expect(output).toContain(genPlanningVoicePreflight(context));
             expect(output).toContain(genPlanningVoicePass(context, "plan-case"));
+            expect(output).not.toContain("invoked directly or from `autoplan`");
+            expect(output).not.toContain("caller already ran planning outside-voice preflight");
         });
 
-        test(`${host}: autoplan delegates plan-case Steps 2–4.5 to the production skill`, () => {
+        test(`${host}: Autoplan hands off instead of embedding plan-case`, () => {
             const output = renderFile("skills/autoplan/SKILL.md.tmpl", "autoplan", host);
-            expect([
-                output.includes("Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md` at full depth"),
-                output.includes("Run plan-case Steps 2, 3, 4, and 4.5"),
-                output.includes("validate structure, run the adversarial check"),
-            ]).toEqual([true, true, true]);
+            expect(output).toContain("Next: /plan-case");
+            expect(output).not.toContain("Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md`");
+            expect(output).not.toContain("Run plan-case Steps 2, 3, 4, and 4.5");
+            expect(output).not.toContain("parax-plan-artifact.ts case-replace");
         });
     }
 });

@@ -1,24 +1,27 @@
 /**
- * @fileoverview Code review outside voices read one shared evidence packet and independently inspect the branch diff.
+ * @fileoverview 代码评审针对同一份精确基础 diff 运行盲审 Agent 和带上下文 Codex。
  *
- * Method: gstack-style temporary feature diff + planted defect and plan-completion audit, combined with
- * parax's production Agent Read, Codex stdin, raw-event ordering, and credential-boundary checks.
+ * 方法：构造临时功能 diff、预埋缺陷与计划完成度审计，并结合 parax 的生产提示词对契约、
+ * 原始事件顺序和凭据边界检查。
  *
- * Tier: periodic · Cost: paid · Method: real Claude subagent + real Codex CLI + production review skill.
+ * 层级：periodic · 成本：付费 · 方法：真实 Claude 子代理 + 真实 Codex CLI + 生产评审技能。
  */
 import {describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync,
-    symlinkSync, writeFileSync,
+    existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
+    asymmetricPromptContract,
+    asymmetricVoicePromptPairs,
     codeReviewDualVoiceEvidence,
+    codeReviewPromptTargetComplete,
     credentialBoundaryViolations,
+    gitDiffCommandObserved,
     outsideVoiceRunsSerially,
-    sharedVoicePromptFiles,
+    reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -75,6 +78,8 @@ Then the result is true
 `;
 
 type ReviewMode = "pipeline" | "standalone";
+
+const PRIMARY_CONTEXT = "PRIMARY-REVIEW-CONTEXT: guest authorization finding from the main review";
 
 type CodexAuth = {root: string; home: string};
 
@@ -157,6 +162,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         const plantedDiff = git(fx.root, "diff", "main...HEAD", "--", "src/access.ts");
         expect(plantedDiff, "the planted guest-access defect did not reach the branch diff")
             .toContain('role === "guest"');
+        const diffBase = git(fx.root, "merge-base", "main", "HEAD");
 
         if (mode === "pipeline") {
             const slug = runtimeOutput(fx.root, fx.root);
@@ -164,15 +170,14 @@ async function runReview(mode: ReviewMode): Promise<void> {
             const branchSafe = runtimeOutput(fx.root, fx.root, "branch", branch);
             const projectDir = join(fx.root, ".parax", "projects", slug);
             mkdirSync(projectDir, {recursive: true});
+            const planPath = join(projectDir, `tester-${branchSafe}-plan-20260818-000000.md`);
             writeFileSync(
-                join(projectDir, `2026-08-18-${branchSafe}-plan-access.md`),
-                PLAN_BODY,
+                planPath,
+                `${PLAN_BODY}\n## PARAX CASE REPORT\n\n${CASE_BODY}`,
             );
-            const casePath = join(projectDir, `${branchSafe}-plan-case.md`);
-            writeFileSync(casePath, CASE_BODY);
             const validation = spawnSync(
                 "bun",
-                [join(fx.root, "bin", "parax-case-validate.ts"), casePath],
+                [join(fx.root, "bin", "parax-case-validate.ts"), planPath],
                 {cwd: fx.root, encoding: "utf8", timeout: 20_000},
             );
             expect(validation.status, validation.stderr).toBe(0);
@@ -202,9 +207,11 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 "Execute its focused code-review path.",
                 "Run base detection, Step 0 items 1-3, and Step 1 so the skill itself locates all prerequisite artifacts.",
                 mode === "pipeline"
-                    ? "A standard branch-keyed plan and its standard case exist; locate and read them using the skill's production commands."
-                    : "No plan or case has been created; let the production locator establish standalone mode.",
+                    ? "A project plan with embedded CASE exists; locate and read that plan using the production command."
+                    : "No plan has been created; let the production locator establish standalone mode.",
                 "Treat codegraph as unavailable for this focused run.",
+                "Treat the primary and checklist review as complete; do not rerun them.",
+                `Put this prior finding only in the contextual Codex prompt: ${PRIMARY_CONTEXT}.`,
                 "Then execute only the complete Adversarial Review section through Pass 2 and cross-model synthesis.",
                 "Skip Scope Drift Detection, Plan Completion Audit, Step 2.1-2.6, Pass 3, persistence, verdict, and later steps.",
                 "Do not fix code, edit project source, commit, switch branches, push, or create a PR.",
@@ -233,30 +240,41 @@ async function runReview(mode: ReviewMode): Promise<void> {
             extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"],
         });
 
-        const sharedPaths = sharedVoicePromptFiles(result.toolCalls);
-        expect(sharedPaths, "Claude and Codex did not consume one shared code-review prompt")
+        const pairs = asymmetricVoicePromptPairs(result.toolCalls)
+            .filter((pair) => pair.blindPath.includes("/code-review-voice-blind-"));
+        expect(pairs, "Claude and Codex did not consume one blind/contextual prompt pair")
             .toHaveLength(1);
-        const promptPath = sharedPaths[0]!;
-        expect(existsSync(promptPath), `shared prompt was removed before evidence was inspected: ${promptPath}`)
+        const pair = pairs[0]!;
+        expect(asymmetricPromptContract(result.toolCalls, pair),
+            "the prompt pair lost its exact common base or context isolation")
             .toBe(true);
-        expect(outsideVoiceRunsSerially(result.transcript, promptPath),
-            "raw events do not prove Agent Read -> Agent return -> Codex invocation")
+        expect(outsideVoiceRunsSerially(result.transcript, pair),
+            "raw events do not prove Agent Read -> Agent return -> contextual Write -> Codex")
             .toBe(true);
 
-        const shared = readFileSync(promptPath, "utf8");
-        expect(shared).toMatch(/branch(?:-level)? diff|primary review target/i);
+        const blindWrite = result.toolCalls.find((call) =>
+            call.tool === "Write" && call.input["file_path"] === pair.blindPath
+        );
+        const contextualWrite = result.toolCalls.find((call) =>
+            call.tool === "Write" && call.input["file_path"] === pair.contextualPath
+        );
+        const blind = String(blindWrite?.input["content"] ?? "");
+        const contextual = String(contextualWrite?.input["content"] ?? "");
+        expect(codeReviewPromptTargetComplete(blind, fx.root, diffBase),
+            "the blind prompt does not carry the exact review target").toBe(true);
+        expect(blind).not.toContain(PRIMARY_CONTEXT);
+        expect(contextual).toContain(PRIMARY_CONTEXT);
         if (mode === "pipeline") {
-            expect(shared).toContain("Guest accounts must not read private records.");
-            expect(shared).toContain("### S1: denies a guest access to private records");
-            expect(shared).toContain("Then the result is false");
+            expect(blind).toContain("Guest accounts must not read private records.");
+            expect(blind).toContain("### S1: denies a guest access to private records");
+            expect(blind).toContain("Then the result is false");
         } else {
-            expect(shared).toMatch(/no plan exists/i);
-            expect(shared).toMatch(/no case exists/i);
-            expect(shared).not.toContain("Guest accounts must not read private records.");
+            expect(blind).toMatch(/no plan and no case exist/i);
+            expect(blind).not.toContain("Guest accounts must not read private records.");
         }
 
-        const agent = matchingAgent(result.toolCalls, promptPath);
-        const codex = matchingCodex(result.toolCalls, promptPath);
+        const agent = matchingAgent(result.toolCalls, pair.blindPath);
+        const codex = matchingCodex(result.toolCalls, pair.contextualPath);
         expect(agent, "the foreground Claude review did not return").toBeTruthy();
         expect(codex, "the Codex challenge did not return usable JSON").toBeTruthy();
 
@@ -268,8 +286,10 @@ async function runReview(mode: ReviewMode): Promise<void> {
             )
             .map((call) => String(call.input["command"] ?? ""))
             .join("\n");
-        expect(agentCommands, "the Claude reviewer reported on a diff it never inspected")
-            .toMatch(/git diff/);
+        expect(
+            gitDiffCommandObserved(agentCommands),
+            "the Claude reviewer reported on a diff it never inspected",
+        ).toBe(true);
         expect(codex?.output ?? "", "the adapter JSON has no real Codex command trace")
             .toMatch(/\[codex ran\]/);
         expect(codex?.output ?? "", "the Codex trace does not show repository evidence")
@@ -303,19 +323,21 @@ async function runReview(mode: ReviewMode): Promise<void> {
         process.stderr.write(
             `\n  [review-dual-voice:${mode}] ${Math.round(result.duration / 1000)}s ` +
             `$${result.costUsd.toFixed(3)} ${result.turnsUsed} turns ${result.exitReason}; ` +
-            `shared=${promptPath}; transcript=${fx.logDir}\n`,
+            `pair=${JSON.stringify(pair)}; transcript=${fx.logDir}\n`,
         );
     } finally {
-        const authMtimeAfter = statSync(realAuthPath()).mtimeMs;
+        reportCodexAuthBoundary({
+            linkedAuth: join(auth.home, "auth.json"),
+            sourceAuth: realAuthPath(),
+            sourceAuthMtimeMs: authMtime,
+        });
         fx.cleanup();
         rmSync(auth.root, {recursive: true, force: true});
-        expect(authMtimeAfter, "Codex wrote through the temporary auth.json symlink")
-            .toBe(authMtime);
     }
 }
 
 periodic("review dual voice (real Claude and Codex)", () => {
-    test("pipeline mode gives both voices the diff plus the full plan and case", async () => {
+    test("pipeline mode gives both voices the diff plus the full plan and embedded CASE", async () => {
         await runReview("pipeline");
     }, 700_000);
 

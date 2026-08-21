@@ -41,18 +41,10 @@
  *
  * 中间那层是关键：**没有它，贵的那层报"没漏"时无从分辨是真没漏还是判官不会判**。
  *
- * ## 首航实测（2026-08-02）
+ * ## 模型路由
  *
- * 判官走 `makeAgentSdkCaller`，它把模型定死在 **haiku-4-5**（`test/helpers/llm-judge.ts:198`），
- * 与 `evalsModel()` 无关；下面 periodic 那行的 sonnet-5 说的是**被测代理**，不是判官。
- *
- *   gate      完整的那份 missed=[]；抽掉性能一类的那份精确点名 `perf-sieve-cache`
- *             且不误伤 —— 判官会咬，下面那层的分数才作数
- *   periodic  代理=sonnet-5，14 轮 / 40s / $0.427。读了 changelog.md 分段，用
- *             `git log main..HEAD` 枚举，新建的 0.1.0 条目盖住 5/5；提交切成两条
- *             且都非空 —— `feat: add clamp and roundTo helpers` 与 `chore:`
- *             （VERSION + package.json + CHANGELOG），末条精确带 VERSION 与根
- *             CHANGELOG.md，工作区收干净
+ * 判官与被测技能默认都不指定模型。只有明确设置 `PARAX_EVALS_MODEL` 才覆盖；否则二者
+ * 都继承当前 Claude Code 路由。运行器从助手响应事件中报告模型。
  *
  * 夹具改成「留下未提交改动」之前，这条链只会走出一条提交，`added >= 2` 直接红。
  */

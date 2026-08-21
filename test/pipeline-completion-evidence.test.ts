@@ -37,7 +37,7 @@ describe("pipeline completion evidence", () => {
         )).toBe(false);
         expect(recommendsMissingArtifacts([
             "**Recommendation:** Run `/autoplan` first.",
-            "It performs plan-eng-review and creates the missing case file.",
+            "It performs plan-eng-review and publishes the missing embedded CASE report.",
         ].join("\n"))).toBe(true);
     });
 
@@ -53,7 +53,7 @@ describe("pipeline completion evidence", () => {
         expect(recommendsRunningStage(missingReview, "plan-case")).toBe(false);
 
         const missingCase = [
-            "The plan-eng-review record is clean. No case file exists for this branch.",
+            "The plan-eng-review record is clean. The living plan has no PARAX CASE REPORT section.",
             "**Recommendation:** Run `/plan-case` first.",
         ].join("\n");
         expect(recommendsRunningStage(missingCase, "plan-case")).toBe(true);

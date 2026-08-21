@@ -17,7 +17,7 @@ import {
 const PAID = join(import.meta.dir, "skill-e2e-artifact-handoff.test.ts");
 const source = readFileSync(PAID, "utf8");
 /** 付费段 = 那个 describeE2E 到文件末尾。抽不到就是 0 长，第一条守卫会当场红。 */
-const paid = source.slice(source.indexOf('describeE2E("产物接力'));
+const paid = source.slice(source.indexOf('describeE2E("living-plan handoff'));
 
 describe("产物接力判据的前提（免费，静态）", () => {
     test("付费段确实存在 —— 抽不到的话下面几条全是空过", () => {
@@ -37,34 +37,36 @@ describe("产物接力判据的前提（免费，静态）", () => {
         const prompt = stage2.slice(0, stage2.indexOf("workingDirectory:"));
         expect(prompt, "第二段提示词里出现了 casePath").not.toContain("casePath");
         expect(prompt, "第二段提示词里出现了 planPath").not.toContain("planPath");
-        expect(prompt, "第二段提示词里没有要求它自己定位").toContain("Locate BOTH yourself");
+        expect(prompt, "stage two did not require production plan discovery")
+            .toContain("Locate the plan with the skill's production command");
     });
 
     test("第二段用一次 RED → GREEN 实现需求，再统一验收全部场景", () => {
         const stage2 = paid.slice(paid.indexOf("stage two"));
         const prompt = stage2.slice(0, stage2.indexOf("workingDirectory:"));
         expect(prompt).toContain("one focused RED then GREEN cycle");
-        expect(prompt).toContain("verify every scenario after GREEN");
-        expect(prompt, "逐场景各跑一次 RED/GREEN 会把接力测试变成重复实现测试")
+        expect(prompt).toContain("verify every scenario");
+        expect(prompt, "the handoff test must not repeat a RED/GREEN cycle per scenario")
             .not.toContain("every scenario in the located case file with real RED then GREEN evidence");
     });
 
     test("接力判据是「成功读了那个确切路径」，不是「文件还在」", () => {
         // 只断言 existsSync(casePath) 的话，第二段根本没读它也会绿。
-        expect(paid).toContain("successfulReadOf(implementResult, casePath)");
+        expect(paid).toContain("successfulReadOf(implementResult, planPath)");
         expect(paid).toContain("parax-plan-locate");
     });
 
     test("内容哨兵取自第一段的产物，不是硬写的常量", () => {
         // 硬写常量只能证明"我知道自己写了什么"；从第一段的产物里抽才证明字节走过了盘。
-        expect(paid).toContain("const scenarioHeading = caseBody.split");
+        expect(paid).toContain("const scenarioHeading = caseBody!.split");
         expect(paid).toContain(".toContain(scenarioHeading!)");
     });
 
-    test("第一段跑之前先断言用例文件不存在", () => {
-        const beforeStageOne = paid.slice(0, paid.indexOf("stage one"));
-        expect(beforeStageOne, "没有在第一段跑之前钉住用例文件不存在 —— 接力前提没验")
-            .toContain("expect(existsSync(casePath),");
+    test("stage one starts with no embedded CASE", () => {
+        const beforeStageOne = paid.slice(0, paid.indexOf("caseResult = await runSkill"));
+        expect(beforeStageOne, "the living plan already had CASE before stage one")
+            .toContain("expect(extractCaseReport(readFileSync(planPath");
+        expect(beforeStageOne).toContain(".toBeNull()");
     });
 
     test("successfulReadOf 只认成功的 Read，不认失败的和别的工具", () => {

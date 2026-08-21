@@ -112,11 +112,15 @@ export function setupSkillFixture(opts: {
 export type EvalsTier = "gate" | "periodic";
 
 /**
- * 真跑用例的统一开关。没有 PARAX_EVALS 时默认跳过；指定 tier 时只跑该档，
+ * 真跑用例的统一开关。只有 PARAX_EVALS=1 时启用；指定 tier 时只跑该档，
  * PARAX_EVALS_ALL=1 则两档都跑。分档依据是首航实测后的耗时/外部依赖，不是名字猜测。
  */
+function paidEvalsRequested(): boolean {
+    return process.env["PARAX_EVALS"] === "1";
+}
+
 export function evalsEnabled(tier?: EvalsTier): boolean {
-    if (!process.env["PARAX_EVALS"]) { return false; }
+    if (!paidEvalsRequested()) { return false; }
     if (!tier || process.env["PARAX_EVALS_ALL"] === "1") { return true; }
     const selected = process.env["PARAX_EVALS_TIER"];
     return selected ? selected === tier : tier === "gate";
@@ -149,7 +153,7 @@ function currentTier(): EvalTier {
  * ~/.parax 下留任何东西。所有 record/finalize 都对 null 安全。
  */
 export function createEvalCollector(): EvalCollector | null {
-    return process.env["PARAX_EVALS"] ? new EvalCollector(currentTier()) : null;
+    return paidEvalsRequested() ? new EvalCollector(currentTier()) : null;
 }
 
 /**

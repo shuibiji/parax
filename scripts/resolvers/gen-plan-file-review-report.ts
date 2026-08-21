@@ -1,17 +1,15 @@
 /**
- * @fileoverview 把评审结果写成一段人能读的报告,追加到 plan.md 末尾。
+ * @fileoverview 把评审结果写成人能读的报告,更新 living plan 里的固定章节。
  *
  * 台账是给机器读的,这段是给人读的:任何人打开 plan.md 就能看见这份计划被审过
  * 几轮、结果如何。内容是一张三行表(计划评审 / 技术评审 / Codex)、一行裁决,
- * 最后一行必须是遗留决定的状态。
+ * 报告正文的最后一行必须是遗留决定的状态。
  *
  * 数据从哪来:历史评审只从台账记录里取,不许凭记忆填;只有这一轮自己刚审出来的
  * 发现,才允许拿会话里的一手内容补细节。
  *
- * 怎么写进去:先把旧的那段整段删掉,再把新的追加到文件最末尾——不是就地替换。
- * 这么绕是为了保证报告**永远是文件的最后一个 ## 标题**:退出计划模式前的检查门
- * 就是靠"最后一个标题是不是它"来判断报告写了没有。就地替换的话,旧报告在文件
- * 中间,新报告也就留在中间,那道门直接失效。
+ * 怎么写进去:先生成完整报告正文,再交给 parax-plan-artifact.ts 校验并一次替换。没有 CASE 时
+ * 报告是末章;有 CASE 时报告紧挨在终章 CASE 前面。调用方不自己删标题或拼文件。
  *
  * 模板里写 {{PLAN_FILE_REVIEW_REPORT}},构建时换成这个函数的返回值。
  *
@@ -29,8 +27,8 @@ in the plan reviews, or this skill's own ledger-read step), also update
 
 ### Detect the plan file
 
-1. Use the plan.md this run already located (the branch plan from the plan check
-   in Step 0, or this skill's own plan-detection block above).
+1. Use the exact project plan this run already selected (the active/user-named path or the
+   shared locator's safe selection).
 2. If this invocation never located one (e.g. a consult against a diff with no
    plan), skip this section silently — not every review runs against a plan.
 
@@ -104,27 +102,28 @@ DROP the current type's row; emit the sentinel only when both are zero.
 file you are allowed to edit in plan mode. The plan file review report is part of the
 plan's living status.
 
-The report must always be the LAST section of the plan file — never mid-file.
-Use a single delete-then-append flow:
+Stage the complete report BODY without the \`## PARAX REVIEW REPORT\` heading in one unique
+file under \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use the Write tool, not a shell heredoc,
+so report content is never interpreted by the shell. Before publication, read the staged body
+back and confirm:
+- it has the Runs / Status / Findings table and a VERDICT line;
+- its final non-whitespace line is the unresolved-decisions status required above;
+- it contains no live \`## \` heading.
 
-1. Read the plan file (Read tool) to see its full current content. Search the read
-   output for a \`## PARAX REVIEW REPORT\` heading anywhere in the file.
-2. If found, use the Edit tool to DELETE the entire existing section. Match from
-   \`## PARAX REVIEW REPORT\` through either the next \`## \` heading or end of
-   file, whichever comes first. Replace with the empty string. This applies
-   regardless of where the section currently lives — mid-file deletion is
-   intentional, not a special case. If the Edit fails (e.g., concurrent edit
-   changed the content), re-read the plan file and retry once.
-3. After the delete (or skipped, if no section existed), append the new
-   \`## PARAX REVIEW REPORT\` section at the END of the file. Use the Edit
-   tool to match the file's current last paragraph and add the section after it,
-   or use Write to re-emit the whole file with the section at the end.
-4. Verify with the Read tool that \`## PARAX REVIEW REPORT\` is the last
-   \`## \` heading in the file before continuing. If it isn't, repeat steps
-   2-3 once.
+Then publish through the shared plan-artifact writer:
 
-Do NOT replace the section in place. The "replace mid-file" path is what allowed
-prior versions to leave the report mid-file when an older report already lived
-there — the user then sees a plan whose review report is not at the bottom and
-(correctly) rejects it.`;
+\`\`\`bash
+: "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+: "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace "$PLAN_FILE" "$REPORT_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+rm -f -- "$REPORT_TEMP"
+printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
+\`\`\`
+
+\`report-replace\` reads and validates the selected plan, builds the complete next content, then
+replaces that one file once. It preserves an optional terminal \`## PARAX CASE REPORT\` and places the review report immediately
+before it; without CASE, the report remains terminal. Never delete, append, or reorder these
+sections with the Edit or Write tool. If publication fails, leave the selected plan unchanged and
+report the error.`;
 }

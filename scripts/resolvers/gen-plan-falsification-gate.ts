@@ -76,8 +76,9 @@ Collect everything the falsification pass needs into a structured brief:
 3. Git evidence: related commits and recent changes in the affected area.
 4. Runtime measurements when applicable: file counts, timing, and resource usage.
 
-Write the brief to a temporary evidence file and read it back in full. It is the business evidence
-included in the shared outside-voice prompt; do not include the plan author's conclusions.
+Write the brief to a temporary evidence file and read it back in full. It becomes the complete
+common-base evidence for both outside voices. Keep the plan author's conclusions out of that marked
+base block; the contextual Codex prompt adds them only in its labeled context section.
 
 ### 3.2 Run the falsification pass
 

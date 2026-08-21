@@ -46,9 +46,9 @@
  * - ① 的"仓库零改动"只看工作树(文件字节 / HEAD / porcelain),看不见 .git/ 内部
  *   与被 ignore 路径的写入。适配器真传了 read-only 的确定性检查在
  *   test/codex-adapter-runtime-checks.test.ts；① 里的写入探测只是旁证。
- * - 真 auth.json 是**可写软链**。codex 若刷新凭据、且是就地打开写,就会穿透写到你
- *   真实的那份。①③ 因此在跑前后比对它的 mtime——那条断言炸了不是测试坏了,
- *   而是"这次真的写了你的凭据",正该当场知道。
+ * - 真 auth.json 是**可写软链**。Codex OAuth 到期时会轮换 token，并且必须把新 token
+ *   写回原登录文件；拦住这次写入会留下已经用过的 refresh token。测试因此钉住软链身份、
+ *   不复制凭据字节，并报告跑前后的源 mtime 是否变化。
  * - ③ 只证明真 codex 能发现、读取并跑通产物;"改写文本长什么样"由静态守卫钉
  *   (resolver-render-matrix.test.ts:89、host-machinery.test.ts:151),
  *   "出厂缺省路径解析得出来"由 test/codex-adapter-runtime-checks.test.ts 检查；真实
@@ -75,6 +75,7 @@ import {randomBytes} from "node:crypto";
 import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
@@ -104,7 +105,7 @@ function realAuthPath(): string {
     return join(homedir(), ".codex", "auth.json");
 }
 
-/** 真凭据的 mtime。跑前后比对,穿透写入当场现形。 */
+/** 真凭据的 mtime，只读元数据，供边界观察报告跑前后变化。 */
 function realAuthMtimeMs(): number {
     return statSync(realAuthPath()).mtimeMs;
 }
@@ -212,10 +213,14 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             expect(git(root, "rev-parse", "HEAD")).toBe(head);
             expect(git(root, "status", "--porcelain")).toBe("");
 
-            // 凭据是软链而非副本,且这一趟没穿透写到你真实那份
+            // 凭据入口保持软链；若 Codex 轮换 OAuth token，源 mtime 会在 finally 报告。
             expect(readdirSync(auth.codexHome)).toContain("auth.json");
-            expect(realAuthMtimeMs(), "codex 穿透写了你真实的 auth.json").toBe(authMtime);
         } finally {
+            reportCodexAuthBoundary({
+                linkedAuth: join(auth.codexHome, "auth.json"),
+                sourceAuth: realAuthPath(),
+                sourceAuthMtimeMs: authMtime,
+            });
             if (root) { rmSync(root, {recursive: true, force: true}); }
             rmSync(auth.home, {recursive: true, force: true});
         }
@@ -223,6 +228,7 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
 
     test("② codex 技能:真代理经适配器取得外部意见，并逐字落地不自己编", async () => {
         const auth = isolatedCodexHome("parax-e2e-codexauth-skill-");
+        const authMtime = realAuthMtimeMs();
         let fx: SkillFixture | null = null;
         try {
             fx = setupSkillFixture({
@@ -329,6 +335,11 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
             rmSync(teeLog, {force: true});
         } finally {
+            reportCodexAuthBoundary({
+                linkedAuth: join(auth.codexHome, "auth.json"),
+                sourceAuth: realAuthPath(),
+                sourceAuthMtimeMs: authMtime,
+            });
             fx?.cleanup();
             rmSync(auth.home, {recursive: true, force: true});
         }
@@ -459,11 +470,15 @@ describeCodex("真调外部 Codex（烧你的 Codex 额度）", () => {
             expect(search?.aggregated_output ?? "").toContain(token);
             expect(messages.join("\n"), "最终答复里没有真实结果").toContain(token);
 
-            // 只读:样例仓库工作树零改动;真凭据没被穿透写
+            // 只读:样例仓库工作树零改动；凭据软链身份在 finally 单独核对。
             expect(git(repo, "rev-parse", "HEAD")).toBe(head);
             expect(git(repo, "status", "--porcelain")).toBe("");
-            expect(realAuthMtimeMs(), "codex 穿透写了你真实的 auth.json").toBe(authMtime);
         } finally {
+            reportCodexAuthBoundary({
+                linkedAuth: join(auth.codexHome, "auth.json"),
+                sourceAuth: realAuthPath(),
+                sourceAuthMtimeMs: authMtime,
+            });
             if (repo) { rmSync(repo, {recursive: true, force: true}); }
             rmSync(auth.home, {recursive: true, force: true});
         }

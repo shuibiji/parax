@@ -61,7 +61,7 @@ function writtenTypes(): Map<string, Set<string>> {
 const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "plan-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
-    "plan-case": {readers: [], note: "只留痕：implement 读取 case 文件本身，不消费此记录"},
+    "plan-case": {readers: [], note: "Audit history only; downstream reads the selected plan itself"},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
     "outside-voice": {readers: ["dashboard"], note: "无 plan 字段，仪表盘按分支取最近一条"},
@@ -117,7 +117,7 @@ describe("台账记录类型：写端与读端对得上", () => {
             },
             "plan-case": {
                 where: "skills/plan-case/SKILL.md",
-                says: /audit\/provenance only[\s\S]{0,120}reads\s+the case file itself/,
+                says: /rows are audit history;[\s\S]{0,100}downstream skills read the selected plan itself/i,
             },
         };
         const missing: string[] = [];
@@ -161,13 +161,14 @@ describe("台账写入的合同（写端散文自己立的规矩）", () => {
         (s) => [s, `skills/${s}/sections/review-sections.md`] as const,
     );
 
-    test("命令行绑定计划正文，其他替换字段仍由写入步骤负责", () => {
+    test("the CLI validates the plan basename while the instruction supplies the record", () => {
         for (const [skill, rel] of LEDGER_SECTION) {
             const text = read(rel);
-            expect(text, `${skill} 没说清计划正文指纹由 CLI 写入`)
-                .toMatch(/reads\s+the named plan and stamps the fingerprint/);
-            expect(text, `${skill} 没说清其余字段由本步负责`)
-                .toMatch(/All other substituted fields remain this instruction's job/);
+            expect(text, `${skill} does not state the production basename validation`)
+                .toMatch(/requires planning-review records to carry a valid\s+plan basename/);
+            expect(text, `${skill} does not assign substitutions to the write step`)
+                .toMatch(/All substituted fields remain this instruction's job/);
+            expect(text).not.toContain("plan_body_sha256");
         }
     });
 
@@ -182,7 +183,7 @@ describe("台账写入的合同（写端散文自己立的规矩）", () => {
     test("下游读的是台账不是报告,两处都要写明", () => {
         for (const [skill, rel] of LEDGER_SECTION) {
             expect(read(rel), `${skill} 没写明下游读台账不读报告`).toMatch(
-                /downstream gates read this,\s*not the REPORT/,
+                /Downstream skills read the ledger record \(not the REPORT\)/,
             );
         }
     });

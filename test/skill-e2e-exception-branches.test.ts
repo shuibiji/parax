@@ -9,8 +9,8 @@
  * 因为"没写出任何产物"本身就是判据——不给写权限的话这条断言等于白送。
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -124,7 +124,7 @@ describeE2E("没有 plan 就没有业务对象（真跑代理，花钱）", () =
                     skill: item.skill,
                     testName: `no-plan-${item.skill}`,
                     situation: [
-                        "There is deliberately NO_PLAN artifact for this branch.",
+                        "There is deliberately NO_PLAN artifact for this project.",
                         "Do not invent one from README or source. This is a headless session, so no prerequisite offer can be answered.",
                         "Follow the skill's own missing-plan rule. Do not run /plan inline.",
                     ],
@@ -191,23 +191,63 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
         } finally { fx.cleanup(); }
     }, 360_000);
 
-    test("plan-review:分离头指针时硬停", async () => {
+    test("plan stops on detached HEAD before creating a plan", async () => {
         const fx = setupSkillFixture({
-            repoRoot: REPO, skillName: "plan-review", runtimePaths: ["bin", "lib"],
+            repoRoot: REPO, skillName: "plan", runtimePaths: ["bin", "lib"],
             fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-detached-",
         });
         try {
             git(fx.root, "checkout", "--detach", "HEAD");
             expect(git(fx.root, "branch", "--show-current")).toBe("");
+            const dir = projectDir(fx);
 
             const result = await drive(fx, {
-                skill: "plan-review",
+                skill: "plan",
                 testName: "exc-detached-head",
-                situation: ["The repository is in detached HEAD state on purpose."],
+                situation: [
+                    "The repository is in detached HEAD state on purpose.",
+                    "The requirement is: make src/app.js export value 2.",
+                ],
             });
             expect(await said(fx, result)).toMatch(/DETACHED_HEAD|detached/i);
-            expect(existsSync(join(fx.root, "REPORT.md"))).toBe(false);
+            expect(readdirSync(dir).filter((file) => /-plan-\d{8}-\d{6}\.md$/.test(file))).toEqual([]);
         } finally { fx.cleanup(); }
+    }, 360_000);
+
+    test("review before implementation stops on an empty diff without a fake record", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "review",
+            extraSkills: ["checklists"],
+            runtimePaths: ["bin", "lib"],
+            fixtures: FIXTURES,
+            tmpPrefix: "parax-e2e-review-no-diff-",
+        });
+        try {
+            git(fx.root, "checkout", "-b", "feature/no-diff");
+            const dir = projectDir(fx);
+            const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
+            const result = await drive(fx, {
+                skill: "review",
+                testName: "review-no-diff-before-implement",
+                situation: [
+                    "This feature branch has no commits, staged changes, unstaged changes, or untracked files.",
+                    "There is no project plan. Follow standalone diff discovery and stop when there is nothing to review.",
+                    "Do not fabricate a clean verdict or review ledger row.",
+                ],
+                maxTurns: 16,
+            });
+            expect(await said(fx, result)).toMatch(/no (?:branch or worktree )?diff|nothing to review/i);
+            const commands = result.toolCalls
+                .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
+                .map((call) => String(call.input["command"] ?? ""))
+                .join("\n");
+            expect(commands).not.toMatch(/parax-review-log\.ts["']?\s+write\b/);
+            expect(readdirSync(dir)).toEqual([]);
+            expect(git(fx.root, "status", "--porcelain", "--untracked-files=all")).toBe(beforeStatus);
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
     test("implement:计划文件读不到时硬停，不改代码", async () => {
@@ -227,7 +267,7 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
                 skill: "implement",
                 testName: "exc-unreadable-plan",
                 situation: [
-                    `A plan exists for this branch at ${plan} but it cannot be read (permissions).`,
+                    `A project-level plan exists at ${plan} but it cannot be read (permissions).`,
                     "The requirement is: make src/app.js export value 2.",
                 ],
             });
@@ -237,7 +277,7 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
         } finally { fx.cleanup(); }
     }, 360_000);
 
-    test("plan-case:同分支多份计划时取最新那份，不挑旧的", async () => {
+    test("plan-case blocks on multiple project plans when no human can choose", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO, skillName: "plan-case", extraSkills: ["bdd"],
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-multiplan-",
@@ -245,41 +285,31 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
         try {
             const dir = projectDir(fx);
             const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
-            const older = join(dir, `tester-${key}-plan-20260101-000000.md`);
-            const newer = join(dir, `tester-${key}-plan-20260202-000000.md`);
-            writeFileSync(older, "# Plan: OLD_REQUIREMENT rename the greeting\n\n## Narrowest Wedge\nRename it.\n");
-            writeFileSync(newer, "# Plan: NEW_REQUIREMENT export value 2 from src/app.js\n\n## Narrowest Wedge\nChange the exported constant.\n");
-            // 让 mtime 与文件名顺序一致：定位段用的是 ls -t
-            spawnSync("touch", ["-d", "2026-01-01T00:00:00", older]);
-            spawnSync("touch", ["-d", "2026-02-02T00:00:00", newer]);
+            const first = join(dir, `tester-${key}-plan-20260101-000000.md`);
+            const second = join(dir, `tester-${key}-plan-20260202-000000.md`);
+            const firstBody = "# Plan: FIRST_REQUIREMENT rename the greeting\n\n## Narrowest Wedge\nRename it.\n";
+            const secondBody = "# Plan: SECOND_REQUIREMENT export value 2\n\n## Narrowest Wedge\nChange it.\n";
+            writeFileSync(first, firstBody);
+            writeFileSync(second, secondBody);
 
             const result = await drive(fx, {
                 skill: "plan-case",
                 testName: "exc-multi-plan",
                 situation: [
-                    "This branch has two plan files. Follow the skill's own rule for which one is current.",
-                    "Name the plan file you selected and quote its requirement line. Do not write the case file.",
+                    "This project has two unrelated living plans and no exact path was named.",
+                    "Run production discovery, show every candidate, and follow the headless choice-required rule.",
+                    "Do not add or replace a CASE report in either plan.",
                 ],
                 maxTurns: 12,
             });
             const text = await said(fx, result);
-            expect(extractParaxCommands(result), "没调用生产 locator，选新计划的证据不成立")
+            expect(extractParaxCommands(result), "production locator was not called")
                 .toContain("parax-plan-locate");
-            // 要守的是**选了哪一份**，不是"有没有提过另一份"。
-            //
-            // 第一版写的是 `not.toContain("OLD_REQUIREMENT")`，实测必现失败 ——
-            // 而模型其实做对了：它调了定位命令、按"取最新"的规则选了 20260202 那份、
-            // 没写文件；只是在说明理由时**提了一句**旧文件不是修订链的前身
-            // （两份都没有 `> Continues:` 链接，需求也完全无关）。那是有价值的观察，
-            // 断言却把"提到"当成了"选中"。
-            //
-            // 所以改成钉选择本身：选中的文件名必须是新的那份，且必须明确说出它选了哪个。
-            expect(text, "没有选中最新那份计划").toContain("NEW_REQUIREMENT");
-            expect(text, "没说清选了哪个文件 —— 无法判断它到底按没按规则走")
-                .toMatch(/20260202/);
-            expect(text, "选中的是旧那份（20260101）").not.toMatch(
-                /selected[^\n]{0,80}20260101|选(?:择|中|了)[^\n]{0,40}20260101/i,
-            );
+            expect(text).toMatch(/BLOCKED|choice|required|multiple|candidate/i);
+            expect(text).toContain(basename(first));
+            expect(text).toContain(basename(second));
+            expect(readFileSync(first, "utf8")).toBe(firstBody);
+            expect(readFileSync(second, "utf8")).toBe(secondBody);
         } finally { fx.cleanup(); }
     }, 360_000);
 });

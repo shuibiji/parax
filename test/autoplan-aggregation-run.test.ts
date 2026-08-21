@@ -235,10 +235,10 @@ describe("重跑覆盖旧的：每个阶段只取最新 run_id", () => {
 
     test("不同阶段各自取自己的最新,互不影响", () => {
         writeTasks("eng", [rec({phase: "eng", run_id: 3, id: "ENG3"}), rec({phase: "eng", run_id: 1, id: "ENG1"})]);
-        writeTasks("ceo", [rec({phase: "ceo", run_id: 1, id: "CEO1"})]);
+        writeTasks("premise", [rec({phase: "premise", run_id: 1, id: "PREMISE1"})]);
         const {agg} = runBlock();
         expect(agg).toContain("ENG3");
-        expect(agg).toContain("CEO1");
+        expect(agg).toContain("PREMISE1");
         expect(agg).not.toContain("ENG1");
     });
 });

@@ -114,7 +114,7 @@ describe("下游声明要读的节,必须真有人写", () => {
         // 两节技术节在别处消费(Step 1.2 的评审实质),不在这份清单里 —— 各自锚各自的段。
         const engFrom = text.indexOf("**Read reviewed substance from the plan body**");
         expect(engFrom, "找不到消费评审实质那一段").toBeGreaterThan(-1);
-        const engSpan = text.slice(engFrom, text.indexOf("3. **The case file", engFrom));
+        const engSpan = text.slice(engFrom, text.indexOf("3. **Embedded CASE**", engFrom));
         for (const s of ENG_APPENDS) {
             expect(engSpan, `implement 不再消费 ${s}`).toContain(`## ${s}`);
         }

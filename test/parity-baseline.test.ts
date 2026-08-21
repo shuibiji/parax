@@ -63,25 +63,9 @@ const ROOT = join(import.meta.dir, "..");
  * 旧文件同样保留（`test/skill-size-budget.test.ts:8-11`）。
  */
 /*
- * 基线重拍 v0.1.0.0-r2 → v0.1.0.0-r3（2026-08-11）。
- *
- * 触发：`autoplan` 涨到 r2 基线的 1.1044 倍，越过 maxSizeRatio 1.10
- * （68093 → 75202 字节）。
- *
- * **不是膨胀，是新增业务。** 这一轮给 autoplan 接了一个固定阶段：
- * Phase 4 — plan-case（编排 plan-case、写 `"via":"autoplan"` 的台账记录、
- * 改交接措辞），另加三个机器可读的阶段完成标记
- * （`**Phase 1 complete.**` / `**Phase 2 complete.**` / `**Phase 4 complete.**`，
- * 见 skills/autoplan/SKILL.md.tmpl）。标记本身只有 ~330 字节，其余是阶段正文。
- *
- * 实测（重拍前，对 r2）全部 19 个技能：autoplan ×1.1044 是唯一越线的，
- * 次高 learn ×1.0770、plan-case ×1.0422、implement ×1.0292，其余 3% 以内；
- * 六个没动过的正好 ×1.0000，freeze/unfreeze 反而缩了。
- * 总语料 911125 → 932802，×1.0238，对 1.25 的门宽裕。
- *
- * 按本仓既定政策处理（上一段 r2 那次同款）：散文合理增长时**主动 rebase**，
- * 不是调高上限让它过。旧基线 `parity-baseline-v0.1.0.0-r2.json` 留在 fixtures
- * 里做审计轨迹。
+ * 体积基线只负责限制散文预算，不定义当前 Autoplan 的阶段清单或台账归属。
+ * 当前业务契约以 skills/autoplan/SKILL.md.tmpl 为准，并由工作流测试单独守卫；
+ * 本文件的预算比较统一使用下面声明的 r5 基线。
  */
 /*
  * 基线重拍 v0.1.0.0-r3 → v0.1.0.0-r4（2026-08-15）。
@@ -371,24 +355,18 @@ describe("退出计划模式闸：三份副本不得漂移（免费，静态）"
         }
     });
 
-    test("闸里那 5 条自查项一条都没少", () => {
-        // 契约的实质。散文重写时最容易悄悄丢掉的就是其中某一条。
-        // 注：是 5 条不是 4 条 —— 我先前只数到 4，漏了第 5 条（台账写读）。
+    test("the six blocking checks remain complete", () => {
         const body = gateSection("plan-review").join("\n");
-        expect(body, "缺第 1 条：写入后要用 Read 重读计划文件")
-            .toContain("Read the plan file with the Read tool");
-        expect(body, "缺第 2 条：报告必须是最后一个 ## 标题")
-            .toContain("the LAST `## ` heading");
-        expect(body, "缺第 3 条：报告要有 Runs/Status/Findings 表与 VERDICT 行")
-            .toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
-        expect(body, "缺第 4 条：最后一行是未决事项状态")
-            .toContain("NO UNRESOLVED DECISIONS");
-        expect(body, "缺第 5 条：台账 write 与 read 各至少调用过一次")
-            .toMatch(/parax-review-log\.ts write.*[\s\S]*parax-review-log\.ts read/);
-        expect(body, "闸不再声明自己是阻断性的").toContain("do NOT call ExitPlanMode");
-        // 第 5 条自带短路条件；漏掉它会让"无计划文件时也硬要台账"变成误判
-        expect(body, "第 5 条丢了无计划文件时的短路条件")
-            .toContain("this check short-circuits");
+        expect(body).toContain("Read the exact selected plan file with the Read tool");
+        expect(body).toContain("parax-plan-artifact.ts check");
+        expect(body).toContain("exactly one `## PARAX REVIEW REPORT` section");
+        expect(body).toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
+        expect(body).toContain("with CASE, `## PARAX CASE REPORT` is final");
+        expect(body).toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
+        expect(body).toContain("NO UNRESOLVED DECISIONS");
+        expect(body).toMatch(/parax-review-log\.ts write.*[\s\S]*parax-review-log\.ts read/);
+        expect(body).toContain("do NOT call ExitPlanMode");
+        expect(body).toMatch(/all six plan-scoped checks\s+short-circuit/);
     });
 
     test("autoplan 把这道闸列在跳过清单里（数错过一次，钉住它）", () => {

@@ -1,14 +1,13 @@
 ---
 name: implement
 description: |
-  Implementation phase, two modes keyed by the branch's plan. Pipeline mode
-  (plan.md exists): build one planned requirement against its plan.md, using
-  plan-eng-review substance and its case file when present. Both preparation
-  steps are strongly recommended, never silent, but an explicit user decision
-  may continue without them; TDD + /review + /ship remain the delivery floor.
-  Standalone mode (no plan on this branch): build directly from the user's
-  request with the same TDD + checklists discipline — review clearance and
-  delivery stay with the pipeline (/review, then /ship).
+  Implementation phase with pipeline and standalone modes. Pipeline mode uses the
+  exact selected plan as the primary requirement, including plan-eng-review substance
+  and its optional embedded CASE development scenarios. plan-eng-review must have
+  run before pipeline code is written. Clean and durably risk-accepted records proceed;
+  an issues-found record requires a clear warning and explicit current-run acceptance.
+  Missing CASE requires an explicit decision. Standalone mode builds directly from the
+  user's request with the same TDD and checklist discipline.
   Use when asked to "implement", "build it", "write the code".
 allowed-tools:
   - Bash
@@ -193,7 +192,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -570,15 +569,15 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 <!-- /PREAMBLE -->
 
-Two modes, keyed by the branch's plan — announce which one you are in.
+Two modes, keyed by whether an exact plan was selected — announce which one you are in.
 <!-- parax-decision:route:pipeline -->
-**Pipeline** (plan.md exists): build one planned requirement into code (or a
-deliverable); plan.md is the map and can be edited by reviews. A current
-plan-eng-review and the requirement's case file are strongly recommended
-preparation, not global prerequisites; missing either requires an explicit
-user decision before continuing.
+**Pipeline**: build one planned requirement into code or another deliverable. The selected plan is
+read-only during implementation and remains the primary contract. plan-eng-review must have run
+before code is written. A clean or durably risk-accepted record proceeds; an issues-found record
+requires a warning and explicit acceptance for the current run. Its optional CASE section adds
+concrete development obligations; when absent, an explicit user decision may continue with classic TDD.
 <!-- parax-decision:route:standalone -->
-**Standalone** (no plan on this branch): build the user's request directly; TDD
+**Standalone** (no project plan selected): build the user's request directly; TDD
 and the coding standards still apply; review clearance and delivery stay with
 the pipeline (/review, then /ship). Progress is the branch diff — no notes file.
 
@@ -730,51 +729,47 @@ echo "BRANCH: $branch"
   and /review refuses the same situation (its Step 0 aborts), so work built here has no
   route to delivery.
 
-2. **Locate the plan.** If the user named a plan file in this conversation, use that
-   path — it is the most reliable signal, and it beats scanning because the branch may
-   carry several plans or the file may sit outside the default location. Otherwise scan:
-   plans are flat files keyed by the git branch.
+2. **Select the exact project plan.** If this workflow already has an active plan path,
+including one named by the user, keep that exact path and do not scan. If it cannot be read,
+STOP and report the path; silently substituting another plan would act on the wrong requirement.
+Otherwise run the shared project locator:
+
 ```bash
-# One locator for every skill. It re-reads the branch itself — each fenced block runs
-# as its own process, so the $branch from the block above does not reach here. It also
-# disambiguates: a raw glob on `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from
-# `{user-a}-{b}`, so on branch `b` it would also match branch `a-b`'s plan.
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
-- A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
-  Do not fall back to scanning — the user pointed at a specific file; silently building
-  against a different one is worse than stopping. (Upstream skips an unreadable plan
-  instead of stopping, but its plan discovery has no user-named path at all — every
-  candidate there comes from its own content search, where a bad hit is expected and
-  skipping is right. A path the user typed is not a guess.)
-- `NO_PLAN` → do NOT stop — the Mode fork (item 3 below) handles the no-plan path.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
-  older plan files are a revision chain (each records `> Continues:` pointing at its
-  predecessor), i.e. superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
-  AND `<keys>`, so it may be another branch's plan. Do NOT build against it. If there is
-  no unambiguous `PLAN:` line either, stop and tell the user to rename one of the
-  colliding branches — building against another branch's plan is worse than not building.
-3. **Mode fork.** The fork turns on what Step 0.2 located, not on where the file sits —
-   a plan the user named is a located plan even when it lives outside the default
-   directory or its filename carries no branch key. Step 0.2 located a plan →
+
+Interpret its output once:
+- `NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.
+- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
+  hint, not ownership; a sole project plan may remain active after a branch switch.
+- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
+  and ask the user which exact plan applies; never select the first or newest candidate. In an
+  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
+  with the candidates so the parent or user can choose.
+
+Read the selected plan in full and confirm that its stated goal matches the current request or
+work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+do not switch silently: ask for the intended exact plan in an interactive session, or report
+BLOCKED in a spawned or headless session.
+3. **Mode fork.** The fork turns on what Step 0.2 selected, not on where the file sits —
+   a plan the user named is selected even when its filename carries another origin-branch
+   hint. Step 0.2 selected a plan →
    **pipeline mode**:
    read plan.md and build from whatever it contains — the 10 sections are a writing
    template, not a presence gate, so a missing or empty section is never "structurally
    broken" (the engineering-substance gate in Step 1.2 is a separate, real check that
    stays). plan.md unreadable → STOP (check path / permissions).
-   Step 0.2 located no plan → first check
+   Step 0.2 selected no plan → first check
    the session: if \`SESSION_KIND\` is
-   \`headless\`, BLOCKED — "no plan on this branch — rerun after /plan, or
+   \`headless\`, BLOCKED — "no project plan selected — rerun after /plan, or
    explicitly request standalone implement" (the fork below has no safe default
    to auto-pick). Otherwise ask once via AskUserQuestion:
-   > No plan on this branch. How do you want to build?
+   > No project plan was selected. How do you want to build?
    > A) Run /plan first (recommended) — full pipeline: preparation reviews strengthen the plan, /review clears the implementation for /ship
    > B) Standalone — build from your description now; TDD + checklists still apply; review clearance stays with the pipeline
    If A: stop here; tell the user to run /plan, then re-run /implement.
-   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, no review-readiness
-   check, no case file to consume) and continue from Step 1.4.
+   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, review-readiness check, or
+   embedded CASE to consume) and continue from Step 1.4.
 
 4. **Load prior learnings.**
    `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
@@ -790,48 +785,37 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 
 2. **Review readiness + findings** (read the ledger — judge from raw records).
    `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
-   The output is a JSON array of all review records, followed by `---HEAD---`
-   with the current commit.
-   - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned
-     on stderr). If the output contains fewer records than expected or has gaps,
-     inspect the raw file at `~/.parax/projects/<slug>/<branch>-reviews.jsonl`
-     and fix or remove bad lines, then re-run.
-   - **Scope the evidence**: find the most recent records per type within the last
-     7 days whose `plan` matches the located plan's basename. Legacy records without
-     `plan` match only when this branch has exactly one plan, with a warning; otherwise
-     ignore them. A user-named plan reviewed on another branch has no attributable
-     record in this branch's ledger — report it as missing evidence, not a failed review.
-   - **Verify plan-body coverage before classifying the newest plan-eng-review:**
-     Compute the current engineering-review fingerprint with
-     `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-eng-review "<located-plan-path>"`.
-     - Its `plan_body_sha256` matches → use the status classification below.
-     - It lacks `plan_body_sha256` → legacy evidence; warn that exact body coverage
-       cannot be verified, then use the status classification below.
-     - Its `plan_body_sha256` does not match → the plan body changed after review, or a
-       later review was interrupted after editing the body but before writing its record.
-       Do not treat this record as current clean evidence. Strongly recommend
-       `/plan-eng-review` or `/autoplan`; continue only after explicit confirmation and
-       carry `UNREVIEWED_PLAN_BODY` into the final summary.
+   The output is a JSON array followed by `---HEAD---` and the current commit. It includes
+   current-branch audit rows plus plan-bound records from every branch log, so a reviewed project
+   plan remains attributable after switching to the implementation branch.
+   - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned on stderr).
+     If records are missing or the output reports gaps, inspect
+     `~/.parax/projects/<slug>/*-reviews.jsonl`, repair the bad line, then re-run.
+   - **Scope the evidence**: find the most recent records per type within the last 7 days whose
+     `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
+     cannot be attributed to this requirement. Do not require the record's storage branch to
+     equal the current branch.
    - **Classify the newest qualifying plan-eng-review record:**
-     - `status: "clean"` → reviewed preparation is current enough to use; proceed.
+     - `status: "clean"` → the selected plan passed engineering review; proceed.
      - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
        with: "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
        Honour its mitigations during implementation."
-     - No clean or risk-accepted record → this is advisory, NOT a hard gate. Strongly
-       recommend `/autoplan` (runs plan-review + plan-eng-review + plan-case) or
-       `/plan-eng-review` before code is written. Explain the concrete loss: without
-       engineering review, Failure Modes and Implementation Tasks may be incomplete.
-       Then ask once via AskUserQuestion:
-       A) Run `/autoplan` first (recommended — reviews the plan and writes the case)
-       B) Run `/plan-eng-review` first
-       C) Continue anyway — build from the current plan without plan-stage engineering review;
-          `/review` remains required and `/ship` will run its own pre-landing review if needed
-       If the user already explicitly chose C in this conversation, do not ask again; proceed
-       and carry `UNREVIEWED_PLAN` into the final summary. In a headless session with no such
-       explicit authorization, return BLOCKED awaiting that decision — absence of a person is
-       not consent, but the review itself is still a recommendation rather than a prerequisite.
-     - A clean `plan-review` record is useful direction evidence but does not change this
-       choice: plan-eng-review is the strongly recommended engineering pass.
+     - `status: "issues_found"` without `risk_accepted` → the engineering review ran, but
+       unresolved decisions or critical gaps remain. Warn clearly with the actual counts and
+       findings, then use AskUserQuestion:
+       A) Re-run `/plan-eng-review` or `/autoplan` to resolve them (recommended)
+       B) Continue for this run and accept the stated risk
+       If the user already chose B in this conversation, do not ask again. B authorizes only this
+       implementation run; do not fabricate or append a durable `risk_accepted` ledger field. A
+       headless session without that prior authorization is BLOCKED. Explicit B proceeds while
+       carrying every known finding and mitigation into implementation and the final summary.
+     - No qualifying `plan-eng-review` record → this is a hard gate. STOP before writing
+       production code. Recommend `/autoplan` (runs plan-review + plan-eng-review) or
+       `/plan-eng-review`, explain that Failure Modes and Implementation Tasks may otherwise be
+       incomplete, and tell the user to re-run `/implement` after the review finishes. Explicit
+       confirmation cannot substitute for an engineering review that never ran.
+     - A clean `plan-review` record is useful direction evidence but does not satisfy this
+       gate: pipeline implementation requires the engineering pass from plan-eng-review.
    - **Staleness detection**: when a plan-eng-review record exists, compare its `commit`
      with current HEAD using `git rev-list --count <record-commit>..HEAD`.
      - More than 0 commits → warn that the review may no longer cover the plan and strongly
@@ -840,85 +824,41 @@ bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
      - No `commit` (legacy) → warn that staleness cannot be verified, then proceed.
    - **Read reviewed substance from the plan body**, not from the thin REPORT table:
      `## Failure Modes`, `## Implementation Tasks`, and `## Narrowest Wedge` +
-     `## Constraints`. When a clean or risk-accepted review record exists but any of
-     these is missing or empty, the reviewed body changed after the verdict. Strongly
+     `## Constraints`. When an engineering review has run and the classification above permits
+     this implementation run, but any of these is missing or empty, the reviewed body changed after the verdict. Strongly
      recommend `/plan-eng-review` or `/autoplan` again, but do not hard-block: ask whether
      to re-review or continue anyway with the current plan. Explicit confirmation proceeds
      and records the missing substance in the final summary. When no qualifying review
      record exists, absent review-appended sections are expected; use whatever the original
      plan actually states and never fabricate their content.
 
-3. **The case file** `~/.parax/projects/<slug>/{branch_safe}-plan-case.md` (if present): the BDD
-   examples that drive the build. Before treating an existing file as an acceptance standard, run
-   `bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE"` after the path is assigned below.
-   `INVALID_CASE` / `UNREADABLE_CASE` → STOP: report the named file as a damaged or partial
-   artifact and tell the user to re-run `/plan-case`; do not silently downgrade it to "no case"
-   and do not build against incomplete scenarios. Absent in pipeline mode → strongly recommend `/plan-case`
-   before implementation: it turns the reviewed plan's behaviors, failure modes, and task
-   Verify fields into the acceptance standard. Ask once:
-   A) Run `/plan-case` first (recommended)
-   B) Continue anyway with classic TDD against the current plan
-   If the user already explicitly chose B in this conversation, do not ask again. In a
-   headless session without that authorization, return BLOCKED awaiting the decision — the
-   missing case is not a hard prerequisite, but silence is not permission to lower the bar.
-   Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD
-   without this prompt.
-   **Freshness:** the plan-eng-review record's `ts` is an ISO-8601 string while the case file's
-   mtime is a Unix epoch — compare in the SAME unit (epoch seconds), never string-compare the
-   ISO timestamp against the epoch integer. Do NOT hand-paste the ts into the shell — the
-   ledger value is untrusted text; the snippet below pipes the ledger straight into bun, so
-   the ts never touches shell syntax:
+3. **Embedded CASE** (pipeline mode, optional): extract it from the exact selected plan through
+   the shared production helper; do not derive another path or look for a separate case file.
+
 ```bash
-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
-CASE="$HOME/.parax/projects/$SLUG/${branch_safe}-plan-case.md"
-# Locate through the shared command, not a raw glob: `*-<key>-plan-*.md` cannot tell
-# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch `a-b`'s plan.
-# `| head -1` would then scope this staleness check to another branch's plan silently.
-# AMBIGUOUS lines are excluded here on purpose — a stale-check keyed to the wrong plan is
-# worse than no stale-check; the Step 0.2 locator already surfaced the ambiguity to the user.
-PLAN_LINES=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts 2>/dev/null | grep '^PLAN: ' || true)
-PLAN_BASE=$(printf '%s\n' "$PLAN_LINES" | head -1 | sed 's|^PLAN: ||' | xargs -r basename 2>/dev/null || true)
-PLAN_COUNT=$(printf '%s' "$PLAN_LINES" | grep -c . || true)
-if [ -f "$CASE" ]; then
-  bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE" || exit $?
-  CASE_MTIME=$(stat -c %Y "$CASE" 2>/dev/null || stat -f %m "$CASE")   # GNU || BSD
-  # Latest plan-eng-review ts → epoch seconds, read PROGRAMMATICALLY from the ledger
-  # (bun behaves identically on Linux/macOS). Same selection rule as the Review gate in
-  # item 2: scope to the located plan's basename (legacy records without a plan field are
-  # only a fallback), then most recent by ts — never bare append order, which could pick a
-  # superseded plan's record. A timezone-less datetime is read as UTC (the ledger
-  # convention). Anything unexpected — no record, unparseable ts, bad JSON, bun failure —
-  # yields "" so the check is skipped, not fired ("|| true" keeps set -e off it).
-  TS_EPOCH=$(bun ${PARAX_ROOT}/bin/parax-review-log.ts read 2>/dev/null | bun -e '
-    const raw = await Bun.stdin.text();
-    let recs; try { recs = JSON.parse(raw.split("---HEAD---")[0]); } catch { process.exit(0); }
-    if (!Array.isArray(recs)) process.exit(0);
-    const er = recs.filter(r => r && r.type === "plan-eng-review" && typeof r.ts === "string");
-    const base = (Bun.argv[1] || "").trim();
-    let cand = base ? er.filter(r => r.plan === base) : [];
-    // Legacy records without a plan field: same rule as the item-2 gate — attributable
-    // only when this branch has exactly one plan file; otherwise ignore.
-    if (!cand.length && (Bun.argv[2] || "").trim() === "1") cand = er.filter(r => r.plan === undefined);
-    let max = null;
-    for (const r of cand) {
-      let s = r.ts.trim().replace(" ", "T");
-      if (/\d:\d/.test(s) && !/[Zz]|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
-      const v = Date.parse(s);
-      if (!Number.isNaN(v)) { const e = Math.floor(v / 1000); if (max === null || e > max) max = e; }
-    }
-    if (max !== null) console.log(String(max));
-  ' "$PLAN_BASE" "$PLAN_COUNT" 2>/dev/null || true)
-  if [ -n "$TS_EPOCH" ] && [ "$TS_EPOCH" -gt "$CASE_MTIME" ]; then
-    echo "STALE: case older than the latest plan-eng-review"
-  fi
-fi
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_FILE" >/dev/null
+CASE_READ_STATUS=$?
+case "$CASE_READ_STATUS" in
+  0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $? ;;
+  3) echo "NO_CASE" ;;
+  *) exit "$CASE_READ_STATUS" ;;
+esac
 ```
-   A `STALE` line means the case predates the latest plan-eng-review — its scenarios may not
-   cover the revised Contract/Failure Modes. Warn: "case is older than the latest
-   plan-eng-review — re-run /plan-case, or confirm the scenarios still match." Proceed only on
-   the user's confirmation. An empty `TS_EPOCH` (no record / unparseable ts) skips the check
-   rather than false-warning.
+
+   - A valid CASE body supplies concrete product-authored development scenarios. Build against
+     both the primary plan and these additional obligations; passing CASE alone never proves the
+     whole plan was implemented.
+   - `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or an unreadable plan → STOP and rerun `/plan-case`
+     or the affected planning stage. Never silently downgrade a damaged CASE to "no CASE".
+   - `NO_CASE` in pipeline mode → strongly recommend `/plan-case` before implementation because
+     it turns the reviewed behavior and failure modes into concrete examples. Ask once:
+     A) Run `/plan-case` first (recommended)
+     B) Continue with classic TDD against the primary plan
+     If the user already chose B in this conversation, do not ask again. A headless session without
+     that authorization is BLOCKED. Missing CASE is not a hard prerequisite; silence is not consent.
+   - Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD without
+     this prompt.
 
 4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
@@ -969,20 +909,13 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
   work part-way. Commit it, or `git restore` to discard, then re-run."
 - Build on the branch you are already on — implement does NOT create or switch branches.
-  Sanity check (pipeline mode — standalone has no plan to compare): compare the BRANCH segment of the
-  plan file against the current branch, BOTH sanitized through the same function so the
-  comparison is exact:
-  `current=$(git branch --show-current)`
-  `current_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$current")`
-  Mismatch → STOP (same invariant as Step 0's locate rule — no consent escape):
-  the ledger and the case file are keyed to the CURRENT branch, so building a
-  foreign plan here lands the records on the wrong requirement. "Plan is keyed
-  to branch <X>, you are on <Y> — switch to <X>, or run /plan on this branch;
-  if the branch was renamed, rename the plan file's branch segment to match."
+  In pipeline mode, do not compare the plan filename's origin-branch segment with the current
+  branch. That segment is provenance, not ownership; the selected plan, its embedded CASE, and
+  plan-bound review evidence remain valid after an intentional branch switch.
 
 ### 2.2 Detect progress (every entry — first run and resume)
 The progress record is the branch diff + the tests, not a state file (nothing extra to keep
-in sync). This match is LLM-judged, not script-enforced: parax's case are prose Gherkin with
+in sync). This match is LLM-judged, not script-enforced: CASE scenarios are prose Gherkin with
 no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
 1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
    Three outcomes — do NOT conflate the first two (same rule the review gate applies):
@@ -997,8 +930,8 @@ no runner, so nothing mechanically links a scenario to a test — read and judge
      read `git diff HEAD` and the tests, and start from the first uncovered unit.
    - Otherwise → `git diff "$DIFF_BASE"` is the branch diff; read it for progress.
 2. Read the branch diff + the existing tests, and judge which units are already
-   covered — against the case file when present, otherwise against the logical
-   units of the user's request (standalone / no-case runs).
+   covered — against the extracted CASE body when present, otherwise against the logical
+   units of the selected plan or standalone request.
 3. **Produce a structured coverage report** — one row per scenario (pipeline)
    or logical unit (standalone / no-case):
    | Scenario / Unit | Test file:line | Evidence | Coverage | Confidence |
@@ -1037,9 +970,9 @@ Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test and
 follow it at full depth for every RED→GREEN→REFACTOR loop below.
 
 Then build:
-- **case file present** — the BDD examples drive; invoke **/tdd** for the
+- **CASE present** — the embedded BDD examples drive; invoke **/tdd** for the
   RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
-  /bdd's abstraction rules — the case file carries no stored level, so infer it from the scenario:
+  /bdd's abstraction rules — CASE stores no explicit level, so infer it from the scenario:
   - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
     Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
     (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
@@ -1047,24 +980,20 @@ Then build:
     directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
   - Each scenario built + its verify green → one commit ("green" per the commit rule
     below: no in-branch failure; triaged-and-accepted pre-existing ones do not count).
-- **no case file** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
-  triangulation (generalise only on the 2nd example); commit each logical unit.
+- **No CASE** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
+  triangulation (generalise only on the second example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
   and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
-- **A design-level hole surfaces while building** — standalone mode: the work has
-  outgrown a bare prompt; do NOT force it into code — STOP and recommend /plan.
-  Pipeline mode (the plan itself is wrong, not a coding
-  detail) → do NOT force it into code. STOP and tell the user.
-  - Fix the problem in plan.md directly.
-  - After editing, re-read the full plan. Confirm it stays readable, the edited requirement
-    and chosen direction remain coherent, and the edit did not accidentally remove unrelated
-    plan substance. Fix any accidental damage, then re-read.
-  - **You just edited the plan, so the old plan-eng-review verdict no longer covers it.**
-    Warn: "You edited plan.md — the old plan-eng-review no longer covers this plan."
-    Strongly recommend `/autoplan` or `/plan-eng-review` before continuing. Ask whether to
-    re-review now or continue anyway under the updated plan; an explicit continue is allowed,
-    must be named in the final summary, and does not weaken the later `/review`/`/ship` floor.
-  plan.md can be edited by reviews throughout.
+- **A planning-level hole surfaces while building** — standalone mode: the work has outgrown a
+  bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
+  not edit the plan or CASE from `/implement`; both are read-only inputs here.
+  - The requirement or direction is wrong → correct the same plan through `/plan`, then rerun the
+    affected planning reviews and `/plan-case` before resuming implementation.
+  - Engineering contract, failure modes, or tasks are wrong → rerun `/plan-eng-review`, then
+    `/plan-case`, before resuming.
+  - The plan is correct but a CASE scenario is wrong or missing → rerun `/plan-case` only.
+  Stop before further production-code changes. Explicit confirmation cannot reuse planning evidence
+  after the controlled planning stage changed its covered substance.
 - Run the requirement's verify commands before each commit (the test command comes from the
   project's build config — /tdd reads it, never guesses). Not green → triage every failure
   first (Test Failure Ownership Triage above). An in-branch failure blocks the commit — fix

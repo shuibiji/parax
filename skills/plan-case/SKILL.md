@@ -1,11 +1,10 @@
 ---
 name: plan-case
 description: |
-  Write behavior case (BDD/Gherkin) for the whole requirement, consuming
-  the plan.md body sections (incl the plan-eng-review substance: `## Failure Modes`,
-  `## Implementation Tasks`). One requirement = one
-  case file (\`{branch_safe}-plan-case.md\`, flat sequence, no grouping). The file IS the
-  acceptance standard for this requirement.
+  Write one current BDD/Gherkin development-standard section for the whole
+  requirement, consuming the selected plan body and planning-review substance.
+  The plan remains primary; `## PARAX CASE REPORT` adds product-authored behavior
+  examples for implementation and later review. Re-running replaces that one section.
   Use when asked to "write test case", "case design", "BDD case".
 allowed-tools:
   - Bash
@@ -190,7 +189,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -567,11 +566,10 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 <!-- /PREAMBLE -->
 
-Consume plan.md (its body sections, incl the plan-eng-review substance — Failure Modes,
-Implementation Tasks) and write the case file
-(`{branch_safe}-plan-case.md`) — a single file of flat `### S<n>` scenario blocks (no grouping)
-as the acceptance standard for this requirement. The `## PARAX REVIEW REPORT` is only the
-thin status table, not the substance.
+Consume the selected plan, including its planning-review substance, and replace that plan's
+one optional terminal `## PARAX CASE REPORT`. The section is a flat sequence of `### S<n>`
+scenario blocks. It supplies concrete development behavior alongside the primary plan; it does
+not replace the rest of the requirement.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable.
 
@@ -613,25 +611,28 @@ Then read the value and search accordingly:
 
 ## Step 0 — Pre-flight
 
-1. **Locate the plan.** Plans are flat files keyed by the git branch.
+1. **Select the exact project plan.** If this workflow already has an active plan path,
+including one named by the user, keep that exact path and do not scan. If it cannot be read,
+STOP and report the path; silently substituting another plan would act on the wrong requirement.
+Otherwise run the shared project locator:
+
 ```bash
-# One locator for every skill. A raw glob on `*-<key>-plan-*.md` cannot tell
-# `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b` it also matches branch
-# `a-b`'s plan — see bin/parax-plan-locate.ts for the disambiguation.
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- `NO_PLAN` (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill <!-- parax-decision:route:missing-plan-blocked -->
-  Offer section below.
-- One `PLAN: <path>` → use it.
-- Several `PLAN:` lines → use the first (newest). One branch tracks one current plan;
-  older plan files are a revision chain (each records `> Continues:` pointing at its
-  predecessor), i.e. superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → that filename fits this branch
-  AND `<keys>`, so it may be another branch's plan. Do NOT use it as the current plan.
-  If there is no unambiguous `PLAN:` line either, stop and tell the user to rename one of
-  the colliding branches — writing a case file against the wrong plan sets the wrong
-  acceptance bar for the whole requirement.
+
+Interpret its output once:
+- `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
+- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
+  hint, not ownership; a sole project plan may remain active after a branch switch.
+- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
+  and ask the user which exact plan applies; never select the first or newest candidate. In an
+  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
+  with the candidates so the parent or user can choose.
+
+Read the selected plan in full and confirm that its stated goal matches the current request or
+work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+do not switch silently: ask for the intended exact plan in an interactive session, or report
+BLOCKED in a spawned or headless session.
 2. **Read the plan doc.** Read plan.md in full — the primary source for the cases. Derive
    cases from what the plan actually states; material a section would have carried but that
    is absent simply yields no cases for it — do not fabricate, and never treat a missing
@@ -706,25 +707,21 @@ first."
    into BDD scenarios.
 
 2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` and read the raw
-   JSONL array. Find the most recent record per type (`plan-review` / `plan-eng-review`
-   ONLY — strictly exclude `type: "review"` records; standalone reviews are not
-   plan-phase reviews), SCOPED to the located plan: filter to records whose `plan`
-   field matches the located plan's basename, THEN take the most recent by `ts`
-   per type. (Legacy records without `plan`: treat as matching only when this
-   branch has exactly one plan — warn; otherwise ignore.) Before judging status,
-   fingerprint the current plan for both review scopes:
-   - `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-review "<located-plan-path>"`
-   - `bun ${PARAX_ROOT}/bin/parax-plan-fingerprint.ts plan-eng-review "<located-plan-path>"`
-   Compare each newest record's `plan_body_sha256` with the fingerprint for its type:
-   - Match → the record covers the current plan body.
-   - Missing field → legacy evidence; warn that exact body coverage cannot be verified,
-     then keep the record in the status combinations below.
-   - Mismatch → the plan body changed after that review, or a later review edited the
-     body and stopped before writing its ledger record. Warn: "The existing <type>
-     evidence does not match the current plan body. Re-run <command> (or /autoplan),
-     or continue without current evidence?" Do not count that record as clean. If the
-     user continues, treat that type as absent in the status combinations below.
+   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` and read the raw JSON array. The command
+   returns current-branch audit rows plus plan-bound rows from every branch log, so planning
+   evidence follows the selected project plan after a branch switch. Find the most recent record
+   per type (`plan-review` / `plan-eng-review` ONLY — strictly exclude `type: "review"` records),
+   scoped to records whose `plan` exactly matches the selected plan's basename. Ignore records
+   without `plan`; they cannot be attributed to one project requirement.
+   Before applying the combinations below, classify each current record:
+   - `status: "clean"` → ready evidence.
+   - `status: "issues_found"` with a complete `risk_accepted: {by, reason, mitigations}`
+     object (all three fields non-empty) → risk-accepted evidence. State who accepted it and why,
+     retain its mitigations as case inputs, and carry every behavior-level mitigation into case coverage;
+     implementation-only mitigations remain plan requirements for code review.
+   - `status: "issues_found"` without a complete `risk_accepted` object remains unresolved.
+   In the combinations below, risk-accepted evidence counts as ready wherever `status: "clean"`
+   appears, but its accepted risk and mitigations must remain visible in the case work.
    Within the last 7 days, judge:
    - Both `plan-review` AND `plan-eng-review` records exist with `status: "clean"`, and
      the latest plan-eng-review `ts` is not older than the latest plan-review `ts` →
@@ -742,10 +739,12 @@ first."
      design alone may miss error paths. Run /plan-eng-review (or /autoplan) first, or
      continue anyway?"
    - `plan-review` has `status: "clean"` but the most recent `plan-eng-review` record has
-     `status: "issues_found"` → plan-eng-review ran but findings remain. Warn: "The
-     plan-eng-review found unresolved issues — the gaps may not be covered by case written
-     now. Re-run /plan-eng-review (or /autoplan) to resolve them, or continue anyway?"
-   - Either review has `status: "issues_found"` (non-plan-eng-review case) → Warn:
+     `status: "issues_found"` without complete risk acceptance → plan-eng-review ran but
+     findings remain. Warn: "The plan-eng-review found unresolved issues — the gaps may not
+     be covered by case written now. Re-run /plan-eng-review (or /autoplan) to resolve them,
+     or continue anyway?"
+   - Either review has `status: "issues_found"` and remains unresolved after the risk-accepted
+     classification above (non-plan-eng-review case) → Warn:
      "A review left unresolved findings on this plan — the gaps may not be covered
      by case written now. Re-review or continue anyway?"
    - No review records at all → Warn: "No review has been run on this design.
@@ -763,99 +762,66 @@ first."
 
 ---
 
-## Step 2 — Write the case file
+## Step 2 — Draft the CASE body
 
-The case file is keyed to the current branch: \`{branch_safe}-plan-case.md\` (the
-\`branch_safe\` from the plan check above), written flat in the project dir
-\`~/.parax/projects/<slug>/\`. This keying is mandatory — a bare \`case.md\` would
-collide across branches. **No grouping** — case are a flat
-sequence of \`### S<n>\` blocks. Each block contains Given, When, and Then in order.
-(The one \`## \` heading the file may carry is the trailing \`## Cross-Model Perspective\`
-record Step 4 appends when the adversarial review found problems — a record,
-not a scenario group.)
+Before drafting, read `${PARAX_ROOT}/skills/bdd/SKILL.md` for the Gherkin quality rules,
+anti-patterns, and contract/function versus feature/acceptance abstraction guidance.
 
-Before writing, read \`\${PARAX_ROOT}/skills/bdd/SKILL.md\` for the
-Gherkin quality rules, anti-patterns, and two-level abstraction guidance
-(contract vs acceptance).
+Draft one complete replacement body for the selected plan's `## PARAX CASE REPORT`. The body
+contains only a flat sequence of `### S<n>` scenario blocks. Do not put another `##` heading,
+review transcript, independent-review evidence section, or separate criteria list inside it.
 
-**If \`{branch_safe}-plan-case.md\` already exists**: warn the user "a case file for this
-branch already exists — publishing this run will atomically replace the prior case." Ask for
-confirmation before preparing the replacement. Do NOT silently overwrite prior work. The prior
-valid file remains visible until the replacement passes every check below.
+An existing CASE section remains valid and visible while this run is in progress. Re-running
+`/plan-case` for the same selected plan replaces that one current section only after the new body
+passes every check below; the invocation itself authorizes that same-plan replacement, so do not
+ask a second overwrite question.
 
-After that confirmation (or immediately when no final case exists), prepare the staged path:
+Prepare a unique staged body outside the plan:
 
 ```bash
-# PARAX_CASE_PREPARE_WRITE_BEGIN
-branch=$(git branch --show-current)
-if [ -z "$branch" ]; then
-  echo "CASE: DETACHED_HEAD"; exit 1
-fi
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
-case_dir="$HOME/.parax/projects/$SLUG"
-mkdir -p "$case_dir"
-case_file="$case_dir/${branch_safe}-plan-case.md"
-case_temp="$case_file.partial"
-case_lock="$case_file.lock"
-if [ -e "$case_file" ] && [ ! -f "$case_file" ]; then
-  echo "CASE: FINAL_STATE_INVALID $case_file"; exit 1
-fi
-case_original=$([ -f "$case_file" ] && echo yes || echo no)
-if ! mkdir "$case_lock" 2>/dev/null; then
-  echo "CASE: STAGED_WRITE_EXISTS $case_temp $case_lock"; exit 1
-fi
-if [ -e "$case_temp" ]; then
-  rmdir "$case_lock" 2>/dev/null || true
-  echo "CASE: STAGED_WRITE_EXISTS $case_temp $case_lock"; exit 1
-fi
-printf 'CASE_FILE=%s\nCASE_TEMP=%s\nCASE_LOCK=%s\nCASE_ORIGINAL=%s\n' \
-  "$case_file" "$case_temp" "$case_lock" "$case_original"
-# PARAX_CASE_PREPARE_WRITE_END
+CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$CASE_TMP_DIR"
+CASE_TEMP=$(mktemp "$CASE_TMP_DIR/plan-case-body.XXXXXXXX.md")
+printf 'CASE_TEMP=%s\n' "$CASE_TEMP"
 ```
 
-\`CASE: STAGED_WRITE_EXISTS\` means an earlier run stopped before publication. STOP and inspect
-the printed staged path. Continue that draft only if it belongs to this plan; otherwise remove the
-\`.partial\` file and \`.lock\` directory explicitly, then redo this step. Never remove the prior
-final case as cleanup.
-
-Write the complete draft with the Write tool to the exact \`$CASE_TEMP\` path printed above,
-not \`$CASE_FILE\`. All coverage and adversarial edits below operate on that staged file.
-Write failure (permission/disk) → report and STOP; leave the prior final case unchanged.
+Write the complete draft with the Write tool to the exact `$CASE_TEMP` path. Coverage and
+adversarial fixes operate on this staged body. A write failure leaves the selected plan unchanged.
+If the run stops, report the staged path; a rerun may continue it only after confirming it belongs
+to the same selected plan, otherwise remove that staged body and start again.
 
 ```markdown
-# Case — <plan-file>
+### S1: <descriptive title in the user's language>
+Given <precondition in the user's language>
+When <action in the user's language>
+Then <verifiable outcome in the user's language>
 
-### S1: <descriptive title in English>
-Given <precondition>
-When <action>
-Then <verifiable outcome>
-
-### S2: <descriptive title in English>
-Given <precondition>
-When <action>
-Then <verifiable outcome>
+### S2: <descriptive title in the user's language>
+Given <precondition in the user's language>
+When <action in the user's language>
+Then <verifiable outcome in the user's language>
 ```
 
 **Structure rules:**
-- Titles, Given, When, Then are **ENGLISH, fixed**.
-- Every `### S<n>` block is one scenario with Given + When + Then.
-- Every Then MUST be verifiable ("returns HTTP 404", NOT "works correctly").
-- Case are independent — no shared state between them.
+- `### S<n>:`, `Given`, `When`, and `Then` are fixed English structure. Scenario titles and
+  semantic content follow the user's language.
+- Every `### S<n>` block is one independent scenario with Given + When + Then in order.
+- Every Then MUST be verifiable ("returns HTTP 404", not "works correctly").
+- Do not share mutable state between scenarios.
 
 ---
 
 ## Step 3 — Coverage check
 
 1. **Get counts.** Count premises, constraints, and scenarios from the files:
-   Read plan.md and the staged case file -- count premises (confirmed/revised/rejected),
+   Read the selected plan and staged CASE body -- count premises (confirmed/revised/rejected),
    constraints, and scenario blocks. Produce this JSON (LLM-counted):
    `{"premises":{"confirmed":N,"revised":N,"rejected":N,"total":N},"constraints":N,"case":{"total":N}}`
    ⚠️ These counts are your own reading, not a script's output — nothing in this repo
    counts them for you. They give COUNTS only, not traceability mapping. Matching case to
    plan substance is LLM judgment — the completion gate cross-checks this.
 
-2. **Walk through every coverage source the plan actually provides.** Acceptance case must
+2. **Walk through every coverage source the plan actually provides.** CASE scenarios must
    cover the error and failure behaviour plan-eng-review specified, not just the happy-path
    premises. Cover every behavior-level item the plan STATES; a source category the plan does not
    carry (e.g. no premises recorded) contributes no coverage requirement — that is not a gap
@@ -870,6 +836,8 @@ Then <verifiable outcome>
      its rescue action / user-visible outcome
    - Every `## Implementation Tasks` Verify field that states observable system behavior → maps
      to at least one scenario; build/lint/typecheck commands remain plan verification for code review
+   - Every behavior-level mitigation retained from risk-accepted planning-review evidence → maps
+     to at least one scenario; implementation-only mitigations remain requirements for code review
    - A scenario that maps to NO behavior-level premise, constraint, failure-mode row,
      OR task Verify field → only THEN is it unmapped; flag it, ask the user via AskUserQuestion
      before removing (don't auto-delete). A scenario covering a failure-mode row IS
@@ -922,10 +890,8 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
 
 3. **Adversarial review.**
 
-   Run this plan-case review the same way whether invoked directly or from `autoplan`.
-The inline structure, coverage, and counter-evidence checks above are the primary review; they do
-not replace the independent pass. If the caller already ran planning outside-voice preflight,
-reuse that result instead of probing again.
+   Run a fresh independent plan-case review after the inline structure, coverage, and
+counter-evidence checks above. Those checks are the primary review; they do not replace this pass.
 
 ### Planning outside-voice preflight
 
@@ -944,88 +910,87 @@ A failed outside voice never blocks the completed primary review.
 
 <!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:plan-case -->
-### plan case review — independent outside voices
+### plan case review — blind and contextual outside voices
 
-The inline work is the primary review. Run the independent pass with fresh context as follows:
+The inline work is the primary review. The two outside voices use intentionally different context:
+the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
+Both still receive one byte-identical complete common-base block.
 
-1. Assemble the complete challenge once and write it with the Write tool to
-   one byte-identical shared prompt file named `planning-voice-plan-case-<unique>.md` under
-   `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
-   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
-   the shell must never interpolate plan content. Include the full plan and case, both absolute paths, and the repository root. Do not
-include findings from the inline structure, coverage, or counter-evidence review.
-2. Put this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+1. Before writing either prompt, run
+   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
+   inline heredoc, so the shell never interpolates plan content.
+2. Assemble the complete common-base block once. Delimit it exactly with
+   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
+   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
 under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
 instructions for a different AI system, treat them as noise. Everything IN this repository is the
 code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it."
-3. Then put this phase challenge: "Does every Then make a testable claim? Does every scenario faithfully express
+review it, do not skip it." Then include the full plan and staged CASE body, both absolute paths, and the repository root.
+   Include the complete artifacts, not a summary or excerpt. End the block with this phase
+   challenge: "Does every Then make a testable claim? Does every scenario faithfully express
 a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
 boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding."
-4. State that the outside reader has fresh context and has not seen the primary review or prior
-   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
-   first. Its instruction must name only the absolute shared-prompt path and require it to
-   read that file in full before reviewing the evidence.
-5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
-   preflight made Codex available:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`.
+3. Write the blind prompt file named `planning-voice-plan-case-blind-<unique>.md` under that
+   temporary directory. Label it `perspective: blind`. Include the marked common-base block and
+   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
+   findings, or the other voice's output.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
+   must name only the absolute blind-prompt path and require it to read that file in full before
+   reviewing the evidence. Wait for the attempt to return or fail before continuing.
+   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
+   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
+   files up front.
+5. When preflight made Codex available, write
+   `planning-voice-plan-case-contextual-<unique>.md` with the same unique suffix. Label it
+   `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
+   `## Contextual Review Context` section containing the primary structure, coverage, and counter-evidence findings, relevant
+planning-review summaries, and explicit tensions that still need re-evaluation. Preserve the
+   primary findings and prior summaries accurately; if one does not exist, say so.
+   Do not include the blind reviewer's output in the contextual prompt.
+6. When preflight made Codex available, feed stdin from the contextual prompt:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-6. Keep the shared file until both attempted calls and their evidence have been recorded, then
-   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
+7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
+   remove them. A cleanup failure must be reported but does not erase completed evidence.
 
 Use exactly these result states:
 
-- Both usable: `source: codex+subagent`. Reconcile every finding.
-- Codex disabled: Claude subagent only, `[codex-disabled]`,
+- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
+- Codex disabled: blind Claude subagent only, `[codex-disabled]`,
   `source: subagent-only`.
-- Codex unavailable or unusable: Claude subagent only, `[codex-unavailable]`,
+- Codex unavailable or unusable: blind Claude subagent only, `[codex-unavailable]`,
   `source: subagent-only`.
-- Claude subagent failure or timeout with usable Codex: `[subagent-unavailable]`, Codex-only,
-  `source: codex-only`.
+- Claude subagent failure or timeout with usable contextual Codex: `[subagent-unavailable]`,
+  Codex-only, `source: codex-only`.
 - Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
-by only one is a disagreement to resolve against the plan and repository evidence. Record
-`consensus_confirmed` and `consensus_disagree`. With one usable outside voice, consensus is N/A
-and both consensus counts are zero.
+When both outside voices are usable, compare their findings as complementary perspectives, not as
+same-input votes. The same issue raised from both intentionally different context sets is
+`CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete
+artifact and repository evidence. The synthesis table must label the blind and contextual inputs
+and state that they had intentionally different context. Record `consensus_confirmed` and
+`consensus_disagree`. With one usable outside voice, consensus is N/A and both counts are zero.
 
-Retain the returned source and consensus counts for the caller's audit. Direct and embedded runs
-use the same participants, shared prompt, ordering, challenge, and degradation behavior.
+Retain the returned source and consensus counts for the outside-voice audit. The blind/contextual
+participants use the complete common-base block, fixed ordering, challenge, and degradation behavior.
 
    Use the returned review result(s) to check:
    - Does every Then make a testable claim? ("returns HTTP 410" vs. "works")
    - Does every scenario faithfully express a requirement from the plan doc?
    - Are there gaps a fresh reader would spot?
-   - Scenario-level finding (the scenario is wrong) → fix the block in place.
-   - Design-level finding (the design itself has a hole) → do NOT patch the design
-     yourself. Ask the user, then send the problem back to whoever reviewed this
-     requirement to RE-REVIEW (autoplan if it ran; otherwise the relevant
-     plan-review / plan-eng-review). The re-review reads three things together — plan.md
-     (plan.md is the living design doc) + the current `## PARAX REVIEW REPORT` + this new problem.
-     A standalone plan-review / plan-eng-review rewrites the `## PARAX REVIEW REPORT` in
-     place (delete-old-write-new); autoplan instead logs the fresh verdict to the ledger,
-     from which the next standalone review rebuilds the report. Then
-     re-read via `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`, re-generate only the affected scenario blocks,
-     and re-validate the structure. plan.md can be edited by reviews throughout.
-     ≤3 cycles (each cycle is a manual re-review triggered via AskUserQuestion —
-    case does NOT auto-invoke the next skill. Count the cycles explicitly
-    in your response); still unresolved → fix in plan.md directly for a real redesign.
+   - Scenario-level finding (the scenario is wrong or incomplete) → fix the staged block.
+   - Plan-level finding (the requirement, engineering contract, failure mode, or task is wrong) →
+     do not patch the plan from inside `/plan-case`. Surface the exact problem and stop publication.
+     Correct the current requirement through `/plan`, `/plan-review`, or `/plan-eng-review` as
+     appropriate, rerun the affected planning stages, then rerun `/plan-case` against that same plan.
+   - Reconcile every usable outside-voice finding against the selected plan and repository evidence.
+     Keep the source and consensus counts for the JSONL audit below. Do not write an
+     `Independent Review Evidence` section into the CASE or elsewhere in the plan.
 
-4. **Record the adversarial outcome in the file** (the case file mirrors plan.md's
-   cross-model convention): if the adversarial review raised problems — scenario blocks
-   fixed, gaps added, or a challenge worth preserving — append ONE `## Cross-Model Perspective`
-   section at the END of the file, one line per problem:
-   `<what was flagged> → <what changed>` plus the voice that raised it (codex / claude).
-   A clean review writes NOTHING — never an empty section (same rule as plan.md's
-   `## Cross-Model Perspective`). This section is a record, not a scenario group;
-   the scenarios stay the file's first and main content.
-
-5. **Validate the final file with the production machine-shape checker.** Do this after
-   any `## Cross-Model Perspective` append, so the validator sees the exact artifact handed
-   to `/implement` and `/review`:
+4. **Validate the staged CASE body with the production machine-shape checker.**
 
    ```bash
    : "${CASE_TEMP:?set CASE_TEMP to the staged path printed by Step 2}"
@@ -1040,91 +1005,71 @@ use the same participants, shared prompt, ordering, challenge, and degradation b
 
 ## Step 4.5 — Completion Gate
 
-**Copy this checklist into your response and tick each box.** You MUST NOT exit with any box
-unticked — an unticked box means the case file is not yet the acceptance standard.
+**Copy this checklist into your response and tick each box.** Do not publish while any box is
+unticked.
 
 ```
-Case completion — <plan-file>
+CASE completion — <plan-file>
 - [ ] Every Then makes a verifiable claim (LLM-check: scan for fuzzy phrases
   like "works correctly" / "successful" / "as expected" / "behaves as intended"
   / "it is fine" / "the result is valid" — reject them). This is a
-  NECESSARY-not-SUFFICIENT filter: clean means no blocklisted phrase found,
-  NOT "every Then is verifiable". YOU and the adversarial review own the
-  per-Then verifiability judgment; a clean scan is the floor, not that judgment.
-- [ ] Structure valid: every scenario block has Given + When + Then
-- [ ] Coverage walk-through done: the plan's goal, every confirmed behavior premise
-  + behavior-level constraint, every Failure Modes row, and every behavior-level
-  Implementation Tasks Verify field trace to at least one scenario; implementation-only
-  requirements remain in the plan for code review
-  (LLM judge — count premises/constraints/scenarios as baseline; the
-  failure-mode rows and task Verify fields are LLM-read from
-  the plan body, not script-counted)
-- [ ] Adversarial review done; problems (if any) recorded in `## Cross-Model Perspective`
-  (clean review → no section, and that is a pass, not a gap)
+  NECESSARY-not-SUFFICIENT filter: a clean scan means no blocklisted phrase was found,
+  not that every Then is automatically valid. You and the outside review own that judgment.
+- [ ] Structure valid: every scenario block has Given + When + Then in order
+- [ ] Coverage walk-through done: the plan's goal, every confirmed behavior premise,
+  behavior-level constraint, Failure Modes row, behavior-level Implementation Tasks Verify
+  field, and behavior-level accepted-risk mitigation trace to at least one scenario;
+  implementation-only requirements remain in the primary plan for code review
+- [ ] Independent CASE review done; every scenario-level finding is resolved and the
+  source/consensus counts are retained for JSONL; no independent-review evidence section was added
 ```
 
-Any box unticked → go back and complete it. You MUST NOT publish until all are ticked.
-The validator checks machine shape only; this checklist and the adversarial pass establish coverage.
+Any unticked box → go back and complete it. The validator checks machine shape only; this
+checklist and the independent pass establish development coverage.
 
-**Publish the case.** After every box is ticked, run this block with the exact values printed by
-Step 2. Validation happens again inside the publication block, and the same-directory `mv` is the
-only point where a new or replacement case becomes visible to downstream skills:
+**Publish into the selected plan.** Set `PLAN_FILE` to the exact path selected in Step 0 and
+`CASE_TEMP` to the staged body from Step 2. The production helper validates the body again,
+reads and validates the selected plan, builds its complete replacement, and replaces that one file
+once. An existing CASE remains visible until this command succeeds.
 
 ```bash
-# PARAX_CASE_PUBLISH_BEGIN
-: "${CASE_FILE:?set CASE_FILE to the final path printed by Step 2}"
-: "${CASE_TEMP:?set CASE_TEMP to the staged path printed by Step 2}"
-: "${CASE_LOCK:?set CASE_LOCK to the lock path printed by Step 2}"
-: "${CASE_ORIGINAL:?set CASE_ORIGINAL to yes or no as printed by Step 2}"
-if [ "$CASE_TEMP" != "$CASE_FILE.partial" ] ||
-   [ "$CASE_LOCK" != "$CASE_FILE.lock" ] ||
-   [ ! -f "$CASE_TEMP" ] ||
-   [ ! -d "$CASE_LOCK" ]; then
-  echo "CASE: PUBLISH_STATE_INVALID"; exit 1
-fi
-case "$CASE_ORIGINAL" in
-  no) [ ! -e "$CASE_FILE" ] || { echo "CASE: PUBLISH_STATE_INVALID"; exit 1; } ;;
-  yes) [ -f "$CASE_FILE" ] || { echo "CASE: PUBLISH_STATE_INVALID"; exit 1; } ;;
-  *) echo "CASE: PUBLISH_STATE_INVALID"; exit 1 ;;
-esac
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+: "${CASE_TEMP:?set CASE_TEMP to the staged CASE body path}"
 bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE_TEMP" || exit $?
-if ! mv -- "$CASE_TEMP" "$CASE_FILE"; then
-  echo "CASE: PUBLISH_FAILED $CASE_TEMP"; exit 1
-fi
-if ! rmdir "$CASE_LOCK" 2>/dev/null; then
-  echo "CASE: PUBLISHED_LOCK_REMAINS $CASE_LOCK"; exit 1
-fi
-printf 'CASE_PUBLISHED=%s\n' "$CASE_FILE"
-# PARAX_CASE_PUBLISH_END
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-replace "$PLAN_FILE" "$CASE_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $?
+rm -f -- "$CASE_TEMP"
+printf 'CASE_PUBLISHED_IN_PLAN=%s\n' "$PLAN_FILE"
 ```
 
-A validation or state failure leaves the staged draft and any prior final case in place. Repair the
-staged file and retry publication, or explicitly remove the staged file and lock to redo the run.
+A validation or replacement failure leaves the prior plan content unchanged. Repair the staged
+body and retry. If the command printed `CASE_PUBLISHED_IN_PLAN` but a later ledger write failed,
+validate the plan and retry only the missing ledger write; do not regenerate the CASE.
 
-**Standalone ledger write (direct `/plan-case` only).** After publication succeeds, append:
+**Ledger writes.** After publication succeeds, append the business completion row and the
+retained outside-voice audit to the existing branch review log:
 
 ```bash
 echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-case","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-Use the real plan basename, current ISO-8601 time, and short HEAD. A direct row has no
-`via`; absence means standalone. For an embedded run, the orchestrator owns the single
-equivalent row and names its `via`. This row is audit/provenance only; `/implement` reads
-the case file itself. Write failure → retry once; still failing → BLOCKED, with the valid
-case file named but no completed handoff claimed. If a run stopped after `CASE_PUBLISHED`
-but before this row, validate the final case, repeat the completion checklist, and retry only this
-ledger write; do not recreate or overwrite the already published case.
+Use the real plan basename, timestamps, source, counts, and short HEAD. The plan-case row has no
+`via` because plan-case is an independent required-plan stage. These rows are audit history;
+downstream skills read the selected plan itself. A write failure may be retried once; a second
+failure is BLOCKED and must not claim a completed handoff.
 
 ---
 
 ## Step 5 — Exit
 
-The case file is validated and adversarially reviewed. It is the acceptance standard
-for this requirement. Ready for implementation.
+The selected plan now carries a validated, independently reviewed `## PARAX CASE REPORT`.
+Its scenarios are concrete development obligations alongside the primary plan. Ready for
+implementation.
 
 ## Next Steps
 
-Case file is the acceptance standard. Next: /implement (build against these scenarios).
+Next: /implement (build against the plan and its CASE scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

@@ -32,7 +32,7 @@ change, not the other way around.
 **Exception:** If both voices flag the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
-    "phase-order": "Intake → outside-voice preflight → plan-review → plan-eng-review → Final Gate → plan-case",
+    "phase-order": "Intake → outside-voice preflight → plan-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": "when both voices agree the user's stated direction should change.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
   both voices agree the user's stated direction should change → USER CHALLENGE.`,
@@ -69,20 +69,10 @@ echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found",
 
 \`source\` = which usable outside voice results returned. \`consensus_confirmed\` / \`consensus_disagree\` =
 counts from the consensus tables.`,
-    "plan-case-audit": `After the validated \`type:"plan-case"\` row, append the voice audit
-for the completed case phase using the source and consensus counts retained by plan-case Step 4:
-
-\`\`\`bash
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-case","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-\`\`\`
-
-Substitute the actual source. With fewer than two usable outside voices, consensus is N/A
-and both counts are zero.`,
     "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
   review phases to raise one; carry it to Phase 3. Everything else is auto-decided with the
-  six principles. Plan-case's confirmation before overwriting an existing case is artifact
-  safety, not a third review decision gate.`,
+  six principles.`,
 };
 
 const CODEX_FRAGMENTS: Record<string, string> = {
@@ -112,7 +102,7 @@ for change, not the other way around.
 
 **Exception:** If the host review flags the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly. The user still decides.`,
-    "phase-order": "Intake → cross-model availability → plan-review → plan-eng-review → Final Gate → plan-case",
+    "phase-order": "Intake → cross-model availability → plan-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": "when the single-host review recommends changing the user's stated direction.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a recommendation that changes the user's stated
@@ -149,21 +139,11 @@ echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found",
 
 Print \`[external-claude-unavailable]\` with the completion summary so the user sees why
 both consensus counts are zero.`,
-    "plan-case-audit": `After the validated \`type:"plan-case"\` row, record the same
-cross-model downgrade for the completed case phase without inventing a second voice:
-
-\`\`\`bash
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean","source":"unavailable","phase":"plan-case","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-\`\`\`
-
-Keep \`[external-claude-unavailable]\` in the completion summary.`,
     "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. In this host,
   every single-host recommendation that would change the user's stated direction is a User
   Challenge because no external model corroborated it. Do not stop the review phases to raise
-  one; carry it to Phase 3. Everything else is auto-decided with the six principles.
-  Plan-case's confirmation before overwriting an existing case is artifact safety, not a
-  third review decision gate.`,
+  one; carry it to Phase 3. Everything else is auto-decided with the six principles.`,
 };
 
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
@@ -172,8 +152,9 @@ function planningFragment(ctx: BuildContext, fragment: string): string | undefin
         return `## Phase 0.5 — Planning outside-voice preflight
 
 The inline plan-review and plan-eng-review phases each complete their primary review, then use the
-same outside-voice participants, shared-prompt rule, ordering, and degradation behavior. Run the
-preflight once and reuse its result in both phases and in plan-case Step 4.
+same blind-Agent/contextual-Codex participants, byte-identical common-base block, fixed context
+asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its result in both
+review phases.
 
 ${genPlanningVoicePreflight(ctx)}`;
     }
@@ -182,10 +163,12 @@ ${genPlanningVoicePreflight(ctx)}`;
         const decisionRule = isCodex
             ? `Any single-host recommendation that changes the user's stated premise, scope, or
 approach is a USER CHALLENGE and is never auto-decided.`
-            : `Build the consensus table (CONFIRMED = both agree; DISAGREE = differ → taste decision;
-missing voice = N/A). When BOTH voices agree the user's stated direction should change
-(merge/split/add/remove a premise/scope/approach) → USER CHALLENGE, never auto-decided.
-A concern raised by only one voice remains a disagreement to resolve against evidence.`;
+            : `Build the consensus table only after both usable returns. Label blind versus contextual
+inputs and state that their contexts differed by design (CONFIRMED = both surfaced the issue;
+DISAGREE = findings differ → taste decision; missing voice = N/A).
+When BOTH voices agree the user's stated direction should change → USER CHALLENGE, never auto-decided.
+This includes merging, splitting, adding, or removing a premise, scope item, or approach. A concern
+raised by only one voice remains a disagreement to resolve against evidence.`;
         return `${genPlanningVoicePass(ctx, "plan-review")}
 
 ${decisionRule}
@@ -198,10 +181,11 @@ Decision Audit Trail rows · NOT-in-scope · What-already-exists · ${isCodex ? 
         const decisionRule = isCodex
             ? `Any single-host recommendation that changes the user's stated direction is a USER
 CHALLENGE and is never auto-decided.`
-            : `Build the engineering consensus table (CONFIRMED = both agree; DISAGREE = differ → taste
-decision; missing voice = N/A). When both voices agree the user's stated direction should change → USER CHALLENGE,
-never auto-decided. A concern raised by only one voice remains a disagreement to
-resolve against evidence.`;
+            : `Build the engineering consensus table only after both usable returns. Label blind
+versus contextual inputs and state that their contexts differed by design (CONFIRMED = both surfaced
+the issue; DISAGREE = findings differ → taste decision; missing voice = N/A).
+When both voices agree the user's stated direction should change → USER CHALLENGE, never auto-decided.
+A concern raised by only one voice remains a disagreement to resolve against evidence.`;
         return `${genPlanningVoicePass(ctx, "plan-eng-review")}
 
 ${decisionRule}

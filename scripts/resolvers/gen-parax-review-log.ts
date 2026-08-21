@@ -1,9 +1,9 @@
 /**
  * @fileoverview 让评审把自己这一轮的结果记一笔到台账里。
  *
- * 台账是 {branch}-reviews.jsonl,一行一条机器记录。它是下游判断"这个需求评审
- * 过没有、过没过"的**唯一依据**;写给人看的那份 PARAX REVIEW REPORT 只是展示,
- * 不参与任何机器判定。所以这一步跳了,等于这轮评审没发生过。
+ * 台账写进 {branch}-reviews.jsonl。read 会保留当前分支的审计行,并把项目内所有带 plan
+ * 字段的记录合并回来,所以计划切到另一分支后评审证据仍跟着 plan basename 走。它是下游
+ * 判断"这个需求评审过没有、过没过"的唯一依据;PARAX REVIEW REPORT 只展示。
  *
  * 什么时候写:评审把发现逐条跟用户确认完、plan.md 正文也改完之后,先写台账,
  * 再打仪表盘、再写报告——后两步都是从这份台账里读出来的。
@@ -41,9 +41,9 @@ export function genParaxReviewLog(skillName: string): string {
 the preamble's own \`~/.parax/\` writes. The Review Status dashboard and every
 downstream ledger gate depend on this data; skipping this write breaks them.
 
-Persist the review record (do this before the dashboard and report steps below).
-Append one machine record to {branch}-reviews.jsonl (downstream gates read this,
-not the REPORT):
+Persist the review record before the dashboard and report. The write lands in the current
+branch's JSONL file; \`read\` later merges plan-bound rows from every branch log so this evidence
+continues to match the selected project plan after a branch switch.
 
 \`\`\`bash
 echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
@@ -56,10 +56,7 @@ Substitute every placeholder from this run's actual findings:
 ${statusRule}
 ${countLegend}
 - \`commit\` — output of \`git rev-parse --short HEAD\` (downstream compares it
-  against the then-current HEAD to detect stale reviews).
-- \`plan_body_sha256\` — do not supply this field. \`parax-review-log.ts write\` reads
-  the named plan and stamps the fingerprint for this review type. The fingerprint excludes
-  the generated REPORT; the plan-review fingerprint also excludes engineering-owned sections.
+  against the then-current HEAD to detect repository changes).
 - \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
@@ -67,9 +64,8 @@ ${countLegend}
   fixing): \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding
   is real); this block records a gated acceptance so downstream sees controlled risk.
 
-parax-review-log write validates the JSON and reads the named plan before appending.
-Malformed JSON or an unreadable plan is rejected instead of producing evidence that cannot
-be tied to the reviewed body. All other substituted fields remain this instruction's job.
+parax-review-log write validates the JSON and requires planning-review records to carry a valid
+plan basename before appending. All substituted fields remain this instruction's job.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide

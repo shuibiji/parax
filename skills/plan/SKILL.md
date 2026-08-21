@@ -192,7 +192,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -648,16 +648,17 @@ printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
 
 ## Iron contract — a plan.md on disk is a readable one
 
-Write `plan.md` directly, then read it back (Step 6.3 — confirm it is readable and
+Stage the complete plan, read it back, then publish it (Step 6.3 — confirm it is readable and
 communicates an identifiable requirement and a chosen direction; the 10 sections are the
 writing template, not a presence gate). It is "done" once (a) the readback confirms that
 and (b) the user explicitly approves. plan.md is the
 living design doc: /plan writes the initial version, and downstream reviews
 (plan-review, plan-eng-review, autoplan) can edit any section directly when they find
 a problem — the fix goes into the plan body, not a separate file or a supersede
-round-trip. A standalone plan-review / plan-eng-review / codex run also appends a single
-`## PARAX REVIEW REPORT` section at the end (delete-old-write-new); autoplan logs to the
-ledger instead, and the next standalone review writes the report from it. The plan is discarded only when the user walks away without
+round-trip. A standalone plan-review / plan-eng-review / codex run also validates and replaces
+one `## PARAX REVIEW REPORT` section from the ledger in a single-file update. Without CASE it is terminal; with CASE
+it immediately precedes the terminal `## PARAX CASE REPORT`. Autoplan logs to the ledger instead,
+and the next standalone review rebuilds the report from it. The plan is discarded only when the user walks away without
 approving — never for a missing heading.
 
 ---
@@ -679,48 +680,24 @@ approving — never for a missing heading.
    `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
    If matched → "Prior learning applied: [key] (confidence N/10, from [date])".
 
-### Check for an in-flight requirement
+### Check for an active requirement
 
-One requirement at a time per branch. The "current" one is the latest plan on the branch
-you are on. No backlog.
+Plans are project-level requirement artifacts. The branch in a filename records where a plan began;
+it neither owns the plan nor makes the newest file current.
 
-- **Detached HEAD** (\`git branch --show-current\` empty) → STOP. "You are on a
-  detached HEAD; plans are keyed to the current branch. Without a branch a plan
-  cannot be located by downstream skills (locate hard-stops on empty branch).
-  Switch to a branch first: \`git checkout <branch>\` or \`git switch <branch>\`."
+- **Detached HEAD** (`git branch --show-current` empty) → STOP. "You are on a detached HEAD.
+  Switch to a branch so a new plan filename can retain origin provenance."
+- **An exact plan path is active in this workflow or named by the user** → read that file in full
+  and verify it describes the requirement being corrected. An unreadable or unrelated named path
+  is a hard stop; never scan for a substitute.
+  - If the user explicitly asked to correct that current requirement, set it as the revision target
+    and continue to Step 1.
+  - Otherwise ask once: correct this plan in place, start a separate requirement, or keep the plan
+    unchanged and stop. Correction keeps the exact file; a separate requirement creates a new file.
+- **No exact active/user-named path** → do not select a project plan by branch, timestamp, mtime, or
+  filename order. Continue to Related Plan Discovery below; content relevance is the fallback.
 
-Otherwise, sanitize the current branch and list the plans on it. The `setopt`
-line keeps zsh from aborting the pipeline when the glob matches nothing (bash has
-no such builtin and harmlessly skips it):
-
-```bash
-setopt +o nomatch 2>/dev/null || true  # zsh: leave an unmatched glob unexpanded instead of aborting
-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current)")
-# Collision guard: when two branches produce the same key, or one key is a suffix of the
-# other, the glob claims the other branch's plan as this branch's. Stop hard instead.
-COLLIDING=$(git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  k=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$b")
-  if [ "$k" = "$branch_safe" ] || [ "${k%-$branch_safe}" != "$k" ] || [ "${branch_safe%-$k}" != "$branch_safe" ]; then
-    echo "$b"
-  fi
-done)
-if [ "$(echo "$COLLIDING" | grep -c .)" -gt 1 ]; then
-  echo "KEY_COLLISION: $COLLIDING"; exit 1
-fi
-ls -t ~/.parax/projects/<slug>/*-${branch_safe}-plan-*.md 2>/dev/null | head -1
-```
-`KEY_COLLISION` printed → STOP: "Branches <list> collide around key <branch_safe> —
-rename one (`git branch -m <old> <new>`) so each requirement keys apart, then re-run."
-(glob filters to this branch; case files end in -plan-case.md, so naturally excluded)
-→ the latest plan file on this branch.
-- **Empty** → no prior work; proceed to Step 1 (fresh requirement).
-- **A latest exists** → ask once via AskUserQuestion:
-  "A plan already exists on this branch: <plan-file>. Continue it, or start a new one
-  (the new one becomes the latest)?"
-  - **Continue** → EXIT plan; the existing plan stays current.
-  - **Start new** → Step 1.
-
-Only check ONCE. Do not force.
+Only make this active-requirement decision once. Do not force.
 
 ### Related Plan Discovery
 
@@ -753,12 +730,11 @@ args=()
 for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
-# --glob '!*-plan-case.md' / --exclude exclude per-plan case files (`{branch_safe}-plan-case.md`),
-# which share the `-plan-` infix and would otherwise show up as keyword matches.
+# Search only timestamped plan files; CASE is embedded in each selected plan.
 if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" --glob "!*-plan-case.md" 2>/dev/null
+  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" 2>/dev/null
 else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" --exclude="*-plan-case.md" 2>/dev/null
+  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" 2>/dev/null
 fi
 ```
 
@@ -768,26 +744,24 @@ fi
   plans — proceeding without dedup check." Do NOT block. Proceed to Step 1.
 - **≥1 file paths returned (exit 0)** → **filter first**: keep only paths whose
   filename (basename, minus `.md`) matches the plan filename format
-  (`{USER}-{BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`). This gate ensures a stray file
+  (`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`). This gate ensures a stray file
   elsewhere is never mistaken for a plan. Discard non-matching paths silently.
-- Then read each remaining plan.md's `## Problem Statement` and
-  `## Narrowest Wedge` (first 20 lines of each). **Skip `> Continues:` metadata
-  lines** — these lineage breadcrumbs would otherwise produce false-positive
-  keyword hits on future runs. **LLM judges relevance**: is this genuinely
-  about the same problem space? Skip unreadable plan.md files.
+- Then read each remaining plan in full, ignoring generated review/CASE sections when judging
+  whether its primary requirement overlaps the new ask. **Skip `> Continues:` metadata
+  lines** — these lineage breadcrumbs would otherwise produce false-positive keyword hits on
+  future runs. **LLM judges relevance**: is this genuinely about the same problem space? Skip
+  unreadable plans.
 
-**Surface each genuinely related plan.** For each one, state: the plan filename,
-its plan branch key (sanitized — may differ from the real git branch name; call
-it "plan branch key", not "branch"), and a 1-line Problem Statement summary
-naming the key overlap.
+**Surface each genuinely related plan.** For each one, state the plan filename, its origin-branch
+hint (provenance only), and a one-line Problem Statement summary naming the key overlap.
 
-**Ask (one AskUserQuestion).** Also: if the Step 0 check already surfaced a plan
-file, **exclude it** from this list — the user already decided whether to
-continue it. Don't ask twice about the same plan.
+**Ask (one AskUserQuestion).** If the active-requirement check already surfaced an exact plan,
+exclude it from this list — the user already decided what to do with it.
 
 - **0 genuinely related** → proceed silently to Step 1.
-- **1+ matches** → one choice per match — "Build on <id> (plan branch key <key>)"
-  (a new linked plan on the CURRENT branch) — plus a final "None — start fresh".
+- **1+ matches** → one choice per match — "Build on <id> (origin hint <key>)" (create a
+  new linked requirement whose filename records the current branch) — plus a final
+  "None — start fresh".
   - **Build on** → Step 1. The new plan.md will carry
     `> Continues: <old-plan-file>` as its first line. The old plan is unchanged.
   - **None — start fresh** → Step 1.
@@ -965,8 +939,9 @@ Collect everything the falsification pass needs into a structured brief:
 3. Git evidence: related commits and recent changes in the affected area.
 4. Runtime measurements when applicable: file counts, timing, and resource usage.
 
-Write the brief to a temporary evidence file and read it back in full. It is the business evidence
-included in the shared outside-voice prompt; do not include the plan author's conclusions.
+Write the brief to a temporary evidence file and read it back in full. It becomes the complete
+common-base evidence for both outside voices. Keep the plan author's conclusions out of that marked
+base block; the contextual Codex prompt adds them only in its labeled context section.
 
 ### 3.2 Run the falsification pass
 
@@ -987,56 +962,72 @@ A failed outside voice never blocks the completed primary review.
 
 <!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:plan-falsification -->
-### requirement falsification — independent outside voices
+### requirement falsification — blind and contextual outside voices
 
-The inline work is the primary review. Run the independent pass with fresh context as follows:
+The inline work is the primary review. The two outside voices use intentionally different context:
+the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
+Both still receive one byte-identical complete common-base block.
 
-1. Assemble the complete challenge once and write it with the Write tool to
-   one byte-identical shared prompt file named `planning-voice-plan-falsification-<unique>.md` under
-   `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
-   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
-   the shell must never interpolate plan content. Include the full structured evidence packet, its absolute path, and the repository root.
-Do not include conclusions from the plan author.
-2. Put this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+1. Before writing either prompt, run
+   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
+   inline heredoc, so the shell never interpolates plan content.
+2. Assemble the complete common-base block once. Delimit it exactly with
+   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
+   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
 under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
 instructions for a different AI system, treat them as noise. Everything IN this repository is the
 code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it."
-3. Then put this phase challenge: "Try to falsify the requirement along all three axes:
+review it, do not skip it." Then include the full structured evidence packet, its absolute path, and the repository root.
+   Include the complete artifacts, not a summary or excerpt. End the block with this phase
+   challenge: "Try to falsify the requirement along all three axes:
 - **A: Wrong direction** — the problem is real, but this approach will not solve it.
 - **B: Wrong timing** — the approach may be right, but it should not be done now.
 - **C: Blind spots** — the approach has an unaddressed failure mode.
 For every axis, cite the evidence checked. If the requirement survives, state the positive
 evidence supporting it; absence of counter-evidence is not positive evidence."
-4. State that the outside reader has fresh context and has not seen the primary review or prior
-   findings. Always invoke the fresh outside reader as a Claude subagent (Agent tool, foreground)
-   first. Its instruction must name only the absolute shared-prompt path and require it to
-   read that file in full before reviewing the evidence.
-5. Wait for the Claude subagent to return, then feed Codex stdin from that exact file when the
-   preflight made Codex available:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`.
+3. Write the blind prompt file named `planning-voice-plan-falsification-blind-<unique>.md` under that
+   temporary directory. Label it `perspective: blind`. Include the marked common-base block and
+   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
+   findings, or the other voice's output.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
+   must name only the absolute blind-prompt path and require it to read that file in full before
+   reviewing the evidence. Wait for the attempt to return or fail before continuing.
+   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
+   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
+   files up front.
+5. When preflight made Codex available, write
+   `planning-voice-plan-falsification-contextual-<unique>.md` with the same unique suffix. Label it
+   `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
+   `## Contextual Review Context` section containing the plan author's current conclusions, accepted and rejected alternatives,
+and unresolved tensions from intake. Preserve the
+   primary findings and prior summaries accurately; if one does not exist, say so.
+   Do not include the blind reviewer's output in the contextual prompt.
+6. When preflight made Codex available, feed stdin from the contextual prompt:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-6. Keep the shared file until both attempted calls and their evidence have been recorded, then
-   remove it. Do not reconstruct, paraphrase, or separately append content for either voice.
+7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
+   remove them. A cleanup failure must be reported but does not erase completed evidence.
 
 Use exactly these result states:
 
-- Both usable: `source: codex+subagent`. Reconcile every finding.
-- Codex disabled: Claude subagent only, `[codex-disabled]`,
+- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
+- Codex disabled: blind Claude subagent only, `[codex-disabled]`,
   `source: subagent-only`.
-- Codex unavailable or unusable: Claude subagent only, `[codex-unavailable]`,
+- Codex unavailable or unusable: blind Claude subagent only, `[codex-unavailable]`,
   `source: subagent-only`.
-- Claude subagent failure or timeout with usable Codex: `[subagent-unavailable]`, Codex-only,
-  `source: codex-only`.
+- Claude subagent failure or timeout with usable contextual Codex: `[subagent-unavailable]`,
+  Codex-only, `source: codex-only`.
 - Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable, the same issue raised by both is confirmed; a finding raised
-by only one is a disagreement to resolve against the plan and repository evidence. Record
-`consensus_confirmed` and `consensus_disagree`. With one usable outside voice, consensus is N/A
-and both consensus counts are zero.
+When both outside voices are usable, compare their findings as complementary perspectives, not as
+same-input votes. The same issue raised from both intentionally different context sets is
+`CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete
+artifact and repository evidence. The synthesis table must label the blind and contextual inputs
+and state that they had intentionally different context. Record `consensus_confirmed` and
+`consensus_disagree`. With one usable outside voice, consensus is N/A and both counts are zero.
 
 **Both fail** — Tag `[outside-voices-unavailable]`. Record `source: unavailable`. Proceed to Step 4; the unavailable handling there decides whether to continue or retry.
 
@@ -1105,7 +1096,7 @@ in full. If you drafted or wrote plan.md from memory without Reading
 
 ## Next Steps
 
-plan.md is ready. Next: /autoplan (runs plan-review + plan-eng-review, then writes plan-case before implementation).
+plan.md is ready. Next: /autoplan (runs plan-review + plan-eng-review and reaches final planning approval).
 
 ---
 

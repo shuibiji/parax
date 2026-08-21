@@ -5,8 +5,7 @@
  *  - 外部意见的探测按 `exitCode` 分支，不按 `available`（后者在已知坏版本上仍为 true）
  *  - 提议前置技能时，`spawned` 会话必须选 B —— 开场白的提问失败兜底会自动选推荐项(A)，
  *    等于把没人看着的子会话推进 /plan 的交互提问
- *  - 评审报告必须**先删后追加**，不能就地替换 —— 退出计划模式那道门靠「报告是不是
- *    文件最后一个 ## 标题」判断，就地替换会把旧报告留在文件中间，那道门直接失效
+ *  - 评审报告必须完整暂存、校验后由共享写入器替换，且保留终末 CASE 的固定顺序
  *  - 反证搜不到先例时**绝不能写成「查无此法」** —— 一次搜索搜不着不等于世上没有
  *  - 台账没写 = 这轮评审没发生过（下游只读台账，不读给人看的报告）
  *
@@ -259,16 +258,18 @@ describe("规划外部复核：独立性与可用性", () => {
             expect(f).toContain("Claude subagent (Agent tool, foreground)");
         });
 
-        test(`${skill}：两边读取同一份、不含主审结论的题面`, () => {
-            expect(f).toContain("one byte-identical shared prompt file");
-            expect(f).toContain("feed Codex stdin from that exact file");
-            expect(f).toContain("Do not include");
-            expect(f).toMatch(/primary|plan author|earlier review/i);
+        test(`${skill}：盲审与上下文复核共用完整基础证据，但附加信息不同`, () => {
+            expect(f).toContain("planning-voice-");
+            expect(f).toContain("-blind-<unique>.md");
+            expect(f).toContain("-contextual-<unique>.md");
+            expect(f).toContain("copy that marked common-base block byte-for-byte");
+            expect(f).toContain("Do not include the blind reviewer's output in the contextual prompt");
+            expect(f).toMatch(/primary|plan author|earlier plan-review/i);
         });
 
         test(`${skill}：题面用 Write 写文件，不走内联 heredoc`, () => {
             expect(f).toContain("Write tool");
-            expect(f).toContain("NOT an inline heredoc — the shell must never interpolate plan content");
+            expect(f).toMatch(/NOT an inline heredoc[\s\S]{0,50}shell never interpolates plan content/);
         });
 
         test(`${skill}：外层超时高于适配器内部时钟`, () => {
@@ -277,7 +278,7 @@ describe("规划外部复核：独立性与可用性", () => {
 
         test(`${skill}：外部意见不自动采纳，分歧先呈现`, () => {
             expect(f).toContain("do NOT auto-apply them, even");
-            expect(f).toContain("Cross-model agreement is a strong signal, not permission to act");
+            expect(f).toContain("Agreement across blind and contextual review is a complementary signal");
             expect(f).toContain("BEFORE asking anything");
         });
     }
@@ -292,10 +293,10 @@ describe("规划外部复核：独立性与可用性", () => {
             .not.toContain('"type":"outside-voice"');
     });
 
-    test("独立评审不修改 plan.md 的 Cross-Model Perspective", () => {
+    test("independent reviews do not modify plan.md evidence sections", () => {
         const f = flat(genOutsideVoice(ctx({skillName: "plan-review", hostName: "claude"})));
         expect(f).toContain("**No document write.**");
-        expect(f).toContain("Do NOT write or edit any `## Cross-Model Perspective` section");
+        expect(f).toContain("Do NOT write or edit any `## Independent Review Evidence` section");
     });
 
     test("plan 不会 Edit 尚未写出的文件", () => {
@@ -321,9 +322,10 @@ describe("★ Ledger write：没写台账 = 这轮评审没发生过", () => {
             expect(f).toContain("stop and tell user the ledger was not");
         });
 
-        test(`★ ${skill}：CLI 绑定计划正文，其他字段由本步负责`, () => {
-            expect(f).toContain("reads the named plan and stamps the fingerprint");
-            expect(f).toContain("All other substituted fields remain this instruction's job");
+        test(`★ ${skill}: CLI validates the planning record basename`, () => {
+            expect(f).toContain("requires planning-review records to carry a valid plan basename");
+            expect(f).toContain("All substituted fields remain this instruction's job");
+            expect(f).not.toContain("plan_body_sha256");
         });
 
         test(`★ ${skill}：via 省略即独立运行`, () => {
@@ -337,19 +339,21 @@ describe("★ Ledger write：没写台账 = 这轮评审没发生过", () => {
     });
 });
 
-describe("★ Review report：必须是文件最后一个 ## 标题", () => {
+describe("★ Review report: validated replacement preserves terminal CASE ordering", () => {
     const f = flat(genPlanFileReviewReport());
 
-    test("★ 先删后追加，明令不许就地替换", () => {
-        // 就地替换会把新报告留在旧报告的位置（文件中间），
-        // 而退出计划模式那道门是靠「最后一个 ## 标题是不是它」判断的。
-        expect(f).toContain("Do NOT replace the section in place");
-        expect(f).toContain("The report must always be the LAST section of the plan file");
+    test("★ the shared writer owns replacement and ordering", () => {
+        expect(f).toContain("parax-plan-artifact.ts report-replace");
+        expect(f).toContain("reads and validates the selected plan");
+        expect(f).toContain("replaces that one file once");
+        expect(f).toContain("preserves an optional terminal `## PARAX CASE REPORT`");
+        expect(f).toContain("without CASE, the report remains terminal");
+        expect(f).toContain("Never delete, append, or reorder these sections");
     });
 
-    test("★ 写完要回读确认它真在最后，不对就重来一次", () => {
-        expect(f).toContain("Verify with the Read tool");
-        expect(f).toContain("repeat steps");
+    test("★ publication validates the complete plan artifact", () => {
+        expect(f).toContain("parax-plan-artifact.ts check");
+        expect(f).toContain("If publication fails, leave the selected plan unchanged");
     });
 
     test("★ 历史数据只能取自台账，不许凭记忆填", () => {
@@ -400,20 +404,23 @@ describe("★ Plan sections：模板不是准入校验", () => {
     test("★ 计划太薄 → 问用户改还是留，绝不替他删", () => {
         expect(f).toContain("do NOT delete it for missing headings");
         expect(f, "没写清未批准草稿的处理")
-            .toContain("A user who walks away leaves no final plan; remove the staged file and its lock");
+            .toContain("A user who walks away leaves no final plan; remove the staged file");
+        expect(f).not.toContain("staged file and its lock");
     });
 
-    test("★ 验收标准不是 plan.md 的章节", () => {
-        // 写成章节会和 plan-case 产出的用例文件抢"验收标准"这个身份。
-        expect(f).toContain("Acceptance criteria are NOT a doc section");
+    test("★ CASE remains supplementary to the complete plan", () => {
+        expect(f).toContain("CASE is not a substitute for a Success Criteria section or any other plan content");
+        expect(f).toContain("supplementary product-to-development behavior standards");
+        expect(f).toContain("The plan remains the primary requirement");
     });
 
-    test("★ Cross-Model Perspective 是条件节，没跑就整节省掉", () => {
+    test("independent review evidence is conditional and omitted when unavailable", () => {
         expect(f).toContain("do not write an empty one");
     });
 
-    test("★ 报告由独立评审写，autoplan 只落台账", () => {
-        expect(f).toContain("NOT by autoplan, which only");
+    test("★ standalone reviews write the report while autoplan leaves ledger evidence", () => {
+        expect(f).toContain("Autoplan logs reviews to the ledger instead");
+        expect(f).toContain("the next standalone review rebuilds the report from that ledger");
     });
 });
 

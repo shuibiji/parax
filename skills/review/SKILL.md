@@ -1,12 +1,10 @@
 ---
 name: review
 description: |
-  Code-review phase — the shipping gate before /ship delivers. Two modes:
-  - **Pipeline** — review a requirement's implementation against its plan.md and
-    case file; an APPROVE verdict clears the branch for /ship.
-  - **Standalone** — no plan on the branch (reference-aligned, diff-first); reviews
-    the implementation against the branch diff only; verdict records audit trail.
-  Reviews the implementation, not the plan.
+  Code-review phase — the shipping gate before /ship delivers. Pipeline mode
+  reviews the implementation against the selected plan as the primary requirement
+  and, when present, its embedded CASE development scenarios. Standalone mode is
+  diff-first and records audit trail without plan-scoped clearance.
   Use when asked to "review the code", "code review", "check my diff".
 allowed-tools:
   - Bash
@@ -193,7 +191,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → implement → review → ship**. A common first loop: `/parax-plan` to shape it, then `/parax-autoplan` to lock it, then `/parax-implement`, then `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -572,15 +570,16 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 Review one requirement's implementation against the standard it was built to.
 <!-- parax-decision:route:pipeline -->
-**Pipeline mode** (plan.md found): review against the plan (boundaries) and its
-case file (acceptance bar); an APPROVE verdict clears the branch for /ship.
+**Pipeline mode** (plan selected): always review against the full plan. When that plan carries
+`## PARAX CASE REPORT`, also verify every scenario as an additional development obligation. An
+APPROVE verdict clears the branch for /ship.
 <!-- parax-decision:route:standalone -->
 **Standalone mode** (no plan.md — reference-aligned: diff-first, audit only):
 review against the branch diff only; verdict is the review result
 (clean / issues_found), recorded as audit trail.
-Code-level fixes can be completed inside review with /tdd discipline;
-pipeline design holes → fix directly in plan.md; standalone design holes →
-surface as findings, route to /plan.
+Code-level fixes can be completed inside review with /tdd discipline. A pipeline finding that
+shows the plan or CASE is wrong routes back to the affected planning skill; review does not edit
+planning artifacts. Standalone planning holes route to /plan.
 Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Test Failure Ownership Triage
@@ -735,34 +734,28 @@ echo "BRANCH: $branch"
   `<base>` fallback is used — while standing on `<base>` — does the merge-base equal HEAD and
   the gate stop you. Do not rely on that path.)
 
-2. **Locate the plan.** If the user named a plan file in this conversation, use that
-   path — it is the most reliable signal, and it beats scanning because the branch may
-   carry several plans or the file may sit outside the default location. Otherwise scan:
-   plans are flat files keyed by the git branch.
+2. **Select the exact project plan.** If this workflow already has an active plan path,
+including one named by the user, keep that exact path and do not scan. If it cannot be read,
+STOP and report the path; silently substituting another plan would act on the wrong requirement.
+Otherwise run the shared project locator:
+
 ```bash
-# The locator asks git for the real branch list and disambiguates: a raw glob on
-# `*-<key>-plan-*.md` cannot tell `{user}-{a-b}` from `{user-a}-{b}`, so on branch `b`
-# it would ALSO match branch `a-b`'s plan — and `ls -t | head -1` would then hand this
-# review another branch's plan as its acceptance bar, silently. Same call as
-# /implement Step 0.2; do not replace it with a glob.
 bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
 ```
-- A user-named plan that cannot be read → STOP: "Named plan file unreadable: <path>."
-  Do not fall back to scanning — the user pointed at a specific file; silently reviewing
-  a different one is worse than stopping. (Upstream skips an unreadable plan instead of
-  stopping, but its plan discovery has no user-named path at all — every candidate there
-  comes from its own content search, where a bad hit is expected and skipping is right.
-  A path the user typed is not a guess.)
-- No plan found → **standalone review mode**: "No plan on branch <branch> —
-  standalone review: diff-first; no acceptance bar, audit only."
-  Proceed.
-- 1 `PLAN:` line → use it.
-- 2+ `PLAN:` lines → use the first (newest). One branch tracks one current plan; older
-  plan files are superseded history, not alternatives to pick between.
-- Any `AMBIGUOUS:` line → **STOP and ask the user which file to review against.** That
-  filename is equally explainable by another branch (the locator prints which one).
-  Reviewing against a sibling branch's plan means judging this diff by the wrong
-  acceptance bar — and nothing downstream would notice.
+
+Interpret its output once:
+- `NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
+- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
+  hint, not ownership; a sole project plan may remain active after a branch switch.
+- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
+  and ask the user which exact plan applies; never select the first or newest candidate. In an
+  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
+  with the candidates so the parent or user can choose.
+
+Read the selected plan in full and confirm that its stated goal matches the current request or
+work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+do not switch silently: ask for the intended exact plan in an interactive session, or report
+BLOCKED in a spawned or headless session.
 3. **Gate: is there an implementation to review?** Resolve the merge-base, then check
    the effective diff through the current worktree — committed, staged, unstaged, and
    untracked files all count.
@@ -860,30 +853,38 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   tracked produces no diff line at all — list them with
   \`git ls-files --others --exclude-standard\` and Read each one in full, or it is reviewed
   as if it did not exist.**
-- **Pipeline mode** (plan.md found):
-  - **The acceptance bar**: the plan's case file `~/.parax/projects/<slug>/{branch_safe}-plan-case.md`
-    (if present — the behaviours it must satisfy). Before using an existing file, run
-    `bun ${PARAX_ROOT}/bin/parax-case-validate.ts "<case-path>"` with its real path.
-    `INVALID_CASE` / `UNREADABLE_CASE` → STOP: name the damaged or partial file and tell the
-    user to re-run `/plan-case`; do not emit `cases`, do not approve, and do not silently treat
-    the broken artifact as absent.
-  - **The boundaries**: plan.md `## Narrowest Wedge` + `## Constraints` when present; if
-    either is absent, derive the boundary from the full plan body. A missing heading is not
-    itself a violation.
-  - **Prior findings**: \`bun ${PARAX_ROOT}/bin/parax-review-log.ts read\` → if a
-    plan-eng-review record exists whose `plan` field matches this plan's basename
-    (legacy records without `plan`: match only when this branch has exactly one plan,
-    warn — the same scoping rule implement's gate uses), read its substance from the plan.md BODY sections —
-    `## Failure Modes`
-    (failure/security points), `## Implementation Tasks` — and confirm they were honoured.
-    The `## PARAX REVIEW REPORT` is only the thin status table, not the substance. (If no
-    plan-eng-review record matches this plan — none at all, or only other plans' records —
-    warn: the implementation was built without prior review of THIS plan.)
-- **Standalone mode** (no plan.md — diff-first, reference-aligned):
-  - Acceptance bar → none (no plan, no case).
+- **Pipeline mode** (plan selected):
+  - **Primary requirement**: read the complete selected plan. Review every actionable obligation,
+    not only Wedge/Constraints and not only CASE.
+  - **Embedded CASE**: detect it through the shared helper, then validate the selected plan:
+    ```bash
+    : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+    bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_FILE" >/dev/null
+    CASE_READ_STATUS=$?
+    case "$CASE_READ_STATUS" in
+      0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $? ;;
+      3) echo "NO_CASE" ;;
+      *) exit "$CASE_READ_STATUS" ;;
+    esac
+    ```
+    `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or unreadable plan → STOP, name the selected plan,
+    and tell the user to rerun `/plan-case` or the affected planning stage. Never emit `cases`,
+    approve, or silently treat a damaged embedded CASE as absent. `NO_CASE` is allowed; the plan
+    remains the review authority.
+  - **Boundaries**: use `## Narrowest Wedge` + `## Constraints` when present and the full plan body
+    when either is absent. A missing heading is not itself a violation.
+  - **Prior findings**: `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` merges plan-bound
+    records from every branch log. If a plan-eng-review record exists whose `plan` exactly matches
+    this plan's basename, read its substance from `## Failure Modes` and `## Implementation Tasks`
+    in the plan body and
+    confirm it was honoured. The `## PARAX REVIEW REPORT` is status, not the reviewed substance.
+    If no plan-eng-review record matches this plan, warn that this implementation lacks that
+    preparation evidence; continue the code review defensively.
+- **Standalone mode** (no selected plan — diff-first, reference-aligned):
+  - Requirement artifact → none; infer intent from the effective diff and conversation.
   - Boundaries → none (no plan, no Wedge/Constraints).
-  - Prior findings → read the ledger only (forensic/dedup/adaptive data); plan-eng-review
-    substance is inaccessible without a plan — skip it.
+  - Prior findings → read the ledger only for forensic/dedup/adaptive data; planning-review
+    substance is inaccessible without a selected plan.
 
 ---
 
@@ -952,7 +953,7 @@ file being touched is not proof — the specific functionality described must be
 
 **Branch this FIRST — it decides where the items come from.**
 
-- **plan.md exists on this branch** → source = PLAN. Go to "Extract from the plan".
+- **An exact project plan was selected for this workflow** → source = PLAN. Go to "Extract from the plan".
 - **No plan.md** (standalone review) → source = FALLBACK. Go to "Extract from fallback sources".
 
 Whichever source you land on, every item you extract carries its source. The classification,
@@ -1217,7 +1218,7 @@ incomplete, and an incomplete audit may not APPROVE.
 Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview) — or the target was unresolvable, the CRITICAL `review-integrity` finding was recorded, and diff-dependent audit items are marked N/A for that BLOCKED run
 - [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
-- [ ] 2.1 Acceptance: every scenario walked (one `cases` entry each, logged in Step 4) — or accepted against plan if none; standalone → skip (no plan/case)
+- [ ] 2.1 Requirement: every actionable plan obligation checked; when CASE exists, every scenario walked with one `cases` entry; standalone → skip plan/CASE checks
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
@@ -1257,19 +1258,22 @@ When an instance fails that condition — the redundancy hides a real bug, the e
 reachable on some path — it is not a suppression: report it, and say what makes this
 instance different.
 
-### 2.1 Acceptance (the hardest standard — do this first)
+### 2.1 Requirement and CASE compliance (do this first)
 
-**Standalone mode:** No plan, no case → skip. Note: "No plan/case — acceptance deferred."
+**Standalone mode:** no selected plan or CASE → skip these artifact checks and review the diff
+against the conversation's request. Note: "No plan — plan-scoped clearance is unavailable."
 
-**Case file present** → for EACH scenario, judge against the diff + tests:
-- Is it actually implemented? Does the behaviour match its Given/When/Then?
-- Is there a test that asserts that scenario's decidable outcome (Then) — not a token test?
-- Anything missing (a scenario with no implementation) or out of scope (code no scenario asked for)?
+**Pipeline mode:** always check the implementation against the complete plan. Confirm every
+actionable requirement was delivered, including implementation-only constraints that do not belong
+in BDD. CASE never narrows or replaces this check.
 
-**Case file absent** (case is optional — the requirement may have gone
-plan → review → implement without it) → there is no scenario bar, so accept against
-plan.md instead: does the implementation deliver the plan's `## Narrowest Wedge` and its
-success criteria? Note in the verdict "no case — accepted against plan".
+**Embedded CASE present** → additionally, for EACH scenario, judge against the diff + tests:
+- Is it implemented, and does the behavior match Given/When/Then?
+- Does a real test assert the decidable Then outcome rather than merely execute code?
+- A missing implementation is a finding even when another CASE scenario passes.
+
+**No CASE** → omit only the scenario walk. Continue against the complete plan and note in the
+verdict: "No CASE — reviewed against the primary plan only."
 
 ### 2.2 Boundaries
 
@@ -1849,10 +1853,10 @@ Plan-review example:
 
 ### 2.5 Fix-First Review
 
-**Every finding gets action — not just critical ones.** For each finding, classify it before
-verdict. Review is not a read-only phase: simple fixes are repaired here; code-level fixes
-that change behaviour use /tdd discipline; pipeline design holes fix the problem in plan.md
-directly; standalone design holes surface as findings (no plan.md exists to edit — route to /plan).
+**Every finding gets action — not just critical ones.** Review is not a read-only code phase:
+simple code fixes are repaired here and behavior changes use /tdd. Planning artifacts remain
+read-only. A pipeline finding that proves the plan or CASE is wrong routes to the affected planning
+skill; a standalone planning hole routes to /plan.
 
 **AUTO-FIX or ASK** is decided by the Fix-First Heuristic in
 `${PARAX_ROOT}/skills/review/checklist.md` (already read in Step 2.3) — that file
@@ -1863,7 +1867,7 @@ AUTO-FIX defaults. This table says what review DOES with each:
 |---------------|------------------|
 | **AUTO-FIX** | Fix in place immediately. Note the fix. |
 | **ASK**, and the fix lands in code — behavioural bug, missing edge case, failing acceptance, test gap with a clear code-level fix | AskUserQuestion. If the user approves fixing now, run the /tdd methodology here: RED test, verify RED, GREEN implementation, verify GREEN, REFACTOR if needed. |
-| **ASK**, and the fix lands in the design — architecture shift, requirement conflict, scope expansion, plan/scenario contradiction | **Pipeline:** AskUserQuestion. If confirmed, fix the problem in plan.md directly. Do not patch around the plan. **Standalone:** surface with "no plan exists — consider /plan"; record as an unresolved finding (no plan.md to edit). |
+| **ASK**, and the fix lands in planning — requirement conflict, scope expansion, engineering-contract gap, plan/CASE contradiction | **Pipeline:** AskUserQuestion, then route to `/plan`, `/plan-review`, `/plan-eng-review`, or `/plan-case` according to what is wrong. Do not edit the plan or CASE inside review. **Standalone:** surface "no plan exists — consider /plan" and keep the finding unresolved until routed or explicitly accepted. |
 | The user chooses not to fix it | Not a classification — an outcome. Treat it as resolved by user risk acceptance; record it as `action:"skipped"` in the APPROVE log. |
 
 AUTO-FIX findings that you fix yourself still count as findings — list them with "(fixed in place)".
@@ -1881,9 +1885,10 @@ Never guess from habit; if uncertain, ask the user.
 4. Verify GREEN — rerun the same test and the relevant wider gate.
 5. REFACTOR — clean only what this fix touched, then rerun the affected gate if changed.
 
-**Design hole route.** Pipeline: If the finding means the plan/case are wrong or incomplete, stop
-code repair and fix the problem in plan.md directly. Standalone: No plan.md exists — surface
-the finding as ASK, record it, and route the user to /plan.
+**Planning-hole route.** Pipeline: stop code repair and route the correction to the controlled
+planning stage. Requirement/direction → `/plan` then affected reviews and `/plan-case`;
+engineering contract/failure mode/task → `/plan-eng-review` then `/plan-case`; CASE-only problem
+with a correct plan → `/plan-case`. Standalone: no plan exists, so surface the ASK and route to `/plan`.
 
 **Test stub override.** Any finding that has a `test_stub` field (generated by a checklist
 subagent) is reclassified as ASK — code fix unless it is clearly a design hole. Present the
@@ -1976,16 +1981,18 @@ review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
 to be available per the Pass 2 probe). The override applies only when a review
 diff exists — `no-diff` remains unforceable (nothing to review).
 
-### Shared prompt — one evidence packet for both outside voices
+### Prompt pair — byte-identical common base, fixed context asymmetry
 
-Assemble the complete challenge once and write it with the Write tool to one
-byte-identical shared prompt file named `code-review-voice-<unique>.md` under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Before calling Write, run
-`mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use NOT an inline heredoc —
-the shell must never interpolate repository, plan, or case content. Set `PROMPT_FILE` to its
-absolute path after the Write succeeds.
+Before writing either prompt, run
+`mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an inline
+heredoc, so the shell never interpolates repository, plan, or CASE content. Use the same unique
+suffix for `code-review-voice-blind-<unique>.md` and
+`code-review-voice-contextual-<unique>.md`. Set `BLIND_PROMPT_FILE` and
+`CONTEXTUAL_PROMPT_FILE` to their absolute paths after each Write succeeds.
 
-The review diff is the primary review target. Put all of the following in that one file:
+The review diff is the common review target. Assemble one complete common-base block, delimited
+exactly by `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Put all of
+the following inside that marked block:
 
 1. The repository root, the resolved `baseState`, and the exact `DIFF_BASE` value when
    it resolved. For a resolved base, require `git diff --name-status "$DIFF_BASE"` and
@@ -2020,21 +2027,29 @@ The review diff is the primary review target. Put all of the following in that o
    compliance defects. Require file and line evidence, classify findings as FIXABLE or
    INVESTIGATE, mark merge-blocking critical findings as P1, and end with
    `Recommendation: <action> because <specific finding or no-fix rationale>`.
-6. State that each reader has fresh context. Do NOT include findings from the primary
-   review or checklist agents. Do NOT include Pass 1 findings in any Codex call. Do NOT
-   include a pre-digested diff summary; an anchored second voice corrupts the CONFIRMED signal.
+
+Write the blind prompt first. Label it `perspective: blind`, include the marked common-base block,
+and state that this reviewer has not seen primary review and checklist findings, earlier review
+summaries, contextual findings, or the other voice's output.
+
+Do not write the contextual prompt until the blind Agent attempt has returned or failed and Pass 2
+has established that Codex is available. Then label it `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
+`## Contextual Review Context` section containing the primary review and checklist findings,
+earlier review summaries, and explicit disagreements that need re-evaluation. If any source does
+not exist, say so. Preserve those findings accurately and do not replace the complete base diff,
+plan, or CASE with a summary. Do not include the blind reviewer's output in the contextual prompt.
 
 ### Pass 1 — Claude Adversarial Subagent (runs whenever a review diff exists)
 
-Always invoke the Claude subagent first via the Agent tool, foreground. Its instruction
-must name only the absolute shared-prompt path and require it to read that file in full,
-then execute the review described there. Do not paste or restate any shared-prompt content
+Always invoke the blind Claude subagent first via the Agent tool, foreground. Its instruction
+must name only the absolute blind-prompt path and require it to read that file in full,
+then execute the review described there. Do not paste or restate any prompt content
 in the Agent instruction.
 
-Place its findings under `ADVERSARIAL REVIEW (Claude subagent):`. A failed or timed-out
-subagent is non-blocking: tag `[subagent-unavailable]` and continue to the Codex path.
+Place its findings under `BLIND ADVERSARIAL REVIEW (Claude subagent):`. A failed or timed-out
+subagent is non-blocking: tag `[subagent-unavailable]` and continue to the contextual Codex path.
 
-### Pass 2 — External Voice (Codex)
+### Pass 2 — Contextual External Voice (Codex)
 
 Wait for the Claude subagent to return before invoking Codex. Check the master switch
 first (it gates Pass 2 AND Pass 3):
@@ -2047,26 +2062,28 @@ first (it gates Pass 2 AND Pass 3):
   available; every other result is unavailable and requires `[codex-unavailable]`.
   Never infer availability from the JSON `available` field alone.
 
-When available, feed Codex stdin from the exact shared file, which starts with the filesystem
-boundary above:
-`bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge high < "$PROMPT_FILE"`.
+When available, feed Codex stdin from the contextual prompt, which starts with the same marked
+common-base evidence and adds the labeled review context:
+`bun ${PARAX_ROOT}/bin/parax-codex.ts run challenge high < "$CONTEXTUAL_PROMPT_FILE"`.
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
 only `status:"ok"` with non-empty `agent_text` is usable. Paste usable output under
-`EXTERNAL VOICE (codex):`. Auth failure, timeout, or empty output is non-blocking and
+`CONTEXTUAL EXTERNAL VOICE (codex):`. Auth failure, timeout, or empty output is non-blocking and
 requires `[codex-unavailable]`.
 
-Do not reconstruct, paraphrase, or separately append content for either voice. Do NOT
-include Pass 1 findings in the Codex call; both voices must independently read the exact
-same evidence and challenge.
+The blind and contextual prompts deliberately differ outside their marked common-base blocks. Do
+not append the blind reviewer's findings to Codex. That same-phase output is reserved for synthesis
+after both voices return.
 
 ### Pass 3 — Codex Structured Review (large diff or review target unresolved)
 
-(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
-`bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PROMPT_FILE"`
+The contextual prompt used here includes the filesystem boundary inside its exact common-base block.
 
-This is a supplementary structured pass by the same Codex source, not a third independent
-voice. It reads the same shared evidence packet, including its filesystem boundary, never a
-separately assembled prompt. Its findings enter the verdict, but a duplicate between Pass 2 and
+(`baseState: unresolvable` or `diffLines >= 200` or the user override above) AND Codex available AND `codex_reviews` is not `disabled` (Pass 2 master switch):
+`bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`
+
+This is a supplementary structured pass by the same contextual Codex source, not a third
+independent voice. It reads the same contextual prompt as Pass 2, including the marked common-base
+block and labeled context. Its findings enter the verdict, but a duplicate between Pass 2 and
 Pass 3 does not count as cross-model confirmation and does not add another consensus vote.
 
 The Codex output JSON has a `has_p1` boolean field and a `status` field — check:
@@ -2085,9 +2102,9 @@ user did not request it (see User override above) — small diffs are covered by
 Pass 1+2. When the review target is unresolvable (`diffLines` is a fake 0), the skip
 branch must not fire.
 
-Keep the shared file until both attempted outside-voice calls and any required structured
-call have completed and their evidence has been recorded, then remove it. A cleanup failure
-must be reported but does not erase completed review evidence.
+Keep both prompt files until both attempted outside-voice calls and any required structured call
+have completed and their evidence has been recorded, then remove them. A cleanup failure must be
+reported but does not erase completed review evidence.
 
 ### Cross-model synthesis
 
@@ -2102,16 +2119,20 @@ Use exactly these result states:
 - Neither model produced a usable result: `source: unavailable`; continue with the
   completed primary review and never claim outside evidence.
 
-When both outside voices are usable:
-- Same finding from multiple sources → mark **CONFIRMED**, confidence +1 (cap 10).
+When both outside voices are usable, synthesize only after both returned. The synthesis table must
+label the Claude input as blind and the Codex input as contextual, and state that they had
+intentionally different context:
+- Same finding surfaced from both context sets → mark **CONFIRMED**, confidence +1 (cap 10).
+  This is complementary corroboration, not same-input replication.
 - Divergence between sources → mark **DISAGREE**, present both views via
   AskUserQuestion; do not auto-pick one.
-- Record `consensus_confirmed` and `consensus_disagree` from the Claude-versus-Codex
-  comparison only. Pass 2 and Pass 3 cannot confirm each other.
+- Record `consensus_confirmed` and `consensus_disagree` from the blind-Claude-versus-
+  contextual-Codex comparison only. Pass 2 and Pass 3 cannot confirm each other.
 
-With one usable outside voice, consensus is N/A and both consensus counts are zero. With
-neither, tag `[outside-voices-unavailable]`. Use `[codex-disabled]`,
-`[codex-unavailable]`, or `[subagent-unavailable]` for the corresponding degradation.
+With one usable outside voice, consensus is N/A and both consensus counts are zero. Never claim
+dual-voice consensus from a degraded run. With neither, tag `[outside-voices-unavailable]`. Use
+`[codex-disabled]`, `[codex-unavailable]`, or `[subagent-unavailable]` for the corresponding
+degradation.
 
 FIXABLE / CONFIRMED findings enter the verdict gate. Unresolved adversarial findings
 block APPROVE just like ASK findings do.
@@ -2191,8 +2212,8 @@ doing the work behind it.
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered
-for in-review /tdd repair; pipeline design holes fix the problem in plan.md directly;
-standalone design holes → surface as findings, route to /plan (no plan.md to edit).
+for in-review /tdd repair; planning-level findings route to the affected planning skill in pipeline
+mode or to /plan in standalone mode. Review never edits the selected plan or CASE.
 Either way, proceed to Step 4 and log the ledger row — the verdict changes its `status`,
 not whether it is written.
 
@@ -2222,22 +2243,14 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
 - `issues_found` is the total number of findings considered this round, including auto-fixed ones.
 - `critical` / `informational` are the remaining unresolved breakdown per severity.
-- `cases` is the acceptance check against the plan's case file, one object per scenario:
-  `{"id":"S1","implemented":true,"asserted":true}` — `implemented` is whether the diff
-  actually does it, `asserted` is whether some test — in this diff or already on the base branch — fails when
-  that scenario's Then is broken. A token test that passes either way is not an assertion.
-  **Pipeline with a case file present: one entry per `### S<n>` block, no omissions** —
-  a scenario that was not delivered is `{"id":"S3","implemented":false,"asserted":false}`,
-  never a dropped entry. Omit the whole field when there is no case file (standalone, or
-  pipeline without one). Also omit it when the effective review target was unresolvable:
-  scenario outcomes are unknown, not false; the required `review-integrity` finding and
-  `issues_found` status preserve that BLOCKED run instead. Never emit `[]`: with a readable
-  target and a case file every block gets an entry, and without usable case evidence the field
-  is absent, so an empty array is always a bug in the run that wrote it.
-  /implement already produces a per-scenario coverage table (`skills/implement/SKILL.md:908`,
-  "Every scenario or logical unit MUST have a row. Omit nothing."), but that table lives in
-  the conversation and is gone once the session ends. `cases` is the only record of it that
-  survives on disk, so a missing entry is a scenario nobody can check afterwards.
+- `cases` records the additional implementation check against the embedded CASE, one object per
+  scenario: `{"id":"S1","implemented":true,"asserted":true}`. `implemented` means the diff
+  actually provides the behavior; `asserted` means a real test fails when that scenario's Then is
+  broken. **Pipeline with CASE present: one entry per `### S<n>` block, no omissions.** A missing
+  scenario is recorded false, never dropped. Omit the whole field when CASE is absent or the
+  effective review target was unresolvable. Never emit `[]`: readable CASE means every block gets
+  an entry, and without usable CASE evidence the field is absent. This field does not summarize
+  full-plan compliance; the verdict and findings carry obligations outside CASE.
 - `quality_score` is the PR quality score (0-10), computed from the checklist
   round's merged findings only; `10.0` when no checklist round ran. The floor is
   `0`, not `1` — the formula is `max(0, …)`, so e.g. 3 critical + 7 informational
@@ -2252,8 +2265,8 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
 branch NOT CLEARED (pipeline) or records the audit finding (standalone).
 Present only unresolved ASK findings:
 - code-level finding not approved/fixed yet → offer in-review /tdd repair before ending;
-- design/architecture hole → **pipeline:** fix the problem in plan.md directly;
-  **standalone:** no plan.md — surface as finding, route to /plan;
+- planning/architecture hole → **pipeline:** route to the affected planning skill without editing
+  plan or CASE here; **standalone:** no plan exists, so surface the finding and route to /plan;
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
 
 **Still log the jsonl record** (same command as APPROVE but `status:"issues_found"`).

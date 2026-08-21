@@ -15,8 +15,6 @@ interface Block {
     body: string;
 }
 
-const ALLOWED_TRAILING = "## Cross-Model Perspective";
-
 /** Marks lines inside Markdown fences or Gherkin doc strings as non-structural. */
 function inertLines(lines: readonly string[]): boolean[] {
     const inert: boolean[] = [];
@@ -73,26 +71,14 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
     const lines = text.split("\n");
     const inert = inertLines(lines);
     const groups: string[] = [];
-    const trailingAt: number[] = [];
-    let lastBlockAt = -1;
     for (const [index, line] of lines.entries()) {
         if (inert[index]) { continue; }
-        if (/^ {0,3}### /.test(line)) { lastBlockAt = index; continue; }
         if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
-            if (line.trim() === ALLOWED_TRAILING) { trailingAt.push(index); }
-            else { groups.push(line.trim()); }
+            groups.push(line.trim());
         }
     }
     for (const group of groups) {
         problems.push({block: null, problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`});
-    }
-    if (trailingAt.length > 1) {
-        problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` appears ${trailingAt.length} times; the case contract allows only one`});
-    }
-    for (const at of trailingAt) {
-        if (lastBlockAt >= 0 && at < lastBlockAt) {
-            problems.push({block: null, problem: `\`${ALLOWED_TRAILING}\` appears between scenarios; it must follow all scenarios`});
-        }
     }
 
     const parsed = blocks(text);

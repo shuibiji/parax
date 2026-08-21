@@ -1,7 +1,7 @@
 /**
- * @fileoverview Plan drafts stay undiscoverable until readback publication.
+ * @fileoverview 计划草稿在回读发布前保持不可发现。
  *
- * Tier: gate · Cost: free · Method: extract and execute production Bash in an isolated repo.
+ * 层级：gate。成本：免费。方法：从生产模板提取 Bash，在隔离仓库里真实执行。
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -118,13 +118,12 @@ describe("plan artifact publication", () => {
         ).stdout);
         const planFile = prepared["PLAN_FILE"]!;
         const planTemp = prepared["PLAN_TEMP"]!;
-        const planLock = prepared["PLAN_LOCK"]!;
         writeFileSync(planTemp, "   \n");
 
         const result = runBlock(fx, markedBash(template, "PLAN_PUBLISH"), {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
             PLAN_FILE: planFile,
             PLAN_TEMP: planTemp,
-            PLAN_LOCK: planLock,
         });
         expect(result.status).toBe(1);
         expect(result.stdout).toContain("PLAN: EMPTY_DRAFT");
@@ -146,10 +145,9 @@ describe("plan artifact publication", () => {
         const prepared = values(preparedResult.stdout);
         const planFile = prepared["PLAN_FILE"]!;
         const planTemp = prepared["PLAN_TEMP"]!;
-        const planLock = prepared["PLAN_LOCK"]!;
         expect(planTemp).toBe(`${planFile}.partial`);
-        expect(planLock).toBe(`${planFile}.lock`);
-        expect(existsSync(planLock)).toBe(true);
+        expect(prepared).not.toHaveProperty("PLAN_LOCK");
+        expect(existsSync(`${planFile}.lock`)).toBe(false);
         expect(existsSync(planFile)).toBe(false);
 
         const interrupted = "## Problem Statement\nwrite stopped here";
@@ -157,17 +155,16 @@ describe("plan artifact publication", () => {
         expect(locate(fx, dirname(planFile))).toBe("NO_PLAN");
 
         const published = runBlock(fx, publish, {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
             PLAN_FILE: planFile,
             PLAN_TEMP: planTemp,
-            PLAN_LOCK: planLock,
         });
         expect(published.status, published.stderr).toBe(0);
         expect(existsSync(planTemp)).toBe(false);
-        expect(existsSync(planLock)).toBe(false);
         expect(readFileSync(planFile, "utf8")).toBe(interrupted);
         expect(locate(fx, dirname(planFile))).toBe(`PLAN: ${planFile}`);
     });
-    test("a failed production rename preserves the staged plan and lock", () => {
+    test("a failed production rename preserves the staged plan", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const fx = fixture();
         const prepared = values(runBlock(
@@ -176,15 +173,14 @@ describe("plan artifact publication", () => {
         ).stdout);
         const planFile = prepared["PLAN_FILE"]!;
         const planTemp = prepared["PLAN_TEMP"]!;
-        const planLock = prepared["PLAN_LOCK"]!;
         const body = "## Problem Statement\nrename must finish before publication\n";
         writeFileSync(planTemp, body);
         const failure = failingMv(fx);
 
         const result = runBlock(fx, markedBash(template, "PLAN_PUBLISH"), {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
             PLAN_FILE: planFile,
             PLAN_TEMP: planTemp,
-            PLAN_LOCK: planLock,
             ...failure.env,
         });
         expect(readFileSync(failure.trace, "utf8")).toBe(`--\n${planTemp}\n${planFile}\n`);
@@ -193,10 +189,10 @@ describe("plan artifact publication", () => {
         expect(result.stdout).not.toContain("PLAN_PUBLISHED=");
         expect(existsSync(planFile)).toBe(false);
         expect(readFileSync(planTemp, "utf8")).toBe(body);
-        expect(existsSync(planLock)).toBe(true);
+        expect(existsSync(`${planFile}.lock`)).toBe(false);
     });
 
-    test("a published plan reports a lock cleanup failure", () => {
+    test("a final-path collision leaves both the staged draft and existing plan unchanged", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const fx = fixture();
         const prepared = values(runBlock(
@@ -205,22 +201,22 @@ describe("plan artifact publication", () => {
         ).stdout);
         const planFile = prepared["PLAN_FILE"]!;
         const planTemp = prepared["PLAN_TEMP"]!;
-        const planLock = prepared["PLAN_LOCK"]!;
-        const body = "## Problem Statement\nlock cleanup must be visible\n";
+        const body = "## Problem Statement\nnew staged requirement\n";
+        const existing = "## Problem Statement\nexisting requirement\n";
         writeFileSync(planTemp, body);
-        writeFileSync(join(planLock, "blocker"), "keep lock non-empty\n");
+        writeFileSync(planFile, existing);
 
         const result = runBlock(fx, markedBash(template, "PLAN_PUBLISH"), {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
             PLAN_FILE: planFile,
             PLAN_TEMP: planTemp,
-            PLAN_LOCK: planLock,
         });
         expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain("PLAN: PUBLISHED_LOCK_REMAINS");
+        expect(result.stdout).toContain("PLAN: PUBLISH_STATE_INVALID");
         expect(result.stdout).not.toContain("PLAN_PUBLISHED=");
-        expect(readFileSync(planFile, "utf8")).toBe(body);
-        expect(existsSync(planTemp)).toBe(false);
-        expect(existsSync(planLock)).toBe(true);
+        expect(readFileSync(planFile, "utf8")).toBe(existing);
+        expect(readFileSync(planTemp, "utf8")).toBe(body);
+        expect(existsSync(`${planFile}.lock`)).toBe(false);
     });
 
 });

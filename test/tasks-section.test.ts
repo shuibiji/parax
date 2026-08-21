@@ -74,7 +74,9 @@ describe("TASKS_SECTION_AGGREGATE 生成器", () => {
 
   test("聚合结果写回 plan.md 的 ## Implementation Tasks(不是当面念)", () => {
     expect(out).toContain("## Implementation Tasks");
-    expect(out).toContain("delete-old-write-new");
+    expect(out).toContain("before the first existing of `## Decision Audit Trail`");
+    expect(out).toContain("`## PARAX REVIEW REPORT`, or `## PARAX CASE REPORT`");
+    expect(out).toContain("Never delete or move the audit trail, review report, or CASE headings");
   });
 
   test("保留坏行容错与不去重语义(jq -Rc fromjson? + 每 phase 最新 run_id)", () => {

@@ -14,7 +14,7 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
 function reviewGate(body: string): string {
     const from = body.indexOf("2. **Review gate**");
-    const to = body.indexOf("## Step 2 — Write the case file", from);
+    const to = body.indexOf("\n## Step 2 —", from);
     if (from < 0 || to < 0 || to <= from) {
         throw new Error("plan-case review gate boundaries are missing");
     }
@@ -41,6 +41,15 @@ function readinessProblems(body: string): string[] {
     }
     if (!gate.includes("latest plan-review record has a later `ts` than the latest plan-eng-review record")) {
         problems.push("a later plan-review does not stale the earlier engineering review");
+    }
+    if (!gate.includes("complete `risk_accepted: {by, reason, mitigations}`")) {
+        problems.push("explicitly accepted review risk is not classified");
+    }
+    if (!gate.includes("carry every behavior-level mitigation into case coverage")) {
+        problems.push("accepted review mitigations do not feed case coverage");
+    }
+    if (!gate.includes("without a complete `risk_accepted` object remains unresolved")) {
+        problems.push("unaccepted review findings are not kept unresolved");
     }
     if (!gate.includes("engineering review may not cover the final reviewed plan")) {
         problems.push("reverse review order does not explain the coverage risk");
@@ -88,6 +97,18 @@ describe("plan-case 的手动评审组合", () => {
         );
         expect(readinessProblems(body)).toContain(
             "a later plan-review does not stale the earlier engineering review",
+        );
+    });
+
+    test("the guard rejects loss of accepted-risk case coverage", () => {
+        const source = read(PRODUCTS[0]);
+        const body = source.replace(
+            "carry every behavior-level mitigation into case coverage",
+            "mention the accepted risk in conversation",
+        );
+        expect(body, "mutation did not reach the plan-case template").not.toBe(source);
+        expect(readinessProblems(body)).toContain(
+            "accepted review mitigations do not feed case coverage",
         );
     });
 });

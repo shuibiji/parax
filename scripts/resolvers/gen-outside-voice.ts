@@ -1,9 +1,10 @@
 /**
  * @fileoverview 规划阶段完成主审后的独立复核段。
  *
- * Claude 宿主固定先运行 fresh Claude subagent，再按 Codex 可用性运行第二个声音；
- * 两边读取同一题面。Codex 宿主明确执行 single-host review，不把本地 Codex 冒充
- * 外部模型。plan 会把可用的外部意见带入计划；独立 review 只写审计记录。
+ * Claude 宿主固定先运行只看完整基础证据的盲审子代理，再按 Codex 可用性运行
+ * 带主审与前序结论的上下文复核；基础证据逐字相同，信息差由固定标签明确声明。
+ * Codex 宿主明确执行 single-host review，不把本地 Codex 冒充外部模型。
+ * plan 会把可用的外部意见带入计划；独立 review 只写审计记录。
  */
 import type {BuildContext} from "./index.ts";
 import {
@@ -44,37 +45,40 @@ skip this record because autoplan owns its phase records.`
         ? `
 
 **No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
-edit any \`## Cross-Model Perspective\` section in plan.md here; plan creation owns that section.`
+edit any \`## Independent Review Evidence\` section in plan.md here; plan creation owns that section.`
         : isCodex
             ? `
 
-**No false cross-model section.** The single-host result stays in the conversation with
-\`[external-claude-unavailable]\` and \`Cross-model: N/A\`. Do not create a
-\`## Cross-Model Perspective\` section without an actual external voice.`
+**No false evidence section.** The single-host result stays in the conversation with
+\`[external-claude-unavailable]\` and \`Cross-model: N/A\`. Do not create an
+\`## Independent Review Evidence\` section without an actual external voice.`
             : `
 
-**Carry a usable perspective into the plan.** plan.md is not written yet at this step. Do NOT try
+**Carry usable outside evidence into the plan.** plan.md is not written yet at this step. Do NOT try
 to Edit a file that does not exist. Hold the independent cold read in the draft and, when at least
-one outside voice returned usable findings, include a \`## Cross-Model Perspective\` section when
+one outside voice returned usable findings, include an \`## Independent Review Evidence\` section when
 Step 6.2 writes plan.md. Capture its steelman, key insight, challenged premise, and which tensions
 the user accepted or kept. If \`source: unavailable\`, do not write an empty section.`;
 
     return `## Outside Voice — Independent Challenge
 
-Run this after the phase's complete primary work. The independent reader receives the full phase
-evidence but none of the primary findings, so agreement or disagreement is not primed.
+Run this after the phase's complete primary work. The blind reviewer receives the full common-base
+evidence and current review dimensions without conclusions. The contextual reviewer receives the
+same complete common-base evidence plus labeled primary and prior-phase findings. This intentional
+information difference is the review design, not a same-input experiment.
 
 ${genPlanningVoicePreflight(ctx)}
 
 ${genPlanningVoicePass(ctx, phase)}
 
-**Present before deciding.** Show each usable voice's full findings. Then surface every substantive
-difference from the primary pass BEFORE asking anything:
+**Present before deciding.** Only when both usable voices returned, show each full finding set and
+synthesize them. Label the blind and contextual inputs, state that their context differed by design,
+and surface every substantive tension from the primary pass BEFORE asking anything:
 
 \`\`\`
-CROSS-MODEL TENSION:
-  [Topic]: Primary pass said X. Outside evidence says Y. Present both perspectives neutrally and
-  state what missing context could change the answer.
+CROSS-CONTEXT TENSION:
+  [Topic]: Primary pass said X. Blind review said Y. Contextual review said Z. Present each
+  technical claim and its evidence neutrally, then state what missing context could change the answer.
 \`\`\`
 
 Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
@@ -84,6 +88,7 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
-Cross-model agreement is a strong signal, not permission to act — the user decides. If the user
-chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;
+Agreement across blind and contextual review is a complementary signal, not a same-input vote and
+not permission to act — the user decides. If one voice is missing, report the degradation and do not
+claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;
 }

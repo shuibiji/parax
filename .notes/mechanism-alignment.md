@@ -1,167 +1,173 @@
-# 机制层对齐：骨架 / 动态构建 / 接线
+# Final Mechanism Alignment Audit
 
-2026-07-29。判据是**机制本身**，不是它产出的文字——19 个技能共用同一套机制，
-逐个读技能正文比不出机制有没有偏。
+This audit compares parax with the gstack reference by business action and mechanism, not by file name or brand text. Every conclusion below comes from the current source or executable tests. Atomic publication, transactions, failure recovery, and the review-log write protocol remain explicitly deferred and are not approved by this document.
 
-每条都标了出处。没读全文就下的结论标【未读·推理】，本篇没有这类结论。
+## 1. Current skill inventory
 
----
+The current repository has **21** skill templates, not 19. The reference has **55**. The business-action mapping is **15 paired / 6 parax-only / 40 gstack-only**.
 
-## 一、技能映射（13 配上 / 6 parax 独有 / 41 gstack 独有）
+### Same name and business action (12)
 
-按内容配对，不按名字。特征串选各自的**业务动作**，不用开场白里的通用词
-（"Search Before Building" 在开场白里，命中全部 54 个技能，无鉴别力）。
+`autoplan`, `careful`, `codex`, `context-save`, `context-restore`, `freeze`, `learn`, `plan-eng-review`, `plan-tune`, `review`, `ship`, `unfreeze`
 
-### 名字与业务都对上（10）
+### Different name, paired business action (3)
 
-`autoplan` `careful` `codex` `freeze` `learn` `plan-eng-review` `plan-tune`
-`review` `ship` `unfreeze`
-
-### 名字不同但业务对上（3）
-
-| parax | gstack | 判据 |
+| parax | gstack | Mechanism-level pairing |
 |---|---|---|
-| `parax-upgrade` | `gstack-upgrade` | `latest version` 只命中它 |
-| `plan-review` | `plan-ceo-review` | `premise challenge` / `6-month regret` / `Alternatives` 都命中它 |
-| `plan` | `office-hours` | 用户认定：产物 design doc ↔ plan.md。**两边业务差别大**（它 1697 行做创业咨询，我们 989 行做需求转计划），是否真该对齐存疑，未按它改 |
+| `parax-upgrade` | `gstack-upgrade` | Installed-version detection and upgrade workflow |
+| `plan-review` | `plan-ceo-review` | Challenge premises, alternatives, scope, and long-term regret; parax removes executive-role framing |
+| `plan` | `office-hours` | Produce the primary requirement/design artifact; parax keeps requirement planning and omits startup-advice personas |
 
-### parax 独有（6）——**gstack 没有实现阶段**
+### Parax-only business actions (6)
 
-三步搜都做完了：抽特征串搜 → 换串再搜 → 查它服务什么业务。
-
-| parax | 零命中的特征串 |
+| Skill | Why it is not a gstack gap |
 |---|---|
-| `implement` | `write the code` / `implement the` / `Implementation Contract` |
-| `tdd` | `test-first`（`failing test` 只命中 land-and-deploy/health/ship，是"测试挂了怎么办"不是"先写失败测试"） |
-| `plan-case` | `Gherkin` / `Scenario:` / `Given/When/Then` |
-| `bdd` | 同上 |
-| `checklists` | `coding standard` |
-| `codegraph` | `codegraph` |
+| `implement` | gstack has no implementation phase |
+| `tdd` | parax owns test-first implementation discipline |
+| `plan-case` | parax owns BDD scenario generation |
+| `bdd` | parax owns the CASE shape and quality rules |
+| `checklists` | parax uses one technical standard at write time and review time |
+| `codegraph` | parax has explicit indexed-code navigation advice and fallback behavior |
 
-**结论：不是缺口。** gstack 的流水线是"想清楚 → 评审 → 发布"，
-中间写代码那段不在它的技能里。parax 补上了这一段。
+The remaining 40 reference-only skills are separate iOS, browser, design, gbrain, QA, deployment, document, and specialist workflows. They are not missing parax mechanisms.
 
-### gstack 独有（41）
+## 2. Skeleton and dynamic generation
 
-iOS 一族 6 个、design 一族 5 个、browser 一族 6 个、gbrain 同步 3 个、QA 3 个、
-spec / skillify / retro / canary / scrape 等。全是 parax 没有的业务。
+The shared mechanism is aligned:
 
----
+- Source templates are `skills/**/SKILL.md.tmpl` and optional `sections/*.md.tmpl`.
+- Resolvers are centrally registered and rendered into templates.
+- Claude generation keeps section files; Codex generation inlines carved sections and rewrites cross-skill paths.
+- Host configuration declares skipped skills and suppressed resolvers. Codex intentionally skips `codex`, `careful`, `freeze`, and `unfreeze` at `hosts/codex.ts:41`; it suppresses only `REVIEW_ADVERSARIAL_STEP` at `hosts/codex.ts:50`.
+- Current generation produces 21 Claude skills plus 10 sections, and 17 Codex skills. `test/resolver-render-matrix.test.ts:45` exercises every template on both hosts; `test/host-suppression.test.ts` and `test/host-machinery.test.ts` cover host-specific behavior.
 
-## 二、前言分层：层数不同，parax 写了理由
+Parax intentionally has two preamble tiers rather than gstack's four because parax places evidence discipline in its first tier and does not own gstack's repository-mode business. This is a documented mechanism difference, not missing behavior.
 
-| | gstack | parax |
+## 3. Plan selection and direct-run contract
+
+All plan consumers use one resolver. Exact named paths win; unreadable named paths stop; multiple candidates are all shown; no code chooses the first or newest candidate (`scripts/resolvers/gen-plan-selection-policy.ts:38`). A selected plan is read in full and checked for business relevance (`scripts/resolvers/gen-plan-selection-policy.ts:42`).
+
+| Skill | Resolver mode | No-plan behavior |
 |---|---|---|
-| 声明的层数 | 4（`preamble.ts:80-83` 校验 1-4） | 2（`gen-preamble.ts:102`） |
-| 第 3 层内容 | `repo-mode` + `search-before-building`（`preamble.ts:120`） | 不做 |
-| 第 4 层内容 | **与第 3 层完全相同**——`preamble.ts:72` 自己写着 "same as T3"，`TEST_FAILURE_TRIAGE` 是独立占位符不走前言 | 不适用 |
+| `autoplan` | `required` | Offer/run `plan`; never fabricate reviews |
+| `plan-review` | `required` | Offer/run `plan`; never fabricate a report |
+| `plan-eng-review` | `required` | Offer/run `plan`; never fabricate engineering review |
+| `plan-case` | `required` | Offer/run `plan`; never fabricate CASE |
+| `implement` | `choose` | Explicitly choose pipeline or standalone; never assume |
+| `review` | `standalone` | Review the diff without plan-scope clearance |
+| `ship` | `standalone` | Run normal delivery without plan-scoped gates |
+| `codex` | `skip` | Review remains valid without a plan |
 
-parax 的理由在 `gen-preamble.ts:17-18`：查证纪律已在第 1 层
-（`gen-preamble.ts:67` 的 `genSearchBeforeBuilding` 确在 tier1），
-仓库协作模式这插件不管。
+The resolver-mode declarations are in the corresponding templates, including `skills/plan-case/SKILL.md.tmpl:40`, `skills/implement/SKILL.md.tmpl:67`, `skills/review/SKILL.md.tmpl:74`, and `skills/ship/SKILL.md.tmpl:55`.
 
-**判断：不是缺口。** gstack 第 4 层实际是空档；它第 3 层的一半 parax 提到了第 1 层，
-另一半是 parax 没有的业务。
+## 4. Main workflow contract
 
----
+The recommended path is exactly:
 
-## 三、段落顺序约束：同一个约束，两种实现
+```text
+plan → autoplan → plan-case → implement → review → ship
+```
 
-两边都要求"提问格式排在模型补丁之前"，理由文字几乎相同：
+The shared first-run guidance states this in `scripts/resolvers/preamble/gen-first-run-guidance.ts`. `plan` hands off to Autoplan, Autoplan runs both planning reviews in strict serial order and stops after the Final Approval Gate, then `plan-case` independently turns the reviewed plan into BDD development scenarios. `test/autoplan-implementation-readiness.test.ts` guards that Autoplan neither loads nor records plan-case and hands off to `/plan-case`.
 
-- gstack `preamble.ts:103-106`：注明反了会让 plan-review 提问节奏退化（v1.6.4.0 bug）
-- parax `gen-preamble.ts:13-15`：同样的话
+Without Autoplan, the supported partial path is:
 
-做法不同：parax 的 tier1 里带 `genModelOverlay`，所以 tier2 要**先传 undefined 抑制它**、
-再在 AUQ 之后单独注入一次（`gen-preamble.ts:82,84`）。gstack 的 tier1 不带，不用绕。
+```text
+plan → one or more direct plan reviews → plan-case → implement → review → ship
+```
 
-**判断：结果一致，parax 的实现多绕一圈。记档，不算缺口。**
+Review order and review-state combinations are exercised by `test/skill-e2e-plan-case-review-combinations.test.ts:81-127`, including no reviews, each review alone, both reviews, reverse order, unresolved engineering findings, and accepted engineering risk.
 
----
+Pipeline implementation requires that `plan-eng-review` has actually run. A clean or durably risk-accepted record proceeds. An issues-found record without durable acceptance warns and may continue only with explicit current-run acceptance; a missing record remains a hard stop. `plan-review` cannot substitute for the engineering pass. These branches are covered by `test/autoplan-implementation-readiness.test.ts` and `test/skill-e2e-pipeline-gates.test.ts`.
 
-## 四、宿主抑制：机制同构，gstack 多一层动态覆盖
+Standalone behavior is real, not prose-only:
 
-两边都是 `host-config.ts` 声明 `suppressedResolvers?: string[]`
-（parax `:76` / gstack `:75`），构建器读它建 Set。
+- Standalone implement applies TDD and checklists in `test/skill-e2e-main-workflows.test.ts`.
+- Standalone review audits the diff without claiming plan or CASE acceptance in `test/skill-e2e-main-workflows.test.ts` and `test/skill-e2e-review-dual-voice.test.ts`; an empty diff stops without a fake record in `test/skill-e2e-exception-branches.test.ts`.
+- Standalone ship classifies no-plan mode without fabricating plan completion or outward actions in `test/skill-e2e-ship-mode-routing.test.ts`.
+- The three-run standalone implement/review/ship handoff and complete six-stage pipeline both run in `test/skill-e2e-pipeline-handoffs.test.ts`.
 
-gstack 多一个 `--respect-detection` 开关（`gen-skill-docs.ts:30-72`）：
-探测到本机装了 gbrain 就把 `GBRAIN_*` 两个 resolver 从抑制集里摘出来。
+## 5. Logical artifact contract
 
-**判断：不是缺口。** parax 没有 gbrain 业务，没有可动态开关的对象。
+The accepted logical contract is consistent across current producers and consumers:
 
----
+1. Each requirement has one selected timestamped plan Markdown file.
+2. The filename's branch segment is origin provenance, not ownership.
+3. The plan is the primary requirement.
+4. Standalone planning reviews replace one `## PARAX REVIEW REPORT` section.
+5. `plan-case` replaces one terminal `## PARAX CASE REPORT` in the same plan (`skills/plan-case/SKILL.md.tmpl:30`).
+6. When both generated sections exist, REVIEW precedes terminal CASE.
+7. CASE is flat `### S<n>` plus Given/When/Then; nested real `##` sections are invalid.
+8. `implement`, `review`, and `ship` read plan/CASE but never edit them. Review states this directly at `skills/review/SKILL.md.tmpl:397`.
+9. No plan IDs, CASE IDs, content hashes, fingerprint freshness, separate CASE Markdown artifact, or CASE mtime freshness remains in production prose or code.
 
-## 五、构建器命令面：parax 少几个开关，其中一个是换了写法
+`lib/plan-artifact.ts`, `bin/parax-plan-artifact.ts`, and `bin/parax-case-validate.ts` implement the current logical section parser and validator. Their atomicity, locking, replacement protocol, and recovery behavior are frozen pending a later decision.
 
-| 开关 | gstack | parax |
+Review-log record types and current read/write calls are wired, but their final write ordering, idempotency, recovery, and relationship to Markdown publication are also deferred. This audit does not label those mechanics correct or final.
+
+## 6. Role-free review behavior
+
+Parax keeps independent checks and evidence but removes gstack's person-role framing. The optional plan section is now `## Independent Review Evidence`, and conflicts are described as technical claims plus evidence (`scripts/resolvers/gen-outside-voice.ts:47`, `scripts/resolvers/gen-outside-voice.ts:76`).
+
+`test/no-persona-workflow.test.ts:37` guards the registered role and perspective literals across source templates, resolver output, Claude products, and Codex products. Review fan-out is expressed through technical dimensions and checklists, not an executive persona or review army.
+
+Planning and code-review dual voices now use the same intentional context asymmetry as gstack rather
+than a same-input experiment. The foreground Claude subagent receives the complete base artifact and
+phase dimensions without conclusions; contextual Codex receives a byte-identical marked base block
+plus primary/prior findings (`scripts/resolvers/planning-voice-protocol.ts:139-160`,
+`scripts/resolvers/gen-review-adversarial-step.ts:147-148`). Both usable returns are required before
+synthesis, and the table labels the differing contexts (`scripts/resolvers/planning-voice-protocol.ts:173-186`,
+`scripts/resolvers/gen-review-adversarial-step.ts:234`). Synthetic transcript checks compare the exact
+common-base blocks and prove blind return → contextual write → Codex ordering
+(`test/helpers/autoplan-dual-voice.ts:251-312`).
+
+## 7. Auxiliary producer/consumer wiring
+
+| Skill or artifact | Producer | Consumer / observable effect |
 |---|---|---|
-| `--dry-run` | 有 | 有 |
-| `--model` | 有 | 有 |
-| `--host` | 有 | **无**——改用环境变量 `PARAX_HOST`（`gen-skill-docs.ts:205`） |
-| `--respect-detection` | 有 | 无（gbrain 业务） |
-| `--catalog-mode` | 有 | 无（**待查**：它做 frontmatter 描述裁剪 + 产 proactive-suggestions.json） |
-| `--out-dir` / `--explain-level` / `--hard` / `--is-ok` | 有 | 无（**待查**） |
+| BDD rules | `bdd` | `plan-case`; validated by `test/bdd-format-contract.test.ts` |
+| TDD rules | `tdd` | `implement`; paid behavior in `test/skill-e2e-tdd-branches.test.ts` |
+| Domain checklists | `checklists` | `implement` and `review`; paid behavior in `test/skill-e2e-checklist-consumption.test.ts` |
+| Freeze boundary | `freeze` | Claude PreToolUse hook; `unfreeze` clears it; `test/freeze-hook.test.ts` |
+| Careful boundary | `careful` | Claude hook warning/deny behavior; `test/careful-hook.test.ts` and `test/skill-e2e-careful-activation.test.ts` |
+| Context checkpoint | `context-save` | `context-restore`; round-trip, branch filtering, title selection, and no-auto-execute behavior in `test/skill-e2e-context-checkpoint.test.ts:51-269` |
+| Learning records | `learn` | Templates carrying `PRIOR_LEARNINGS`; real application in `test/skill-e2e-learning-consumption.test.ts` |
+| Question preferences | `plan-tune` | AskUserQuestion resolution; installed flow in `test/skill-e2e-plan-tune-installed-chain.test.ts` |
+| Codegraph probe/advice | `codegraph` and resolver | Planning/implementation/review consumers; `test/codegraph-advisory-contract.test.ts` and `test/skill-e2e-codegraph-success.test.ts` |
+| Upgrade state | `parax-upgrade` and preamble check | Installed runtime repair/update path; `test/upgrade-check.test.ts`, `test/upgrade-identity-run.test.ts`, `test/upgrade-install-repair.test.ts` |
+| External review adapter | `codex` | Planning and diff review paths; `test/skill-e2e-codex-real.test.ts`, `test/skill-e2e-codex-planning-host.test.ts`, `test/skill-e2e-codex-continuity.test.ts` |
 
-**`--host` 判断：同一件事的两种写法，不是缺口。**
-其余四个标**待查**——本轮没读它们的实现，不下结论。
+No auxiliary artifact in this table is producer-only.
 
----
+## 8. Verification methods aligned by test type
 
-## 六、占位符注册表：结构同构，规模差一倍
+Parax uses the same layers as the reference:
 
-| | gstack | parax |
-|---|---|---|
-| 条目数 | 62 | 31 |
-| 条目形态 | 支持裸函数 + 带闸条目 `{resolve, appliesTo}` | 只有裸函数 |
+1. Static literal and structural guards.
+2. Mutation tests that prove guards fire.
+3. Completeness/meta guards that discover new consumers automatically.
+4. Bash and `bun -e` extracted from generated prose and executed unchanged.
+5. Synthetic transcripts, JSONL, hook payloads, and SDK stubs fed into production logic.
+6. Per-skill and total-corpus budget regression.
+7. LLM judges only for semantic questions the first six layers cannot decide.
+8. Paid real-agent E2E for actual behavior, direct runs, handoffs, interruptions, and external voices.
 
-**带闸条目实际零使用**：`appliesTo` 在 gstack 全库只出现 1 次，且在**注释里**
-（`resolvers/index.ts:6-7`），没有任何条目真的用它。是留的口子。
+Paid model calls now inherit the current Claude Code/CC Switch route unless `PARAX_EVALS_MODEL` is explicitly set. The CLI omits `--model` at `test/helpers/session-runner.ts:244`; the LLM judge forwards only its optional override at `test/helpers/llm-judge.ts:199`. Parent and child assistant response models are checked from response events, not system/request labels. Regression coverage is in `test/model-inheritance.test.ts:52-66`.
 
-**判断：不是缺口。** 条目数差一倍对应的是技能数差（54 vs 19）与业务差。
+## 9. Current conclusion
 
----
+The current business flow, skeleton, dynamic generation, logical plan/CASE structure, direct modes, partial chains, complete chain, and auxiliary wiring are aligned with the requested parax contract. The audit found and fixed three concrete drift points:
 
-## 七、分段（sections）：机制同构
+- the audit inventory still said 19 skills although the source has 21;
+- the LLM judge hard-coded a concrete Claude model instead of inheriting CC Switch;
+- plan evidence still used gstack-style perspective terminology.
 
-两边都是 `<skill>/sections/<id>.md.tmpl` 单独渲染成 `.md`，运行时按需读。
-parax 10 个分段，gstack 16 个。
-
-parax 有一处有意偏离，写在 `gen-skill-docs.ts:167`：
-**外宿主不产 sections/ 文件**，SECTION 解析器对非 claude 宿主直接内联，主文件即全集。
-
----
-
-## 八、计划文件发现：不抄上游的内容搜索，理由是文件名约定不同
-
-**这一条是读完原文后下的**：`gstack review/SKILL.md:891-919` 全文、
-`gstack office-hours/SKILL.md:662`、`parax skills/plan/SKILL.md:637`。
-
-| | 计划文件名 | 于是怎么找 |
-|---|---|---|
-| gstack | 任意 `*.md`（`office-hours:662` 用 `-name "*.md"` + `ls -t` 取最近三个）——**不带分支信息** | 只能 grep 文件内容：`:907` 按分支名 grep → `:908` 按仓库名 grep → `:909` 取 24 小时内改过的 |
-| parax | `*-${branch_safe}-plan-*.md`（`plan/SKILL.md:637`）——**分支键在文件名里** | glob 一次精确命中 |
-
-**结论：不抄。** 逐条：
-
-1. **"按内容 grep"不抄。** 上游需要它，是因为它无从从文件名判断归属。
-   parax 的 glob 要么命中要么不命中，没有猜的空间；改成 grep 内容反而更容易认错。
-2. **三级降级尤其不抄。** 第三级 `find -mmin -1440` 是拿"24 小时内改过的任意 .md"
-   当计划——那是在猜。
-3. **`:915` 的"读前 20 行验证相关性"也不需要。** 原文自己写明它只约束
-   内容搜出来的结果（"not conversation context"）——上游知道内容搜会搜错。
-   parax 没有内容搜，没有要验的对象。
-4. **多目录（`~/.claude/plans`、`~/.codex/plans`、`.gstack/plans`）：无从验证。**
-   实查这台机器，三个目录都不存在，`~/.claude/` 下也没有任何计划文件。
-   所以"用户的计划可能落在别处"这个前提，目前拿不到证据。真出现时，
-   走的是"会话里点名"那条路——那一级已经能接任意路径。
-
-**由此，散文里"文件可能不在默认位置"那句要读准**：它说的是"你可以点名别处的文件"，
-不是"扫盘会去别处找"。扫盘只管默认目录，这是文件名约定带来的设计，不是缺口。
-
----
-
-## 本轮没查的（不下结论）
-
-- 构建器四个开关的实现：`--catalog-mode` / `--out-dir` / `--explain-level` / `--hard`
-- **业务接线**：技能之间怎么串（谁写台账谁读、闸门在哪）——这是原计划的第 4 层，本轮没做
-- gstack 约 140 个测试的内容
+No additional accepted business/mechanism gap remains in the audited scope. Final no-eval verification
+passed on 2026-08-21 with 2714 pass, 167 skip, and 0 fail across 2881 tests in 253 files. Typecheck,
+lint, Claude and Codex dry-runs, skill health, and 34 corpus/directory budget tests also passed.
+Exact paid reruns on the inherited `gpt-5.6-sol` route passed for no-diff review, explicit current-run
+engineering-risk acceptance, plan-case warning continuation, later separate-plan publication, the
+three-run standalone handoff, and plan-falsification dual voices. The plan-falsification run retained
+one exact common-base block, blind-context exclusion, contextual inclusion, blind-return →
+contextual-write → Codex ordering, and an unchanged Codex credential mtime. Atomic/transaction/recovery
+mechanics and the review-log protocol remain blocked on a separate user decision.

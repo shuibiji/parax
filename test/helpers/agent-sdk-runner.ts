@@ -58,7 +58,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {resolveClaudeBinary} from "./claude-bin.ts";
-import {reportedTopLevelModel} from "./model-reporting.ts";
+import {modelRouteMismatch, reportedAssistantModels, reportedTopLevelModel} from "./model-reporting.ts";
 
 export interface AgentSdkToolCall {
     tool: string;
@@ -77,8 +77,10 @@ export interface AgentSdkResult {
     turnsUsed: number;
     durationMs: number;
     costUsd: number;
-    /** 父会话 assistant 事件报告的实际模型；没有返回时为 unknown。 */
+    /** 父级响应模型；不采用系统或请求标签。 */
     model: string;
+    /** 所有助手响应报告的模型，包括子代理。 */
+    responseModels?: string[];
     /** SDK 自报的 Claude Code 版本(system.init 事件里)。 */
     claudeCodeVersion: string;
     /** 实际用的二进制;没钉死时是 "sdk-default"。 */
@@ -110,9 +112,9 @@ export interface RunAgentSdkOptions {
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
     settingSources?: SettingSource[];
-    /** MCP servers supplied directly to the isolated Agent SDK child. */
+    /** 直接提供给隔离 Agent SDK 子进程的 MCP 服务器。 */
     mcpServers?: Record<string, McpServerConfig>;
-    /** Ignore MCP configuration outside mcpServers when true. */
+    /** 为 true 时忽略 mcpServers 之外的 MCP 配置。 */
     strictMcpConfig?: boolean;
     env?: Record<string, string>;
     /** 隔离默认剥凭据;要调外部服务的用例按名字放回。 */
@@ -328,6 +330,11 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             if (rateLimited) { throw rateLimited; }
             if (!terminalResult) { throw new Error("query stream ended without a result event"); }
 
+            const model = reportedTopLevelModel(assistantTurns);
+            const responseModels = reportedAssistantModels(assistantTurns);
+            const routeMismatch = modelRouteMismatch(model, responseModels);
+            if (routeMismatch !== null) { throw new Error(routeMismatch); }
+
             return {
                 events, assistantTurns, toolCalls,
                 output: textParts.join("\n"),
@@ -335,7 +342,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 turnsUsed: (terminalResult as {num_turns?: number}).num_turns ?? assistantTurns.length,
                 durationMs: Date.now() - startMs,
                 costUsd: (terminalResult as {total_cost_usd?: number}).total_cost_usd ?? 0,
-                model: reportedTopLevelModel(assistantTurns),
+                model,
+                responseModels,
                 claudeCodeVersion,
                 resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
             };
@@ -345,6 +353,10 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             // 轮次用尽:收到的那些轮次是真的、带信息量的。记成 error_max_turns 返回,
             // 而不是让整次跑作废。
             if (isMaxTurnsError(err)) {
+                const model = reportedTopLevelModel(assistantTurns);
+                const responseModels = reportedAssistantModels(assistantTurns);
+                const routeMismatch = modelRouteMismatch(model, responseModels);
+                if (routeMismatch !== null) { throw new Error(routeMismatch); }
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),
@@ -352,7 +364,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
                     costUsd: 0, // 抛出这条路拿不到,不假装知道
-                    model: reportedTopLevelModel(assistantTurns),
+                    model,
+                    responseModels,
                     claudeCodeVersion,
                     resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
                 };

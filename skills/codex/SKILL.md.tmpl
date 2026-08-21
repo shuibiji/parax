@@ -333,29 +333,7 @@ just to fill the table.
 
 Update the plan file so review status is visible to anyone reading the plan.
 
-1. Detect the plan for this branch:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
-```
-
-Read the output lines:
-
-- `NO_PLAN` (detached HEAD, or no plan on this branch) → skip this section silently.
-  **Not every codex run has a plan behind it** — /codex is invokable on its own, and a
-  standalone run reviewing a branch diff needs no plan at all.
-- One `PLAN: <path>` → that is the plan.
-- Several `PLAN:` lines → same branch, newest first. These are a revision chain (each new
-  plan records `> Continues:` pointing at its predecessor), so the first line is the
-  current one. **But do not take it silently here.** Every other locator auto-takes the
-  newest because it runs inside the pipeline, one step after the plan was written — the
-  current plan is unambiguous there. /codex has no such context when invoked standalone
-  days later, so ask via AskUserQuestion which plan this run belongs to, showing the
-  newest first. If this codex run already worked against a specific plan (consult mode
-  read one), use that same file — skip the question.
-- Any `AMBIGUOUS: <path> (also explainable by: <keys>)` → the filename fits this branch
-  AND another one, so it may belong to `<keys>`. Never include it silently; if you ask,
-  label it as ambiguous with the competing branches named.
+1. {{PLAN_SELECTION_POLICY:skip}}
 
 2. Read the ledger — the report table's rows for the other reviews (plan-review /
    plan-eng-review) come from these records, not from memory:

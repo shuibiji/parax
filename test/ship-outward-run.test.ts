@@ -320,9 +320,7 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
         "  - Files: test/math.test.js",
         "  - Verify: bun test test/math.test.js",
         "",
-    ].join("\n"));
-    writeFileSync(join(project, "feature-divide-plan-case.md"), [
-        `# Case — ${basename(planFile)}`,
+        "## PARAX CASE REPORT",
         "",
         "### S1: Divide two numbers",
         "Given the math helper exports divide",
@@ -495,7 +493,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("生产 locator 只找到 feature/divide 的一份计划，case 不冒充计划", () => {
+    test("production locator finds one feature/divide plan with embedded CASE", () => {
         const value = fullScene("parax-full-ship-plan-");
         try {
             const result = fixtureBun(value, "bin/parax-plan-locate.ts");
@@ -503,8 +501,9 @@ describe("ship 完整场景的免费前置自检", () => {
             const plans = result.stdout.split("\n").filter((line) => line.startsWith("PLAN: "));
             expect(plans).toHaveLength(1);
             expect(plans[0]).toMatch(/-feature-divide-plan-\d{8}-\d{6}\.md$/);
-            expect(result.stdout).not.toContain("AMBIGUOUS:");
-            expect(result.stdout).not.toContain("-plan-case.md");
+            expect(result.stdout).not.toContain("CANDIDATE:");
+            const selected = plans[0]!.slice("PLAN: ".length);
+            expect(readFileSync(selected, "utf8")).toContain("## PARAX CASE REPORT");
         } finally {
             cleanupScene(value);
         }

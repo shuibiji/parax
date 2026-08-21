@@ -93,18 +93,14 @@ describe("台账写入点", () => {
         }
     });
 
-    test("plan-case 记录按 plan 归属，且独立/编排两种来源都存在", () => {
+    test("plan-case has one direct plan-bound completion record", () => {
         const matching = forType("plan-case");
-        expect(matching.length).toBe(2);
-        for (const site of matching) {
-            expectFields(site, ["plan"]);
-            expect(site.payload, `${site.file}:${site.line} 只有通过完成门的 case 才能落账`)
-                .toContain('"status":"clean"');
-        }
-        expect(matching.some((s) => s.payload.includes('"via":"autoplan"')), "plan-case 缺 autoplan 来源")
-            .toBe(true);
-        expect(matching.some((s) => !s.keys.has("via")), "plan-case 缺独立运行那份")
-            .toBe(true);
+        expect(matching.length).toBe(1);
+        expectFields(matching[0]!, ["plan"]);
+        expect(matching[0]!.payload, `${matching[0]!.file}:${matching[0]!.line} only completed CASE can be recorded`)
+            .toContain('"status":"clean"');
+        expect(matching[0]!.keys.has("via"), "direct plan-case must not claim an orchestrator")
+            .toBe(false);
     });
 
     test("分支级记录不带 plan 字段（仪表盘按此决定不做计划过滤）", () => {
@@ -121,6 +117,7 @@ describe("台账写入点", () => {
     test("outside-voice 的生成命令能经生产 CLI 写入并读回", () => {
         const matching = forType("outside-voice");
         expect(matching.map((site) => site.file).sort()).toEqual([
+            "skills/plan-case/SKILL.md",
             "skills/plan-eng-review/sections/review-sections.md",
             "skills/plan-review/sections/review-sections.md",
         ]);
@@ -168,7 +165,8 @@ describe("台账写入点", () => {
                         '"source":"subagent-only"',
                     )
                     .replace('"consensus_confirmed":N', '"consensus_confirmed":0')
-                    .replace('"consensus_disagree":N', '"consensus_disagree":0');
+                    .replace('"consensus_disagree":N', '"consensus_disagree":0')
+                    .replace('"commit":"<short-sha>"', `"commit":"${head}"`);
                 expect(command, `${site.file}:${site.line} 的示例值没有被替换`).not.toBe(site.command);
                 expect(command).not.toContain("clean|issues_found");
                 expect(command).not.toContain("codex+subagent|codex-only");
@@ -187,6 +185,7 @@ describe("台账写入点", () => {
             const [recordsText] = output(readResult.stdout).split("\n---HEAD---\n", 1);
             const records = JSON.parse(recordsText ?? "") as Array<Record<string, unknown>>;
             expect(records.map((record) => record["phase"]).sort()).toEqual([
+                "plan-case",
                 "plan-eng-review",
                 "plan-review",
             ]);
@@ -208,7 +207,6 @@ describe("台账写入点", () => {
         expect(matching.map((site) =>
             site.payload.match(/"phase":"([^"]+)"/)?.[1]
         ).sort()).toEqual([
-            "plan-case",
             "plan-eng-review",
             "plan-review",
         ]);

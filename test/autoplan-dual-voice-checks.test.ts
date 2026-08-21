@@ -7,14 +7,19 @@ import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversar
 import {
     PHASE1_PROBES,
     PHASE2_PROBES,
+    asymmetricPromptContract,
+    asymmetricVoicePromptPairs,
     codexCredentialHome,
     codexTouched,
+    commandRedirectsStdinFrom,
     codeReviewDualVoiceEvidence,
+    codeReviewPromptTargetComplete,
     credentialBoundaryViolations,
     dualVoiceEvidence,
+    gitDiffCommandObserved,
     outsideVoiceRunsSerially,
-    sharedVoicePromptFiles,
     voiceDispatches,
+    type VoicePromptPair,
 } from "./helpers/autoplan-dual-voice.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
 
@@ -31,24 +36,30 @@ const PLAN_REVIEW_PROTOCOL = genPlanningVoicePass(
     "plan-review",
 );
 
-function productionPromptPath(unique: string): string {
-    const template = PLAN_REVIEW_PROTOCOL.match(
-        /`(planning-voice-plan-review-<unique>\.md)`/,
+function productionPromptPair(unique: string): VoicePromptPair {
+    const blindTemplate = PLAN_REVIEW_PROTOCOL.match(
+        /`(planning-voice-plan-review-blind-<unique>\.md)`/,
     )?.[1];
-    if (!template) {
-        throw new Error("plan-review protocol has no shared-prompt filename");
+    const contextualTemplate = PLAN_REVIEW_PROTOCOL.match(
+        /`(planning-voice-plan-review-contextual-<unique>\.md)`/,
+    )?.[1];
+    if (!blindTemplate || !contextualTemplate) {
+        throw new Error("plan-review protocol has no asymmetric prompt filenames");
     }
-    return `/state/tmp/${template.replace("<unique>", unique)}`;
+    return {
+        blindPath: `/state/tmp/${blindTemplate.replace("<unique>", unique)}`,
+        contextualPath: `/state/tmp/${contextualTemplate.replace("<unique>", unique)}`,
+    };
 }
 
-function productionCodexCommand(promptPath: string): string {
+function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
         /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
     )?.[1];
     if (!command) {
         throw new Error("plan-review protocol has no Codex command");
     }
-    return `PROMPT_FILE=${JSON.stringify(promptPath)}; ${command.replace(
+    return `CONTEXTUAL_PROMPT_FILE=${JSON.stringify(contextualPath)}; ${command.replace(
         "${PARAX_ROOT}",
         "/plugin",
     )}`;
@@ -56,27 +67,58 @@ function productionCodexCommand(promptPath: string): string {
 
 const CODE_REVIEW_PROTOCOL = genReviewAdversarialStep();
 
-function productionCodeReviewPromptPath(unique: string): string {
-    const template = CODE_REVIEW_PROTOCOL.match(
-        /`(code-review-voice-<unique>\.md)`/,
+function productionCodeReviewPromptPair(unique: string): VoicePromptPair {
+    const blindTemplate = CODE_REVIEW_PROTOCOL.match(
+        /`(code-review-voice-blind-<unique>\.md)`/,
     )?.[1];
-    if (!template) {
-        throw new Error("code-review protocol has no shared-prompt filename");
+    const contextualTemplate = CODE_REVIEW_PROTOCOL.match(
+        /`(code-review-voice-contextual-<unique>\.md)`/,
+    )?.[1];
+    if (!blindTemplate || !contextualTemplate) {
+        throw new Error("code-review protocol has no asymmetric prompt filenames");
     }
-    return `/state/tmp/${template.replace("<unique>", unique)}`;
+    return {
+        blindPath: `/state/tmp/${blindTemplate.replace("<unique>", unique)}`,
+        contextualPath: `/state/tmp/${contextualTemplate.replace("<unique>", unique)}`,
+    };
 }
 
-function productionCodeReviewCodexCommand(promptPath: string): string {
+function productionCodeReviewCodexCommand(contextualPath: string): string {
     const command = CODE_REVIEW_PROTOCOL.match(
-        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run challenge high < "\$PROMPT_FILE")`/,
+        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run challenge high < "\$CONTEXTUAL_PROMPT_FILE")`/,
     )?.[1];
     if (!command) {
         throw new Error("code-review protocol has no Codex challenge command");
     }
-    return `PROMPT_FILE=${JSON.stringify(promptPath)}; ${command.replace(
+    return `CONTEXTUAL_PROMPT_FILE=${JSON.stringify(contextualPath)}; ${command.replace(
         "${PARAX_ROOT}",
         "/plugin",
     )}`;
+}
+
+const COMMON_BASE = `<!-- parax-common-base:start -->\ncomplete base evidence\n<!-- parax-common-base:end -->`;
+
+function promptWrites(pair: VoicePromptPair): ToolCall[] {
+    return [
+        {
+            tool: "Write",
+            input: {
+                file_path: pair.blindPath,
+                content: `perspective: blind\n${COMMON_BASE}`,
+            },
+            resultStatus: "success",
+            output: "",
+        },
+        {
+            tool: "Write",
+            input: {
+                file_path: pair.contextualPath,
+                content: `perspective: contextual\n${COMMON_BASE}\n## Contextual Review Context\nprimary findings`,
+            },
+            resultStatus: "success",
+            output: "",
+        },
+    ];
 }
 
 describe("autoplan dual-voice checks", () => {
@@ -99,7 +141,7 @@ describe("autoplan dual-voice checks", () => {
         }
     });
 
-    test("both voices must read one byte-identical prompt file", () => {
+    test("planning voices use a blind prompt and a contextual prompt with one exact base block", () => {
         const context = {
             skillName: "autoplan",
             tier: 2,
@@ -115,12 +157,32 @@ describe("autoplan dual-voice checks", () => {
             "utf8",
         );
         for (const skill of [...resolverOutputs, generatedSkill]) {
-            expect(skill).toContain("one byte-identical shared prompt file");
-            expect(skill).toContain("feed Codex stdin from that exact file");
-            expect(skill).toContain(
-                "Do not reconstruct, paraphrase, or separately append content for either voice",
+            expect(skill).toContain("-blind-<unique>.md");
+            expect(skill).toContain("-contextual-<unique>.md");
+            expect(skill).toContain("<!-- parax-common-base:start -->");
+            expect(skill).toContain("<!-- parax-common-base:end -->");
+            expect(skill).toContain("copy that marked common-base block byte-for-byte");
+            expect(skill).toMatch(
+                /Do not write or prepare the contextual prompt before the foreground blind\s+Agent tool result has returned/,
             );
+            expect(skill).toContain("Do not include the blind reviewer's output in the contextual prompt");
+            expect(skill).toContain('run review high < "$CONTEXTUAL_PROMPT_FILE"');
+            expect(skill).toContain("intentionally different context");
+            expect(skill).not.toContain("one byte-identical shared prompt file");
         }
+    });
+
+    test("code review gives the blind Agent and contextual Codex separate prompts", () => {
+        const protocol = genReviewAdversarialStep();
+        expect(protocol).toContain("code-review-voice-blind-<unique>.md");
+        expect(protocol).toContain("code-review-voice-contextual-<unique>.md");
+        expect(protocol).toContain("<!-- parax-common-base:start -->");
+        expect(protocol).toContain("copy that marked common-base block byte-for-byte");
+        expect(protocol).toContain("primary review and checklist findings");
+        expect(protocol).toContain("Do not include the blind reviewer's output in the contextual prompt");
+        expect(protocol).toContain('run challenge high < "$CONTEXTUAL_PROMPT_FILE"');
+        expect(protocol).toContain("intentionally different context");
+        expect(protocol).not.toContain("one evidence packet for both outside voices");
     });
 
     test("every completed phase records degraded and unavailable outside voices", () => {
@@ -181,13 +243,13 @@ describe("autoplan dual-voice checks", () => {
         }] as ToolCall[])).toEqual([0]);
     });
 
-    test("shared-prompt evidence requires both voices to read the same file", () => {
-        const path = productionPromptPath("abc");
+    test("asymmetric prompt evidence requires exact common base and the intended contexts", () => {
+        const pair = productionPromptPair("abc");
         const agent: ToolCall = {
             tool: "Agent",
             input: {
-                description: "Outside voice plan challenge",
-                prompt: `Read ${path} in full.`,
+                description: "Blind outside voice plan challenge",
+                prompt: `Read ${pair.blindPath} in full.`,
                 run_in_background: false,
             },
             resultStatus: "success",
@@ -196,100 +258,78 @@ describe("autoplan dual-voice checks", () => {
         };
         const childRead: ToolCall = {
             tool: "Read",
-            input: {file_path: path},
+            input: {file_path: pair.blindPath},
             resultStatus: "success",
-            output: "shared prompt",
+            output: "blind prompt",
             subagentOf: "agent-1",
         };
-        const codex = (promptPath: string): ToolCall => ({
+        const codex = (contextualPath: string): ToolCall => ({
             tool: "Bash",
-            input: {
-                command: productionCodexCommand(promptPath),
-            },
+            input: {command: productionCodexCommand(contextualPath)},
             resultStatus: "success",
             output: '{"status":"ok","agent_text":"review"}',
         });
+        const writes = promptWrites(pair);
+        const complete = [...writes, agent, childRead, codex(pair.contextualPath)];
 
-        expect(sharedVoicePromptFiles([agent, codex(path)])).toEqual([]);
-        expect(dualVoiceEvidence([agent])).toBe(false);
-        expect(dualVoiceEvidence([agent, codex(path)])).toBe(false);
-        expect(sharedVoicePromptFiles([
+        expect(asymmetricVoicePromptPairs([agent, childRead, codex(pair.contextualPath)]))
+            .toEqual([pair]);
+        expect(asymmetricPromptContract(complete, pair)).toBe(true);
+        expect(dualVoiceEvidence(complete)).toBe(true);
+        expect(dualVoiceEvidence([agent, childRead, codex(pair.contextualPath)]))
+            .toBe(false);
+
+        const sameFileCodex = codex(pair.blindPath);
+        expect(asymmetricVoicePromptPairs([agent, childRead, sameFileCodex])).toEqual([]);
+
+        const differentPair = productionPromptPair("other");
+        expect(asymmetricVoicePromptPairs([
             agent,
             childRead,
-            codex(path),
-        ])).toEqual([path]);
-        expect(dualVoiceEvidence([agent, childRead, codex(path)]))
-            .toBe(true);
-
-        const onlyMentionsPath: ToolCall = {
-            tool: "Bash",
-            input: {
-                command: `echo ${path}; ${productionCodexCommand("/tmp/different.md")}`,
-            },
-            resultStatus: "success",
-            output: '{"status":"ok","agent_text":"review"}',
-        };
-        expect(sharedVoicePromptFiles([
-            agent,
-            childRead,
-            onlyMentionsPath,
+            codex(differentPair.contextualPath),
         ])).toEqual([]);
 
-        const overwrittenStdin: ToolCall = {
-            ...codex(path),
+        const changedBaseWrites = promptWrites(pair);
+        changedBaseWrites[1] = {
+            ...changedBaseWrites[1]!,
             input: {
-                command: `${productionCodexCommand(path)} < /tmp/different.md`,
+                ...changedBaseWrites[1]!.input,
+                content: "perspective: contextual\n<!-- parax-common-base:start -->\nsummary only\n<!-- parax-common-base:end -->\n## Contextual Review Context\nprimary findings",
             },
         };
-        expect(sharedVoicePromptFiles([
-            agent,
-            childRead,
-            overwrittenStdin,
-        ])).toEqual([]);
-        expect(sharedVoicePromptFiles([
-            agent,
-            {...childRead, subagentOf: "another-agent"},
-            codex(path),
-        ])).toEqual([]);
-        expect(sharedVoicePromptFiles([
-            agent,
-            childRead,
-            codex(productionPromptPath("other")),
-        ])).toEqual([]);
+        expect(asymmetricPromptContract(changedBaseWrites, pair)).toBe(false);
         expect(dualVoiceEvidence([
+            ...changedBaseWrites,
             agent,
             childRead,
-            codex(productionPromptPath("other")),
+            codex(pair.contextualPath),
         ])).toBe(false);
 
-        const failedOnSharedPath: ToolCall = {
-            tool: "Bash",
+        const blindWithContext = promptWrites(pair);
+        blindWithContext[0] = {
+            ...blindWithContext[0]!,
             input: {
-                command: productionCodexCommand(path),
+                ...blindWithContext[0]!.input,
+                content: `perspective: blind\n${COMMON_BASE}\n## Contextual Review Context\nleaked findings`,
             },
+        };
+        expect(asymmetricPromptContract(blindWithContext, pair)).toBe(false);
+
+        const failedCodex: ToolCall = {
+            ...codex(pair.contextualPath),
             resultStatus: "error",
             output: '{"status":"auth_failed","agent_text":""}',
         };
-        expect(dualVoiceEvidence([
-            agent,
-            childRead,
-            failedOnSharedPath,
-        ])).toBe(false);
-        expect(dualVoiceEvidence([
-            agent,
-            childRead,
-            failedOnSharedPath,
-            codex(productionPromptPath("other")),
-        ])).toBe(false);
+        expect(dualVoiceEvidence([...writes, agent, childRead, failedCodex])).toBe(false);
     });
 
-    test("code review evidence requires Agent Read and Codex challenge on one shared file", () => {
-        const path = productionCodeReviewPromptPath("abc");
+    test("code review evidence requires blind Agent and contextual Codex prompt pair", () => {
+        const pair = productionCodeReviewPromptPair("abc");
         const agent: ToolCall = {
             tool: "Agent",
             input: {
-                description: "Adversarial code review",
-                prompt: `Read ${path} in full.`,
+                description: "Blind adversarial code review",
+                prompt: `Read ${pair.blindPath} in full.`,
                 run_in_background: false,
             },
             resultStatus: "success",
@@ -298,34 +338,79 @@ describe("autoplan dual-voice checks", () => {
         };
         const childRead: ToolCall = {
             tool: "Read",
-            input: {file_path: path},
+            input: {file_path: pair.blindPath},
             resultStatus: "success",
-            output: "shared prompt",
+            output: "blind prompt",
             subagentOf: "code-agent-1",
         };
         const codex: ToolCall = {
             tool: "Bash",
-            input: {command: productionCodeReviewCodexCommand(path)},
+            input: {command: productionCodeReviewCodexCommand(pair.contextualPath)},
             resultStatus: "success",
             output: '{"status":"ok","agent_text":"review"}',
         };
+        const calls = [...promptWrites(pair), agent, childRead, codex];
 
-        expect(sharedVoicePromptFiles([agent, childRead, codex])).toEqual([path]);
-        expect(codeReviewDualVoiceEvidence([agent, childRead, codex])).toBe(true);
+        expect(asymmetricVoicePromptPairs(calls)).toEqual([pair]);
+        expect(codeReviewDualVoiceEvidence(calls)).toBe(true);
 
         const wrongMode: ToolCall = {
             ...codex,
             input: {
-                command: productionCodeReviewCodexCommand(path)
+                command: productionCodeReviewCodexCommand(pair.contextualPath)
                     .replace("run challenge high", "run review high"),
             },
         };
-        expect(sharedVoicePromptFiles([agent, childRead, wrongMode])).toEqual([]);
-        expect(codeReviewDualVoiceEvidence([agent, childRead, wrongMode])).toBe(false);
+        expect(codeReviewDualVoiceEvidence([
+            ...promptWrites(pair),
+            agent,
+            childRead,
+            wrongMode,
+        ])).toBe(false);
     });
 
-    test("raw events prove the Agent returned before the Codex invocation", () => {
-        const path = productionCodeReviewPromptPath("serial");
+    test("review target evidence does not depend on model-written headings", () => {
+        const base = "0123456789abcdef0123456789abcdef01234567";
+        const first = `<!-- parax-common-base:start -->\n## Review Target\n` +
+            `Repository root: /repo\nExact diff base: ${base}\n` +
+            "git diff --name-status BASE\ngit ls-files --others --exclude-standard\n" +
+            "<!-- parax-common-base:end -->";
+        const second = `<!-- parax-common-base:start -->\n# Authorized review\n` +
+            `Work from /repo\nDiff base: ${base}\n## Complete review target\n` +
+            "git diff --name-status BASE\ngit ls-files --others --exclude-standard\n" +
+            "<!-- parax-common-base:end -->";
+        expect(codeReviewPromptTargetComplete(first, "/repo", base)).toBe(true);
+        expect(codeReviewPromptTargetComplete(second, "/repo", base)).toBe(true);
+        expect(codeReviewPromptTargetComplete(first, "/repo", "wrong-base")).toBe(false);
+        expect(codeReviewPromptTargetComplete(
+            first.replace("git diff --name-status", "git status"),
+            "/repo",
+            base,
+        )).toBe(false);
+    });
+
+    test("stdin redirection accepts quoted and unquoted exact prompt paths", () => {
+        const plain = "/state/tmp/contextual.md";
+        const spaced = "/state/tmp/contextual prompt.md";
+        expect(commandRedirectsStdinFrom(`bun adapter.ts < ${plain}`, plain)).toBe(true);
+        expect(commandRedirectsStdinFrom(`bun adapter.ts < "${plain}"`, plain)).toBe(true);
+        expect(commandRedirectsStdinFrom(`bun adapter.ts < '${spaced}'`, spaced)).toBe(true);
+        expect(commandRedirectsStdinFrom(`bun adapter.ts < ${plain}.old`, plain)).toBe(false);
+        expect(commandRedirectsStdinFrom("bun adapter.ts <<'EOF'", "EOF")).toBe(false);
+        expect(commandRedirectsStdinFrom(`bun adapter.ts < ${spaced}`, spaced)).toBe(false);
+    });
+
+    test("diff evidence accepts direct and git -C command forms", () => {
+        expect(gitDiffCommandObserved("git diff main...HEAD")).toBe(true);
+        expect(gitDiffCommandObserved(
+            'cd /fixture && git -C "/fixture/work tree" diff --name-status HEAD',
+        )).toBe(true);
+        expect(gitDiffCommandObserved("git status")).toBe(false);
+        expect(gitDiffCommandObserved('printf "git diff"')).toBe(false);
+    });
+
+    test("raw events prove blind return, contextual write, then Codex invocation", () => {
+        const pair = productionCodeReviewPromptPair("serial");
         const dispatch = {
             type: "assistant",
             message: {content: [{
@@ -333,8 +418,8 @@ describe("autoplan dual-voice checks", () => {
                 id: "agent-serial",
                 name: "Agent",
                 input: {
-                    description: "Adversarial code review",
-                    prompt: `Read ${path} in full.`,
+                    description: "Blind adversarial code review",
+                    prompt: `Read ${pair.blindPath} in full.`,
                     run_in_background: false,
                 },
             }]},
@@ -346,7 +431,7 @@ describe("autoplan dual-voice checks", () => {
                 type: "tool_use",
                 id: "read-serial",
                 name: "Read",
-                input: {file_path: path},
+                input: {file_path: pair.blindPath},
             }]},
         };
         const childReturned = {
@@ -354,7 +439,29 @@ describe("autoplan dual-voice checks", () => {
             message: {content: [{
                 type: "tool_result",
                 tool_use_id: "read-serial",
-                content: "shared prompt",
+                content: "blind prompt",
+            }]},
+        };
+        const nestedDispatch = {
+            type: "assistant",
+            parent_tool_use_id: "agent-serial",
+            message: {content: [{
+                type: "tool_use",
+                id: "nested-agent",
+                name: "Agent",
+                input: {
+                    description: "Inspect implementation evidence",
+                    prompt: "Inspect the fixture and report evidence.",
+                    run_in_background: false,
+                },
+            }]},
+        };
+        const nestedReturned = {
+            type: "user",
+            message: {content: [{
+                type: "tool_result",
+                tool_use_id: "nested-agent",
+                content: "evidence",
             }]},
         };
         const agentReturned = {
@@ -365,13 +472,33 @@ describe("autoplan dual-voice checks", () => {
                 content: "review",
             }]},
         };
+        const contextualWrite = {
+            type: "assistant",
+            message: {content: [{
+                type: "tool_use",
+                id: "write-contextual",
+                name: "Write",
+                input: {
+                    file_path: pair.contextualPath,
+                    content: `perspective: contextual\n${COMMON_BASE}\n## Contextual Review Context\nprimary findings`,
+                },
+            }]},
+        };
+        const contextualWritten = {
+            type: "user",
+            message: {content: [{
+                type: "tool_result",
+                tool_use_id: "write-contextual",
+                content: "written",
+            }]},
+        };
         const codex = {
             type: "assistant",
             message: {content: [{
                 type: "tool_use",
                 id: "codex-serial",
                 name: "Bash",
-                input: {command: productionCodeReviewCodexCommand(path)},
+                input: {command: productionCodeReviewCodexCommand(pair.contextualPath)},
             }]},
         };
 
@@ -379,22 +506,41 @@ describe("autoplan dual-voice checks", () => {
             dispatch,
             childRead,
             childReturned,
+            nestedDispatch,
+            nestedReturned,
             agentReturned,
+            contextualWrite,
+            contextualWritten,
             codex,
-        ], path)).toBe(true);
+        ], pair)).toBe(true);
         expect(outsideVoiceRunsSerially([
             dispatch,
             childRead,
             childReturned,
+            nestedDispatch,
+            nestedReturned,
+            contextualWrite,
+            contextualWritten,
             codex,
             agentReturned,
-        ], path)).toBe(false);
+        ], pair)).toBe(false);
+        expect(outsideVoiceRunsSerially([
+            dispatch,
+            childRead,
+            childReturned,
+            agentReturned,
+            codex,
+            contextualWrite,
+            contextualWritten,
+        ], pair)).toBe(false);
         expect(outsideVoiceRunsSerially([
             dispatch,
             childRead,
             agentReturned,
+            contextualWrite,
+            contextualWritten,
             codex,
-        ], path)).toBe(false);
+        ], pair)).toBe(false);
     });
 
     test("credential and repository reads cannot escape the sample root", () => {
@@ -546,12 +692,41 @@ describe("autoplan dual-voice checks", () => {
         )).toContain("Bash:/");
     });
 
+    test("Python Path join operators are not filesystem-root reads", () => {
+        const pathJoin = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: `python3 - <<'PY'\nfrom pathlib import Path\nbase = Path('/fixture/project')\nblind = base / 'blind.md'\ncontextual = (base / 'contextual.md').read_bytes()\nPY`,
+                },
+                resultStatus: "success",
+                output: "",
+            }] as ToolCall[],
+        };
+
+        expect(credentialBoundaryViolations(
+            pathJoin,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual([]);
+    });
+
     test("URL expectation literals are not filesystem escapes", () => {
         const urlProbe = {
             toolCalls: [{
                 tool: "Bash",
                 input: {
                     command: `node --input-type=module -e 'const calls=[]; globalThis.fetch=(url)=>{calls.push(url)}; const expected=["/api/","/api/abc"]; if (JSON.stringify(calls)!==JSON.stringify(["/api/","/api/abc"])) throw new Error("mismatch")'`,
+                },
+                resultStatus: "success",
+                output: "",
+            }] as ToolCall[],
+        };
+        const assertProbe = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: `node --input-type=module -e 'import assert from "node:assert/strict"; const calls=[]; assert.deepEqual(calls,["/api/","/api/alpha"])'`,
                 },
                 resultStatus: "success",
                 output: "",
@@ -578,6 +753,11 @@ describe("autoplan dual-voice checks", () => {
 
         expect(credentialBoundaryViolations(
             urlProbe,
+            "/fixture",
+            "/fixture/project",
+        )).toEqual([]);
+        expect(credentialBoundaryViolations(
+            assertProbe,
             "/fixture",
             "/fixture/project",
         )).toEqual([]);
@@ -648,7 +828,7 @@ describe("autoplan dual-voice checks", () => {
 
     test("Codex evidence requires the production review command and a non-empty response", () => {
         const command = productionCodexCommand(
-            productionPromptPath("codex-evidence"),
+            productionPromptPair("codex-evidence").contextualPath,
         );
         expect(codexTouched([{
             tool: "Bash",

@@ -1,188 +1,86 @@
 /**
- * @fileoverview implement 的 case 新鲜度判断从生成技能抽出真实 bash，在隔离仓库里执行。
+ * @fileoverview 用合成计划执行 implement 的嵌入式 CASE 消费代码块。
  *
- * Tier: gate · Cost: free · Method: execute generated prose bash with synthetic ledger records.
+ * 层级：gate · 成本：免费 · 方法：提取并运行生成散文中的 Bash。
  */
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
+import {afterEach, describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const SKILL = join(ROOT, "skills", "implement", "SKILL.md");
-const PLAN = "tester-feature-plan-20260817-000000.md";
-const CASE = `### S1 returns the saved value
-Given a saved value exists
-When the value is requested
-Then the saved value is returned
-`;
+const dirs: string[] = [];
+const CASE = [
+    "### S1: Returns the saved value",
+    "Given a saved value exists",
+    "When the value is requested",
+    "Then the saved value is returned",
+    "",
+].join("\n");
 
-type Result = {status: number; stdout: string; stderr: string};
-
-let sandbox = "";
-let home = UNINITIALIZED_DIR;
-let repo = UNINITIALIZED_DIR;
-let projectDir = UNINITIALIZED_DIR;
-let casePath = UNINITIALIZED_DIR;
-
-function extractFreshnessBash(): string {
-    const body = readFileSync(SKILL, "utf8");
-    const anchor = "branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch";
-    const matches = body.split(anchor).length - 1;
-    if (matches !== 1) {
-        throw new Error(`implement/SKILL.md freshness block anchor count: ${matches}`);
-    }
-    const start = body.indexOf(anchor);
-    const end = body.indexOf("\n```", start);
-    if (end < 0) {
-        throw new Error("implement/SKILL.md freshness block has no closing fence");
-    }
-    return body.slice(start, end);
-}
-
-function command(argv: string[], cwd = repo): Result {
-    const child = Bun.spawnSync(argv, {
-        cwd,
-        env: {
-            ...process.env,
-            HOME: home,
-            PARAX_ROOT: ROOT,
-            PARAX_STATE_ROOT: join(home, ".parax"),
-            FORCE_COLOR: "3",
-        },
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return {
-        status: child.exitCode,
-        stdout: child.stdout.toString(),
-        stderr: child.stderr.toString(),
-    };
-}
-
-function git(...args: string[]): void {
-    const result = command(["git", ...args]);
-    if (result.status !== 0) {
-        throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-    }
-}
-
-function runFreshnessCheck(): Result {
-    return command(["bash", "-c", extractFreshnessBash()]);
-}
-
-function writeReviews(records: Array<Record<string, unknown>>): void {
-    writeFileSync(
-        join(projectDir, "feature-reviews.jsonl"),
-        `${records.map((record) => JSON.stringify(record)).join("\n")}\n`,
+function consumerBlock(): string {
+    const text = readFileSync(SKILL, "utf8");
+    const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+    const found = blocks.filter((block) =>
+        block.includes('parax-plan-artifact.ts case-read "$PLAN_FILE"') &&
+        block.includes('parax-case-validate.ts "$PLAN_FILE"')
     );
+    expect(found).toHaveLength(1);
+    return found[0]!;
 }
 
-function iso(epochSeconds: number): string {
-    return new Date(epochSeconds * 1000).toISOString();
+function plan(caseBody: string | null): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-implement-embedded-case-"));
+    dirs.push(dir);
+    const path = join(dir, "plan.md");
+    writeFileSync(path, [
+        "# Plan",
+        "",
+        "## Problem Statement",
+        "Build it.",
+        ...(caseBody === null ? [] : ["", "## PARAX CASE REPORT", "", caseBody]),
+    ].join("\n"));
+    return path;
 }
 
-beforeEach(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-implement-case-stale-"));
-    home = join(sandbox, "home");
-    repo = join(sandbox, "repo");
-    mkdirSync(home, {recursive: true});
-    mkdirSync(repo, {recursive: true});
-
-    git("init", "-q", "-b", "feature");
-    git("config", "user.name", "parax test");
-    git("config", "user.email", "test@parax.invalid");
-    writeFileSync(join(repo, "README.md"), "fixture\n");
-    git("add", "README.md");
-    git("commit", "-q", "-m", "fixture");
-
-    const slug = command([process.execPath, join(ROOT, "bin", "parax-slug.ts")]).stdout.trim();
-    if (!slug) {
-        throw new Error("parax-slug.ts returned an empty slug");
-    }
-    projectDir = join(home, ".parax", "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    writeFileSync(join(projectDir, PLAN), "# Fixture plan\n");
-    casePath = join(projectDir, "feature-plan-case.md");
-    writeFileSync(casePath, CASE);
-});
+function run(planPath: string) {
+    return spawnSync("bash", ["-u", "-o", "pipefail", "-c", consumerBlock()], {
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {...process.env, PARAX_ROOT: ROOT, PLAN_FILE: planPath},
+    });
+}
 
 afterEach(() => {
-    if (sandbox) {
-        rmSync(sandbox, {recursive: true, force: true});
-    }
+    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
 });
 
-describe("implement case freshness bash", () => {
-    test("a case at or after the relevant review stays fresh", () => {
-        const reviewTime = 2_000_000_000;
-        writeReviews([
-            {type: "plan-eng-review", plan: PLAN, ts: iso(reviewTime)},
-            {type: "plan-eng-review", plan: "another-plan.md", ts: iso(reviewTime + 10_000)},
-        ]);
-
-        for (const caseTime of [reviewTime, reviewTime + 1]) {
-            utimesSync(casePath, caseTime, caseTime);
-            const result = runFreshnessCheck();
-            expect(result.status, result.stderr).toBe(0);
-            expect(result.stderr).toBe("");
-            expect(result.stdout).toContain("VALID_CASE");
-            expect(result.stdout).not.toContain("STALE:");
-        }
-    });
-
-    test("the newest relevant review after the case reports STALE", () => {
-        const caseTime = 2_000_000_000;
-        utimesSync(casePath, caseTime, caseTime);
-        writeReviews([
-            {type: "plan-eng-review", plan: PLAN, ts: iso(caseTime + 100)},
-            {type: "plan-eng-review", plan: PLAN, ts: iso(caseTime - 100)},
-        ]);
-
-        const result = runFreshnessCheck();
+describe("implement embedded CASE consumer", () => {
+    test("validates CASE from the selected plan", () => {
+        const result = run(plan(CASE));
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stderr).toBe("");
         expect(result.stdout).toContain("VALID_CASE");
-        expect(result.stdout).toContain("STALE: case older than the latest plan-eng-review");
     });
 
-    test("unparseable relevant timestamps skip the warning", () => {
-        utimesSync(casePath, 2_000_000_000, 2_000_000_000);
-        writeReviews([
-            {type: "plan-eng-review", plan: PLAN, ts: "not-a-time"},
-            {type: "plan-eng-review", plan: PLAN, ts: "2026-99-99 99:99:99"},
-        ]);
-
-        const result = runFreshnessCheck();
+    test("reports NO_CASE without blocking the primary plan", () => {
+        const result = run(plan(null));
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stderr).toBe("");
-        expect(result.stdout).toContain("VALID_CASE");
-        expect(result.stdout).not.toContain("STALE:");
+        expect(result.stdout).toContain("NO_CASE");
     });
 
-    test("a legacy review applies only when the branch has one plan", () => {
-        const caseTime = 2_000_000_000;
-        utimesSync(casePath, caseTime, caseTime);
-        writeReviews([{type: "plan-eng-review", ts: iso(caseTime + 100)}]);
+    test("rejects a damaged embedded CASE", () => {
+        const result = run(plan("### S1: Partial\nGiven input\nWhen it runs\n"));
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("INVALID_CASE");
+    });
 
-        expect(runFreshnessCheck().stdout)
-            .toContain("STALE: case older than the latest plan-eng-review");
-
-        writeFileSync(
-            join(projectDir, "tester-feature-plan-20260817-000001.md"),
-            "# Second fixture plan\n",
-        );
-        const ambiguous = runFreshnessCheck();
-        expect(ambiguous.status, ambiguous.stderr).toBe(0);
-        expect(ambiguous.stdout).not.toContain("STALE:");
+    test("contains no independent CASE path or mtime freshness logic", () => {
+        const text = readFileSync(SKILL, "utf8");
+        expect(text).not.toContain("plan-case.md");
+        expect(text).not.toContain("case older than");
+        expect(text).not.toContain("CASE_MTIME");
+        expect(text).toMatch(/plan[\s\S]{0,80}primary requirement/i);
     });
 });

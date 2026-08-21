@@ -2,12 +2,11 @@
 /**
  * @fileoverview 评审记录读写薄壳。
  * write: 从 stdin 读 JSON,验 JSON.parse 后追加到 {branch}-reviews.jsonl。
- * read:  原始记录 + 当前 HEAD(下游散文自己判,此处不计算派生字段)。
+ * read: 读取当前分支记录、所有分支中绑定计划的记录，以及当前 HEAD。
  */
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {basename, join} from "node:path";
 import {appendJsonl, expandTilde, readJsonl} from "../lib/jsonl-store.ts";
-import {fingerprintPlanFile, type PlanReviewType} from "./parax-plan-fingerprint.ts";
 import {projectDir, sanitizeBranch, deriveSlug} from "./parax-slug.ts";
 
 /** 分支消毒:获取当前分支并过 sanitize,失败回退 unknown。 */
@@ -27,26 +26,44 @@ function reviewLogPath(slug: string): string {
     return `${dir}/${branch}-reviews.jsonl`;
 }
 
-/** Stamp plan reviews with the exact authored body they evaluated. */
-function stampPlanBody(record: Record<string, unknown>, slug: string): Record<string, unknown> {
-    const type = record["type"];
-    if (type !== "plan-review" && type !== "plan-eng-review") {
-        return record;
+/** 校验规划评审记录必需的计划文件名。 */
+function planningReviewPlanError(record: Record<string, unknown>): string {
+    if (record["type"] !== "plan-review" && record["type"] !== "plan-eng-review") {
+        return "";
     }
-    const stamped = {...record};
-    delete stamped["plan_body_sha256"];
     const plan = record["plan"];
-    if (plan === undefined) {
-        throw new Error("planning review record requires a plan basename");
+    return typeof plan === "string" && plan !== "" && basename(plan) === plan
+        ? ""
+        : "planning review record requires a valid plan basename";
+}
+
+function isPlanBound(record: unknown): boolean {
+    if (typeof record !== "object" || record === null || Array.isArray(record)) {
+        return false;
     }
-    if (typeof plan !== "string" || plan === "" || basename(plan) !== plan) {
-        throw new Error("planning review record has an invalid plan basename");
+    const plan = (record as Record<string, unknown>)["plan"];
+    return typeof plan === "string" && plan !== "" && plan !== "none";
+}
+
+/** 读取当前分支审计记录，以及项目中所有绑定具名计划的记录。 */
+function projectReviewRecords(slug: string): unknown[] {
+    const current = expandTilde(reviewLogPath(slug));
+    const dir = expandTilde(projectDir(slug));
+    if (!existsSync(dir)) { return []; }
+    const files = readdirSync(dir)
+        .filter((file) => file.endsWith("-reviews.jsonl"))
+        .sort()
+        .map((file) => join(dir, file));
+    const records: unknown[] = [];
+    for (const file of files) {
+        const includeBranchRows = file === current;
+        for (const record of readJsonl(file)) {
+            if (includeBranchRows || isPlanBound(record)) {
+                records.push(record);
+            }
+        }
     }
-    stamped["plan_body_sha256"] = fingerprintPlanFile(
-        join(expandTilde(projectDir(slug)), plan),
-        type as PlanReviewType,
-    );
-    return stamped;
+    return records;
 }
 
 /** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里没有的
@@ -151,8 +168,14 @@ function dispatch(argv: readonly string[]): number {
             process.stderr.write(`review-log write: ${shapeError}\n`);
             return 1;
         }
+        const object = record as Record<string, unknown>;
+        const planError = planningReviewPlanError(object);
+        if (planError !== "") {
+            process.stderr.write(`review-log write: ${planError}\n`);
+            return 1;
+        }
         try {
-            appendJsonl(reviewLogPath(slug), stampPlanBody(record as Record<string, unknown>, slug));
+            appendJsonl(reviewLogPath(slug), object);
             return 0;
         } catch (e) {
             process.stderr.write(`review-log write: failed to append — ${(e as Error).message}\n`);
@@ -161,8 +184,8 @@ function dispatch(argv: readonly string[]): number {
     }
 
     if (cmd === "read") {
-        // 原始评审记录 + 当前 HEAD。不算派生字段,下游散文自己判。
-        const records = readJsonl(reviewLogPath(slug));
+        // 绑定计划的证据跨分支跟随计划，仅属于分支的审计记录不会。
+        const records = projectReviewRecords(slug);
         process.stdout.write(JSON.stringify(records));
         process.stdout.write("\n---HEAD---\n");
         const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
