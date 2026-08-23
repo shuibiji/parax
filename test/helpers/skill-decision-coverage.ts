@@ -221,6 +221,13 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "The production detect subcommand reports diff_exists and switches its suggested mode between clean and dirty main states.",
     ),
     covered(
+        "codex-subcommand:imagegen",
+        "cli-integration",
+        "test/codex-imagegen.test.ts",
+        "uses the current Codex model, workspace write, and the marker contract without the review switch",
+        "The production imagegen subcommand launches the current Codex route in workspace-write mode, requires one explicit saved-image marker, and rejects fixed-model and newest-file fallbacks.",
+    ),
+    covered(
         "codex-subcommand:parse",
         "cli-integration",
         "test/codex-adapter.test.ts",

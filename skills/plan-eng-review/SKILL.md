@@ -393,7 +393,6 @@ Before calling AskUserQuestion, verify:
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
-  
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
@@ -661,7 +660,13 @@ BLOCKED in a spawned or headless session.
    writing template, not a presence gate.
    - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
 
-3. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
+3. **Freeze the design evidence reviewed by this run.** Set `PLAN_FILE` to the exact selected plan
+   path and run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain the
+   returned `designReviewRunId` and every `approvedMockups[].runId` through the ledger write. This
+   snapshot proves which design review run the engineering review covered. A plan with no design run
+   returns `null` and an empty array; record those as `none` and `[]`, without inventing design evidence.
+
+4. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
    autoplan, whose inline plan-review just completed and logs later).** Read the ledger with
    `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`. It includes plan-bound records from every
    branch log, so evidence follows the selected project plan after a branch switch. Find the most
@@ -672,7 +677,7 @@ BLOCKED in a spawned or headless session.
      match the reviewed direction. Consider running /plan-review." Proceed.
    - = 0, or no plan-review record / no `commit` (legacy) → proceed (legacy → note it).
 
-4. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
+5. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
    and existing-code dimensions.
 
    **Codegraph Probe Rules**
@@ -710,9 +715,9 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-5. **Scan the relevant codebase areas** the plan touches.
+6. **Scan the relevant codebase areas** the plan touches.
 
-6. **Load prior learnings.**
+7. **Load prior learnings.**
    `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
 ---

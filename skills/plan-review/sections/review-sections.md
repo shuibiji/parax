@@ -68,9 +68,9 @@
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
 - [ ] **⑤ Consistency** — Do the plan's sections describe one coherent plan?
-  Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
-  Failure Modes are written later by plan-eng-review — not yet present here, do not chase
-  them). Quote both sides of any contradiction. Check: Problem says X is the root
+  Cross-check ONLY sections that exist at this point in plan-review. Failure Modes are written later
+  by plan-eng-review; this review's Implementation Tasks are synthesized in Step 4.2 after the audit.
+  Neither is available here, so do not chase them. Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
   reaches past a stated Constraint or the Narrowest Wedge (silent scope broadening).
@@ -393,6 +393,97 @@ The `## PARAX REVIEW REPORT` is written from the ledger by the Plan File Review 
 step below — do not hand-write it here. It is terminal when CASE is absent and immediately
 precedes the terminal `## PARAX CASE REPORT` when CASE is present.
 
+### 4.2 Write `## Implementation Tasks` into the plan body and emit the phase artifact
+
+After every accepted body edit is complete, synthesize only the build-actionable work that this
+plan-review produced. Rejected and deferred findings do not become current implementation tasks.
+
+Synthesize findings into build-actionable tasks. Write the markdown list into plan
+body AND emit a JSONL artifact that /autoplan can aggregate. Place the section before the
+first existing tail heading: `## Decision Audit Trail`, `## PARAX REVIEW REPORT`, or
+`## PARAX CASE REPORT`; when none exists, append it at end of file.
+
+**Markdown section** (write into plan body):
+
+```markdown
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific
+finding above. Run with Claude Code or Codex; checkbox as each task lands.
+
+- [ ] **T1 (P1)** — <component> — <imperative title>
+  - Surfaced by: <dimension name> — <specific finding text>
+  - Files: <paths to touch>
+  - Verify: <test command or manual check>
+```
+
+Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
+NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
+audit re-checks it at delivery; P2 should land on this branch; P3 is a
+follow-up TODO. If a
+finding produced no actionable task, do not invent one. If a section had zero
+findings, emit `_No new tasks from <section>._`
+
+**JSONL artifact** (always write, even if zero tasks). Every record carries the exact
+selected plan basename so `/autoplan` cannot mix artifacts from another plan in the same
+project. `/autoplan` reads this file to aggregate across phases. Build each line with `jq -nc` so titles and source
+findings containing quotes, newlines, or backslashes serialize cleanly — never use
+hand-rolled `echo` / `printf`.
+
+Compute run identifiers and the exact task count once and run this entire block in one Bash
+invocation. Set `TASK_COUNT` to the number of task records, then repeat the marked `jq -nc`
+command once per task. All records first go to a hidden temporary file; only the final `mv`
+makes the completed run visible to `/autoplan`:
+
+```bash
+set -e
+if ! command -v jq >/dev/null 2>&1; then
+  echo "TASKS: jq is unavailable; skipping JSONL artifact" >&2
+  exit 0
+fi
+: "${TASK_COUNT:?set TASK_COUNT to the exact non-negative task count}"
+case "$TASK_COUNT" in ''|*[!0-9]*) echo "TASKS: TASK_COUNT must be a non-negative integer" >&2; exit 1 ;; esac
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+PLAN_BASE=$(basename -- "$PLAN_FILE")
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+BRANCH=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+TASKS_DIR="$HOME/.parax/projects/$SLUG"
+mkdir -p "$TASKS_DIR"
+TASKS_FILE="$TASKS_DIR/tasks-plan-review-$(date +%Y%m%d-%H%M%S).jsonl"
+TASKS_TMP=$(mktemp "$TASKS_DIR/.tasks-plan-review.XXXXXX")
+trap 'rm -f -- "$TASKS_TMP"' EXIT
+trap 'exit 130' HUP INT TERM
+jq -nc \
+  --arg phase 'plan-review' --arg plan "$PLAN_BASE" --arg run_id "$RUN_ID" --arg branch "$BRANCH" --arg commit "$COMMIT" \
+  --argjson task_count "$TASK_COUNT" \
+  '{kind:"phase-complete",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,task_count:$task_count}' \
+  >> "$TASKS_TMP"
+# PARAX_TASK_RECORD_BEGIN
+# Repeat ONE jq invocation per task; substitute the shell vars per task
+# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
+jq -nc \
+  --arg phase 'plan-review' \
+  --arg plan "$PLAN_BASE" \
+  --arg run_id "$RUN_ID" \
+  --arg branch "$BRANCH" \
+  --arg commit "$COMMIT" \
+  --arg source_id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
+  --argjson files "$FILES_JSON" --arg title "$TITLE" \
+  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
+  '{kind:"task",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,source_id:$source_id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \
+  >> "$TASKS_TMP"
+# PARAX_TASK_RECORD_END
+# With zero tasks, set TASK_COUNT=0 and omit the marked task record block.
+mv -- "$TASKS_TMP" "$TASKS_FILE"
+trap - EXIT HUP INT TERM
+```
+
+An interruption before `mv` leaves no consumable `tasks-*.jsonl`; a SIGKILL may
+leave a hidden `.tasks-*` file, which the aggregator ignores. The final rename publishes one
+phase-complete record plus every task from that run. A completed zero-task run is a one-line
+artifact with `task_count:0`, so it can supersede an older non-empty run.
+`jq` not installed → the block warns and skips the JSONL artifact; never hand-roll JSONL.
 
 ---
 
@@ -450,7 +541,7 @@ again).
 
 **Which records feed which row.** Records carry a `plan` field only when the review
 was bound to a plan:
-- `review` / `plan-review` / `plan-eng-review` — scope to the CURRENT plan: keep only
+- `review` / `plan-review` / `plan-design-review` / `plan-eng-review` — scope to the CURRENT plan: keep only
   records whose `plan` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with `plan: "none"`, are excluded —
   the basename is what prevents cross-plan misattribution.)
@@ -461,6 +552,8 @@ Then take the most recent record per type from the set you just scoped, and igno
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
+The `plan-design-review` row is also informational planning evidence. Design Review does not grant
+ship clearance, replace `plan-eng-review`, or replace the plan-scoped code `review` row.
 `codex-review` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -479,7 +572,8 @@ consensus data). They get no table row and no consumer gates on them.
 +====================================================================+
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
-| plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
@@ -561,6 +655,9 @@ type logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues"
+- **plan-design-review**: `status`, `unresolved`, `issues_found`, `visual_status`,
+  `design_review_run_id`, `approved_mockup_run_ids`, `commit`
+  → Findings: "{issues_found} issues, visual {visual_status}, {approved_mockup_run_ids.length} approved runs"
 - **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
@@ -581,13 +678,16 @@ Produce this markdown table:
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| Plan Review  | `/plan-review`     | Direction, premises, scope     | {runs} | {status} | {findings} |
-| Eng Review   | `/plan-eng-review` | Implementation contract, tests | {runs} | {status} | {findings} |
+| Plan Review   | `/plan-review`        | Direction, premises, scope      | {runs} | {status} | {findings} |
+| Design Review | `/plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
+| Eng Review    | `/plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
 | Codex Review | `/codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
-basename. **Eng Review row** — first scope both types to the current plan basename
+basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
+current plan basename and show `visual_status` separately from the overall status.
+**Eng Review row** — first scope both types to the current plan basename
 (exclude `plan:"none"` and other plans' records — the same rule the Review Status
 verdict uses), then show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
@@ -611,8 +711,9 @@ rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bol
 does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
 (last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum `unresolved` over the latest fresh row of each type that records it — plan-review and
-plan-eng-review only; `review` / `codex-review` / `outside-voice` / `adversarial-review`
+sum `unresolved` over the latest fresh row of each type that records it — plan-review,
+plan-design-review, and plan-eng-review; `review` / `codex-review` / `outside-voice` /
+`adversarial-review`
 carry no `unresolved` field, so they contribute nothing here (dashboard 7-day window, records
 scoped to the current plan basename first — same exclusion as the table rows) after you
 DROP the current type's row; emit the sentinel only when both are zero.

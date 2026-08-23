@@ -232,7 +232,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Installed hosts: claude");
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 7/7");
-        expect(result.stdout).toContain("skills 21/21");
+        expect(result.stdout).toContain("skills 22/22");
         expect(result.stdout).toContain("hooks 4/4");
         expect(result.stdout).toContain("HEALTHY");
     });
@@ -248,8 +248,8 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 4/4");
-        expect(result.stdout).toContain("skills 17/17");
-        expect(result.stdout).toContain("generated artifacts 17/17");
+        expect(result.stdout).toContain("skills 18/18");
+        expect(result.stdout).toContain("generated artifacts 18/18");
         expect(result.stdout).toContain("HEALTHY");
     });
 

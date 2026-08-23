@@ -66,6 +66,7 @@ describe("台账写入点", () => {
         expect(sites.length).toBeGreaterThanOrEqual(14);
         expect(new Set(sites.map((s) => s.type))).toEqual(new Set([
             "plan-review",
+            "plan-design-review",
             "plan-eng-review",
             "plan-case",
             "autoplan-voices",
@@ -91,6 +92,19 @@ describe("台账写入点", () => {
             expect(matching.some((s) => s.payload.includes('"via":"autoplan"')), `${type} 缺 autoplan 来源`).toBe(true);
             expect(matching.some((s) => !s.keys.has("via")), `${type} 缺独立运行那份`).toBe(true);
         }
+    });
+
+    test("plan-design-review records are plan-bound and preserve visual plus approved-run evidence", () => {
+        const matching = forType("plan-design-review");
+        expect(matching.length).toBeGreaterThanOrEqual(2);
+        for (const site of matching) {
+            expectFields(site, [
+                "plan", "issues_found", "unresolved", "visual_status",
+                "design_review_run_id", "approved_mockup_run_ids",
+            ]);
+        }
+        expect(matching.some((site) => site.payload.includes('"via":"autoplan"'))).toBe(true);
+        expect(matching.some((site) => !site.keys.has("via"))).toBe(true);
     });
 
     test("plan-case has one direct plan-bound completion record", () => {

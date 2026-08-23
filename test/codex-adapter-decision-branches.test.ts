@@ -63,7 +63,15 @@ if (args[0] === "--version") {
     process.exit(0);
 }
 const stdin = await Bun.stdin.text();
-appendFileSync(process.env.FAKE_CODEX_CALL_LOG!, JSON.stringify({args, cwd: process.cwd(), stdin}) + "\\n");
+appendFileSync(process.env.FAKE_CODEX_CALL_LOG!, JSON.stringify({
+    args,
+    cwd: process.cwd(),
+    stdin,
+    auth: {
+        codex: process.env.CODEX_API_KEY ?? null,
+        openai: process.env.OPENAI_API_KEY ?? null,
+    },
+}) + "\\n");
 if (scenario === "timeout") {
     await Bun.sleep(5_000);
     process.exit(0);
@@ -147,11 +155,21 @@ function seedSession(): string {
     return content;
 }
 
-function calls(): Array<{args: string[]; cwd: string; stdin: string}> {
+function calls(): Array<{
+    args: string[];
+    cwd: string;
+    stdin: string;
+    auth: {codex: string | null; openai: string | null};
+}> {
     if (!existsSync(callLog)) { return []; }
     return readFileSync(callLog, "utf8").trim().split("\n")
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as {args: string[]; cwd: string; stdin: string});
+        .map((line) => JSON.parse(line) as {
+            args: string[];
+            cwd: string;
+            stdin: string;
+            auth: {codex: string | null; openai: string | null};
+        });
 }
 
 beforeEach(() => {
@@ -282,6 +300,33 @@ describe("Codex adapter production subcommand dispatch", () => {
         expect(dirty.json).toEqual({diff_exists: true, suggested_mode: "review"});
     });
 
+    test("CODEX_API_KEY wins over OPENAI_API_KEY in the Codex child", () => {
+        const result = runCli(
+            ["run", "consult", "low"],
+            "question",
+            {CODEX_API_KEY: "codex-key", OPENAI_API_KEY: "openai-key"},
+        );
+        expect(result.exitCode).toBe(0);
+        expect(calls()[0]?.auth).toEqual({codex: "codex-key", openai: null});
+    });
+
+    test("OPENAI_API_KEY maps to CODEX_API_KEY when it is the only key", () => {
+        const result = runCli(
+            ["run", "consult", "low"],
+            "question",
+            {OPENAI_API_KEY: "openai-key"},
+        );
+        expect(result.exitCode).toBe(0);
+        expect(calls()[0]?.auth).toEqual({codex: "openai-key", openai: null});
+    });
+
+    test("login-token execution removes empty API-key variables", () => {
+        writeFileSync(join(codexHome, "auth.json"), "{}\n");
+        const result = runCli(["run", "consult", "low"], "question");
+        expect(result.exitCode).toBe(0);
+        expect(calls()[0]?.auth).toEqual({codex: null, openai: null});
+    });
+
     test("resume sends only stdin delta through the production read-only argv", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}\n");
         seedSession();
@@ -308,6 +353,7 @@ describe("Codex adapter production subcommand dispatch", () => {
             ],
             cwd: repo,
             stdin: FOLLOW_UP,
+            auth: {codex: null, openai: null},
         }]);
         const saved = JSON.parse(readFileSync(sessionFile(), "utf8")) as Record<string, unknown>;
         expect(saved["session_id"]).toBe(SESSION_ID);

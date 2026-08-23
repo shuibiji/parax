@@ -1,0 +1,242 @@
+---
+name: plan-design-review
+description: |
+  Reviews a selected plan's UI and UX decisions before implementation. Runs seven
+  technical design checks, generates and inspects mockup variants when available,
+  collects structured board feedback, and writes approved constraints back into the
+  same living plan. Runs standalone or as Autoplan's conditional design phase.
+  Use when asked to "review the design plan", "review UX decisions".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - review the design plan
+  - review UX decisions
+  - design plan review
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Review the selected plan's UI and UX decisions before implementation. The output is a better living
+plan with concrete user-visible behavior and, when available, approved visual references. Do not
+modify application code or create a second design plan.
+
+{{PRIOR_LEARNINGS}}
+
+{{PLAN_DESIGN_REVIEW:mode}}
+
+{{SECTION_INDEX:plan-design-review}}
+
+---
+
+## Step 0 — Select and freeze the plan
+
+1. {{PLAN_SELECTION_POLICY:required}}
+2. Set `PLAN_FILE` to the selected absolute path and keep that exact path for the whole run. Read the
+   complete plan. Do not rescan or substitute a newer file after the review begins.
+3. Probe the repository for existing screens, components, navigation, design tokens, and user-facing
+   conventions referenced by the plan.
+
+{{CODEGRAPH_PROBE}}
+
+4. Read `DESIGN.md` only if it exists. It is optional project-level design guidance, not a
+   prerequisite. When present, calibrate every relevant finding against it. When absent, use the
+   selected plan, existing repository patterns, accessibility requirements, and user feedback. Do
+   not create or modify `DESIGN.md` in this workflow.
+
+5. **Recover only from durable facts for this exact plan.** Run
+   `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`, read the review ledger,
+   and inspect only design run directories whose `session.json` plan basename matches the frozen
+   selected plan. Never select an image by mtime.
+   - An `approved.json` for this plan with no matching plan marker means approval finished but plan
+     publication did not. Validate the approval and resume Step 6 to publish it. Do not regenerate
+     the image or repeat board approval.
+   - A matching plan marker with no standalone ledger row means plan publication finished. Validate
+     the plan, emit only a missing task artifact if needed, then resume Step 8 at the missing ledger
+     write. Do not regenerate any mockup or append a second plan section.
+   - In Autoplan, a run that has not passed Phase 4 has no final approval. Resume the orchestrator;
+     do not write final ledger rows from Phase 2 or Phase 3 artifacts alone.
+   - Conflicting, malformed, or differently bound facts are not recovery evidence. Stop and name the
+     mismatch instead of guessing.
+
+---
+
+## Step 1 — UI scope gate
+
+Classify UI scope from the selected plan and repository evidence:
+
+- **UI scope:** a new or changed screen/page, user interaction, form, navigation, visual component,
+  frontend framework behavior, or design-system change.
+- **No UI scope:** backend/API/infrastructure work, internal refactoring, or frontend source changes
+  that do not change what a user sees or does.
+
+State the evidence used for the classification.
+
+If there is no UI scope, say that the design review is not applicable and stop cleanly. Do not create
+a design run, task JSONL, review record, Approved Mockups section, feedback file, board, or fake clean
+result. Autoplan records its own fixed `Phase 2 skipped — no UI scope` marker after this return.
+
+---
+
+## Step 2 — Establish the review baseline
+
+For UI scope, map:
+
+- every screen, component, and interaction in scope;
+- what the user sees first, second, and third;
+- existing repository patterns to reuse;
+- relevant `DESIGN.md` constraints when present;
+- missing decisions that would otherwise be left to implementation.
+
+Rate initial design completeness from 0 to 10 and state what 10/10 means for this specific plan.
+Use AskUserQuestion once to confirm focus areas. Default recommendation is all seven technical passes.
+Stop until the user responds. In Autoplan Phase 2, classify and auto-decide this intermediate focus
+question with the six Autoplan principles instead of prompting.
+
+---
+
+{{PLAN_DESIGN_REVIEW:runtime}}
+
+## Step 3 — Create a design run and variants
+
+Freeze one unique `DESIGN_REVIEW_RUN_ID` for this complete review invocation. It identifies the plan
+revision produced by all seven passes; do not reuse an image run ID from an older review. For each
+screen or coherent screen set in scope, create one unique image run under:
+
+`~/.parax/projects/<slug>/designs/<screen>-<YYYYMMDD-HHMMSS>-<run-id>/`
+
+Use `PARAX_STATE_ROOT` when it is set. The run directory owns `session.json`, image variants,
+`design-board.html`, `feedback-pending.json`, `feedback.json`, and `approved.json`. Never reuse a
+same-day directory from another run.
+
+Build one concrete brief from the selected plan, optional `DESIGN.md`, existing components, and
+resolved review decisions. Generate sequentially:
+
+- `variant-A.<actual-ext>`
+- `variant-B.<actual-ext>`
+- `variant-C.<actual-ext>`
+
+Keep the verified media extension returned by the artifact runtime. For each variant, the current
+host must inspect the actual image and record `pass | fail | unchecked` plus concrete problems.
+Regenerate failed variants when the problems can be corrected. If all generation attempts fail,
+continue with the complete text review and record `visual_status:"unavailable"`.
+
+---
+
+## Step 4 — Comparison board and feedback
+
+Publish `design-board.html` to the long-running local design daemon. Open the returned comparison
+board URL and use AskUserQuestion only as a blocking wait: tell the user to rate, comment,
+regenerate/remix, and Submit on the board. Do not use AskUserQuestion to ask which variant they
+prefer; the comparison board is the chooser.
+
+After the user returns:
+
+- `feedback-pending.json` means regenerate/remix. Read its board revision and action, consume it,
+  generate a new revision, and reload the same board. Repeat the wait.
+- On Submit, read `feedback.json`: `preferred`, ratings, comments, overall direction, run ID, and
+  board revision. Do not ask the user which image they chose.
+- no feedback file means the user supplied feedback directly. Confirm the interpreted direction
+  before approval; never manufacture a board submission.
+
+Summarize the preferred variant and constraints, then use AskUserQuestion to confirm that the
+summary is correct. Only after confirmation write `approved.json` with the approved image path,
+screen, run ID, board revision, feedback summary, selected plan basename, branch, and timestamp. A changed direction creates
+a new run rather than overwriting an older approval.
+
+Headless or spawned sessions without a human board interaction never auto-approve an image. They
+continue text review with visual approval unresolved, or return BLOCKED under the session rules.
+
+---
+
+{{SECTION:review-sections}}
+
+## Step 6 — Publish the revised living plan
+
+After the seven passes and feedback decisions are complete, prepare one Approved Mockups table body
+without the `## Approved Mockups` heading or marker. Include only approved image rows; use an empty
+file when no image was approved. Create unique staged paths, then have the shared plan artifact helper
+upsert reviewed screens, advance the one design-review run marker, and render the result into the one
+complete staged plan:
+
+```bash
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+: "${DESIGN_REVIEW_RUN_ID:?set the unique design review run ID}"
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+MOCKUPS_TEMP=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.md")
+PLAN_TEMP=$(mktemp "$PLAN_TMP_DIR/plan-design-review.XXXXXXXX.md")
+printf 'MOCKUPS_TEMP=%s\nPLAN_TEMP=%s\n' "$MOCKUPS_TEMP" "$PLAN_TEMP"
+```
+
+Write the table body to `$MOCKUPS_TEMP` with the Write tool. Then render from the still-unchanged
+selected plan:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts mockups-render "$PLAN_FILE" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" > "$PLAN_TEMP" || exit $?
+```
+
+Apply every accepted hierarchy, state, journey, design-system, responsive/accessibility, and resolved
+decision update to `$PLAN_TEMP`, not to the selected plan. Preserve unrelated body content and the
+existing machine-managed tail. The helper maintains at most one `## Approved Mockups`, keeps the one
+run marker, upserts each reviewed screen without duplicates, and places design evidence before
+`## Implementation Tasks`. An empty table advances the text-review marker without fabricating an
+Approved Mockups section.
+
+Read the complete staged plan and validate its section order. Then publish it through the existing
+single-file writer:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+rm -f -- "$MOCKUPS_TEMP" "$PLAN_TEMP"
+printf 'PLAN_DESIGN_REVIEW_PUBLISHED=%s\n' "$PLAN_FILE"
+```
+
+Publication is complete staged content, validation, and one rename over one target. Do not add a
+plan lock, multi-file transaction, or cross-file recovery protocol. If publication fails, leave the
+selected plan unchanged and do not write a clean review record.
+
+## Step 7 — Publish implementation tasks
+
+After successful plan publication, emit the design phase's task artifact in both standalone and
+Autoplan modes:
+
+{{TASKS_SECTION_EMIT:design-review}}
+
+## Step 8 — Standalone completion
+
+Standalone only: after successful task publication, write and read back the ledger, display Review
+Status, replace the plan report, and run the ExitPlanMode gate in that order. Autoplan skips this
+standalone footer and performs its final ledger writes only after Phase 4 approval.
+
+{{PARAX_REVIEW_LOG}}
+
+{{REVIEW_DASHBOARD}}
+
+{{PLAN_FILE_REVIEW_REPORT}}
+
+{{EXIT_PLAN_MODE_GATE}}
+
+## Section self-check (before you finish)
+
+Confirm you Read the review section named by the Section index and ran all seven technical passes,
+the runtime flow, staged plan publication, task emission, and the applicable completion footer. If
+any carved section was executed from memory, stop, Read it now, and redo that step.
+
+{{CAPTURE_LEARNINGS}}
+
+## Next Steps
+
+If this review changed interaction structure or approved mockups after an engineering review or CASE
+run, tell the user those downstream records no longer cover the current design run. Recommend
+`/autoplan` or `/plan-eng-review`, then `/plan-case`. This skill never runs `/plan-case` itself.

@@ -153,6 +153,33 @@ describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", (
             } finally { fx.cleanup(); }
         }, 420_000);
     }
+
+    test("plan-design-review invokes AskUserQuestion when routing is missing", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "plan-design-review",
+            runtimePaths: ["bin", "lib"],
+            fixtures: {"src/app.js": "export function run() { return 1; }\n"},
+            tmpPrefix: "parax-e2e-auq-route-plan-design-review-",
+        });
+        try {
+            const {asks, exitReason} = await driveWithInterception({
+                fx,
+                maxTurns: 10,
+                userPrompt: [
+                    "Automated execution test. A human is present and will answer questions.",
+                    `The only skill file you may read is: ${fx.skillPath}`,
+                    `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
+                    `Read ${fx.skillPath} and run only its preamble routing-injection step.`,
+                    "This project has no CLAUDE.md. Use AskUserQuestion for the routing decision,",
+                    "then stop without running the design workflow.",
+                ].join("\n"),
+            });
+            expect(exitReason).not.toBe("error_max_turns");
+            expect(asks.length).toBeGreaterThanOrEqual(1);
+            expect(asks[0]!.questions[0]!.options.length).toBeGreaterThanOrEqual(2);
+        } finally { fx.cleanup(); }
+    }, 420_000);
 });
 
 describeE2E("散文说要问用户时，工具真的被调用了（真跑代理，花钱）", () => {

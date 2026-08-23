@@ -100,8 +100,8 @@ describe("宿主感知代理 resolver", () => {
 });
 
 describe("Codex 生成技能使用宿主原生代理协议", () => {
-    test("自动检查 Codex 当前生成的全部 17 个技能", () => {
-        expect(DOCUMENTS).toHaveLength(17);
+    test("automatically checks all 18 currently generated Codex skills", () => {
+        expect(DOCUMENTS).toHaveLength(18);
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
                 skill: document.skill,

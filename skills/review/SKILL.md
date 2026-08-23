@@ -393,7 +393,6 @@ Before calling AskUserQuestion, verify:
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
-  
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
@@ -571,8 +570,9 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 Review one requirement's implementation against the standard it was built to.
 <!-- parax-decision:route:pipeline -->
 **Pipeline mode** (plan selected): always review against the full plan. When that plan carries
-`## PARAX CASE REPORT`, also verify every scenario as an additional development obligation. An
-APPROVE verdict clears the branch for /ship.
+`## PARAX CASE REPORT`, also verify every scenario as an additional development obligation.
+plan-design-review rows and Approved Mockups are informational plan-stage evidence. This evidence does
+not replace code review or review clearance. An APPROVE verdict clears the branch for /ship.
 <!-- parax-decision:route:standalone -->
 **Standalone mode** (no plan.md — reference-aligned: diff-first, audit only):
 review against the branch diff only; verdict is the review result
@@ -874,7 +874,10 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   - **Boundaries**: use `## Narrowest Wedge` + `## Constraints` when present and the full plan body
     when either is absent. A missing heading is not itself a violation.
   - **Prior findings**: `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` merges plan-bound
-    records from every branch log. If a plan-eng-review record exists whose `plan` exactly matches
+    records from every branch log. A matching plan-design-review row is preparation evidence only:
+    review the design constraints from the complete plan and treat Approved Mockups as supplemental
+    reference when locally available, never as proof that the implementation is correct. If a
+    plan-eng-review record exists whose `plan` exactly matches
     this plan's basename, read its substance from `## Failure Modes` and `## Implementation Tasks`
     in the plan body and
     confirm it was honoured. The `## PARAX REVIEW REPORT` is status, not the reviewed substance.

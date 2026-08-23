@@ -7,8 +7,9 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 | Invocation | Observable contract | Evidence | Status |
 |---|---|---|---|
 | `plan` | Publishes a new or revised project-level plan only after explicit Accept; Revise re-asks; Reject leaves no final plan; a later separate requirement preserves the earlier plan | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/skill-e2e-plan-preference-effect.test.ts` | Covered |
-| `autoplan` with a plan | Runs plan-review, plan-eng-review, then the Final Approval Gate; hands the reviewed plan to plan-case | `test/skill-e2e-autoplan-chain.test.ts` | Covered |
+| `autoplan` with a plan | Runs plan-review, conditional plan-design-review, plan-eng-review, then the Final Approval Gate; hands the reviewed plan to plan-case | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
 | `plan-review` with a plan | Reviews premises/direction and updates the selected plan/report | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
+| `plan-design-review` with a plan | Classifies UI scope; no-UI exits without design side effects, while UI scope loads all seven technical passes and publishes one plan-bound design revision | `test/plan-design-review-contract.test.ts`, `test/skill-e2e-main-workflows.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
 | `plan-eng-review` with a plan | Reviews implementation architecture/errors/tests and writes engineering plan substance | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-review-finding-floor.test.ts` | Covered |
 | `plan-case` with a plan | Reads BDD, produces a flat embedded CASE section, validates it, and preserves the plan as primary | `test/skill-e2e-plan-case-outside-review.test.ts`, `test/bdd-format-contract.test.ts` | Covered |
 | Required-plan skill without a plan | Offers/runs `plan`, then resumes its original consumer; decline/headless paths produce no fabricated business output | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-exception-branches.test.ts` | Covered |
@@ -28,6 +29,17 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 | Engineering findings unresolved | Warn with the actual findings; headless/no-authorization stops, while explicit continuation may proceed | `test/skill-e2e-plan-case-review-combinations.test.ts:117` | Covered |
 | Engineering risk explicitly accepted | Carry behavior-level mitigation into CASE; implementation-only mitigation stays in the plan | `test/skill-e2e-plan-case-review-combinations.test.ts:127` | Covered |
 
+The direction/design/engineering review order has 16 subset and permutation states. `test/workflow-mode-matrix.test.ts` enumerates all 16 rather than sampling only the recommended order:
+
+| Review state | Required behavior | Evidence | Status |
+|---|---|---|---|
+| Engineering review absent, regardless of direction/design reviews | Warn that engineering planning evidence is absent; recommend plan-eng-review/Autoplan; explicit current-run authorization may continue, while headless execution without authorization stops | `test/workflow-mode-matrix.test.ts`, `test/autoplan-implementation-readiness.test.ts` | Covered |
+| Engineering review is the last applicable review | Engineering evidence is current; CASE rules decide the next implementation branch | `test/workflow-mode-matrix.test.ts` | Covered |
+| A UI design review runs or reruns after engineering review | Current design run IDs no longer match engineering evidence; implementation and plan-case stop until engineering review reruns | `test/workflow-mode-matrix.test.ts`, `test/plan-design-review-consumption.test.ts` | Covered |
+| Direction review runs or reruns after engineering review | The later `plan-review` row timestamp invalidates engineering ordering; implementation stops until engineering review reruns | `test/workflow-mode-matrix.test.ts`, `test/autoplan-implementation-readiness.test.ts` | Covered |
+| No-UI design phase is skipped | No design identity exists, so the skip neither creates evidence nor invalidates a later engineering review | `test/workflow-mode-matrix.test.ts`, `test/plan-design-review-autoplan.test.ts` | Covered |
+| The invalidated engineering phase reruns last | It captures the current design identity and restores current ordering evidence | `test/workflow-mode-matrix.test.ts` | Covered |
+
 ## Implementation gate
 
 | State | Required behavior | Evidence | Status |
@@ -35,8 +47,13 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 | Pipeline with clean plan-eng-review | Read full plan and optional embedded CASE, then execute TDD | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | Pipeline with risk-accepted plan-eng-review | Preserve accepted risk/mitigation and continue | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | Pipeline with issues-found plan-eng-review and no durable acceptance | Warn clearly; explicit current-run acceptance may continue, but a headless run without authorization stops | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
-| Pipeline missing plan-eng-review | Stop before code; plan-review or explicit authorization is not a substitute | `test/skill-e2e-pipeline-gates.test.ts:607` | Covered |
-| Pipeline CASE missing | Require an explicit decision before continuing; CASE is strongly recommended but not the engineering hard gate | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
+| Pipeline missing plan-eng-review | Warn clearly and recommend plan-eng-review/Autoplan; explicit current-run authorization may continue without fabricating review evidence, while headless execution without authorization stops | `test/skill-e2e-pipeline-gates.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline design identity newer than plan-eng-review | Stop before code and require plan-eng-review/Autoplan again; current-run risk acceptance cannot waive the mismatch | `test/plan-design-review-consumption.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline direction review newer than plan-eng-review | Stop before code and require plan-eng-review/Autoplan again; ordering mismatch cannot be waived | `test/autoplan-implementation-readiness.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline CASE missing | Require an explicit decision before continuing; CASE and engineering review are independently recommended preparation | `test/skill-e2e-pipeline-gates.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline CASE malformed | Stop; never downgrade a damaged CASE to absent | `test/implement-case-staleness-run.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline CASE valid but bound to an older design run | Stop and require plan-case again after the current engineering review | `test/plan-design-review-consumption.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline CASE valid and current, or valid with no design run | Continue under the plan and engineering gates | `test/implement-case-staleness-run.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Standalone | No plan-scoped checks; TDD and checklists still apply | `test/skill-e2e-main-workflows.test.ts:337` | Covered |
 
 ## Partial chains
@@ -44,34 +61,48 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 | Chain | Handoff asserted | Evidence | Status |
 |---|---|---|---|
 | `plan → plan-review` | Direct direction review locates and reads the selected plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered |
+| `plan → plan-design-review` | Direct design review freezes the exact selected plan; no-UI stops without artifacts, UI scope publishes one design revision | `test/plan-design-review-contract.test.ts`, `test/skill-e2e-main-workflows.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
 | `plan → plan-eng-review` | Direct engineering review locates and reads the selected plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered |
-| `plan → plan-review → plan-eng-review` | Both direct reviews persist independently; plan-review cannot substitute for plan-eng-review | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-pipeline-gates.test.ts` | Covered |
+| `plan → plan-review → plan-design-review → plan-eng-review` | The recommended planning order leaves current direction, design, and engineering evidence | `test/workflow-mode-matrix.test.ts`, `test/plan-design-review-autoplan.test.ts` | Covered |
+| `plan → plan-design-review → plan-eng-review → implement` | Engineering review records the exact design run and approved mockup IDs that implementation consumes | `test/plan-design-review-consumption.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| `plan → plan-review → plan-eng-review` | Both direct reviews persist independently; plan-review does not create engineering-review evidence | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-review → plan-eng-review → plan-case` | Independent plan-case consumes both current review records and publishes CASE in the same living plan | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` | Covered |
-| `plan → autoplan` | Autoplan locates the plan, runs both reviews, persists final approval, and hands off to plan-case without generating CASE | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
-| `plan → plan-eng-review → implement` | A real engineering-review record opens the hard gate; clean, durable-risk, and explicit current-run acceptance branches are distinct | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
+| `plan → autoplan` | Autoplan locates the plan, runs direction review, conditional design review, and engineering review, persists final approval, and hands off to plan-case without generating CASE | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
+| `plan → plan-eng-review → implement` | A real engineering-review record distinguishes clean, durable-risk, and explicit current-run acceptance after findings; the separately covered missing-record branch also requires an explicit current-run decision | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-eng-review → implement → review` | Review audits the actual diff against the selected plan and embedded CASE | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-eng-review → implement → review → ship` | Ship consumes the pipeline review state and retains its own pre-landing review | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-ship-mode-routing.test.ts` | Covered |
 | `implement → review` standalone | Review consumes the diff produced by a prior no-plan implementation run | `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
 | `review → ship` standalone | Ship reads the prior standalone audit as audit-only evidence, not plan clearance | `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
 | `implement → review → ship` standalone | Three fresh runs share one no-plan repository; the diff and audit hand off without fabricating plan or ship records | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
 
+## Valid pause points
+
+| Pause | State that must remain valid | Evidence | Status |
+|---|---|---|---|
+| Stop after `plan` | One selected living plan exists; no review, CASE, implementation, review, or ship evidence is fabricated | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/plan-artifact-publication.test.ts` | Covered |
+| Stop after `autoplan` | Final planning approval and applicable review rows exist; no CASE or implementation is created | `test/skill-e2e-autoplan-chain.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
+| Stop after `plan-case` | The selected plan owns one validated CASE section; code and later audit stages remain untouched | `test/case-artifact-publication.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` | Covered |
+| Stop after `implement` | The worktree contains implementation/test changes; no clean code-review or ship record is inferred | `test/skill-e2e-implement-interruption-recovery.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
+| Stop after `review` | Review evidence exists, but no ship action or ship row exists | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
+
 ## Shuffled and abandoned flows
 
 | Scenario | Required behavior | Evidence | Status |
 |---|---|---|---|
-| Planning reviews run in reverse order | Do not infer readiness from order alone; a later plan-review makes earlier engineering evidence potentially stale and requires an explicit decision | `test/skill-e2e-plan-case-review-combinations.test.ts` | Covered |
+| Any subset or ordering of plan-review, plan-design-review, and plan-eng-review | Missing engineering evidence blocks; later direction/design evidence invalidates earlier engineering evidence; rerunning engineering last restores readiness | `test/workflow-mode-matrix.test.ts` | Covered; all 16 subset/permutation states enumerated |
 | Review runs before implementation and there is no diff | Report nothing to review, write no clean review record, and leave state unchanged | `test/skill-e2e-exception-branches.test.ts` | Covered; paid rerun passed on 2026-08-21 |
 | A proposed plan is rejected | Remove the staged file; publish no final plan | `test/skill-e2e-plan-confirmation-effects.test.ts` | Covered |
 | A later separate requirement is created | Read the earlier plan, choose separate-requirement mode, publish a second plan, and preserve the earlier plan byte for byte | `test/skill-e2e-plan-confirmation-effects.test.ts` | Covered; paid rerun passed on 2026-08-21 |
 | Multiple credible plans exist | Show every candidate and require an exact choice; never pick newest filename or mtime | `test/plan-selection-policy.test.ts`, `test/skill-e2e-exception-branches.test.ts` | Covered |
+| Two selected plans on one branch receive separate design reviews | Each production publication targets only `PLAN_FILE`; publishing or rerunning one leaves the other byte-identical | `test/plan-design-review-prose-commands.test.ts` | Covered |
 
 ## Complete chain
 
 | Chain | Contract | Evidence | Status |
 |---|---|---|---|
-| `plan → autoplan → plan-case → implement → review → ship` | Six independent runs hand off one living plan, planning approval, embedded CASE, project diff, review clearance, and delivery state | `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
+| `plan → autoplan → plan-case → implement → review → ship` | Six independent runs hand off one living plan, direction review, conditional design evidence, engineering approval, embedded CASE, project diff, review clearance, and delivery state | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
 
-Autoplan includes only plan-review, plan-eng-review, and the Final Approval Gate. The recommended chain lists plan-case separately because CASE generation is its own required-plan stage. The production first-run guidance states `plan → autoplan → plan-case → implement → review → ship` in `scripts/resolvers/preamble/gen-first-run-guidance.ts`.
+Autoplan includes plan-review, conditional plan-design-review, plan-eng-review, and the Final Approval Gate. The recommended chain lists plan-case separately because CASE generation is its own required-plan stage. The production first-run guidance states `plan → autoplan → plan-case → implement → review → ship` in `scripts/resolvers/preamble/gen-first-run-guidance.ts`.
 
 ## Confirmation behavior
 
@@ -79,7 +110,8 @@ Autoplan includes only plan-review, plan-eng-review, and the Final Approval Gate
 |---|---|---|
 | Direct `plan` | The completed staged plan is not published until Accept. Revise edits and re-asks; Reject removes staging and publishes nothing. | `test/skill-e2e-plan-confirmation-effects.test.ts` |
 | Direct `plan-review` / `plan-eng-review` | Findings are presented as user decisions before the selected plan is edited. The real-agent format suite reaches each skill's first decision; finding-floor tests verify the resulting accepted/rejected record shape. | `test/skill-e2e-auq-format.test.ts`, `test/skill-e2e-review-finding-floor.test.ts` |
-| `autoplan` | Intermediate review questions are auto-decided by the six principles. Premise confirmation and the Phase 3 Final Approval Gate remain user decisions and cannot be silently auto-approved. | `test/autoplan-never-auto-decide.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` |
+| Direct `plan-design-review` | UI scope is classified first. Board feedback interpretation is confirmed before `approved.json`; each technical design decision is confirmed before it enters the one staged plan revision. An abandoned staged revision never replaces the selected plan. | `test/skill-e2e-auq-invocation.test.ts`, `test/plan-design-review-contract.test.ts`, `test/plan-design-review-prose-commands.test.ts` |
+| `autoplan` | Intermediate review questions are auto-decided by the six principles. Premise confirmation and the Phase 4 Final Approval Gate remain user decisions and cannot be silently auto-approved. | `test/autoplan-never-auto-decide.test.ts`, `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` |
 | `plan-case` | Review-readiness warnings and genuinely unmapped behavior require a decision. Once the CASE survives coverage, outside review, and validation, plan-case publishes it without a second general content-approval question. | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` |
 
 The reference is similar where the business actions overlap, but not identical. Its Autoplan auto-decides intermediate questions and surfaces taste/user-challenge decisions at a final gate (`~/.cache/parax-gstack-ref/autoplan/SKILL.md.tmpl:43-47`, `:116-126`). Direct `plan-ceo-review` keeps every scope change as an explicit user opt-in (`~/.cache/parax-gstack-ref/plan-ceo-review/SKILL.md.tmpl:60-68`), while direct `plan-eng-review` asks for the review target before any repository read and stops again on a complexity reduction decision (`~/.cache/parax-gstack-ref/plan-eng-review/SKILL.md.tmpl:40-46`, `:141-149`). Its `office-hours` flow requires user approval for mode, premises, and architectural alternatives before they enter the design document (`~/.cache/parax-gstack-ref/office-hours/SKILL.md.tmpl:95-102`, `:409-452`). The reference has no plan-case business stage, so there is no corresponding CASE-publication confirmation to copy.
@@ -95,6 +127,9 @@ The reference is similar where the business actions overlap, but not identical. 
 | Autoplan interrupted and rerun | Incomplete run cannot grant final planning approval; rerun resumes from durable evidence | `test/skill-e2e-autoplan-interruption-recovery.test.ts` | Covered |
 | Implement interrupted and rerun | Reads existing diff/tests and resumes at the first unfinished unit | `test/skill-e2e-implement-interruption-recovery.test.ts` | Covered |
 | Plan review interrupted and rerun | Incomplete correction is not treated as final; the rerun validates and replaces one plan file once | `test/skill-e2e-plan-review-interruption-recovery.test.ts`, `test/plan-artifact-cli.test.ts` | Covered |
+| Design review stops before publication | `mockups-render` may create a complete staged plan, but the selected plan remains byte-identical until the production replace step | `test/plan-design-review-prose-commands.test.ts` | Covered |
+| Design review publishes before its ledger write | A later recovery reads the exact plan-bound design evidence and appends only the missing ledger row without touching or duplicating plan content | `test/plan-design-review-prose-commands.test.ts`, `test/plan-design-review-consumption.test.ts` | Covered |
+| Design review reruns | The same-plan rerun replaces the one marker and owned Approved Mockups section; it does not append a duplicate section | `test/plan-design-review-prose-commands.test.ts`, `test/plan-design-review-consumption.test.ts` | Covered |
 | Review interrupted and rerun | Partial fixes grant no clearance; complete rerun publishes the clean verdict through ordinary append-only audit writes | `test/skill-e2e-review-interruption-recovery.test.ts`, `test/review-log-roundtrip.test.ts` | Covered |
 | Ship interrupted and rerun | VERSION, remote SHA, and existing PR state prevent repeated outward actions; each completed invocation appends its own audit row | `test/skill-e2e-ship-interruption-recovery.test.ts`, `test/version-tools.test.ts`, `test/ship-release-bash-run.test.ts`, `test/ship-outward-run.test.ts`, `test/review-log-roundtrip.test.ts` | Covered |
 | Runner timeout / early stop | Retain transcript and terminate the descendant process group | `test/session-runner-timeout.test.ts`, `test/session-runner-early-stop.test.ts` | Covered |
@@ -107,6 +142,9 @@ The reference is similar where the business actions overlap, but not identical. 
 | Multiple credible plans require a user choice; newest mtime never wins | `test/plan-selection-policy.test.ts:52-81` | Covered |
 | REVIEW precedes terminal CASE | `test/plan-artifact-sections.test.ts`, `test/plan-artifact-cli.test.ts` | Covered |
 | CASE is embedded and flat; no real `##` grouping | `test/bdd-format-contract.test.ts`, `test/plan-artifact-sections.test.ts` | Covered |
+| Design evidence has one run marker and an optional Approved Mockups section before Implementation Tasks | `test/plan-design-review-consumption.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
+| Every task JSONL record carries the exact plan basename; Autoplan filters by plan before branch, commit window, phase, and run ID, so an abandoned plan on the same branch cannot contaminate the selected plan | `test/design-task-aggregation.test.ts`, `test/tasks-writer-reader-run.test.ts`, `test/tasks-emit-atomic-run.test.ts` | Covered |
+| plan-eng-review and plan-case carry the exact design run IDs they consumed; implementation blocks mismatches | `test/plan-design-review-consumption.test.ts`, `test/review-ledger-schema.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Implement/review/ship do not mutate plan or CASE | `test/artifact-handoff-guards.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
 | No plan/CASE hash, fingerprint, separate CASE artifact, or mtime freshness | Production scan plus migrated contract tests | Covered |
 
@@ -119,4 +157,6 @@ The approved mechanism is intentionally single-file and append-only:
 - Ship rerun safety comes from actual outward state: VERSION, local/remote Git SHA, and an existing PR/MR. A completed rerun appends another ship audit row for the same version and commit.
 - There is no multi-file transaction, cross-file rollback, or consistency/recovery protocol between Markdown publication and JSONL audit writes. A later run reads real state and retries only the missing operation.
 
-Evidence: `test/plan-artifact-publication.test.ts`, `test/plan-artifact-cli.test.ts`, `test/review-log-roundtrip.test.ts`, and `test/skill-e2e-ship-interruption-recovery.test.ts`.
+Evidence: `test/plan-artifact-publication.test.ts`, `test/plan-artifact-cli.test.ts`, `test/plan-design-review-prose-commands.test.ts`, `test/review-log-roundtrip.test.ts`, and `test/skill-e2e-ship-interruption-recovery.test.ts`.
+
+The deterministic layer proves selection, artifact shapes, exact plan/ledger identity, state ordering, stale-evidence branches, and subprocess behavior. Real-agent and LLM-judge tests cover whether a model follows the prose. They are behavioral evidence, not a claim that free string checks can guarantee semantic obedience.

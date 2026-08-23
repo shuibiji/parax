@@ -443,9 +443,10 @@ describe("Codex 规划复核与报告字段", () => {
             .toContain("first scope both types to the current plan basename");
     });
 
-    test("只有带 unresolved 的记录参与求和", () => {
+    test("only record types that carry unresolved participate in the sum", () => {
         const f = flat(genPlanFileReviewReport());
-        expect(f, "没点名哪几类带 unresolved").toContain("plan-review and plan-eng-review only");
+        expect(f, "the unresolved-carrying record types are not named")
+            .toContain("plan-review, plan-design-review, and plan-eng-review");
         expect(f, "没说清其余几类不参与求和").toContain("carry no `unresolved` field");
     });
 });

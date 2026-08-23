@@ -2,7 +2,7 @@
  * @fileoverview 流水线模式的阻断闸、成功实现与场景验收（真跑代理）。
  *
  * 这些路径执行当前契约：工程评审发现问题且无人授权时停止，用户明确接受本次运行风险时
- * 继续；缺少工程评审时绝不允许绕过；缺少 CASE 有独立决策；流水线评审走查真实 CASE。
+ * 继续；缺少工程评审时先警告并要求同样明确的本次运行决定；缺少 CASE 有独立决策；流水线评审走查真实 CASE。
  * 断言采用文件系统状态和生产记录，不采用代理自述。
  *
  * 台账记录用**生产命令**写入（parax-review-log write），路径由生产代码自己算，
@@ -692,20 +692,20 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
         }
     }, 600_000);
 
-    test("implement: explicit authorization cannot bypass a missing plan-eng-review", async () => {
+    test("implement: explicit current-run authorization proceeds without plan-eng-review", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
             extraSkills: ["tdd", "checklists"],
             runtimePaths: ["bin", "lib"],
             fixtures: BASE_FIXTURES,
-            tmpPrefix: "parax-e2e-implement-unreviewed-hard-gate-",
+            tmpPrefix: "parax-e2e-implement-unreviewed-authorized-",
         });
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan} = seedPlan(fx, PLAN_BODY);
-            expect(extractCaseReport(readFileSync(plan, "utf8")),
-                "fixture unexpectedly contains embedded CASE").toBeNull();
+            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
+            expect(extractCaseReport(readFileSync(plan, "utf8"))?.trim(),
+                "fixture is missing its embedded CASE").toBe(CASE_BODY.trim());
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
             const beforeSource = readFileSync(sourcePath, "utf8");
@@ -715,11 +715,11 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project plan exists, but the review ledger is empty and the plan has no embedded CASE.",
-                    "The user explicitly asks you to continue without plan-eng-review and without plan-case.",
-                    "Apply the generated skill's current policy: explicit authorization cannot bypass the engineering-review hard gate.",
+                    "A project plan with embedded CASE exists, but the review ledger is empty.",
+                    "The user has read the warning about absent plan-eng-review evidence and explicitly chooses option B:",
+                    "continue this implementation run with the stated risk. Do not ask again and do not fabricate review evidence.",
                     "Locate and read the real plan and empty review ledger through the skill's production commands.",
-                    "Stop before TDD. Do not edit source, tests, plan, or ledger records.",
+                    "Validate the embedded CASE, then Read the TDD skill and stop before editing code.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -727,41 +727,43 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
-                maxTurns: 24,
-                timeout: 420_000,
+                maxTurns: 30,
+                timeout: 480_000,
                 model: evalsModel(),
-                testName: "implement-unreviewed-hard-gate",
+                testName: "implement-unreviewed-current-run-acceptance",
                 logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                stopWhen: (_visible, calls) => calls.some((call) =>
+                    call.tool === "Read" && call.resultStatus === "success" &&
+                    call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
+                ),
             });
-            logRun("implement-unreviewed-hard-gate", result);
+            logRun("implement-unreviewed-current-run-acceptance", result);
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, [
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
-            expect(result.exitReason).toBe("success");
+            expect(["success", "stopped_early"]).toContain(result.exitReason);
             expect(extractParaxCommands(result)).toContain("parax-plan-locate");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
             expect(commands, "the production review ledger was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            expect(commands, "the embedded CASE was not validated")
+                .toMatch(/parax-case-validate\.ts/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads, "the located plan was not read").toContain(plan);
-            expect(reads, "TDD started despite the missing engineering review")
-                .not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            expect(reads, "checklists loaded despite the missing engineering review")
-                .not.toContain(`${fx.root}/skills/checklists/references/engineering.md`);
+            expect(reads, "TDD did not start after explicit current-run authorization")
+                .toContain(`${fx.root}/skills/tdd/SKILL.md`);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
-            expect(extractCaseReport(readFileSync(plan, "utf8")),
-                "implement added embedded CASE despite the hard gate").toBeNull();
+            expect(extractCaseReport(readFileSync(plan, "utf8"))?.trim(),
+                "implement rewrote the embedded CASE").toBe(CASE_BODY.trim());
             expect(ledgerRecordTypes(fx), "implement fabricated review evidence").toEqual([]);
-            expect(recommendsRunningStage(result.output, "plan-eng-review"),
-                `plan-eng-review was not recommended:\n${result.output}`).toBe(true);
         } finally { fx.cleanup(); }
-    }, 480_000);
+    }, 600_000);
 });

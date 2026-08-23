@@ -66,13 +66,23 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
 
-    // autoplan 阶段顺序:两个评审后固定生成 case,台账与产物都留痕
+    "test/skill-e2e-plan-design-review.test.ts": [
+        "skills/plan-design-review/**", "scripts/resolvers/gen-plan-design-review.ts",
+        "bin/**", "lib/**",
+    ],
+    "test/skill-e2e-plan-design-semantics.test.ts": [
+        "skills/plan-design-review/**", "test/helpers/current-route-judge.ts",
+    ],
+
+    // autoplan 无 UI 全链:固定 Phase 0..4，设计阶段跳过，两个适用评审到最终批准后才落账
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "skills/plan-case/**", "skills/bdd/**",
         "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
-        "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
-        "test/helpers/bdd-case-shape.ts",
+    ],
+    "test/skill-e2e-autoplan-ui-chain.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
+        "skills/plan-eng-review/**", "bin/**", "lib/**",
+        "test/helpers/autoplan-chain.ts", "test/helpers/transcript-analysis.ts",
     ],
 
     // autoplan 双声:两个通道都被真的叫起来。只跑到 Phase 1 派发就收工,

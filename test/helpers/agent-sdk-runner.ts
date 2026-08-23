@@ -108,6 +108,8 @@ export interface RunAgentSdkOptions {
     runtimeRoot: string;
     model?: string;
     maxTurns?: number;
+    /** Abort the SDK query after this deadline. Omit to leave the caller's deadline in control. */
+    timeoutMs?: number;
     allowedTools?: string[];
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
@@ -250,6 +252,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
         let claudeCodeVersion = "unknown";
         let rateLimited: unknown = null;
         let terminalResult: SDKResultMessage | null = null;
+        let timedOut = false;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
         try {
             // 陷阱 1:给了 canUseTool 就必须离开 bypassPermissions,否则回调被短路
@@ -275,9 +279,17 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             // 有回调时不预批任何工具,全部落到回调手里(回调可以用
             // passThroughNonAskUserQuestion 放行不关心的那些)。
             const autoApproved = hasCanUseTool ? [] : tools;
+            const abortController = new AbortController();
+            if (opts.timeoutMs !== undefined) {
+                timeoutId = setTimeout(() => {
+                    timedOut = true;
+                    abortController.abort();
+                }, opts.timeoutMs);
+            }
 
             const sdkOpts: Options = {
                 ...(requestedModel === undefined ? {} : {model: requestedModel}),
+                abortController,
                 cwd: opts.workingDirectory,
                 maxTurns: opts.maxTurns ?? 5,
                 tools,
@@ -350,6 +362,25 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
         } catch (err) {
             lastErr = err;
 
+            if (timedOut) {
+                const model = reportedTopLevelModel(assistantTurns);
+                const responseModels = reportedAssistantModels(assistantTurns);
+                const routeMismatch = modelRouteMismatch(model, responseModels);
+                if (routeMismatch !== null) { throw new Error(routeMismatch); }
+                return {
+                    events, assistantTurns, toolCalls,
+                    output: textParts.join("\n"),
+                    exitReason: "timeout",
+                    turnsUsed: assistantTurns.length,
+                    durationMs: Date.now() - startMs,
+                    costUsd: 0,
+                    model,
+                    responseModels,
+                    claudeCodeVersion,
+                    resolvedBinaryPath: opts.pathToClaudeCodeExecutable ?? "sdk-default",
+                };
+            }
+
             // 轮次用尽:收到的那些轮次是真的、带信息量的。记成 error_max_turns 返回,
             // 而不是让整次跑作废。
             if (isMaxTurnsError(err)) {
@@ -380,6 +411,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
             opts.onRetry?.(opts.workingDirectory);
         } finally {
+            if (timeoutId !== undefined) { clearTimeout(timeoutId); }
             sem.release();
         }
     }

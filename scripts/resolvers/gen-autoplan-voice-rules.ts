@@ -32,7 +32,7 @@ change, not the other way around.
 **Exception:** If both voices flag the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
-    "phase-order": "Intake → outside-voice preflight → plan-review → plan-eng-review → Final Gate",
+    "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": "when both voices agree the user's stated direction should change.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
   both voices agree the user's stated direction should change → USER CHALLENGE.`,
@@ -55,8 +55,9 @@ believe this is a security/feasibility risk, not just a preference."`,
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
+- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
 - plan-eng-review: <summary>`,
-    audit: `### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
+    audit: `### 4.3 Persist the dual-voice audit log (A or B only, after 4.2)
 
 Write one audit entry for every completed phase, including single-voice and unavailable results.
 Forensic only — no consumer gates on it. The \`type\` marks it as an audit entry; \`status\` carries the phase's real verdict
@@ -69,9 +70,9 @@ echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found",
 
 \`source\` = which usable outside voice results returned. \`consensus_confirmed\` / \`consensus_disagree\` =
 counts from the consensus tables.`,
-    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
+    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
-  review phases to raise one; carry it to Phase 3. Everything else is auto-decided with the
+  review phases to raise one; carry it to Phase 4. Everything else is auto-decided with the
   six principles.`,
 };
 
@@ -102,7 +103,7 @@ for change, not the other way around.
 
 **Exception:** If the host review flags the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly. The user still decides.`,
-    "phase-order": "Intake → cross-model availability → plan-review → plan-eng-review → Final Gate",
+    "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": "when the single-host review recommends changing the user's stated direction.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a recommendation that changes the user's stated
@@ -126,8 +127,9 @@ for change, not the other way around.
 
 ### Review Scores
 - plan-review: <summary> · Voices: host-only · Cross-model: N/A \`[external-claude-unavailable]\`
+- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
 - plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A`,
-    audit: `### 3.3 Persist the cross-model availability audit (A or B only, after 3.2)
+    audit: `### 4.3 Persist the cross-model availability audit (A or B only, after 4.2)
 
 No cross-model round ran. Write one forensic row per phase with \`source:"unavailable"\`
 and zero consensus counts. This records the downgrade without inventing a second voice.
@@ -139,11 +141,11 @@ echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found",
 
 Print \`[external-claude-unavailable]\` with the completion summary so the user sees why
 both consensus counts are zero.`,
-    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
+    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. In this host,
   every single-host recommendation that would change the user's stated direction is a User
   Challenge because no external model corroborated it. Do not stop the review phases to raise
-  one; carry it to Phase 3. Everything else is auto-decided with the six principles.`,
+  one; carry it to Phase 4. Everything else is auto-decided with the six principles.`,
 };
 
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
@@ -190,7 +192,7 @@ A concern raised by only one voice remains a disagreement to resolve against evi
 
 ${decisionRule}
 
-**Phase 2 outputs:** architecture findings written to the plan body · scratch Decision Audit Trail
+**Phase 3 outputs:** architecture findings written to the plan body · scratch Decision Audit Trail
 rows · failure modes and data flow · test-gap decisions · NOT-in-scope · What-already-exists ·
 ${isCodex ? "host-only findings table" : "engineering consensus table"}.`;
     }

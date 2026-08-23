@@ -122,7 +122,7 @@ describe("planning-review interruption recovery without fingerprints", () => {
         expect(text).not.toContain("plan_body_sha256");
         expect(text).not.toContain("parax-plan-fingerprint.ts");
         expect(text).toMatch(/rerun every affected[\s\S]*planning review[\s\S]*`\/plan-case`/i);
-        expect(text).toMatch(/plan-eng-review[\s\S]*hard gate/i);
+        expect(text).toMatch(/No qualifying `plan-eng-review` record[\s\S]*Continue for this run[\s\S]*do not fabricate or append/i);
     });
 
     test("Codex products retain the same no-fingerprint plan gate", () => {

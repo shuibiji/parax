@@ -1,10 +1,11 @@
 /**
  * @fileoverview 调用 codex 命令行工具的中间层。所有对 codex 的调用都从这里走,统一负责:
  * 查它装没装/认证好没好、解析它的输出、启动它并处理卡死、以及恢复上一次对话。
- * 用法: bun parax-codex.ts <probe|detect|parse|run|resume> [参数...]
+ * 用法: bun parax-codex.ts <probe|detect|parse|run|resume|imagegen> [参数...]
  */
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {execFileSync} from "node:child_process";
+import {isAbsolute, resolve, sep} from "node:path";
 import {slugify, projectDir} from "./parax-slug.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {writeJson} from "../lib/jsonl-store.ts";
@@ -121,6 +122,26 @@ function probeCodexBinary(
     return {available: false, exitCode: CHECK_RESULT.NOT_INSTALLED, reason: "codex CLI not found on PATH"};
 }
 
+function preferredCodexApiKey(
+    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
+): string | null {
+    const codex = (env["CODEX_API_KEY"] ?? "").trim();
+    if (codex) {return codex;}
+    const openai = (env["OPENAI_API_KEY"] ?? "").trim();
+    return openai || null;
+}
+
+function codexChildEnv(
+    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
+): Record<string, string | undefined> {
+    const child = {...env};
+    delete child["CODEX_API_KEY"];
+    delete child["OPENAI_API_KEY"];
+    const key = preferredCodexApiKey(env);
+    if (key) {child["CODEX_API_KEY"] = key;}
+    return child;
+}
+
 function probeCodexAuth(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
     // codex 默认把登录信息存在 ~/.codex,用户可以用 CODEX_HOME 改到别处。这里认这个设置,
@@ -129,7 +150,7 @@ function probeCodexAuth(
         existsSync(`${process.env["CODEX_HOME"]?.trim() || `${process.env.HOME ?? "/root"}/.codex`}/auth.json`),
 ): CheckResult {
     // 密钥先去掉首尾空格:如果只剩一串空格,就当没设(否则会以为已认证,真去调用时才出错)。
-    if ((env["CODEX_API_KEY"] ?? "").trim() || (env["OPENAI_API_KEY"] ?? "").trim()) {
+    if (preferredCodexApiKey(env)) {
         return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "auth via API key (stable — no re-login across restarts)"};
     }
     if (authFileCheck()) {
@@ -327,6 +348,51 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     };
 }
 
+export function parseCodexImagegenOutput(
+    stdout: string,
+    outputDir: string,
+): {imagePath: string; malformedLines: number} {
+    const markers: string[] = [];
+    let malformedLines = 0;
+    for (const line of stdout.split("\n")) {
+        if (line.trim() === "") {continue;}
+        let event: Record<string, unknown>;
+        try {
+            event = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+            malformedLines += 1;
+            continue;
+        }
+        if (event["type"] !== "item.completed") {continue;}
+        const item = event["item"] as Record<string, unknown> | undefined;
+        if (item?.["type"] !== "agent_message" || typeof item["text"] !== "string") {continue;}
+        for (const messageLine of item["text"].split("\n")) {
+            const match = /^PARAX_IMAGE_SAVED=(.+)$/.exec(messageLine.trim());
+            if (match?.[1]) {markers.push(match[1]);}
+        }
+    }
+    if (markers.length !== 1) {
+        throw new Error(markers.length === 0
+            ? "Codex imagegen did not return the PARAX_IMAGE_SAVED marker"
+            : "Codex imagegen returned multiple PARAX_IMAGE_SAVED markers");
+    }
+    const candidate = markers[0]!;
+    if (!isAbsolute(candidate)) {throw new Error("Codex imagegen marker must contain an absolute path");}
+    let root: string;
+    let imagePath: string;
+    try {
+        root = realpathSync(resolve(outputDir));
+        imagePath = realpathSync(candidate);
+    } catch {
+        throw new Error("Codex imagegen marker points to a missing output file");
+    }
+    if (!imagePath.startsWith(`${root}${sep}`)) {
+        throw new Error("Codex imagegen marker points outside the requested output directory");
+    }
+    if (!statSync(imagePath).isFile()) {throw new Error("Codex imagegen marker must point to a file");}
+    return {imagePath, malformedLines};
+}
+
 /** 文字超过上限就砍短,并在结尾标一句"已截断";没超就原样返回。 */
 function capText(text: string, cap: number): string {
     return text.length > cap ? `${text.slice(0, cap)}…[truncated]` : text;
@@ -385,7 +451,7 @@ function git(args: string[], cwd?: string): string {
  */
 function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, repoRoot: string, cwd?: string): number {
     // 认证方式不同,失败后的补救提示也不同:用 API 密钥的提示换密钥,用账号登录的提示重新登录。
-    const hasApiKey = !!((process.env["CODEX_API_KEY"] ?? "").trim() || (process.env["OPENAI_API_KEY"] ?? "").trim());
+    const hasApiKey = preferredCodexApiKey() !== null;
 
     const p = probeCodex();
     if (!p.available || p.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
@@ -426,6 +492,7 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
             stderr: "pipe",
             timeout: TIMEOUT_MS,
             killSignal: "SIGKILL",
+            env: codexChildEnv(),
             ...(cwd ? {cwd} : {}),
         });
         stdout = proc.stdout ? proc.stdout.toString() : "";
@@ -523,6 +590,100 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     return status === CODEX_RUN_STATUS.OK ? 0 : 1;
 }
 
+function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: string): number {
+    const probe = probeCodex();
+    if (!probe.available || probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
+        process.stdout.write(JSON.stringify({
+            status: probe.exitCode === CHECK_RESULT.AUTH_FAILED
+                ? CODEX_RUN_STATUS.AUTH_FAILED
+                : probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD
+                    ? CODEX_RUN_STATUS.VERSION_BAD
+                    : CODEX_RUN_STATUS.UNAVAILABLE,
+            image_path: null,
+            reason: probe.reason ?? "Codex imagegen unavailable",
+        }));
+        return 1;
+    }
+    let resolvedOutput: string;
+    try {
+        resolvedOutput = realpathSync(resolve(outputDir));
+        if (!statSync(resolvedOutput).isDirectory()) {throw new Error("not a directory");}
+    } catch {
+        process.stdout.write(JSON.stringify({
+            status: CODEX_RUN_STATUS.FAILED,
+            image_path: null,
+            reason: "imagegen output directory does not exist",
+        }));
+        return 1;
+    }
+    const wrappedPrompt = [
+        "Use the current Codex host's built-in $imagegen skill for this request.",
+        `Save exactly one final image inside this output directory: ${resolvedOutput}`,
+        "Do not save the final image anywhere else and do not choose an existing file.",
+        `Your final completed response must contain exactly one line in this form: PARAX_IMAGE_SAVED=<absolute-path-inside-${resolvedOutput}>`,
+        "Do not emit that marker until the image file exists.",
+        "",
+        "Image brief:",
+        prompt,
+    ].join("\n");
+    const timeoutMs = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+    let result: ReturnType<typeof Bun.spawnSync>;
+    try {
+        result = Bun.spawnSync([
+            "codex", "exec", "-", "-C", repoRoot,
+            "-s", "workspace-write", "--add-dir", resolvedOutput, "--json",
+        ], {
+            stdin: Buffer.from(wrappedPrompt),
+            stdout: "pipe",
+            stderr: "pipe",
+            timeout: timeoutMs,
+            killSignal: "SIGKILL",
+            env: codexChildEnv(),
+        });
+    } catch (error) {
+        process.stdout.write(JSON.stringify({
+            status: CODEX_RUN_STATUS.UNAVAILABLE,
+            image_path: null,
+            reason: `spawn failed: ${(error as Error).message}`,
+        }));
+        return 1;
+    }
+    const stdout = result.stdout?.toString() ?? "";
+    const stderr = result.stderr?.toString().trim().slice(-STDERR_TAIL_CAP) || null;
+    if ((result.exitCode ?? -1) !== 0) {
+        process.stdout.write(JSON.stringify({
+            status: CODEX_RUN_STATUS.FAILED,
+            image_path: null,
+            reason: "Codex imagegen process failed",
+            stderr_tail: stderr,
+            exit_code: result.exitCode ?? -1,
+        }));
+        return 1;
+    }
+    try {
+        const parsed = parseCodexImagegenOutput(stdout, resolvedOutput);
+        process.stdout.write(JSON.stringify({
+            status: CODEX_RUN_STATUS.OK,
+            image_path: parsed.imagePath,
+            malformed_lines: parsed.malformedLines,
+            exit_code: result.exitCode ?? 0,
+        }));
+        return 0;
+    } catch (error) {
+        process.stdout.write(JSON.stringify({
+            status: CODEX_RUN_STATUS.FAILED,
+            image_path: null,
+            reason: (error as Error).message,
+            malformed_lines: stdout.split("\n").filter((line) => {
+                if (!line.trim()) {return false;}
+                try { JSON.parse(line); return false; } catch { return true; }
+            }).length,
+            exit_code: result.exitCode ?? 0,
+        }));
+        return 1;
+    }
+}
+
 /**
  * 把对话存档(覆盖式写):记下对话编号、分支名、存档时间。写失败不算大事——"接着聊"只是锦上添花,
  * 不能因为存档没写成就拖垮主结果,所以这里只回报存没存成。
@@ -562,7 +723,7 @@ function codexReviewsBlocked(): boolean {
 /** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
  *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
  *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
-export const CODEX_SUBCOMMANDS = ["probe", "detect", "parse", "run", "resume"] as const;
+export const CODEX_SUBCOMMANDS = ["probe", "detect", "parse", "run", "resume", "imagegen"] as const;
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -571,7 +732,8 @@ type CodexArgs =
     | {cmd: "probe" | "detect"; ignoredArgs: string[]}
     | {cmd: "parse"; stderrPath: string; ignoredArgs: string[]}
     | {cmd: "run"; mode: string; effort: string; ignoredArgs: string[]}
-    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]};
+    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]}
+    | {cmd: "imagegen"; outputDir: string; ignoredArgs: string[]};
 
 export type CodexArgvParseResult = {ok: true; value: CodexArgs} | {ok: false; error: string};
 
@@ -594,6 +756,13 @@ export function parseCodexArgv(
     }
     if (cmd === "parse") {
         return {ok: true, value: {cmd, stderrPath: args[0] ?? "/dev/null", ignoredArgs: args.slice(1)}};
+    }
+    if (cmd === "imagegen") {
+        const outputDir = args[0] ?? "";
+        if (!(options.allowPlaceholders && isPlaceholder(outputDir)) && !isAbsolute(outputDir)) {
+            return {ok: false, error: "imagegen requires an absolute output directory"};
+        }
+        return {ok: true, value: {cmd, outputDir, ignoredArgs: args.slice(1)}};
     }
     if (cmd === "run") {
         const mode = args[0] ?? "consult";
@@ -706,6 +875,11 @@ function dispatch(argv: readonly string[]): number {
             const r = analyzeCodexStreams(stdin, stderr);
             process.stdout.write(JSON.stringify(r));
             return r.exitCode;
+        }
+        case "imagegen": {
+            const prompt = readFileSync("/dev/stdin", "utf8");
+            const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
+            return execCodexImagegenToStdout(prompt, args.outputDir, repoRoot);
         }
         case "run": {
             const prompt = readFileSync("/dev/stdin", "utf8");

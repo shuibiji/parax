@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dir, "..");
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
 function reviewGate(body: string): string {
-    const from = body.indexOf("2. **Review gate**");
+    const from = body.indexOf("3. **Review gate**");
     const to = body.indexOf("\n## Step 2 —", from);
     if (from < 0 || to < 0 || to <= from) {
         throw new Error("plan-case review gate boundaries are missing");

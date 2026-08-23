@@ -192,17 +192,26 @@ test("observes alpha", async () => {
     });
 
     test("autoplan 的消费证据即使手写 direct，也不能冒充 plan-review 直接执行", () => {
-        const mutated = SKILL_BEHAVIOR_COVERAGE.map((entry) =>
-            entry.skill === "plan-review" && entry.mode === "direct"
-                ? {
-                    ...entry,
-                    testFile: "test/skill-e2e-autoplan-chain.test.ts",
-                    testName: "two planning reviews and the final gate complete in serial order",
-                }
-                : entry
+        const consumer = SKILL_BEHAVIOR_COVERAGE.find((entry) =>
+            entry.skill === "autoplan" &&
+            entry.testFile === "test/skill-e2e-autoplan-chain.test.ts"
         );
+        expect(consumer, "Autoplan chain evidence is missing").toBeDefined();
+        let replaced = false;
+        const mutated = SKILL_BEHAVIOR_COVERAGE.map((entry) => {
+            if (!replaced && entry.skill === "plan-review" && entry.mode === "direct") {
+                replaced = true;
+                return {
+                    ...entry,
+                    testFile: consumer!.testFile,
+                    testName: consumer!.testName,
+                };
+            }
+            return entry;
+        });
+        expect(replaced, "plan-review direct evidence is missing").toBe(true);
         expect(validateSkillBehaviorCoverage(ROOT, mutated)).toContain(
-            "plan-review: direct evidence does not directly select this skill: two planning reviews and the final gate complete in serial order",
+            `plan-review: direct evidence does not directly select this skill: ${consumer!.testName}`,
         );
     });
 

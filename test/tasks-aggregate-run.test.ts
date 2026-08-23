@@ -44,11 +44,13 @@ function runAggregate(tasks: Array<Record<string, unknown>>): {agg: string; over
         }).stdout ?? "unknown").trim();
         const dir = join(home, ".parax", "projects", slug);
         mkdirSync(dir, {recursive: true});
+        const plan = join(home, "selected-plan.md");
+        writeFileSync(plan, "# Selected plan\n");
         writeFileSync(
             join(dir, "tasks-plan-eng-review-20260806-000000.jsonl"),
             tasks.map((t) => JSON.stringify(t)).join("\n") + (tasks.length ? "\n" : ""),
         );
-        const script = `${aggregateBash()}\nprintf '%s' "$AGG" > "${home}/agg.txt"\necho "$OVERWRITE" > "${home}/ow.txt"\n`;
+        const script = `PLAN_FILE=${JSON.stringify(plan)}\n${aggregateBash()}\nprintf '%s' "$AGG" > "${home}/agg.txt"\necho "$OVERWRITE" > "${home}/ow.txt"\n`;
         const r = spawnSync("bash", ["-c", script], {
             cwd: ROOT, encoding: "utf8", timeout: 60_000,
             env: {...process.env, HOME: home},
@@ -69,7 +71,7 @@ function task(over: Record<string, unknown> = {}): Record<string, unknown> {
         join(ROOT, "bin", "parax-slug.ts"), "branch", git("branch", "--show-current") || "unknown",
     ], {cwd: ROOT, encoding: "utf8"}).stdout ?? "").trim();
     return {
-        phase: "plan-eng-review", run_id: "20260806T000000Z-1",
+        phase: "plan-eng-review", plan: "selected-plan.md", run_id: "20260806T000000Z-1",
         branch: branchKey, commit: git("rev-parse", "HEAD"),
         id: "T1", priority: "P2", component: "resolvers",
         files: ["a.ts"], title: "do a thing",

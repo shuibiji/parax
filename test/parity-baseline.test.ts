@@ -16,11 +16,10 @@
  * 参考实现的 MONOLITH_INVARIANTS 是**手写**的(每个技能列 mustContain: ['ceo','eng',
  * 'design'] 这种)。parax 不照抄这个形态,原因是实测出来的一条事实:
  *
- *   13 个声明了 preamble-tier 的技能,产物里**恰好**都有那 8 个前言 H2 标题;
- *   没声明的 6 个(bdd/careful/checklists/freeze/tdd/unfreeze)一个都没有。
- *   对应关系精确成立,零例外。
+ *   14 skills declare preamble-tier and their products all contain the shared preamble headings;
+ *   the other 8 skills contain none of them. The correspondence has no exceptions.
  *
- * 所以通用结构判据从 frontmatter 推导即可,不必手写 19 份清单 —— 手写清单会随
+ * 因此通用结构判据从 frontmatter 推导即可,不必手写 22 份清单 —— 手写清单会随
  * 散文演进腐坏,而推导出来的判据跟着真实契约走。**每技能的专属承重短语**仍然手写
  * (见 SKILL_PHRASES),那部分推导不出来。
  *
@@ -65,7 +64,7 @@ const ROOT = join(import.meta.dir, "..");
 /*
  * 体积基线只负责限制散文预算，不定义当前 Autoplan 的阶段清单或台账归属。
  * 当前业务契约以 skills/autoplan/SKILL.md.tmpl 为准，并由工作流测试单独守卫；
- * 本文件的预算比较统一使用下面声明的 r5 基线。
+ * 本文件的预算比较统一使用下面声明的 r6 基线。
  */
 /*
  * 基线重拍 v0.1.0.0-r3 → v0.1.0.0-r4（2026-08-15）。
@@ -92,10 +91,10 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r5";
+const BASELINE_TAG = "v0.1.0.0-r6";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
-/** 声明了 preamble-tier 的技能,产物里必须有这些前言标题。实测 13/13 成立。 */
+/** Every skill with preamble-tier must keep these headings. The current mapping is 14/14. */
 const PREAMBLE_HEADINGS: readonly string[] = [
     "## Preamble (run first)",
     "## Skill Invocation During Plan Mode",
@@ -111,6 +110,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     plan: ["plan.md", "Search Before Building"],
     autoplan: ["plan-review", "plan-eng-review", "via\":\"autoplan"],
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
+    "plan-design-review": ["UI scope gate", "DESIGN_REVIEW_RUN_ID", "Seven Technical Design Review Passes"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
     "plan-case": ["Given", "When", "Then"],
     implement: ["risk_accepted", "plan-eng-review"],
@@ -174,7 +174,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "e015e798adbf46b41917d75a035f4415cc3e63a34068d044005483f237209fdd";
+        const EXPECTED_HASH = "7c0aee052f24e8616c2177919e68cd249ad481720a3ce5cd2cb46695e941a847";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +
@@ -217,7 +217,7 @@ describe("散文黄金基线（免费，静态）", () => {
          * `:157` 验的是基线文件内部自洽（逐条之和 == 记录的总数）,
          * `:214` 验的是同一盘面连拍两次一致 —— 两条都不涉及"涨了没有"。
          *
-         * 每技能上限（×1.10）拦不住这个:21 个技能各涨 9% 全部合规,
+         * Per-skill limits cannot stop 22 skills from each growing just below their individual cap.
          * 加起来就是整体 ×1.09,而常驻成本是按总量烧的。
          */
         const current = captureBaseline(ROOT, "current");
@@ -242,7 +242,7 @@ describe("散文黄金基线（免费，静态）", () => {
     test("★ 技能目录的常驻 token 不许失控", () => {
         // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
         // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
-        // 进技能目录，**每次会话全量加载**，21 个技能一起算。涨上去不会有人察觉，
+        // descriptions for all 22 skills are loaded together in every session.
         // 但每一次对话都在多烧。
         //
         // 上限取自参照实现 `test/skill-size-budget.test.ts:213-233`
@@ -292,8 +292,8 @@ describe("散文黄金基线（免费，静态）", () => {
 });
 
 /**
- * `## EXIT PLAN MODE GATE (BLOCKING)` 这一节，在三个技能里是**同一份契约的三个副本**。
- * 三份必须逐字一致，否则退出闸在不同技能下就是不同标准，而没有任何东西会报错。
+ * `## EXIT PLAN MODE GATE (BLOCKING)` is one shared contract copied into four skills.
+ * All four copies must remain byte-identical so every review exits under the same standard.
  *
  * ## 为什么单独立一节，不并进上面的承重短语
  *
@@ -317,7 +317,7 @@ describe("散文黄金基线（免费，静态）", () => {
 describe("退出计划模式闸：三份副本不得漂移（免费，静态）", () => {
     /** 带这道闸的技能。autoplan **不在此列** —— 它把该节列进了跳过清单
      *  （skills/autoplan/SKILL.md:700-701 "Section skip list … SKIP these"）。 */
-    const GATED_SKILLS = ["plan-review", "plan-eng-review", "codex"] as const;
+    const GATED_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
     const GATE_HEADING = "## EXIT PLAN MODE GATE (BLOCKING)";
 
     /** 抽出闸那一节。边界见本 describe 的文件级注释。 */
@@ -333,14 +333,14 @@ describe("退出计划模式闸：三份副本不得漂移（免费，静态）"
         return lines.slice(start, end);
     }
 
-    test("三个技能都还带着这道闸", () => {
+    test("all four skills keep the shared gate", () => {
         for (const skill of GATED_SKILLS) {
             expect(gateSection(skill).length, `${skill} 里找不到 ${GATE_HEADING}`)
                 .toBeGreaterThan(0);
         }
     });
 
-    test("三份逐字完全相同", () => {
+    test("all four copies are byte-identical", () => {
         const [first, ...rest] = GATED_SKILLS;
         const base = gateSection(first!);
         for (const skill of rest) {

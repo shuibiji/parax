@@ -6,8 +6,11 @@ import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     checkPlanArtifactShape,
     extractCaseReport,
+    extractDesignEvidence,
+    replaceApprovedMockups,
     replaceCaseReport,
     replaceReviewReport,
+    upsertApprovedMockups,
 } from "../lib/plan-artifact.ts";
 
 function read(path: string, label: string): string {
@@ -44,6 +47,15 @@ function rewrite(
     writeFileAtomic(planPath, next);
 }
 
+function replaceMockups(planPath: string, bodyPath: string, designRunId: string): void {
+    const body = read(bodyPath, "APPROVED_MOCKUPS");
+    const plan = read(planPath, "PLAN");
+    assertPlanShape(plan);
+    const next = replaceApprovedMockups(plan, body, designRunId);
+    assertPlanShape(next);
+    writeFileAtomic(planPath, next);
+}
+
 function replacePlan(planPath: string, bodyPath: string): void {
     const revised = read(bodyPath, "PLAN_REVISION");
     assertPlanShape(revised);
@@ -61,7 +73,7 @@ function main(): number {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan-artifact.ts <check|case-read|case-replace|report-replace|plan-replace> <plan.md> [body.md]",
+            "usage: parax-plan-artifact.ts <check|case-read|design-read|case-replace|report-replace|mockups-render|mockups-replace|plan-replace> <plan.md> [body.md] [design-run-id]",
         );
     }
     if (command === "check" && process.argv.length === 4) {
@@ -80,7 +92,32 @@ function main(): number {
         process.stdout.write(body);
         return 0;
     }
+    if (command === "design-read" && process.argv.length === 4) {
+        const plan = read(planPath, "PLAN");
+        assertPlanShape(plan);
+        process.stdout.write(`${JSON.stringify(extractDesignEvidence(plan))}\n`);
+        return 0;
+    }
     const bodyPath = process.argv[4] ?? "";
+    if (command === "mockups-render" || command === "mockups-replace") {
+        const designRunId = process.argv[5] ?? "";
+        if (bodyPath === "" || designRunId === "" || process.argv.length !== 6) {
+            throw new Error(
+                `usage: parax-plan-artifact.ts ${command} <plan.md> <body.md> <design-run-id>`,
+            );
+        }
+        if (command === "mockups-render") {
+            const plan = read(planPath, "PLAN");
+            assertPlanShape(plan);
+            const next = upsertApprovedMockups(plan, read(bodyPath, "APPROVED_MOCKUPS"), designRunId);
+            assertPlanShape(next);
+            process.stdout.write(next);
+            return 0;
+        }
+        replaceMockups(planPath, bodyPath, designRunId);
+        process.stdout.write("APPROVED_MOCKUPS_REPLACED\n");
+        return 0;
+    }
     if (bodyPath === "" || process.argv.length !== 5) {
         throw new Error(
             "usage: parax-plan-artifact.ts <case-replace|report-replace|plan-replace> <plan.md> <body.md>",

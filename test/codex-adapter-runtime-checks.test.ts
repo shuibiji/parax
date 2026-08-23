@@ -58,6 +58,7 @@ describe("Codex adapter process arguments", () => {
             expect(argv[argv.indexOf("-s") + 1]).toBe("read-only");
             expect(argv).toContain("exec");
             expect(argv).toContain("--json");
+            expect(argv).not.toContain("model_provider");
             expect(argv[argv.indexOf("-C") + 1]).toBe(repo);
         } finally {
             rmSync(home, {recursive: true, force: true});

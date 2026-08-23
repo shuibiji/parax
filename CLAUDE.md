@@ -76,10 +76,10 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ### 5.1 对齐的范围
 
-骨架 · 目录结构 · 机制 · 业务接线 · 动态构建（生成器）· 全部 19 个技能 ·
+骨架 · 目录结构 · 机制 · 业务接线 · 动态构建（生成器）· 全部 22 个技能 ·
 产物结构 · 命名 · 散文的**机制含义** · 自洽性。
 
-只比技能正文比不出机制有没有偏 —— 19 个技能共用同一套机制，判据是**机制本身**。
+只比技能正文比不出机制有没有偏 —— 22 个技能共用同一套机制，判据是**机制本身**。
 已做的对齐审计在 `.notes/mechanism-alignment.md`、`.notes/gstack-alignment-audit.md`。
 
 ### 5.2 对齐的三条硬规则

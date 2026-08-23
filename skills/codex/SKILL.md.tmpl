@@ -67,6 +67,11 @@ run lands on `status:"auth_failed"` too — the server rejection arrives as a st
 and its `reason` says to check or replace the key). Recommend an API key to anyone who
 wants zero re-login.
 
+At execution time the adapter makes the precedence deterministic: a non-empty `CODEX_API_KEY`
+wins; otherwise a non-empty `OPENAI_API_KEY` is passed to the Codex child as
+`CODEX_API_KEY`; with neither key, both variables are removed and the local `codex login`
+subscription is used. The adapter never prints either key.
+
 {{BASE_BRANCH_DETECT}}
 
 ## Step 1 — Pick the mode

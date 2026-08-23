@@ -49,7 +49,7 @@ export interface SkillCoverage {
 }
 
 /**
- * 21 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
+ * 22 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
  * 两种模式走的是不同的路。
  */
 export const SKILL_COVERAGE: SkillCoverage[] = [
@@ -118,10 +118,16 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "periodic",
     },
 
-    // ── 计划阶段的两个评审:都分段化了 ──
+    // ── 计划阶段的三个评审:都分段化了 ──
     {
         skill: "plan-review", mode: "pipeline", kind: "plan",
         reason: "分段化(1 段);要摆 plan.md 样例,验它读了自己的分段",
+        tier: "gate",
+    },
+    {
+        skill: "plan-design-review", mode: "pipeline", kind: "external",
+        reason: "one carved section; the real-agent test verifies AskUserQuestion is called when routing is missing instead of guessing",
+        externalTest: "test/skill-e2e-auq-invocation.test.ts",
         tier: "gate",
     },
     {
@@ -252,6 +258,20 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
             mustPrecedeStop: ["## Step 1 — Premise Gate"],
             mustMoveToSection: ["## Step 2 — Seven-dimension Audit"],
             gateAfterStop: "## EXIT PLAN MODE GATE (BLOCKING)",
+        },
+    },
+    "plan-design-review": {
+        skill: "plan-design-review",
+        expectedSections: ["review-sections.md"],
+        requiredReads: ["review-sections.md"],
+        scenario: "Review the selected plan's UI scope through all seven technical design passes.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-main-workflows.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Select and freeze the plan", "## Step 1 — UI scope gate"],
+            mustPrecedeStop: ["## Step 1 — UI scope gate"],
+            mustMoveToSection: ["## Seven Technical Design Review Passes"],
+            gateAfterStop: "## Section self-check (before you finish)",
         },
     },
     "plan-eng-review": {

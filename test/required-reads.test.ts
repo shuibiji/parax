@@ -99,6 +99,7 @@ describe("★ 登记表 ↔ 付费用例，对账", () => {
     const VERIFIED_BY: Readonly<Record<string, string>> = {
         plan: "test/skill-e2e-main-workflows.test.ts",
         "plan-review": "test/skill-e2e-main-workflows.test.ts",
+        "plan-design-review": "test/skill-e2e-main-workflows.test.ts",
         "plan-eng-review": "test/skill-e2e-main-workflows.test.ts",
         ship: "test/skill-e2e-ship-section-loading.test.ts",
     };

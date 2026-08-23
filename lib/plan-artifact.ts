@@ -4,6 +4,21 @@
 
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 export const CASE_REPORT_HEADING = "## PARAX CASE REPORT";
+export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
+export const DESIGN_REVIEW_RUN_MARKER = "parax-design-review-run";
+
+export interface ApprovedMockup {
+    screen: string;
+    path: string;
+    runId: string;
+    direction: string;
+    notes: string;
+}
+
+export interface DesignEvidence {
+    designReviewRunId: string | null;
+    approvedMockups: ApprovedMockup[];
+}
 
 interface MarkdownSection {
     heading: string;
@@ -83,6 +98,161 @@ function appendSection(text: string, heading: string, body: string): string {
     return `${text.trimEnd()}\n\n${heading}${content === "" ? "" : `\n\n${content}`}\n`;
 }
 
+function insertSectionBefore(text: string, heading: string, body: string, anchors: readonly string[]): string {
+    const sections = secondLevelSections(text);
+    const anchor = anchors
+        .map((candidate) => sections.find((section) => section.heading === candidate))
+        .find((section) => section !== undefined);
+    if (anchor === undefined) {return appendSection(text, heading, body);}
+    const before = text.slice(0, anchor.start).trimEnd();
+    const after = text.slice(anchor.start).trimStart();
+    const content = body.trim();
+    return `${before}\n\n${heading}${content === "" ? "" : `\n\n${content}`}\n\n${after.trimEnd()}\n`;
+}
+
+function insertBlockBefore(text: string, block: string, anchors: readonly string[]): string {
+    const sections = secondLevelSections(text);
+    const anchor = anchors
+        .map((candidate) => sections.find((section) => section.heading === candidate))
+        .find((section) => section !== undefined);
+    if (anchor === undefined) {return `${text.trimEnd()}\n\n${block.trim()}\n`;}
+    return `${text.slice(0, anchor.start).trimEnd()}\n\n${block.trim()}\n\n${text.slice(anchor.start).trimStart().trimEnd()}\n`;
+}
+
+interface DesignRunMarker {
+    id: string;
+    start: number;
+    end: number;
+}
+
+function designRunMarkers(text: string): DesignRunMarker[] {
+    const markers: DesignRunMarker[] = [];
+    let fence: {char: string; len: number} | null = null;
+    let start = 0;
+    while (start <= text.length) {
+        const newline = text.indexOf("\n", start);
+        const lineEnd = newline < 0 ? text.length : newline;
+        const raw = text.slice(start, lineEnd).replace(/\r$/, "");
+        const fenceMarker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+        if (fenceMarker !== null) {
+            const char = fenceMarker[1]![0]!;
+            const len = fenceMarker[1]!.length;
+            if (fence === null) {fence = {char, len};}
+            else if (char === fence.char && len >= fence.len && fenceMarker[2]!.trim() === "") {fence = null;}
+        } else if (fence === null) {
+            const matched = /^<!-- parax-design-review-run: ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) -->$/.exec(raw);
+            if (matched !== null) {
+                markers.push({id: matched[1]!, start, end: newline < 0 ? text.length : newline + 1});
+            }
+        }
+        if (newline < 0) {break;}
+        start = newline + 1;
+    }
+    return markers;
+}
+
+function removeDesignRunMarkers(text: string): string {
+    let result = text;
+    for (const marker of designRunMarkers(text).sort((left, right) => right.start - left.start)) {
+        result = `${result.slice(0, marker.start)}${result.slice(marker.end)}`;
+    }
+    return result.trimEnd();
+}
+
+function parseApprovedMockups(body: string): ApprovedMockup[] {
+    const lines = body.split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith(`<!-- ${DESIGN_REVIEW_RUN_MARKER}:`));
+    if (lines.length === 0) {return [];}
+    if (lines.length < 2 || lines[0] !== "| Screen/Section | Mockup Path | Run ID | Direction | Notes |" ||
+        !/^\|(?:\s*:?-+:?\s*\|){5}$/.test(lines[1]!)) {
+        throw new Error("Approved Mockups must start with the five-column mockup table");
+    }
+    const rows = lines.slice(2).map((line, index) => {
+        if (!line.startsWith("|") || !line.endsWith("|")) {
+            throw new Error(`Approved Mockups row ${index + 1} is not a Markdown table row`);
+        }
+        const cells = line.slice(1, -1).split("|").map((cell) => cell.trim());
+        if (cells.length !== 5 || cells.some((cell) => cell === "")) {
+            throw new Error(`Approved Mockups row ${index + 1} must contain five non-empty columns`);
+        }
+        return {
+            screen: cells[0]!,
+            path: cells[1]!,
+            runId: cells[2]!,
+            direction: cells[3]!,
+            notes: cells[4]!,
+        };
+    });
+    const screens = new Set<string>();
+    for (const row of rows) {
+        const key = row.screen.toLowerCase();
+        if (screens.has(key)) {throw new Error(`Approved Mockups contains duplicate screen: ${row.screen}`);}
+        screens.add(key);
+    }
+    return rows;
+}
+
+/** Return the design run and approved mockup rows currently bound to the plan. */
+export function extractDesignEvidence(text: string): DesignEvidence {
+    const section = onlySection(text, APPROVED_MOCKUPS_HEADING);
+    const markers = designRunMarkers(text);
+    if (section === null) {
+        if (markers.length > 1) {throw new Error(`design review run marker appears ${markers.length} times`);}
+        return {designReviewRunId: markers[0]?.id ?? null, approvedMockups: []};
+    }
+    if (markers.length !== 1) {
+        throw new Error(`design review run marker appears ${markers.length} times`);
+    }
+    const body = text.slice(section.bodyStart, section.end).trim();
+    return {designReviewRunId: markers[0]!.id, approvedMockups: parseApprovedMockups(body)};
+}
+
+/** Replace the design-owned plan section while preserving review and CASE tail sections. */
+export function replaceApprovedMockups(text: string, body: string, designRunId: string): string {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(designRunId)) {
+        throw new Error(`invalid design review run ID: ${designRunId}`);
+    }
+    const existing = onlySection(text, APPROVED_MOCKUPS_HEADING);
+    const markers = designRunMarkers(text);
+    if (markers.length > 1 || (existing !== null && markers.length !== 1)) {
+        throw new Error(`design review run marker appears ${markers.length} times`);
+    }
+    const rows = parseApprovedMockups(body);
+    const withoutSection = removeSections(text, new Set([APPROVED_MOCKUPS_HEADING]));
+    const without = removeDesignRunMarkers(withoutSection);
+    const marker = `<!-- ${DESIGN_REVIEW_RUN_MARKER}: ${designRunId} -->`;
+    const anchors = [
+        "## Implementation Tasks",
+        "## Decision Audit Trail",
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ];
+    if (rows.length === 0) {return insertBlockBefore(without, marker, anchors);}
+    const sectionBody = `${marker}\n\n${approvedMockupTable(rows)}`;
+    return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, sectionBody, anchors);
+}
+
+function approvedMockupTable(rows: readonly ApprovedMockup[]): string {
+    if (rows.length === 0) {return "";}
+    return [
+        "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
+        "|----------------|-------------|--------|-----------|-------|",
+        ...rows.map((row) =>
+            `| ${row.screen} | ${row.path} | ${row.runId} | ${row.direction} | ${row.notes} |`
+        ),
+    ].join("\n");
+}
+
+/** Upsert approved rows by screen while advancing the plan's design review run. */
+export function upsertApprovedMockups(text: string, body: string, designRunId: string): string {
+    const current = extractDesignEvidence(text);
+    const incoming = parseApprovedMockups(body);
+    const byScreen = new Map(current.approvedMockups.map((row) => [row.screen.toLowerCase(), row]));
+    for (const row of incoming) {byScreen.set(row.screen.toLowerCase(), row);}
+    return replaceApprovedMockups(text, approvedMockupTable([...byScreen.values()]), designRunId);
+}
+
 /** 返回当前 CASE 正文，不含计划级标题。 */
 export function extractCaseReport(text: string): string | null {
     return sectionBody(text, CASE_REPORT_HEADING);
@@ -126,8 +296,33 @@ export function replaceReviewReport(text: string, body: string): string {
 export function checkPlanArtifactShape(text: string): string[] {
     const problems: string[] = [];
     const sections = secondLevelSections(text);
+    const mockups = sections.filter((section) => section.heading === APPROVED_MOCKUPS_HEADING);
     const reviews = sections.filter((section) => section.heading === REVIEW_REPORT_HEADING);
     const cases = sections.filter((section) => section.heading === CASE_REPORT_HEADING);
+    const markers = designRunMarkers(text);
+    if (mockups.length > 1) {
+        problems.push(`Approved Mockups appears ${mockups.length} times`);
+    }
+    if (markers.length > 1 || (mockups.length === 1 && markers.length !== 1)) {
+        problems.push(`design review run marker appears ${markers.length} times`);
+    }
+    if (markers.length === 1) {
+        const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
+        if (tasks !== undefined && markers[0]!.start > tasks.start) {
+            problems.push("design review run marker must precede Implementation Tasks");
+        }
+    }
+    if (mockups.length === 1) {
+        const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
+        if (tasks !== undefined && mockups[0]!.start > tasks.start) {
+            problems.push("Approved Mockups must precede Implementation Tasks");
+        }
+        try {
+            extractDesignEvidence(text);
+        } catch (error) {
+            problems.push((error as Error).message);
+        }
+    }
     if (reviews.length > 1) {
         problems.push(`PARAX REVIEW REPORT appears ${reviews.length} times`);
     }

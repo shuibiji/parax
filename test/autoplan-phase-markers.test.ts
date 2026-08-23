@@ -15,9 +15,11 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
 /** 阶段标题与仅在该阶段完成后打印的标记。 */
 const PHASES: ReadonlyArray<{heading: string; marker: string}> = [
+    {heading: "## Phase 0 — Intake", marker: "**Phase 0 complete.**"},
     {heading: "## Phase 1 — plan-review (inline + auto-decide)", marker: "**Phase 1 complete.**"},
-    {heading: "## Phase 2 — plan-eng-review (inline + auto-decide)", marker: "**Phase 2 complete.**"},
-    {heading: "## Phase 3 — Final Approval Gate (user decides)", marker: "**Phase 3 complete.**"},
+    {heading: "## Phase 2 — plan-design-review (conditional, inline + auto-decide)", marker: "**Phase 2 complete.**"},
+    {heading: "## Phase 3 — plan-eng-review (inline + auto-decide)", marker: "**Phase 3 complete.**"},
+    {heading: "## Phase 4 — Final Approval Gate (user decides)", marker: "**Phase 4 complete.**"},
 ];
 
 /**
@@ -52,7 +54,7 @@ function markerProblems(skill: string): string[] {
     if (positions.length === PHASES.length) {
         for (let i = 1; i < positions.length; i++) {
             if (positions[i]! <= positions[i - 1]!) {
-                problems.push("completion markers are not in phase order 1 -> 2 -> 3");
+                problems.push("completion markers are not in phase order 0 -> 1 -> 2 -> 3 -> 4");
                 break;
             }
         }
@@ -66,7 +68,7 @@ function markerProblems(skill: string): string[] {
 
 describe("autoplan 每个阶段跑完都打一个机器可读标记", () => {
     for (const rel of ["skills/autoplan/SKILL.md", "skills/autoplan/SKILL.md.tmpl"]) {
-        test(`${rel} 三个标记齐全、各在自己的阶段里、顺序正确`, () => {
+        test(`${rel} 五个标记齐全、各在自己的阶段里、顺序正确`, () => {
             expect(markerProblems(read(rel))).toEqual([]);
         });
     }

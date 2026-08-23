@@ -8,7 +8,7 @@
  * 状态条件会互相覆盖,同一条记录能同时命中两个,判出来的结果就不可靠了。
  *
  * 本仓一个分支可挂多份计划,所以取数要分两种:带 plan 字段的记录(review /
- * plan-review / plan-eng-review)按当前计划过滤,不带 plan 字段的(adversarial-review /
+ * plan-review / plan-design-review / plan-eng-review)按当前计划过滤,不带 plan 字段的(adversarial-review /
  * outside-voice——它们是分支级的,记录里本来就没这个字段)保持全分支取。两者混用同一套
  * 过滤会把后两行的数据静默丢光。
  *
@@ -35,7 +35,7 @@ again).
 
 **Which records feed which row.** Records carry a \`plan\` field only when the review
 was bound to a plan:
-- \`review\` / \`plan-review\` / \`plan-eng-review\` — scope to the CURRENT plan: keep only
+- \`review\` / \`plan-review\` / \`plan-design-review\` / \`plan-eng-review\` — scope to the CURRENT plan: keep only
   records whose \`plan\` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with \`plan: "none"\`, are excluded —
   the basename is what prevents cross-plan misattribution.)
@@ -46,6 +46,8 @@ Then take the most recent record per type from the set you just scoped, and igno
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
+The \`plan-design-review\` row is also informational planning evidence. Design Review does not grant
+ship clearance, replace \`plan-eng-review\`, or replace the plan-scoped code \`review\` row.
 \`codex-review\` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's \`## PARAX REVIEW REPORT\` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -64,7 +66,8 @@ consensus data). They get no table row and no consumer gates on them.
 +====================================================================+
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
-| plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |

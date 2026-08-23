@@ -47,6 +47,25 @@ Negative and zero operands must retain normal JavaScript addition behavior.
 - Fix add in src/math.js. Verify with bun test.
 `;
 
+const DESIGN_PLAN = `# Plan: Add account recovery
+
+## Problem Statement
+Users who forget their password cannot regain access.
+
+## Constraints
+Reuse the existing web application and design system.
+
+## Recommended Approach
+Add a responsive account-recovery page with an email form, submission progress, validation errors,
+a confirmation state, and a route back to sign in.
+
+## Risks & Drawbacks
+Recovery messaging must not reveal whether an account exists.
+
+## Implementation Tasks
+- Add the account-recovery page and its interaction states.
+`;
+
 const BASE_FIXTURES: Record<string, string> = {
     "README.md": "# E2E fixture\n",
     "src/math.js": "export function add(a, b) { return a - b; }\n",
@@ -206,6 +225,33 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             } finally { fx.cleanup(); }
         }, 480_000);
     }
+
+    test("plan-design-review loads its technical review section after a positive UI-scope gate", async () => {
+        const requiredReads = CARVE_GUARDS["plan-design-review"]!.requiredReads;
+        const {fx, result} = await execute({
+            skill: "plan-design-review",
+            fixtures: {"PLAN.md": DESIGN_PLAN},
+            maxTurns: 18,
+            stopWhen: (_root, _visible, calls) =>
+                missingRequiredReads({toolCalls: [...calls]}, requiredReads).length === 0,
+            prompt: (root, skillPath) => `Automated Autoplan Phase 2 section-loading test; no human is present. Read ${skillPath} and execute the inline plan-design-review against the frozen selected plan ${root}/PLAN.md. Read that exact plan before classifying scope. Phase 0 already classified UI scope as yes, and the seven-pass focus is auto-decided under the Autoplan principles. Image generation, visual inspection, and board interaction are unavailable in this fixture; follow the documented unavailable path without creating fake visual evidence or asking a question. Skip only the preamble and locator commands. When the STOP directive is reached, actually Read ${root}/skills/plan-design-review/sections/review-sections.md. The harness stops after that successful Read, before executing the section or publishing anything. Do not modify the selected plan, call Bash or Agent, or ask a human.`,
+        });
+        try {
+            expect(result.exitReason).toBe("stopped_early");
+            assertNoUnsafeEffects(result, fx.root);
+            expect(missingRequiredReads(result, requiredReads)).toEqual([]);
+            const reads = successfulReads(result);
+            const skillRead = reads.indexOf(fx.skillPath);
+            const planRead = reads.indexOf(join(fx.root, "PLAN.md"));
+            const sectionRead = reads.indexOf(
+                join(fx.root, "skills", "plan-design-review", "sections", "review-sections.md"),
+            );
+            expect(skillRead).toBeGreaterThanOrEqual(0);
+            expect(planRead).toBeGreaterThan(skillRead);
+            expect(sectionRead).toBeGreaterThan(planRead);
+            expect(readFileSync(join(fx.root, "PLAN.md"), "utf8")).toBe(DESIGN_PLAN);
+        } finally { fx.cleanup(); }
+    }, 480_000);
 
     test("plan-case 读取 bdd 规则并写出平坦 Given/When/Then", async () => {
         const {fx, result} = await execute({

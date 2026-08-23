@@ -390,7 +390,6 @@ Before calling AskUserQuestion, verify:
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
-  
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
@@ -582,6 +581,11 @@ avoids that re-login loop entirely, but a revoked or wrong key can still fail at
 run lands on `status:"auth_failed"` too — the server rejection arrives as a stdout error event,
 and its `reason` says to check or replace the key). Recommend an API key to anyone who
 wants zero re-login.
+
+At execution time the adapter makes the precedence deterministic: a non-empty `CODEX_API_KEY`
+wins; otherwise a non-empty `OPENAI_API_KEY` is passed to the Codex child as
+`CODEX_API_KEY`; with neither key, both variables are removed and the local `codex login`
+subscription is used. The adapter never prints either key.
 
 ## Step 0.5 — Resolve the base branch
 
@@ -914,6 +918,9 @@ type logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues"
+- **plan-design-review**: `status`, `unresolved`, `issues_found`, `visual_status`,
+  `design_review_run_id`, `approved_mockup_run_ids`, `commit`
+  → Findings: "{issues_found} issues, visual {visual_status}, {approved_mockup_run_ids.length} approved runs"
 - **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
@@ -934,13 +941,16 @@ Produce this markdown table:
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| Plan Review  | `/plan-review`     | Direction, premises, scope     | {runs} | {status} | {findings} |
-| Eng Review   | `/plan-eng-review` | Implementation contract, tests | {runs} | {status} | {findings} |
+| Plan Review   | `/plan-review`        | Direction, premises, scope      | {runs} | {status} | {findings} |
+| Design Review | `/plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
+| Eng Review    | `/plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
 | Codex Review | `/codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
-basename. **Eng Review row** — first scope both types to the current plan basename
+basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
+current plan basename and show `visual_status` separately from the overall status.
+**Eng Review row** — first scope both types to the current plan basename
 (exclude `plan:"none"` and other plans' records — the same rule the Review Status
 verdict uses), then show whichever is more recent between `type:"plan-eng-review"`
 and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
@@ -964,8 +974,9 @@ rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bol
 does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
 (last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum `unresolved` over the latest fresh row of each type that records it — plan-review and
-plan-eng-review only; `review` / `codex-review` / `outside-voice` / `adversarial-review`
+sum `unresolved` over the latest fresh row of each type that records it — plan-review,
+plan-design-review, and plan-eng-review; `review` / `codex-review` / `outside-voice` /
+`adversarial-review`
 carry no `unresolved` field, so they contribute nothing here (dashboard 7-day window, records
 scoped to the current plan basename first — same exclusion as the table rows) after you
 DROP the current type's row; emit the sentinel only when both are zero.

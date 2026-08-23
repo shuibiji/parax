@@ -67,9 +67,9 @@
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
 
 - [ ] **⑤ Consistency** — Do the plan's sections describe one coherent plan?
-  Cross-check ONLY sections that exist at plan-review time (Implementation Tasks /
-  Failure Modes are written later by plan-eng-review — not yet present here, do not chase
-  them). Quote both sides of any contradiction. Check: Problem says X is the root
+  Cross-check ONLY sections that exist at this point in plan-review. Failure Modes are written later
+  by plan-eng-review; this review's Implementation Tasks are synthesized in Step 4.2 after the audit.
+  Neither is available here, so do not chase them. Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
   reaches past a stated Constraint or the Narrowest Wedge (silent scope broadening).
@@ -182,6 +182,12 @@ The `## PARAX REVIEW REPORT` is written from the ledger by the Plan File Review 
 step below — do not hand-write it here. It is terminal when CASE is absent and immediately
 precedes the terminal `## PARAX CASE REPORT` when CASE is present.
 
+### 4.2 Write `## Implementation Tasks` into the plan body and emit the phase artifact
+
+After every accepted body edit is complete, synthesize only the build-actionable work that this
+plan-review produced. Rejected and deferred findings do not become current implementation tasks.
+
+{{TASKS_SECTION_EMIT:plan-review}}
 
 ---
 

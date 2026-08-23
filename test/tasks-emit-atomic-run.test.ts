@@ -28,8 +28,8 @@ let sandbox = "";
 let home = UNINITIALIZED_DIR;
 let repo = UNINITIALIZED_DIR;
 
-function emissionBash(): string {
-    const output = genTasksSectionEmit("plan-eng-review");
+function emissionBash(phase: "plan-review" | "plan-eng-review" = "plan-eng-review"): string {
+    const output = genTasksSectionEmit(phase);
     const match = output.match(/```bash\n([\s\S]*?)\n```/);
     if (!match) {
         throw new Error("task emission bash block is missing");
@@ -51,6 +51,7 @@ function env(extra: Record<string, string> = {}): Record<string, string> {
         ...process.env,
         HOME: home,
         PARAX_ROOT: ROOT,
+        PLAN_FILE: join(home, "selected-plan.md"),
         TASK_ID: "T1",
         PRIORITY: "P2",
         COMPONENT: "tasks",
@@ -58,16 +59,17 @@ function env(extra: Record<string, string> = {}): Record<string, string> {
         TITLE: "publish the task artifact",
         SOURCE_FINDING: "the run completed",
         VERIFY: "bun test",
+        TASK_COUNT: "1",
         ...extra,
     };
 }
 
-function run(script: string): {status: number | null; stdout: string; stderr: string} {
+function run(script: string, extra: Record<string, string> = {}): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bash", ["-eu", "-o", "pipefail", "-c", script], {
         cwd: repo,
         encoding: "utf8",
         timeout: 20_000,
-        env: env(),
+        env: env(extra),
     });
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
@@ -81,10 +83,10 @@ function tasksDir(): string {
     return join(home, ".parax", "projects", slug);
 }
 
-function publishedFiles(): string[] {
+function publishedFiles(phase: "plan-review" | "plan-eng-review" = "plan-eng-review"): string[] {
     const dir = tasksDir();
     return existsSync(dir)
-        ? readdirSync(dir).filter((name) => /^tasks-plan-eng-review-.*\.jsonl$/.test(name))
+        ? readdirSync(dir).filter((name) => name.startsWith(`tasks-${phase}-`) && name.endsWith(".jsonl"))
         : [];
 }
 
@@ -125,6 +127,7 @@ beforeEach(() => {
     repo = join(sandbox, "repo");
     mkdirSync(home, {recursive: true});
     mkdirSync(repo, {recursive: true});
+    writeFileSync(join(home, "selected-plan.md"), "# Selected plan\n");
     const git = (...args: string[]) => {
         const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
         if (result.status !== 0) {
@@ -153,16 +156,48 @@ describe("task artifact atomic publication", () => {
         expect(files).toHaveLength(1);
         const records = readFileSync(join(tasksDir(), files[0]!), "utf8")
             .trim().split("\n").map((line) => JSON.parse(line));
-        expect(records).toHaveLength(1);
-        expect(records[0]).toMatchObject({phase: "plan-eng-review", id: "T1"});
+        expect(records).toHaveLength(2);
+        expect(records[0]).toMatchObject({
+            kind: "phase-complete",
+            phase: "plan-eng-review",
+            plan: "selected-plan.md",
+            task_count: 1,
+        });
+        expect(records[1]).toMatchObject({
+            kind: "task", phase: "plan-eng-review", plan: "selected-plan.md", source_id: "T1",
+        });
     });
 
-    test("a completed zero-task run publishes an empty task file", () => {
-        const result = run(withoutTaskRecord(emissionBash()));
+    test("a completed plan-review run publishes the same plan-bound schema", () => {
+        const result = run(emissionBash("plan-review"));
+        expect(result.status, result.stderr).toBe(0);
+        const files = publishedFiles("plan-review");
+        expect(files).toHaveLength(1);
+        const records = readFileSync(join(tasksDir(), files[0]!), "utf8")
+            .trim().split("\n").map((line) => JSON.parse(line));
+        expect(records[0]).toMatchObject({
+            kind: "phase-complete",
+            phase: "plan-review",
+            plan: "selected-plan.md",
+            task_count: 1,
+        });
+        expect(records[1]).toMatchObject({
+            kind: "task", phase: "plan-review", plan: "selected-plan.md", source_id: "T1",
+        });
+    });
+
+    test("a completed zero-task run publishes phase-complete metadata", () => {
+        const result = run(withoutTaskRecord(emissionBash()), {TASK_COUNT: "0"});
         expect(result.status, result.stderr).toBe(0);
         const files = publishedFiles();
         expect(files).toHaveLength(1);
-        expect(readFileSync(join(tasksDir(), files[0]!), "utf8")).toBe("");
+        const record = JSON.parse(readFileSync(join(tasksDir(), files[0]!), "utf8"));
+        expect(record).toMatchObject({
+            kind: "phase-complete",
+            phase: "plan-eng-review",
+            plan: "selected-plan.md",
+            task_count: 0,
+        });
     });
 
     test("termination before publication leaves no consumable task file", async () => {
@@ -176,7 +211,14 @@ describe("task artifact atomic publication", () => {
         expect(exitCode).not.toBe(0);
         const files = publishedFiles();
         expect(files).toHaveLength(1);
-        const record = JSON.parse(readFileSync(join(tasksDir(), files[0]!), "utf8"));
-        expect(record).toMatchObject({phase: "plan-eng-review", id: "T1"});
+        const records = readFileSync(join(tasksDir(), files[0]!), "utf8")
+            .trim().split("\n").map((line) => JSON.parse(line));
+        expect(records).toHaveLength(2);
+        expect(records[0]).toMatchObject({
+            kind: "phase-complete", plan: "selected-plan.md", task_count: 1,
+        });
+        expect(records[1]).toMatchObject({
+            kind: "task", phase: "plan-eng-review", plan: "selected-plan.md", source_id: "T1",
+        });
     }, 10_000);
 });

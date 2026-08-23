@@ -160,8 +160,9 @@ describe("npm packaged installation selects Codex", () => {
         const skills = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
             .sort();
-        expect(skills).toHaveLength(17);
+        expect(skills).toHaveLength(18);
         expect(skills).toContain("parax-plan");
+        expect(skills).toContain("parax-plan-design-review");
         expect(skills).toContain("parax-ship");
         // 偏好靠 bin/ 下两条命令干活,Codex 跑得动;没有它就是设了偏好却没有界面去看。
         expect(skills).toContain("parax-plan-tune");

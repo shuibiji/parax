@@ -1,0 +1,272 @@
+// Tier: gate · Cost: free · Method: plan helper execution and static downstream consumer guards.
+import {afterEach, describe, expect, test} from "bun:test";
+import {
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {
+    APPROVED_MOCKUPS_HEADING,
+    checkPlanArtifactShape,
+    extractDesignEvidence,
+    replaceApprovedMockups,
+    upsertApprovedMockups,
+} from "../lib/plan-artifact.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const dirs: string[] = [];
+
+const MOCKUPS_ONE = [
+    "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
+    "|----------------|-------------|--------|-----------|-------|",
+    "| Checkout | ~/.parax/projects/owner-repo/designs/checkout-run/variant-A.png | image-run-a | Compact | Keep errors inline |",
+    "",
+].join("\n");
+
+const BASE_PLAN = [
+    "# Plan",
+    "",
+    "## Problem Statement",
+    "Improve checkout.",
+    "",
+    "## Implementation Tasks",
+    "- [ ] Build checkout.",
+    "",
+    "## Decision Audit Trail",
+    "| # | Decision |",
+    "|---|----------|",
+    "",
+    "## PARAX REVIEW REPORT",
+    "NO UNRESOLVED DECISIONS",
+    "",
+    "## PARAX CASE REPORT",
+    "### S1: Checkout",
+    "Given a valid cart",
+    "When checkout opens",
+    "Then the order summary is visible",
+    "",
+].join("\n");
+
+function tempPlan(text = BASE_PLAN): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-design-consumption-"));
+    dirs.push(dir);
+    const path = join(dir, "tester-main-plan-20260822-000000.md");
+    writeFileSync(path, text);
+    return path;
+}
+
+function runCli(...args: string[]): {status: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
+    return {
+        status: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
+}
+
+function product(skill: string, relative = "SKILL.md.tmpl"): string {
+    return readFileSync(join(ROOT, "skills", skill, relative), "utf8");
+}
+
+afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+});
+
+describe("Approved Mockups plan artifact", () => {
+    test("writes one run marker and one section before Implementation Tasks", () => {
+        const revised = replaceApprovedMockups(BASE_PLAN, MOCKUPS_ONE, "design-run-1");
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
+        expect(revised.match(/^## Approved Mockups$/gm)).toHaveLength(1);
+        expect(revised.match(/<!-- parax-design-review-run: design-run-1 -->/g)).toHaveLength(1);
+        expect(revised.indexOf(APPROVED_MOCKUPS_HEADING)).toBeLessThan(revised.indexOf("## Implementation Tasks"));
+        expect(revised).toContain("## PARAX CASE REPORT");
+        expect(extractDesignEvidence(revised)).toEqual({
+            designReviewRunId: "design-run-1",
+            approvedMockups: [{
+                screen: "Checkout",
+                path: "~/.parax/projects/owner-repo/designs/checkout-run/variant-A.png",
+                runId: "image-run-a",
+                direction: "Compact",
+                notes: "Keep errors inline",
+            }],
+        });
+    });
+
+    test("keeps a text-review run marker without fabricating an Approved Mockups section", () => {
+        const revised = replaceApprovedMockups(BASE_PLAN, "", "design-run-text-only");
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
+        expect(revised).not.toContain(APPROVED_MOCKUPS_HEADING);
+        expect(revised).toContain("<!-- parax-design-review-run: design-run-text-only -->");
+        expect(revised.indexOf("parax-design-review-run")).toBeLessThan(revised.indexOf("## Implementation Tasks"));
+        expect(extractDesignEvidence(revised)).toEqual({
+            designReviewRunId: "design-run-text-only",
+            approvedMockups: [],
+        });
+    });
+
+    test("rerun replaces its owned section and marker without duplicating the tail", () => {
+        const first = replaceApprovedMockups(BASE_PLAN, MOCKUPS_ONE, "design-run-1");
+        const secondBody = MOCKUPS_ONE.replace("Checkout", "Account").replace("image-run-a", "image-run-b");
+        const second = replaceApprovedMockups(first, secondBody, "design-run-2");
+        expect(checkPlanArtifactShape(second)).toEqual([]);
+        expect(second.match(/^## Approved Mockups$/gm)).toHaveLength(1);
+        expect(second.match(/<!-- parax-design-review-run:/g)).toHaveLength(1);
+        expect(second).not.toContain("design-run-1");
+        expect(second).toContain("design-run-2");
+        expect(second.match(/^## PARAX CASE REPORT$/gm)).toHaveLength(1);
+    });
+
+    test("upserts a reviewed screen while preserving other approved screens", () => {
+        const twoRows = `${MOCKUPS_ONE.trimEnd()}\n` +
+            "| Profile | ~/.parax/projects/owner-repo/designs/profile-run/variant-B.png | image-run-profile | Spacious | Keep account navigation |\n";
+        const first = replaceApprovedMockups(BASE_PLAN, twoRows, "design-run-1");
+        const checkoutRerun = MOCKUPS_ONE
+            .replace("image-run-a", "image-run-checkout-2")
+            .replace("variant-A.png", "variant-C.png")
+            .replace("Compact", "Balanced");
+        const revised = upsertApprovedMockups(first, checkoutRerun, "design-run-2");
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
+        const evidence = extractDesignEvidence(revised);
+        expect(evidence.designReviewRunId).toBe("design-run-2");
+        expect(evidence.approvedMockups).toEqual([
+            {
+                screen: "Checkout",
+                path: "~/.parax/projects/owner-repo/designs/checkout-run/variant-C.png",
+                runId: "image-run-checkout-2",
+                direction: "Balanced",
+                notes: "Keep errors inline",
+            },
+            {
+                screen: "Profile",
+                path: "~/.parax/projects/owner-repo/designs/profile-run/variant-B.png",
+                runId: "image-run-profile",
+                direction: "Spacious",
+                notes: "Keep account navigation",
+            },
+        ]);
+        expect(revised).not.toContain("image-run-a");
+    });
+
+    test("mockups-render produces a staged plan without changing the selected source plan", () => {
+        const plan = tempPlan();
+        const before = readFileSync(plan, "utf8");
+        const body = join(dirs.at(-1)!, "mockups.md");
+        writeFileSync(body, MOCKUPS_ONE);
+        const rendered = runCli("mockups-render", plan, body, "design-run-staged");
+        expect(rendered.status, rendered.stderr).toBe(0);
+        expect(readFileSync(plan, "utf8")).toBe(before);
+        expect(extractDesignEvidence(rendered.stdout).designReviewRunId).toBe("design-run-staged");
+        expect(checkPlanArtifactShape(rendered.stdout)).toEqual([]);
+    });
+
+    test("rejects duplicate sections, duplicate markers, and malformed rows", () => {
+        const valid = replaceApprovedMockups(BASE_PLAN, MOCKUPS_ONE, "design-run-1");
+        expect(checkPlanArtifactShape(`${valid}\n${APPROVED_MOCKUPS_HEADING}\n`)).toContain(
+            "Approved Mockups appears 2 times",
+        );
+        expect(checkPlanArtifactShape(valid.replace(
+            "<!-- parax-design-review-run: design-run-1 -->",
+            "<!-- parax-design-review-run: design-run-1 -->\n<!-- parax-design-review-run: design-run-2 -->",
+        ))).toContain("design review run marker appears 2 times");
+        expect(() => extractDesignEvidence(valid.replace("| Checkout |", "| broken | row |"))).toThrow(/mockup|row|column/i);
+    });
+
+    test("CLI reads the exact current design evidence and atomically replaces staged mockups", () => {
+        const plan = tempPlan();
+        const body = join(dirs.at(-1)!, "mockups.md");
+        writeFileSync(body, MOCKUPS_ONE);
+        expect(runCli("mockups-replace", plan, body, "design-run-cli")).toEqual({
+            status: 0,
+            stdout: "APPROVED_MOCKUPS_REPLACED\n",
+            stderr: "",
+        });
+        const read = runCli("design-read", plan);
+        expect(read.status, read.stderr).toBe(0);
+        expect(JSON.parse(read.stdout)).toEqual({
+            designReviewRunId: "design-run-cli",
+            approvedMockups: [{
+                screen: "Checkout",
+                path: "~/.parax/projects/owner-repo/designs/checkout-run/variant-A.png",
+                runId: "image-run-a",
+                direction: "Compact",
+                notes: "Keep errors inline",
+            }],
+        });
+    });
+});
+
+describe("design evidence downstream consumers", () => {
+    test("plan-design-review stages Approved Mockups through the shared helper", () => {
+        const text = product("plan-design-review");
+        expect(text).toContain('parax-plan-artifact.ts mockups-render "$PLAN_FILE"');
+        expect(text).toContain('> "$PLAN_TEMP"');
+        expect(text).toContain('parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP"');
+    });
+
+    test("plan-design-review resumes from durable facts without fabricating final rows", () => {
+        const design = product("plan-design-review");
+        const autoplan = product("autoplan");
+        expect(design).toMatch(/approved\.json[\s\S]{0,400}no matching plan marker[\s\S]{0,400}publish/i);
+        expect(design).toMatch(/plan marker[\s\S]{0,400}no standalone ledger row[\s\S]{0,400}missing ledger/i);
+        expect(design).toMatch(/do not regenerate[\s\S]{0,300}(image|mockup)/i);
+        expect(autoplan).toMatch(/Phase 4[\s\S]{0,500}not[\s\S]{0,100}write[\s\S]{0,100}final ledger/i);
+    });
+
+    test("Autoplan records the design identity covered by its engineering phase", () => {
+        const text = product("autoplan");
+        expect(text).toContain(
+            '"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"via":"autoplan"',
+        );
+        expect(text).toMatch(/Phase 3[\s\S]{0,700}design_review_run_id/i);
+    });
+
+    test("plan-eng-review records the exact design run it reviewed", () => {
+        const text = [
+            product("plan-eng-review", "SKILL.md"),
+            product("plan-eng-review", "sections/review-sections.md"),
+        ].join("\n");
+        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
+        expect(text).toContain('"approved_mockup_run_ids":[]');
+        expect(text).toMatch(/design review run[\s\S]{0,500}engineering review/i);
+    });
+
+    test("plan-case carries the current design identity into its completion row", () => {
+        const text = product("plan-case");
+        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
+        expect(text).toContain('"approved_mockup_run_ids":[]');
+        expect(text).toMatch(/design evidence[\s\S]{0,500}case/i);
+    });
+
+    test("implement blocks stale downstream evidence and handles present or missing mockups honestly", () => {
+        const text = product("implement");
+        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain("design_review_run_id");
+        expect(text).toContain("approved_mockup_run_ids");
+        expect(text).toMatch(/does not match[\s\S]{0,500}plan-eng-review/i);
+        expect(text).toMatch(/does not match[\s\S]{0,700}plan-case/i);
+        expect(text).toContain("MISSING_MOCKUP");
+        expect(text).toMatch(/Read\s+tool[\s\S]{0,300}mockup/i);
+        expect(text).toMatch(/MISSING_MOCKUP[\s\S]{0,500}semantic constraints/i);
+        expect(text).toContain(
+            "never claim the absent image was inspected, passed, or approved for image quality",
+        );
+    });
+
+    test("review and ship keep design evidence informational rather than granting clearance", () => {
+        const review = product("review");
+        const ship = product("ship");
+        for (const [name, text] of [["review", review], ["ship", ship]] as const) {
+            expect(text, `${name} omits design evidence`).toContain("plan-design-review");
+            expect(text, `${name} lets design evidence replace code review`).toMatch(
+                /does\s+not replace[\s\S]{0,200}(code review|review clearance|ship clearance)/i,
+            );
+        }
+    });
+});

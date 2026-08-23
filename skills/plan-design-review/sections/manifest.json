@@ -1,0 +1,14 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "plan-design-review",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "review-sections",
+      "file": "review-sections.md",
+      "title": "7 technical design review passes and required outputs",
+      "trigger": "running the 7 technical design review passes and publishing their outputs"
+    }
+  ]
+}

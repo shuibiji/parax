@@ -9,19 +9,22 @@
  * 只留占位符,构建期替换。抽取不改行为:返回值与原手抄段逐字一致(单测 tasks-section
  * 用完整快照守这条底线)。
  *
- * JSONL 每行字段(唯一真相,当前无第二处程序化消费):
- *   phase / run_id / branch / commit / id / priority / component / files /
+ * JSONL 每行是 phase-complete metadata 或 task。task 字段:
+ *   kind / phase / run_id / branch / commit / source_id / priority / component / files /
  *   title / source_finding / verify
- * 当前只有一个发射阶段,聚合按 phase 取各自最新 run_id、不做跨阶段去重。聚合结果写回
+ * plan-review、design-review 与 plan-eng-review 都能发射。聚合先按 metadata 取各 phase 最新 run，
+ * 再按 component / sorted files / title 精确去重，并统一重编号为 T1..Tn。聚合结果写回
  * plan.md(不是当面念一遍)——因为 implement 读 Files、plan-case 读 Verify,是下游契约。
  *
  * 消费方(模板写占位符,构建期替换):
+ * - plan-review — 发任务(EMIT,阶段填 plan-review)
+ * - plan-design-review — 发任务(EMIT,阶段填 design-review)
  * - plan-eng-review — 发任务(EMIT,阶段填 plan-eng-review)
  * - autoplan — 聚合任务(AGGREGATE,无参)
  */
 
 /** 允许发任务的阶段白名单。拼错的阶段名在构建期直接抛错,不静默写错文件。 */
-const EMIT_PHASES = ["plan-eng-review"] as const;
+const EMIT_PHASES = ["plan-review", "design-review", "plan-eng-review"] as const;
 
 /** {{TASKS_SECTION_EMIT:<阶段>}} — 单个评审阶段发任务:markdown 清单写入 plan 正文 + JSONL 落盘。 */
 export function genTasksSectionEmit(phase?: string): string {
@@ -55,14 +58,16 @@ follow-up TODO. If a
 finding produced no actionable task, do not invent one. If a section had zero
 findings, emit \`_No new tasks from <section>._\`
 
-**JSONL artifact** (always write, even if zero tasks). \`/autoplan\` reads this file
-to aggregate across phases. Build each line with \`jq -nc\` so titles and source
+**JSONL artifact** (always write, even if zero tasks). Every record carries the exact
+selected plan basename so \`/autoplan\` cannot mix artifacts from another plan in the same
+project. \`/autoplan\` reads this file to aggregate across phases. Build each line with \`jq -nc\` so titles and source
 findings containing quotes, newlines, or backslashes serialize cleanly — never use
 hand-rolled \`echo\` / \`printf\`.
 
-Compute run identifiers once and run this entire block in one Bash invocation. Repeat
-the marked \`jq -nc\` commands once per task. All records first go to a hidden temporary
-file; only the final \`mv\` makes the run visible to \`/autoplan\`:
+Compute run identifiers and the exact task count once and run this entire block in one Bash
+invocation. Set \`TASK_COUNT\` to the number of task records, then repeat the marked \`jq -nc\`
+command once per task. All records first go to a hidden temporary file; only the final \`mv\`
+makes the completed run visible to \`/autoplan\`:
 
 \`\`\`bash
 set -e
@@ -70,6 +75,10 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "TASKS: jq is unavailable; skipping JSONL artifact" >&2
   exit 0
 fi
+: "\${TASK_COUNT:?set TASK_COUNT to the exact non-negative task count}"
+case "$TASK_COUNT" in ''|*[!0-9]*) echo "TASKS: TASK_COUNT must be a non-negative integer" >&2; exit 1 ;; esac
+: "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+PLAN_BASE=$(basename -- "$PLAN_FILE")
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 BRANCH=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
@@ -80,28 +89,35 @@ TASKS_FILE="$TASKS_DIR/tasks-${phase}-$(date +%Y%m%d-%H%M%S).jsonl"
 TASKS_TMP=$(mktemp "$TASKS_DIR/.tasks-${phase}.XXXXXX")
 trap 'rm -f -- "$TASKS_TMP"' EXIT
 trap 'exit 130' HUP INT TERM
+jq -nc \\
+  --arg phase '${phase}' --arg plan "$PLAN_BASE" --arg run_id "$RUN_ID" --arg branch "$BRANCH" --arg commit "$COMMIT" \\
+  --argjson task_count "$TASK_COUNT" \\
+  '{kind:"phase-complete",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,task_count:$task_count}' \\
+  >> "$TASKS_TMP"
 # PARAX_TASK_RECORD_BEGIN
 # Repeat ONE jq invocation per task; substitute the shell vars per task
 # (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
 jq -nc \\
   --arg phase '${phase}' \\
+  --arg plan "$PLAN_BASE" \\
   --arg run_id "$RUN_ID" \\
   --arg branch "$BRANCH" \\
   --arg commit "$COMMIT" \\
-  --arg id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \\
+  --arg source_id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \\
   --argjson files "$FILES_JSON" --arg title "$TITLE" \\
   --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \\
-  '{phase:$phase,run_id:$run_id,branch:$branch,commit:$commit,id:$id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \\
+  '{kind:"task",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,source_id:$source_id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \\
   >> "$TASKS_TMP"
 # PARAX_TASK_RECORD_END
-# With zero tasks, omit the marked record block; mktemp already made an empty file.
+# With zero tasks, set TASK_COUNT=0 and omit the marked task record block.
 mv -- "$TASKS_TMP" "$TASKS_FILE"
 trap - EXIT HUP INT TERM
 \`\`\`
 
 An interruption before \`mv\` leaves no consumable \`tasks-*.jsonl\`; a SIGKILL may
-leave a hidden \`.tasks-*\` file, which the aggregator ignores. The final rename publishes
-either every task or the intentional empty file for a completed zero-task run.
+leave a hidden \`.tasks-*\` file, which the aggregator ignores. The final rename publishes one
+phase-complete record plus every task from that run. A completed zero-task run is a one-line
+artifact with \`task_count:0\`, so it can supersede an older non-empty run.
 \`jq\` not installed → the block warns and skips the JSONL artifact; never hand-roll JSONL.`;
 }
 
@@ -131,19 +147,22 @@ export function genTasksSectionAggregate(): string {
    a standalone record of auto-decisions, not part of either generated section.
 
 2. **Aggregate per-phase tasks** into the plan body — rendered as the \`T1 (P1)\`
-   markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
+   markdown task grammar (the same format every task-emitting planning review writes, and the
    format implement's Files fields and plan-case's Verify fields parse). Never
    write raw JSON into plan.md. Run:
 
 \`\`\`bash
 BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+: "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+PLAN_BASE=$(basename -- "$PLAN_FILE")
 # SLUG must be recomputed here — shell state does not persist across Bash calls, so
 # the preamble's $SLUG is not visible in this block. Do not simplify this away.
 SLUG=$(bun \${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+TASKS_DIR="$HOME/.parax/projects/$SLUG"
 # Commit window: last 5 commits on this branch — drops task lists left behind by
 # stale standalone runs whose commit is no longer near HEAD.
 COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\\n' '|' | sed 's/|$//')
-TASK_FILES=$(find "$HOME/.parax/projects/$SLUG" -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+TASK_FILES=$(find "$TASKS_DIR" -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
 if ! command -v jq >/dev/null 2>&1; then
   AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
 elif [ -z "$TASK_FILES" ]; then
@@ -153,10 +172,11 @@ else
   # salvages the valid lines of a damaged file, the object filter drops stray JSON
   # scalars, and files_of tolerates a mistyped files field — one bad record must
   # never blank the whole section.
-  # Selection, in order: this branch's records only (task files sit at project
-  # level, so other branches' lists must never mix in) → inside the recent-commit
-  # window → the latest run_id per phase. A re-run supersedes older emissions this
-  # way, so stale files are inert and nothing is ever deleted.
+  # Selection, in order: records for this exact plan basename (task files sit at
+  # project level, so another plan on the same branch must never mix in) → this
+  # branch's records only → inside the recent-commit window → the latest run_id per
+  # phase. A re-run supersedes older emissions this way, so stale files are inert
+  # and nothing is ever deleted.
   # Count what fromjson drops. Discarding a bad line is right; discarding EVERY
   # line and then saying "no tasks emitted" is not — that reads as "this branch
   # never emitted any", and the user goes looking in the wrong place while the
@@ -170,21 +190,44 @@ else
   _BAD=$(( _NONBLANK - _PARSED ))
   AGG=$(printf '%s\\n' "$TASK_FILES" | while IFS= read -r f; do
     [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
-  done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
+  done | jq -rs --arg plan "$PLAN_BASE" --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
     def oneline: tostring | gsub("[\\r\\n]"; " ");
     def files_of: (.files // []) | if type=="array" then . else [.] end;
     def blank: if type=="string" then (gsub("[ \\t\\r\\n]"; "") == "") else true end;
     map(select(type=="object"))
     | ($commits | split("|")) as $win
-    | map(select(.branch == $branch and (.commit | IN($win[]))))
+    | map(select(
+        .plan == $plan and
+        .branch == $branch and
+        (.commit | IN($win[]))
+      ))
     | group_by(.phase)
-    | map((max_by(.run_id) // null) as $latest
-        | if $latest then map(select(.run_id == $latest.run_id)) else [] end)
+    | map(
+        . as $phase_records
+        | ([.[] | select(.kind == "phase-complete")] | max_by(.run_id)) as $latest_meta
+        | if $latest_meta then
+            [.[] | select(.run_id == $latest_meta.run_id and .kind == "task")]
+          else
+            (max_by(.run_id) // null) as $latest
+            | if $latest then
+                [.[] | select(.run_id == $latest.run_id and ((.kind // "task") == "task"))]
+              else [] end
+          end
+      )
     | add // []
-    | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
+    | map(. + {files_normalized:(files_of | map(tostring) | sort)})
+    | group_by([.component, .files_normalized, .title])
+    | map(sort_by(
+        {P1:0,P2:1,P3:2}[(.priority|tostring)] // 99,
+        {"plan-review":0,"design-review":1,"plan-eng-review":2}[(.phase|tostring)] // 99
+      ) | .[0])
+    | sort_by(
+        {P1:0,P2:1,P3:2}[(.priority|tostring)] // 99,
+        {"plan-review":0,"design-review":1,"plan-eng-review":2}[(.phase|tostring)] // 99
+      )
     | if length == 0 then "_No tasks emitted from any review phase for this branch._"
-      elif any(.[]; (.id|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
-        then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
+      elif any(.[]; ((.source_id // .id)|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
+        then "_MALFORMED task record(s) in tasks-*.jsonl (missing source_id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
       else
         # Scope summary: counts derived from the records themselves — no estimates.
         ((length|tostring) + " tasks · "
@@ -193,7 +236,7 @@ else
          + ([.[]|select((.priority|tostring)=="P3")]|length|tostring) + " P3 · "
          + ([.[]|files_of[]]|map(tostring)|unique|length|tostring) + " files touched"
         ) as $scope
-        | (map("- [ ] **\\(.id|oneline) (\\(.priority|oneline))** — \\(.component|oneline) — \\(.title|oneline)\\n  - Surfaced by: \\(.phase|oneline) — \\(.source_finding|oneline)\\n  - Files: \\(files_of | map(oneline) | join(", "))\\n  - Verify: \\(.verify|oneline)") | join("\\n")) as $body
+        | (to_entries | map("- [ ] **T\\(.key + 1) (\\(.value.priority|oneline))** — \\(.value.component|oneline) — \\(.value.title|oneline)\\n  - Surfaced by: \\(.value.phase|oneline) — \\(.value.source_finding|oneline)\\n  - Files: \\(.value|files_of | map(oneline) | join(", "))\\n  - Verify: \\(.value.verify|oneline)") | join("\\n")) as $body
         | "**Scope:** " + $scope + "\\n\\n" + $body
       end')
   # Nothing survived parsing, yet the files hold non-blank lines: the list is not
@@ -208,7 +251,7 @@ fi
 # Guard: overwrite only when $AGG is a real task list (first line \`**Scope:**\` or,
 # if the renderer ever drops the summary, \`- [ ]\`). Any
 # degradation/empty note (\`_..._\`) leaves the existing ## Implementation Tasks
-# section untouched — it was written by plan-eng-review Step 5.3 and is the most
+# section untouched — it was written by the latest standalone planning review and is the most
 # trustworthy content; autoplan has no better info here (same "do not touch" stance
 # it takes toward ## PARAX REVIEW REPORT above). Quotes keep \`[ ]\` literal, not a
 # glob character class. Unexpected/empty AGG falls to OVERWRITE=0 — fail toward
@@ -224,8 +267,8 @@ esac
 
    - **\`OVERWRITE=0\`** (AGG is a degradation/empty note) — leave any existing
      \`## Implementation Tasks\` section exactly as-is; do NOT delete or rewrite it. It
-     was written by plan-eng-review Step 5.3 and is the most trustworthy content. Only
-     if the plan body has NO \`## Implementation Tasks\` section at all (Step 5.3 never
+     was written by the latest standalone planning review and is the most trustworthy content. Only
+     if the plan body has NO \`## Implementation Tasks\` section at all (no task-emitting review
      ran) write \`$AGG\` as a placeholder section before the first existing of
      \`## Decision Audit Trail\`, \`## PARAX REVIEW REPORT\`, or \`## PARAX CASE REPORT\`
      (none present → append at end), so implement's gate does not misread the plan as gutted. If \`$AGG\` is the MALFORMED note (a

@@ -1,0 +1,173 @@
+// Tier: gate · Cost: free · Method: static workflow guard with mutation checks.
+import {describe, expect, test} from "bun:test";
+import {existsSync, readFileSync} from "node:fs";
+import {join} from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const FILES = [
+    "skills/autoplan/SKILL.md.tmpl",
+    "skills/autoplan/SKILL.md",
+] as const;
+
+const PHASES = [
+    "## Phase 0 — Intake",
+    "## Phase 1 — plan-review (inline + auto-decide)",
+    "## Phase 2 — plan-design-review (conditional, inline + auto-decide)",
+    "## Phase 3 — plan-eng-review (inline + auto-decide)",
+    "## Phase 4 — Final Approval Gate (user decides)",
+] as const;
+
+const MARKERS = [
+    "**Phase 1 complete.**",
+    "**Phase 2 complete.**",
+    "**Phase 3 complete.**",
+    "**Phase 4 complete.**",
+] as const;
+
+function read(rel: string): string {
+    const path = join(ROOT, rel);
+    expect(existsSync(path), `missing Autoplan product: ${rel}`).toBe(true);
+    return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+function orderingProblems(text: string): string[] {
+    const problems: string[] = [];
+    const headings = PHASES.map((heading) => text.indexOf(heading));
+    for (const [index, at] of headings.entries()) {
+        if (at < 0) {
+            problems.push(`missing phase heading: ${PHASES[index]}`);
+        }
+        if (index > 0 && at >= 0 && headings[index - 1]! >= at) {
+            problems.push(`phase order broken before: ${PHASES[index]}`);
+        }
+    }
+    const markers = MARKERS.map((marker) => text.indexOf(marker));
+    for (const [index, at] of markers.entries()) {
+        if (at < 0) {
+            problems.push(`missing phase marker: ${MARKERS[index]}`);
+        }
+        if (index > 0 && at >= 0 && markers[index - 1]! >= at) {
+            problems.push(`marker order broken before: ${MARKERS[index]}`);
+        }
+    }
+    return problems;
+}
+
+describe("Autoplan conditional design phase", () => {
+    for (const rel of FILES) {
+        test(`${rel} has fixed Phase 0 through Phase 4 ordering`, () => {
+            expect(orderingProblems(read(rel))).toEqual([]);
+        });
+
+        test(`${rel} loads design review only for UI scope and records a no-UI skip`, () => {
+            const text = read(rel).replace(/\s+/g, " ");
+            expect(/detect UI scope/i.test(text), "Autoplan does not detect UI scope").toBe(true);
+            expect(
+                text.includes("${PARAX_ROOT}/skills/plan-design-review/SKILL.md"),
+                "Autoplan does not load plan-design-review",
+            ).toBe(true);
+            expect(
+                /UI scope[\s\S]{0,500}run Phase 2/i.test(text),
+                "UI scope does not enter Phase 2",
+            ).toBe(true);
+            expect(
+                /no UI scope[\s\S]{0,500}Phase 2 skipped/i.test(text),
+                "no-UI scope has no Phase 2 skip marker",
+            ).toBe(true);
+            expect(
+                /Phase 2 skipped[\s\S]{0,300}no design review record/i.test(text),
+                "the no-UI skip does not forbid a fake design row",
+            ).toBe(true);
+        });
+
+        test(`${rel} keeps plan-case outside every Autoplan phase`, () => {
+            const text = read(rel);
+            expect(text).not.toMatch(/^## Phase \d+.*plan-case/im);
+            expect(
+                text.includes("plan-case remains the next independent required-plan stage"),
+                "Autoplan does not preserve the plan-case handoff boundary",
+            ).toBe(true);
+            expect(
+                /Do not run \/plan-case|does not generate CASE/i.test(text),
+                "Autoplan does not explicitly forbid internal CASE generation",
+            ).toBe(true);
+        });
+
+        test(`${rel} runs Design before Eng and reruns both after a design override`, () => {
+            const text = read(rel).replace(/\s+/g, " ");
+            expect(
+                /plan-review[^\n]{0,200}plan-design-review[^\n]{0,200}plan-eng-review/i.test(text),
+                "the declared review order is not Plan then Design then Eng",
+            ).toBe(true);
+            expect(
+                /design override[\s\S]{0,500}Phase 2[\s\S]{0,500}Phase 3/i.test(text),
+                "a design override does not rerun Design and Eng",
+            ).toBe(true);
+        });
+
+        test(`${rel} writes final design evidence only after terminal approval`, () => {
+            const text = read(rel).replace(/\s+/g, " ");
+            const approval = text.indexOf("On **A** or **B");
+            const designRow = text.indexOf('"type":"plan-design-review"');
+            expect(approval, "terminal A/B approval hook is missing").toBeGreaterThanOrEqual(0);
+            expect(
+                designRow > approval,
+                "terminal approval does not write the design review row",
+            ).toBe(true);
+            expect(
+                /plan-design-review[\s\S]{0,400}"via":"autoplan"/i.test(text),
+                "the design review row has no Autoplan attribution",
+            ).toBe(true);
+            expect(
+                /C \/ D \/ E[\s\S]{0,200}log nothing/i.test(text),
+                "non-terminal choices are not forbidden from writing final rows",
+            ).toBe(true);
+            expect(/Phase 2 ran|UI scope/i.test(text), "design row is not conditional on UI Phase 2").toBe(true);
+        });
+
+        test(`${rel} aggregates phase tasks but never writes the review report`, () => {
+            const text = read(rel);
+            const hasTaskAggregator = rel.endsWith(".tmpl")
+                ? text.includes("{{TASKS_SECTION_AGGREGATE}}")
+                : text.includes("2. **Aggregate per-phase tasks** into the plan body");
+            expect(
+                hasTaskAggregator,
+                "Autoplan does not aggregate phase tasks",
+            ).toBe(true);
+            const phase1Start = text.indexOf("## Phase 1 — plan-review");
+            const phase2Start = text.indexOf("## Phase 2 — plan-design-review");
+            const phase1 = text.slice(phase1Start, phase2Start);
+            expect(phase1).toContain("tasks-plan-review-*.jsonl");
+            expect(phase1).toContain("phase-complete task JSONL");
+            const verification = text.slice(text.indexOf("## Pre-Gate Verification"));
+            expect(verification).toMatch(
+                /plan-review[^\n]*tasks-plan-review-\*\.jsonl/i,
+            );
+            expect(
+                text.includes("Autoplan writes no `## PARAX REVIEW REPORT`"),
+                "Autoplan does not preserve the no-report contract",
+            ).toBe(true);
+            expect(text).not.toContain("parax-plan-artifact.ts report-replace");
+        });
+    }
+
+    test("the ordering guard rejects a missing conditional design phase", () => {
+        const source = read("skills/autoplan/SKILL.md.tmpl");
+        const heading = PHASES[2];
+        const mutated = source.replace(heading, "## Design review omitted");
+        expect(mutated, "mutation did not reach the Autoplan template").not.toBe(source);
+        expect(orderingProblems(mutated)).toContain(`missing phase heading: ${heading}`);
+    });
+
+    test("the ordering guard rejects moving Eng before Design", () => {
+        const source = read("skills/autoplan/SKILL.md.tmpl");
+        const design = PHASES[2];
+        const eng = PHASES[3];
+        const mutated = source
+            .replace(design, "## TEMP DESIGN PHASE")
+            .replace(eng, design)
+            .replace("## TEMP DESIGN PHASE", eng);
+        expect(mutated, "mutation did not reorder the Autoplan phases").not.toBe(source);
+        expect(orderingProblems(mutated).length).toBeGreaterThan(0);
+    });
+});

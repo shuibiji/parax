@@ -8,31 +8,45 @@
  * 什么时候写:评审把发现逐条跟用户确认完、plan.md 正文也改完之后,先写台账,
  * 再打仪表盘、再写报告——后两步都是从这份台账里读出来的。
  *
- * 两个评审记的字段不一样,所以这个文件按 skill 生成各自的那条命令:
- * plan-eng-review 多记一个 critical_gaps。
+ * 三个评审记的字段不一样,所以这个文件按 skill 生成各自的那条命令:
+ * plan-eng-review 多记 critical_gaps 和它实际评过的 design run，plan-design-review 多记视觉状态和 design run 身份。
  *
- * 只管这两个评审。其余写台账的地方(review、codex、autoplan、外部意见、对抗步)
+ * 只管这三个评审。其余写台账的地方(review、codex、autoplan、外部意见、对抗步)
  * 各自在自己手册里带着写入块,不走这里。
  *
  * 模板里写 {{PARAX_REVIEW_LOG}},构建时换成这个函数的返回值。
  *
- * 消费方(2 个):
+ * 消费方(3 个):
  * - plan-review
+ * - plan-design-review
  * - plan-eng-review
  */
 export function genParaxReviewLog(skillName: string): string {
     const eng = skillName === "plan-eng-review";
+    const design = skillName === "plan-design-review";
     const counts = eng
-        ? `"unresolved":N,"critical_gaps":N,"issues_found":N`
-        : `"unresolved":N,"issues_found":N`;
+        ? `"unresolved":N,"critical_gaps":N,"issues_found":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[]`
+        : design
+            ? `"unresolved":N,"issues_found":N,"visual_status":"<pass|fail|unchecked|unavailable>","design_review_run_id":"<run-id>","approved_mockup_run_ids":[]`
+            : `"unresolved":N,"issues_found":N`;
     const statusRule = eng
         ? `- \`status\` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".`
-        : `- \`status\` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".`;
+        : design
+            ? `- \`status\` — "clean" if 0 unresolved decisions and no blocking design findings remain; otherwise "issues_found". Visual availability is reported separately.`
+            : `- \`status\` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".`;
     const countLegend = eng
         ? `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`critical_gaps\` — count of critical gaps flagged in the Failure Modes dimension.
-- \`issues_found\` — total findings this round, including fixed ones.`
-        : `- \`unresolved\` — count of open decisions the user has not resolved.
+- \`issues_found\` — total findings this round, including fixed ones.
+- \`design_review_run_id\` — the run ID from the exact \`design-read\` snapshot taken before engineering review, or \`none\` when the plan has no design run.
+- \`approved_mockup_run_ids\` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.`
+        : design
+            ? `- \`unresolved\` — count of open design decisions the user has not resolved.
+- \`issues_found\` — total findings this round, including fixed ones.
+- \`visual_status\` — \`pass\`, \`fail\`, \`unchecked\`, or \`unavailable\`; never infer pass from missing inspection.
+- \`design_review_run_id\` — the unique run marker written into the selected plan.
+- \`approved_mockup_run_ids\` — run IDs for approved images, or an empty array when no image was approved.`
+            : `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`issues_found\` — total findings this round, including fixed ones.`;
     return `### Ledger write
 

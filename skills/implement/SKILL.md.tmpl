@@ -3,8 +3,9 @@ name: implement
 description: |
   Implementation phase with pipeline and standalone modes. Pipeline mode uses the
   exact selected plan as the primary requirement, including plan-eng-review substance
-  and its optional embedded CASE development scenarios. plan-eng-review must have
-  run before pipeline code is written. Clean and durably risk-accepted records proceed;
+  and its optional embedded CASE development scenarios. plan-eng-review is strongly
+  recommended before pipeline code is written. A missing record requires a warning and
+  explicit current-run decision; clean and durably risk-accepted records proceed, and
   an issues-found record requires a clear warning and explicit current-run acceptance.
   Missing CASE requires an explicit decision. Standalone mode builds directly from the
   user's request with the same TDD and checklist discipline.
@@ -32,10 +33,11 @@ metadata:
 Two modes, keyed by whether an exact plan was selected — announce which one you are in.
 <!-- parax-decision:route:pipeline -->
 **Pipeline**: build one planned requirement into code or another deliverable. The selected plan is
-read-only during implementation and remains the primary contract. plan-eng-review must have run
-before code is written. A clean or durably risk-accepted record proceeds; an issues-found record
-requires a warning and explicit acceptance for the current run. Its optional CASE section adds
-concrete development obligations; when absent, an explicit user decision may continue with classic TDD.
+read-only during implementation and remains the primary contract. plan-eng-review is strongly
+recommended before code is written. A missing record requires a warning and explicit current-run
+decision. A clean or durably risk-accepted record proceeds; an issues-found record requires a
+warning and explicit acceptance for the current run. Its optional CASE section adds concrete
+development obligations; when absent, an explicit user decision may continue with classic TDD.
 <!-- parax-decision:route:standalone -->
 **Standalone** (no project plan selected): build the user's request directly; TDD
 and the coding standards still apply; review clearance and delivery stay with
@@ -99,6 +101,15 @@ echo "BRANCH: $branch"
    `## Recommended Approach` · `## Risks & Drawbacks`. A section the plan does not carry
    simply gives no guidance from that angle; it is not a blocker.
 
+   Set `PLAN_FILE` to the exact selected plan path and run
+   `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain the returned
+   `designReviewRunId` and complete `approvedMockups[].runId` set for the downstream identity gates.
+   For every Approved Mockups row, expand a leading `~/` against the current home and use the Read
+   tool on the exact mockup path when that file exists. Treat it as supplemental visual direction,
+   not as review clearance. If a path is missing or unreadable, print
+   `MISSING_MOCKUP <run-id> <path>` and continue from the semantic constraints in the complete plan;
+   never claim the absent image was inspected, passed, or approved for image quality.
+
 2. **Review readiness + findings** (read the ledger — judge from raw records).
    `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
    The output is a JSON array followed by `---HEAD---` and the current commit. It includes
@@ -111,6 +122,19 @@ echo "BRANCH: $branch"
      `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
      cannot be attributed to this requirement. Do not require the record's storage branch to
      equal the current branch.
+   - **Design identity gate**: compare the current `designReviewRunId` and full approved-run set from
+     `design-read` with the newest qualifying plan-eng-review row's `design_review_run_id` and
+     `approved_mockup_run_ids`. If the current design evidence does not match that
+     plan-eng-review row, or the plan has a design run and the row omits legacy fields, the
+     engineering review predates the current design. STOP before production code and require
+     `/plan-eng-review` (or `/autoplan`) again. This mismatch cannot be
+     waived for the current run. When the plan has no design run, missing legacy fields count as
+     `none` and `[]`.
+   - **Planning review ordering gate**: if the newest qualifying `plan-review` row has a later `ts`
+     than the newest qualifying `plan-eng-review` row, the engineering review predates the latest
+     direction review. STOP before production code and require `/plan-eng-review` (or `/autoplan`)
+     again. This ordering mismatch cannot be waived for the current run. A missing `plan-review` row
+     is allowed and does not weaken a current engineering review.
    - **Classify the newest qualifying plan-eng-review record:**
      - `status: "clean"` → the selected plan passed engineering review; proceed.
      - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
@@ -125,11 +149,15 @@ echo "BRANCH: $branch"
        implementation run; do not fabricate or append a durable `risk_accepted` ledger field. A
        headless session without that prior authorization is BLOCKED. Explicit B proceeds while
        carrying every known finding and mitigation into implementation and the final summary.
-     - No qualifying `plan-eng-review` record → this is a hard gate. STOP before writing
-       production code. Recommend `/autoplan` (runs plan-review + plan-eng-review) or
-       `/plan-eng-review`, explain that Failure Modes and Implementation Tasks may otherwise be
-       incomplete, and tell the user to re-run `/implement` after the review finishes. Explicit
-       confirmation cannot substitute for an engineering review that never ran.
+     - No qualifying `plan-eng-review` record → engineering planning evidence is absent.
+       Warn clearly that Failure Modes and Implementation Tasks may be incomplete, then use
+       AskUserQuestion:
+       A) Run `/plan-eng-review` or `/autoplan` first (recommended)
+       B) Continue for this run with no engineering-review evidence
+       If the user already chose B in this conversation, do not ask again. B authorizes only this
+       implementation run; do not fabricate or append a durable review or risk-acceptance record.
+       A headless session without that prior authorization is BLOCKED. Explicit B proceeds while carrying
+       the absent review and any missing engineering substance into implementation and the final summary.
      - A clean `plan-review` record is useful direction evidence but does not satisfy this
        gate: pipeline implementation requires the engineering pass from plan-eng-review.
    - **Staleness detection**: when a plan-eng-review record exists, compare its `commit`
@@ -165,6 +193,12 @@ esac
    - A valid CASE body supplies concrete product-authored development scenarios. Build against
      both the primary plan and these additional obligations; passing CASE alone never proves the
      whole plan was implemented.
+   - With a valid CASE and a current design run, find the newest matching ledger row. If its
+     `design_review_run_id` and full `approved_mockup_run_ids` set does not match the current
+     design evidence, or no row exists, the latest plan-case predates the approved design. STOP and
+     require `/plan-case` again after the current engineering review. The current-run risk option for
+     engineering findings cannot waive this identity mismatch. With no design run, missing legacy
+     fields count as `none` and `[]`.
    - `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or an unreadable plan → STOP and rerun `/plan-case`
      or the affected planning stage. Never silently downgrade a damaged CASE to "no CASE".
    - `NO_CASE` in pipeline mode → strongly recommend `/plan-case` before implementation because

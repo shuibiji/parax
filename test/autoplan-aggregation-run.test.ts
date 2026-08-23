@@ -33,6 +33,7 @@ import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const PLAN_BASE = "selected-plan.md";
 
 /** 从产物里现抽那一段。抽不到就抛 —— 不许静默跳过。 */
 function extractAggregationBash(): string {
@@ -80,6 +81,7 @@ beforeEach(() => {
     branchKey = sh(["bun", join(ROOT, "bin/parax-slug.ts"), "branch",
         sh(["git", "branch", "--show-current"], repo)], repo);
     mkdirSync(join(home, ".parax", "projects", slug), {recursive: true});
+    writeFileSync(join(home, PLAN_BASE), "# Selected plan\n");
 });
 
 afterEach(() => {
@@ -93,14 +95,38 @@ function writeTasks(name: string, lines: string[]): void {
     writeFileSync(join(home, ".parax", "projects", slug, `tasks-${name}.jsonl`), `${lines.join("\n")}\n`);
 }
 
-/** 一条合法记录。缺字段用 omit 指定。 */
+/** A task record from one completed review run. */
 function rec(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-        branch: branchKey, commit: head, phase: "eng", run_id: 1,
-        id: "T1", component: "api", title: "do it", priority: "P1",
+        kind: "task", branch: branchKey, commit: head, plan: PLAN_BASE, phase: "eng", run_id: 1,
+        source_id: "T1", component: "api", title: "do it", priority: "P1",
         files: ["a.ts"], verify: "bun test", source_finding: "F1",
         ...over,
     });
+}
+
+/** Add one phase-complete record for every phase/run represented by the tasks. */
+function completed(...records: string[]): string[] {
+    const groups = new Map<string, {record: Record<string, unknown>; taskCount: number}>();
+    for (const line of records) {
+        const record = JSON.parse(line) as Record<string, unknown>;
+        const key = JSON.stringify([
+            record.plan, record.branch, record.commit, record.phase, record.run_id,
+        ]);
+        const group = groups.get(key) ?? {record, taskCount: 0};
+        group.taskCount++;
+        groups.set(key, group);
+    }
+    const metadata = [...groups.values()].map(({record, taskCount}) => JSON.stringify({
+        kind: "phase-complete",
+        branch: record.branch,
+        commit: record.commit,
+        plan: record.plan,
+        phase: record.phase,
+        run_id: record.run_id,
+        task_count: taskCount,
+    }));
+    return [...metadata, ...records];
 }
 
 /** 跑那段 bash，返回它自己算出的 AGG 与 OVERWRITE。 */
@@ -109,6 +135,7 @@ function runBlock(opts: {hideJq?: boolean} = {}): {agg: string; overwrite: strin
         ...process.env as Record<string, string>,
         HOME: home,
         PARAX_ROOT: ROOT,
+        PLAN_FILE: join(home, PLAN_BASE),
     };
     if (opts.hideJq === true) {
         // 造一个只含这块真正需要的命令的目录,**不含 jq**,然后把 PATH 换成只有它。
@@ -140,7 +167,7 @@ function runBlock(opts: {hideJq?: boolean} = {}): {agg: string; overwrite: strin
 
 describe("正常路径：本分支、窗口内、字段齐全", () => {
     test("输出任务行,并允许覆写", () => {
-        writeTasks("eng", [rec()]);
+        writeTasks("eng", completed(rec()));
         const {agg, overwrite} = runBlock();
         expect(agg).toContain("- [ ] **T1 (P1)** — api — do it");
         expect(agg).toContain("Files: a.ts");
@@ -149,25 +176,25 @@ describe("正常路径：本分支、窗口内、字段齐全", () => {
     });
 
     test("按优先级排序:P1 在 P2 之前", () => {
-        writeTasks("eng", [
-            rec({id: "T2", priority: "P2", title: "later"}),
-            rec({id: "T1", priority: "P1", title: "first"}),
-        ]);
+        writeTasks("eng", completed(
+            rec({source_id: "T2", priority: "P2", title: "later"}),
+            rec({source_id: "T1", priority: "P1", title: "first"}),
+        ));
         const {agg} = runBlock();
-        expect(agg.indexOf("T1")).toBeLessThan(agg.indexOf("T2"));
+        expect(agg.indexOf("first")).toBeLessThan(agg.indexOf("later"));
     });
 });
 
 describe("一条坏数据不许毁掉整段", () => {
     test("非 JSON 的行被丢掉,好记录照样出来", () => {
-        writeTasks("eng", ["这行不是 JSON", rec(), "{ 半个对象"]);
+        writeTasks("eng", ["这行不是 JSON", ...completed(rec()), "{ 半个对象"]);
         const {agg, overwrite} = runBlock();
         expect(agg, "坏行把整段带没了").toContain("- [ ] **T1 (P1)**");
         expect(overwrite).toBe("1");
     });
 
     test("散落的 JSON 标量被丢掉", () => {
-        writeTasks("eng", ['"just a string"', "42", "null", rec()]);
+        writeTasks("eng", ['"just a string"', "42", "null", ...completed(rec())]);
         expect(runBlock().agg).toContain("- [ ] **T1 (P1)**");
     });
 
@@ -186,12 +213,12 @@ describe("一条坏数据不许毁掉整段", () => {
     });
 
     test("files 写成字符串而非数组也能出来", () => {
-        writeTasks("eng", [rec({files: "single.ts"})]);
+        writeTasks("eng", completed(rec({files: "single.ts"})));
         expect(runBlock().agg).toContain("Files: single.ts");
     });
 
     test("标题里带换行不会撑破 markdown 列表", () => {
-        writeTasks("eng", [rec({title: "line1\nline2"})]);
+        writeTasks("eng", completed(rec({title: "line1\nline2"})));
         const {agg} = runBlock();
         expect(agg).toContain("line1 line2");
         expect(agg.split("\n").filter((l) => l.startsWith("- [ ]")).length).toBe(1);
@@ -200,53 +227,58 @@ describe("一条坏数据不许毁掉整段", () => {
 
 describe("范围筛选：别的分支、过期提交都不许混进来", () => {
     test("别的分支的记录被滤掉（任务文件在项目级,不是分支级）", () => {
-        writeTasks("eng", [rec({branch: "some-other-branch", id: "FOREIGN"})]);
+        writeTasks("eng", completed(rec({branch: "some-other-branch", title: "foreign task"})));
         const {agg, overwrite} = runBlock();
-        expect(agg, "别的分支的任务混进来了").not.toContain("FOREIGN");
+        expect(agg, "别的分支的任务混进来了").not.toContain("foreign task");
         expect(agg).toContain("_No tasks emitted");
         expect(overwrite, "没有真任务时不许覆写").toBe("0");
     });
 
     test("提交窗口之外的记录被滤掉（只看最近 5 个提交）", () => {
         const old = sh(["git", "rev-parse", "HEAD~6"], repo);
-        writeTasks("eng", [rec({commit: old, id: "STALE"})]);
+        writeTasks("eng", completed(rec({commit: old, title: "stale task"})));
         const {agg, overwrite} = runBlock();
-        expect(agg, "过期运行留下的任务混进来了").not.toContain("STALE");
+        expect(agg, "过期运行留下的任务混进来了").not.toContain("stale task");
         expect(overwrite).toBe("0");
     });
 
     test("窗口内的边界提交（HEAD~4）算在内", () => {
         const edge = sh(["git", "rev-parse", "HEAD~4"], repo);
-        writeTasks("eng", [rec({commit: edge, id: "EDGE"})]);
-        expect(runBlock().agg).toContain("EDGE");
+        writeTasks("eng", completed(rec({commit: edge, title: "edge task"})));
+        expect(runBlock().agg).toContain("edge task");
     });
 });
 
 describe("重跑覆盖旧的：每个阶段只取最新 run_id", () => {
     test("同一阶段两次运行,只留 run_id 大的那次", () => {
         writeTasks("eng", [
-            rec({run_id: 1, id: "OLD"}),
-            rec({run_id: 2, id: "NEW"}),
+            ...completed(rec({run_id: 1, source_id: "OLD", title: "old task"})),
+            ...completed(rec({run_id: 2, source_id: "NEW", title: "new task"})),
         ]);
         const {agg} = runBlock();
-        expect(agg).toContain("NEW");
-        expect(agg, "旧运行的任务没被顶掉").not.toContain("OLD");
+        expect(agg).toContain("new task");
+        expect(agg, "旧运行的任务没被顶掉").not.toContain("old task");
     });
 
     test("不同阶段各自取自己的最新,互不影响", () => {
-        writeTasks("eng", [rec({phase: "eng", run_id: 3, id: "ENG3"}), rec({phase: "eng", run_id: 1, id: "ENG1"})]);
-        writeTasks("premise", [rec({phase: "premise", run_id: 1, id: "PREMISE1"})]);
+        writeTasks("eng", [
+            ...completed(rec({phase: "eng", run_id: 3, source_id: "ENG3", title: "latest engineering task"})),
+            ...completed(rec({phase: "eng", run_id: 1, source_id: "ENG1", title: "old engineering task"})),
+        ]);
+        writeTasks("premise", completed(
+            rec({phase: "premise", run_id: 1, source_id: "PREMISE1", title: "premise task"}),
+        ));
         const {agg} = runBlock();
-        expect(agg).toContain("ENG3");
-        expect(agg).toContain("PREMISE1");
-        expect(agg).not.toContain("ENG1");
+        expect(agg).toContain("latest engineering task");
+        expect(agg).toContain("premise task");
+        expect(agg).not.toContain("old engineering task");
     });
 });
 
 describe("字段缺失：报 MALFORMED 并拒绝覆写", () => {
-    for (const field of ["id", "component", "title", "priority"]) {
+    for (const field of ["source_id", "component", "title", "priority"]) {
         test(`缺 ${field} → 拒绝覆写`, () => {
-            writeTasks("eng", [rec({[field]: ""})]);
+            writeTasks("eng", completed(rec({[field]: ""})));
             const {agg, overwrite} = runBlock();
             expect(agg, `缺 ${field} 没被认出来`).toContain("MALFORMED");
             expect(agg).toContain("refusing to overwrite");
@@ -255,13 +287,16 @@ describe("字段缺失：报 MALFORMED 并拒绝覆写", () => {
     }
 
     test("字段是纯空白也算缺", () => {
-        writeTasks("eng", [rec({title: "   \t "})]);
+        writeTasks("eng", completed(rec({title: "   \t "})));
         expect(runBlock().agg).toContain("MALFORMED");
     });
 
     test("一条坏记录就拒绝整段覆写,不是只丢那一条", () => {
         // 宁可保住 plan-eng-review 写的原文,也不写一段缺项的清单。
-        writeTasks("eng", [rec({id: "GOOD"}), rec({id: ""})]);
+        writeTasks("eng", completed(
+            rec({source_id: "GOOD", title: "good task"}),
+            rec({source_id: "", title: "malformed task"}),
+        ));
         const {agg, overwrite} = runBlock();
         expect(agg).toContain("MALFORMED");
         expect(overwrite).toBe("0");
@@ -276,7 +311,7 @@ describe("覆写守卫：任何降级说明都保住原有内容", () => {
     });
 
     test("任务文件存在但一条都不匹配 → 说明 + 不覆写", () => {
-        writeTasks("eng", [rec({branch: "nope"})]);
+        writeTasks("eng", completed(rec({branch: "nope"})));
         expect(runBlock().overwrite).toBe("0");
     });
 
@@ -305,7 +340,7 @@ describe("jq 不在时降级,不崩也不覆写", () => {
     test("给出安装提示,并拒绝覆写", () => {
         // 整块的合成全靠 jq。它不在时若不显式降级,AGG 会是空串,
         // 而空串落到覆写守卫的 * 分支 —— 数据保住了,但用户不知道为什么没更新。
-        writeTasks("eng", [rec()]);
+        writeTasks("eng", completed(rec()));
         const {agg, overwrite} = runBlock({hideJq: true});
         expect(agg, "jq 缺失没给出提示").toContain("jq not installed");
         expect(agg).toContain("Skipping");

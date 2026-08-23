@@ -130,7 +130,7 @@ function setup(): Scene {
 async function runAutoplan(
     scene: Scene,
     testName: string,
-    stopAfterPhase: 2 | 3,
+    stopAfterPhase: 2 | 4,
 ): Promise<SkillRunResult> {
     const markers = phaseMarkerObserver();
     return runSkill({
@@ -187,7 +187,7 @@ periodic("autoplan interruption recovery", () => {
             expect(interruptedPlan).toContain("## Failure Modes");
             expect(extractCaseReport(interruptedPlan)).toBeNull();
 
-            const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 3);
+            const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 4);
             results.push({name: "autoplan rerun after Phase 2", result: recovered});
             expect(recovered.exitReason).toBe("stopped_early");
             expect(readsOutsideFixture(recovered, scene.fx.root)).toEqual([]);

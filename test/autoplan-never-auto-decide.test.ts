@@ -108,8 +108,9 @@ function sectionBounds(text: string): Array<{start: number; end: number}> {
 }
 
 const P1 = "## Phase 1 — plan-review (inline + auto-decide)";
-const P2 = "## Phase 2 — plan-eng-review (inline + auto-decide)";
-const P3 = "## Phase 3 — Final Approval Gate (user decides)";
+const P2 = "## Phase 2 — plan-design-review (conditional, inline + auto-decide)";
+const P3 = "## Phase 3 — plan-eng-review (inline + auto-decide)";
+const P4 = "## Phase 4 — Final Approval Gate (user decides)";
 /** 三类决策（机械/口味/挑战）在这里分类。 */
 const DEF = "## Decision Classification";
 /** 「两件事绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */
@@ -123,7 +124,7 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
         // 从 45 行涨到 87 行、把整个 Phase 2 吞进去,而 20 条判据全绿 ——
         // 此后每条"Phase 1 有 X"都是在别处的文本上通过的。
         const all = ([
-            ["P1", P1], ["P2", P2], ["P3", P3],
+            ["P1", P1], ["P2", P2], ["P3", P3], ["P4", P4],
             ["DEF", DEF], ["MEANS", MEANS], ["PRE", PREGATE],
         ] as const)
             .map(([n, h]) => [n, phase(h)] as const);
@@ -137,7 +138,7 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
 
     test("★ 每段都在下一段开始前结束", () => {
         // 直接钉边界:任一段的正文里不许出现别段的标题行。
-        const heads = [P1, P2, P3, DEF, MEANS, PREGATE];
+        const heads = [P1, P2, P3, P4, DEF, MEANS, PREGATE];
         for (const h of heads) {
             const body = phase(h);
             for (const other of heads) {
@@ -163,10 +164,10 @@ describe("两条规矩的定义本身还在（它们不在任何 Phase 里）", 
     test("the two review decision gates end at a plan-case handoff", () => {
         const md = skill();
         expect(md).toMatch(/\*\*Two review-decision gates only:\*\*/);
-        expect(md).toMatch(/Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 3 Final/);
-        expect(md).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 3/);
+        expect(md).toMatch(/Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 4 Final/);
+        expect(md).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 4/);
         expect(md).toMatch(/Next:\s*\/plan-case/);
-        expect(md).not.toContain("## Phase 4 — plan-case");
+        expect(md).not.toContain("## Phase 5 — plan-case");
         expect(md).not.toContain("parax-plan-artifact.ts case-replace");
         expect(md).toMatch(/the only\s+review-decision human gate in \/autoplan besides premise confirmation/);
     });
@@ -222,8 +223,8 @@ describe("前提：唯一一件绝不许自动拍板的东西", () => {
 
     test("0 条确认时第二个阶段仍要跑 —— 写明了理由", () => {
         // 直接中止的话,用户拿不到"可行的前提长什么样"的任何输入。
-        expect(phase(P1), "没说清 0 确认时 Phase 2 仍跑及其理由")
-            .toMatch(/Phase 2 still runs \(plan-eng-review can inform what a\s*viable premise looks like\)/);
+        expect(phase(P1), "没说清 0 确认时 Phase 3 仍跑及其理由")
+            .toMatch(/Phase 3 still runs \(plan-eng-review can inform what a\s*viable premise looks like\)/);
     });
 });
 
@@ -234,9 +235,13 @@ describe("两个声音都认为方向该改 → 交回用户，不许自动", ()
             .toMatch(/→ USER CHALLENGE, never auto-decided/);
     });
 
-    test("Phase 2 也有这条", () => {
-        // 只在一个阶段有的话,另一个阶段的方向改动会静默通过。
-        expect(phase(P2), "Phase 2 的 USER CHALLENGE 没了")
+    test("Phase 2 routes product-direction changes to the final gate", () => {
+        expect(phase(P2), "Phase 2 silently changed the user's product direction")
+            .toMatch(/changes the user's stated product direction is a USER CHALLENGE for Phase 4/);
+    });
+
+    test("Phase 3 also preserves the dual-voice user challenge", () => {
+        expect(phase(P3), "Phase 3's USER CHALLENGE rule is missing")
             .toMatch(/both voices agree the user's stated direction should change → USER CHALLENGE/);
     });
 
@@ -266,26 +271,25 @@ describe("两个声音都认为方向该改 → 交回用户，不许自动", ()
     });
 });
 
-describe("Phase 2：自动决定不等于跳过分析", () => {
-    test("测试缺口要走「识别 → 决定 → 记录」，不是直接跳过", () => {
-        // 这一句拦的是最省事的走法:把"自动决定"理解成"不用看"。
-        const s = phase(P2);
+describe("Phase 3: auto-decide still requires full engineering analysis", () => {
+    test("test gaps follow identify, decide, and record", () => {
+        const s = phase(P3);
         expect(s, "测试缺口的三步没了")
             .toMatch(/identify the gap → decide add-or-defer \(with rationale \+ principle\) → log it/);
         expect(s, "「自动决定不等于跳过分析」这句没了")
             .toMatch(/Auto-deciding a gap is NOT skipping the analysis/);
     });
 
-    test("不许缩减一个本来站得住的计划", () => {
+    test("does not reduce a sound plan", () => {
         // 自动拍板最容易的走法是砍范围。这条明确堵死。
-        expect(phase(P2), "「不许缩减站得住的计划」没了").toMatch(/never reduce a sound plan/);
+        expect(phase(P3), "「不许缩减站得住的计划」没了").toMatch(/never reduce a sound plan/);
     });
 });
 
-describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
-    test("明写这是除前提确认外唯一的评审决策门", () => {
+describe("Phase 4: final approval is the second decision gate and B2 is not terminal", () => {
+    test("states this is the only review-decision gate after premise confirmation", () => {
         // 这条防止两个评审阶段在运行中途再加一道决策门。
-        const s = phase(P3);
+        const s = phase(P4);
         expect(s, "没写清评审决策门只有这两道")
             .toMatch(/the only\s*review-decision human gate in \/autoplan besides premise confirmation/);
         // 光有这句描述不够 —— 真正让它停下来的是下面那条指令。描述留着、指令没了,
@@ -294,10 +298,10 @@ describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
         expect(s, "停下来之后没要求问用户").toMatch(/then AskUserQuestion/);
     });
 
-    test("★ B2 不是终态，且写清了停在 B2 的后果", () => {
+    test("B2 is non-terminal and names the persistence consequence", () => {
         // 真陷阱:连选两次 B2,用户以为定好了,而**聚合任务和台账记录一条都没写**。
         // 只写"不是终态"不够,得写清丢的是什么。
-        const s = phase(P3);
+        const s = phase(P4);
         expect(s, "没写明 B2 不是终态").toMatch(/B2 is NOT a terminal state/);
         expect(s, "没写清停在 B2 会丢什么")
             .toMatch(/no aggregated implementation tasks and no ledger records are written/);
@@ -320,7 +324,7 @@ describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
     test("B2 与 B 分开的理由写清了", () => {
         // 不写理由的话,下一个人会觉得两个选项重复而合并 —— 合并之后
         // "挑战逐条处理"就没了。
-        expect(phase(P3), "没说清 B2 为什么单独存在")
+        expect(phase(P4), "没说清 B2 为什么单独存在")
             .toMatch(/challenges change the user's own\s*direction, so each is resolved on its own/);
     });
 
@@ -328,7 +332,7 @@ describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
         // 实际是 A / B / B2 / C / D / E 六个。只查前四个的话,删掉 D 或 E 不会红 ——
         // 而 D 恰恰是 Phase 1 那条"0 条前提确认 → 推荐 Revise (D)"指向的选项
         // (skills/autoplan/SKILL.md:852)。删了 D,那条推荐指向一个用户选不到的东西。
-        const s = phase(P3);
+        const s = phase(P4);
         for (const opt of [/\*\*A\) Approve\*\*/, /\*\*B\) Approve with overrides\*\*/,
             /\*\*B2\) Approve with challenge responses\*\*/, /\*\*C\) Interrogate\*\*/,
             /\*\*D\) Revise\*\*/, /\*\*E\) Reject\*\*/]) {
@@ -341,7 +345,7 @@ describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
         // `### 3.1/3.2/3.3` 的标题。把某一节改成 (A, B or B2),B2 事实上成了终态,
         // 而那句警告变成一句谎话 —— 上面所有钉警告文字的判据照样全绿。
         const t = skill();
-        const gates = [...t.matchAll(/^### 3\.[123][^\n]*$/gm)].map((m) => m[0]);
+        const gates = [...t.matchAll(/^### 4\.[123][^\n]*$/gm)].map((m) => m[0]);
         expect(gates.length, `落盘那几节的标题只找到 ${gates.length} 个`).toBeGreaterThanOrEqual(3);
         for (const g of gates) {
             // 3.2/3.3 后面还跟着 ", after 3.x",所以钉的是「A or B only」这个短语本身。
@@ -354,12 +358,12 @@ describe("Phase 3：评审决策门只有两道，且 B2 不是终点", () => {
         // 两处必须对得上:一处推荐、一处提供。任一处改了代号,用户就被指向一个
         // 不存在的选项,而两边各自看都"没问题"。
         expect(phase(P1), "0 前提那条不再推荐 D").toMatch(/Revise \(D\)/);
-        expect(phase(P3), "Phase 3 里没有 D 这个选项").toMatch(/\*\*D\) Revise\*\*/);
+        expect(phase(P4), "Phase 4 里没有 D 这个选项").toMatch(/\*\*D\) Revise\*\*/);
     });
 
     test("最终展示里要有前提闸的计数", () => {
         // 不展示的话,用户看不到"确认了几条前提"就点了同意。
-        expect(phase(P3), "最终展示里没有前提闸计数")
+        expect(phase(P4), "最终展示里没有前提闸计数")
             .toMatch(/### Premise Gate\s*\n- confirmed N · revised N · rejected N/);
     });
 });

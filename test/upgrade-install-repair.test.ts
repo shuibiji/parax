@@ -204,8 +204,12 @@ function codexSkill(name: string): string {
 describe("npm upgrade repairs every installed host", () => {
     test("an explicit both choice installs each host's complete supported skill set", () => {
         expect(bothSetup.exitCode, `${bothSetup.stdout}\n${bothSetup.stderr}`).toBe(0);
-        expect(installedSkills(join(bothHome, ".claude", "skills"))).toHaveLength(21);
-        expect(installedSkills(join(bothHome, ".codex", "skills"))).toHaveLength(17);
+        const claudeSkills = installedSkills(join(bothHome, ".claude", "skills"));
+        const codexSkills = installedSkills(join(bothHome, ".codex", "skills"));
+        expect(claudeSkills).toHaveLength(22);
+        expect(codexSkills).toHaveLength(18);
+        expect(claudeSkills).toContain("parax-plan-design-review");
+        expect(codexSkills).toContain("parax-plan-design-review");
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {

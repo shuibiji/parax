@@ -48,6 +48,7 @@ function sh(script: string): {out: string; code: number} {
         cwd: repo,
         // 身份闸用例必须离线运行，避免测试结果受 registry 和网络状态影响。
         env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT,
+            PLAN_FILE: join(home, "selected-plan.md"),
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}),
         stdout: "pipe", stderr: "pipe",
@@ -59,6 +60,7 @@ beforeEach(() => {
     npm = npmStub(FOREIGN_NPM_PACKAGE.description);
     home = mkdtempSync(join(tmpdir(), "parax-tasks-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-tasks-repo-"));
+    writeFileSync(join(home, "selected-plan.md"), "# Selected plan\n");
     Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
     Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "seed"], {
         cwd: repo,
@@ -75,15 +77,18 @@ afterEach(() => {
 });
 
 /** 跑写端：按散文的说明代入一条任务的变量，落一份 tasks 文件。 */
-function writeOneTask(over: Record<string, string> = {}): {out: string; code: number} {
+function writeOneTask(
+    over: Record<string, string> = {},
+    producer = "skills/plan-eng-review/sections/review-sections.md",
+): {out: string; code: number} {
     const v = {
         TASK_ID: "T1", PRIORITY: "P1", COMPONENT: "api",
         FILES_JSON: '["src/a.ts"]', TITLE: "add the thing",
-        SOURCE_FINDING: "F1", VERIFY: "bun test", ...over,
+        SOURCE_FINDING: "F1", VERIFY: "bun test", TASK_COUNT: "1", ...over,
     };
     const assign = Object.entries(v)
         .map(([k, val]) => `${k}=${k === "FILES_JSON" ? `'${val}'` : `'${val}'`}`).join("\n");
-    const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", 'RUN_ID="$(date -u');
+    const blk = extractBlock(producer, ': "${PLAN_FILE:?');
     // 散文说这段"每条任务重复一次 jq 调用"，输出要落进 $TASKS_FILE。
     return sh(`${assign}\n${blk}\n>> "$TASKS_FILE"\necho "___FILE=$TASKS_FILE"`);
 }
@@ -111,6 +116,18 @@ describe("写端产出的记录，读端认得出来", () => {
         expect(overwrite).toBe("1");
     });
 
+    test("plan-review generated writer flows through the same Autoplan reader", () => {
+        const w = writeOneTask(
+            {TITLE: "task from plan review"},
+            "skills/plan-review/sections/review-sections.md",
+        );
+        expect(w.code, `plan-review writer failed:\n${w.out}`).toBe(0);
+        const {agg, overwrite} = runAggregation();
+        expect(agg).toContain("task from plan review");
+        expect(agg).toContain("Surfaced by: plan-review");
+        expect(overwrite).toBe("1");
+    });
+
     test("读端要的每个字段，写端都写了", () => {
         // 读端判 MALFORMED 的四个字段:id / component / title / priority。
         // 写端漏掉任何一个,整批任务都会被拒绝覆写。
@@ -121,17 +138,20 @@ describe("写端产出的记录，读端认得出来", () => {
         const dir = join(home, ".parax", "projects");
         const full = readdirSync(dir).flatMap((s) =>
             readdirSync(join(dir, s)).filter((f) => f.startsWith("tasks-")).map((f) => join(dir, s, f)));
-        const rec = JSON.parse(readFileSync(full[0]!, "utf8").trim()) as Record<string, unknown>;
-        for (const f of ["id", "component", "title", "priority", "files", "verify",
-            "source_finding", "phase", "run_id", "branch", "commit"]) {
-            expect(rec, `写端没写 ${f}`).toHaveProperty(f);
+        const records = readFileSync(full[0]!, "utf8").trim().split("\n")
+            .map((line) => JSON.parse(line) as Record<string, unknown>);
+        const rec = records.find((record) => record.kind === "task");
+        expect(rec, "writer did not emit a task record").toBeDefined();
+        for (const f of ["kind", "source_id", "component", "title", "priority", "files", "verify",
+            "source_finding", "phase", "plan", "run_id", "branch", "commit"]) {
+            expect(rec!, `写端没写 ${f}`).toHaveProperty(f);
         }
     });
 
     test("分支字段用的是同一套清洗规则（否则读端筛不出本分支）", () => {
         // 写端写 parax-slug.ts branch 清洗后的键,读端也按同一个键筛。
         // 两边规则不同的话,自己写的任务自己读不到。
-        const w = extractBlock("skills/plan-eng-review/sections/review-sections.md", 'RUN_ID="$(date -u');
+        const w = extractBlock("skills/plan-eng-review/sections/review-sections.md", ': "${PLAN_FILE:?');
         const r = extractBlock("skills/autoplan/SKILL.md", "BRANCH_KEY=$(bun");
         expect(w).toContain("parax-slug.ts branch");
         expect(r).toContain("parax-slug.ts branch");
@@ -162,7 +182,7 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
         // （`$$` 是进程号），而读端只取每阶段最新的那批 —— 于是只剩最后一条。
         // 我第一版就是分三次写的，测出来 T2 根本不在输出里。
         // 那不是缺陷，正是读端"重跑覆盖旧的"在起作用；错的是造数据的方式。
-        const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", 'RUN_ID="$(date -u');
+        const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", ': "${PLAN_FILE:?');
         const begin = blk.indexOf("# PARAX_TASK_RECORD_BEGIN");
         const end = blk.indexOf("# PARAX_TASK_RECORD_END");
         expect(begin).toBeGreaterThan(-1);
@@ -171,7 +191,7 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
         const head = blk.slice(0, begin);
         const body = blk.slice(begin + "# PARAX_TASK_RECORD_BEGIN".length, end);
         const tail = blk.slice(end + "# PARAX_TASK_RECORD_END".length);
-        const script = [head,
+        const script = ["TASK_COUNT=3", head,
             `TASK_ID=T3 PRIORITY=P3 COMPONENT=api FILES_JSON='["a.ts"]' TITLE=last SOURCE_FINDING=F VERIFY=t`,
             body,
             `TASK_ID=T1 PRIORITY=P1 COMPONENT=api FILES_JSON='["a.ts"]' TITLE=first SOURCE_FINDING=F VERIFY=t`,
@@ -190,17 +210,17 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
     });
 
     test("分两次运行 → 只留最新那批（读端的重跑覆盖，端到端确认）", () => {
-        writeOneTask({TASK_ID: "OLD"});
-        writeOneTask({TASK_ID: "NEW"});
+        writeOneTask({TASK_ID: "OLD", TITLE: "old task"});
+        writeOneTask({TASK_ID: "NEW", TITLE: "new task"});
         const {agg} = runAggregation();
-        expect(agg).toContain("NEW");
-        expect(agg, "旧那批没被顶掉").not.toContain("OLD");
+        expect(agg).toContain("new task");
+        expect(agg, "旧那批没被顶掉").not.toContain("old task");
     });
 
     test("同一次运行的多条共享一个 run_id（读端按 run_id 取最新那批）", () => {
         // run_id 由 date+$$ 生成。同一个 shell 里连写两条会得到不同的 $$? 不会 ——
         // 但跨调用会。读端按"每阶段最新 run_id"筛,所以这里只断同一条命令内一致。
-        const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", 'RUN_ID="$(date -u');
+        const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", ': "${PLAN_FILE:?');
         expect(blk).toMatch(/RUN_ID="\$\(date -u \+%Y%m%dT%H%M%SZ\)-\$\$"/);
     });
 });

@@ -5,8 +5,8 @@ description: |
   (npx @colbymchenry/codegraph). Provides deterministic callers/callees/
   impact/file-tree facts for architecture audit, coupling analysis, and
   pre-refactor exploration. Use when asked to "explore code structure",
-  "find dependencies", "check impact", or when plan/plan-eng-review/review
-  need code facts.
+  "find dependencies", "check impact", or when plan/plan-design-review/
+  plan-eng-review/review need code facts.
 allowed-tools:
   - Bash
   - Read
@@ -47,6 +47,7 @@ when adding a fresh capability that only hooks onto existing points.
 
   plan Step 1        — find existing implementations to reuse; find what to change and who depends on it
   plan-review ①      — confirm no reinvention; direction-vs-existing conflicts
+  plan-design-review — find the existing design system, UI patterns, and affected interface structure
   plan-eng-review S1/S2   — architecture review; impact on existing architecture; before/after coupling on a restructure (deepest)
   implement Step 2/3 — code entry points and structure (deeper on a restructure: baseline + sequencing)
   review             — changed-code structure review
@@ -59,9 +60,10 @@ Not applicable:
   - Code just written and not yet indexed (codegraph file watcher has ~2s debounce)
 
 ## Task Routing
-Called by: plan (Step 1), plan-review (①), plan-eng-review (S1/S2),
-  implement (Step 2/3), review (audit mode), and autoplan — which probes once
-  and hands the result to both inline review phases instead of probing twice.
+Called by: plan (Step 1), plan-review (①), plan-design-review (Step 2),
+  plan-eng-review (S1/S2), implement (Step 2/3), review (audit mode), and
+  autoplan — which probes once and hands the result to every applicable inline
+  review phase instead of probing again for each phase.
   plan-case does NOT call codegraph: it writes scenarios from the plan and the
   review output, not from code structure.
 User can invoke /codegraph directly.
@@ -77,7 +79,7 @@ are independent external-tool adapters.
 
 ## Trigger Mechanism
 - Manual: user types /codegraph, or mentions "codegraph"/"code structure"/"explore code"
-- Automatic: called by 6 pipeline skills at the steps listed in Task Routing
+- Automatic: called by 7 pipeline skills at the steps listed in Task Routing
 - Bare /codegraph (no args): list the 7 available tools, ask what the user wants to explore
 - Agent Skills standard: description field helps LLM auto-detect relevance
 

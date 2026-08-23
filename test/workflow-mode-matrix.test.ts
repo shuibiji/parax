@@ -104,11 +104,133 @@ describe("会话类型的处置在共享开场白里，只有一处真相", () =
         const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
             .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
             .map((rel) => rel.split("/")[1]!);
-        expect(consumers.length).toBe(13);
+        expect(consumers.length).toBe(14);
+        expect(consumers).toContain("plan-design-review");
         for (const name of consumers) {
             const text = skill(name);
             expect(text, `${name} 没回显 SESSION_KIND`).toContain("echo \"SESSION_KIND: $_SESSION_KIND\"");
             expect(text, `${name} 没有限定会话类型闭集`).toContain("in spawned|headless|interactive)");
         }
+    });
+});
+
+type PlanningReview = "R" | "D" | "E";
+type PlanningReadiness = "missing-engineering-decision" | "stale-design" | "stale-direction" | "current";
+type CaseReadiness = "missing-case-decision" | "invalid-case" | "stale-case" | "current";
+
+function planningReadiness(sequence: readonly PlanningReview[], uiScope = true): PlanningReadiness {
+    let latestDirection = -1;
+    let currentDesign: string | null = null;
+    let engineeringIndex = -1;
+    let engineeringDesign: string | null = null;
+
+    for (const [index, review] of sequence.entries()) {
+        if (review === "R") latestDirection = index;
+        if (review === "D" && uiScope) currentDesign = `design-${index}`;
+        if (review === "E") {
+            engineeringIndex = index;
+            engineeringDesign = currentDesign;
+        }
+    }
+    if (engineeringIndex < 0) return "missing-engineering-decision";
+    if (engineeringDesign !== currentDesign) return "stale-design";
+    if (latestDirection > engineeringIndex) return "stale-direction";
+    return "current";
+}
+
+function caseReadiness(input: {
+    shape: "absent" | "malformed" | "valid";
+    currentDesign: string | null;
+    caseRow: "missing" | string;
+}): CaseReadiness {
+    if (input.shape === "malformed") return "invalid-case";
+    if (input.shape === "absent") return "missing-case-decision";
+    if (input.currentDesign !== null && input.caseRow !== input.currentDesign) return "stale-case";
+    return "current";
+}
+
+const PLANNING_SEQUENCE_EXPECTATIONS: Readonly<Record<string, PlanningReadiness>> = {
+    "": "missing-engineering-decision",
+    R: "missing-engineering-decision",
+    D: "missing-engineering-decision",
+    E: "current",
+    RD: "missing-engineering-decision",
+    DR: "missing-engineering-decision",
+    RE: "current",
+    ER: "stale-direction",
+    DE: "current",
+    ED: "stale-design",
+    RDE: "current",
+    RED: "stale-design",
+    DRE: "current",
+    DER: "stale-direction",
+    ERD: "stale-design",
+    EDR: "stale-design",
+};
+
+describe("planning review order state matrix", () => {
+    test("every subset and ordering of direction, design, and engineering review has one outcome", () => {
+        expect(Object.keys(PLANNING_SEQUENCE_EXPECTATIONS)).toHaveLength(16);
+        for (const [sequence, expected] of Object.entries(PLANNING_SEQUENCE_EXPECTATIONS)) {
+            expect(planningReadiness([...sequence] as PlanningReview[]), sequence || "empty sequence")
+                .toBe(expected);
+        }
+    });
+
+    test("no-UI design skips have no design identity and do not invalidate later engineering review", () => {
+        expect(planningReadiness(["R", "D", "E"], false)).toBe("current");
+        expect(planningReadiness(["E", "D"], false)).toBe("current");
+    });
+
+    test("rerunning the invalidated phase restores current evidence", () => {
+        expect(planningReadiness(["D", "E", "D"])).toBe("stale-design");
+        expect(planningReadiness(["D", "E", "D", "E"])).toBe("current");
+        expect(planningReadiness(["R", "E", "R"])).toBe("stale-direction");
+        expect(planningReadiness(["R", "E", "R", "E"])).toBe("current");
+    });
+
+    test("absent, malformed, valid, and stale CASE evidence stay distinct", () => {
+        expect(caseReadiness({shape: "absent", currentDesign: null, caseRow: "missing"}))
+            .toBe("missing-case-decision");
+        expect(caseReadiness({shape: "malformed", currentDesign: null, caseRow: "missing"}))
+            .toBe("invalid-case");
+        expect(caseReadiness({shape: "valid", currentDesign: null, caseRow: "missing"}))
+            .toBe("current");
+        expect(caseReadiness({shape: "valid", currentDesign: "design-2", caseRow: "missing"}))
+            .toBe("stale-case");
+        expect(caseReadiness({shape: "valid", currentDesign: "design-2", caseRow: "design-1"}))
+            .toBe("stale-case");
+        expect(caseReadiness({shape: "valid", currentDesign: "design-2", caseRow: "design-2"}))
+            .toBe("current");
+    });
+
+    test("the generated skills carry every rule used by the matrix", () => {
+        const implement = skill("implement");
+        const planCase = skill("plan-case");
+        const autoplan = skill("autoplan");
+        const design = skill("plan-design-review");
+
+        expect(implement).toContain("No qualifying plan-eng-review record → engineering planning evidence is absent");
+        expect(implement).toContain("B) Continue for this run with no engineering-review evidence");
+        expect(implement).toContain("A headless session without that prior authorization is BLOCKED");
+        expect(implement).toContain("Design identity gate");
+        expect(implement).toContain("Planning review ordering gate");
+        expect(implement).toContain("ordering mismatch cannot be waived");
+        expect(implement).toContain("INVALID_CASE, INVALID_PLAN_ARTIFACT, or an unreadable plan → STOP");
+        expect(implement).toContain("NO_CASE in pipeline mode → strongly recommend /plan-case");
+        expect(implement).toContain("latest plan-case predates the approved design. STOP");
+        expect(planCase).toContain("different ID means the engineering review predates the current design");
+        expect(design).toContain("If there is no UI scope");
+        expect(design).toContain("Do not create a design run, task JSONL, review record, Approved Mockups section");
+
+        const phase1 = autoplan.indexOf("## Phase 1 — plan-review");
+        const phase2 = autoplan.indexOf("## Phase 2 — plan-design-review");
+        const phase3 = autoplan.indexOf("## Phase 3 — plan-eng-review");
+        const phase4 = autoplan.indexOf("## Phase 4 — Final Approval Gate");
+        expect(phase1).toBeGreaterThanOrEqual(0);
+        expect(phase2).toBeGreaterThan(phase1);
+        expect(phase3).toBeGreaterThan(phase2);
+        expect(phase4).toBeGreaterThan(phase3);
+        expect(autoplan).toContain("run is not finally approved: do not write any final ledger row");
     });
 });

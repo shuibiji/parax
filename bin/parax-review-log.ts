@@ -28,7 +28,11 @@ function reviewLogPath(slug: string): string {
 
 /** 校验规划评审记录必需的计划文件名。 */
 function planningReviewPlanError(record: Record<string, unknown>): string {
-    if (record["type"] !== "plan-review" && record["type"] !== "plan-eng-review") {
+    if (
+        record["type"] !== "plan-review" &&
+        record["type"] !== "plan-design-review" &&
+        record["type"] !== "plan-eng-review"
+    ) {
         return "";
     }
     const plan = record["plan"];

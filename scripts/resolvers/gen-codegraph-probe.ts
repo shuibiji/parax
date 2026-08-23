@@ -15,9 +15,10 @@
  *
  * 模板里写 {{CODEGRAPH_PROBE}},构建时换成这个函数的返回值。
  *
- * 消费方(6 个):
+ * 消费方(7 个):
  * - plan
  * - plan-review
+ * - plan-design-review
  * - plan-eng-review
  * - autoplan
  * - implement

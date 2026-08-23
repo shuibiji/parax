@@ -21,6 +21,10 @@ import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const E2E_FILE = join(import.meta.dir, "skill-e2e-autoplan-chain.test.ts");
+const DUAL_VOICE_E2E_FILE = join(
+    import.meta.dir,
+    "skill-e2e-autoplan-dual-voice.test.ts",
+);
 const RECOVERY_E2E_FILE = join(
     import.meta.dir,
     "skill-e2e-autoplan-interruption-recovery.test.ts",
@@ -28,11 +32,14 @@ const RECOVERY_E2E_FILE = join(
 
 function recoveryScenarioProblems(source: string): string[] {
     const problems: string[] = [];
-    if (!source.includes("stopAfterPhase: 2 | 3")) {
-        problems.push("recovery does not stop on the real Phase 2 and Phase 3 markers");
+    if (!source.includes("stopAfterPhase: 2 | 4")) {
+        problems.push("recovery does not stop on the real Phase 2 and Phase 4 markers");
     }
     if (!source.includes("return markers.seen(stopAfterPhase);")) {
         problems.push("recovery stop condition does not consume phase markers");
+    }
+    if (!source.includes('runAutoplan(scene, "autoplan-rerun-after-phase-2", 4)')) {
+        problems.push("recovery rerun does not reach the final approval marker");
     }
     if (!source.includes("Complete only the invoked /autoplan workflow")) {
         problems.push("recovery prompt does not stop at the invoked Autoplan boundary");
@@ -50,35 +57,43 @@ function recoveryScenarioProblems(source: string): string[] {
 }
 
 describe("autoplan chain checks", () => {
-    test("the real-model scenario enables external voices in an isolated fallback environment", () => {
+    test("the full-chain scenario delegates outside-voice coverage to its focused test", () => {
         const source = readFileSync(E2E_FILE, "utf8");
         const from = source.indexOf('describeE2E("autoplan 阶段顺序');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
         const paid = source.slice(from);
+        const dualVoice = readFileSync(DUAL_VOICE_E2E_FILE, "utf8");
 
-        expect(paid).toContain('"codex_reviews":"enabled"');
-        expect(paid).not.toContain('"codex_reviews":"disabled"');
-        expect(paid).toContain('const projectRoot = join(fx.root, "project")');
-        expect(paid).toContain("workingDirectory: projectRoot");
-        expect(paid).toContain("runtimeRoot: fx.root");
-        expect(paid).toContain('CODEX_HOME: join(projectRoot, ".codex-no-auth")');
-        expect(paid).toContain('CODEX_API_KEY: ""');
-        expect(paid).toContain('OPENAI_API_KEY: ""');
+        expect(paid).toContain('"codex_reviews":"disabled"');
+        expect(paid).not.toContain('"codex_reviews":"enabled"');
+        expect(paid).toContain("Outside voices are intentionally disabled");
+        expect(paid).not.toMatch(/^\s*availableTools:.*"Agent"/m);
+        expect(paid).not.toMatch(/^\s*allowedTools:.*"Agent"/m);
+        expect(paid).toMatch(/^\s*disallowedTools:.*"Agent"/m);
         expect(paid).toContain("timeout: 1_080_000");
         expect(paid).toContain("}, 1_200_000);");
-        expect(paid).toMatch(/availableTools:.*"Agent"/);
-        expect(paid).toMatch(/allowedTools:.*"Agent"/);
-        expect(paid).toContain('"TaskCreate", "TaskUpdate"');
+        expect(paid).not.toMatch(/^\s*availableTools:.*"Task(?:Create|Update)"/m);
+        expect(paid).not.toMatch(/^\s*allowedTools:.*"Task(?:Create|Update)"/m);
+        expect(paid).toMatch(/^\s*disallowedTools:.*"TaskCreate".*"TaskUpdate"/m);
+
+        expect(dualVoice).toContain('"codex_reviews":"enabled"');
+        expect(dualVoice).toMatch(/^\s*availableTools:.*"Agent"/m);
+        expect(dualVoice).toMatch(/^\s*allowedTools:.*"Agent"/m);
     });
 
-    test("the real-model prompt keeps plan-case outside Autoplan", () => {
+    test("the real-model prompt keeps no-UI design side effects and plan-case outside Autoplan", () => {
         const source = readFileSync(E2E_FILE, "utf8");
         const from = source.indexOf('describeE2E("autoplan 阶段顺序');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
         const paid = source.slice(from);
 
-        expect(paid).toContain("Run both planning reviews in the documented serial order.");
+        expect(paid).toContain("Run Phase 0 through Phase 4 in the documented serial order.");
+        expect(paid).toContain("The selected plan is backend-only and has no UI scope.");
+        expect(paid).toContain("no-UI skip evidence without loading plan-design-review");
         expect(paid).toContain("Do not run plan-case; it is the next independent skill.");
+        expect(paid).toContain("return markers.seen(4);");
+        expect(paid).toContain('record.type === "plan-design-review")).toBe(false)');
+        expect(paid).toContain("parax-codex\\.ts");
         expect(paid).not.toContain("including plan-case");
         expect(paid).not.toContain("autoplan owns that phase");
     });
@@ -101,28 +116,33 @@ describe("autoplan chain checks", () => {
         ]));
     });
 
-    test("the phase observer records each complete marker once", () => {
+    test("the phase observer records every fixed complete marker once", () => {
         let clock = 0;
         const observer = phaseMarkerObserver(() => ++clock);
-        observer.see("**Phase 1 complete.** premises done");
+        observer.see("**Phase 0 complete.** intake done");
         observer.see(
-            "**Phase 1 complete.** premises done\n" +
-            "**Phase 2 complete.** eng done",
+            "**Phase 0 complete.** intake done\n" +
+            "**Phase 1 complete.** direction done\n" +
+            "**Phase 2 complete.** design skipped",
         );
         observer.see(
-            "**Phase 1 complete.** premises done\n" +
-            "**Phase 2 complete.** eng done\n" +
+            "**Phase 0 complete.** intake done\n" +
+            "**Phase 1 complete.** direction done\n" +
+            "**Phase 2 complete.** design skipped\n" +
+            "**Phase 3 complete.** engineering done\n" +
             "recap: **Phase 1 complete.** **Phase 2 complete.** " +
-            "**Phase 3 complete.**",
+            "**Phase 4 complete.**",
         );
 
         expect(observer.hits).toEqual([
-            {phase: 1, ts: 1},
-            {phase: 2, ts: 2},
-            {phase: 3, ts: 3},
+            {phase: 0, ts: 1},
+            {phase: 1, ts: 2},
+            {phase: 2, ts: 3},
+            {phase: 3, ts: 4},
+            {phase: 4, ts: 5},
         ]);
-        expect(observer.seen(3)).toBe(true);
-        expect(observer.seen(4)).toBe(false);
+        expect(observer.seen(4)).toBe(true);
+        expect(observer.seen(5)).toBe(false);
     });
 
     test("the phase observer rejects incomplete markers", () => {

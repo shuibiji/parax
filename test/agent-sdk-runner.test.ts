@@ -146,7 +146,43 @@ describe("SDK 运行器：正常路径", () => {
             .rejects.toThrow(/without a result event/);
     });
 
-    test("第一轮的并行度 = 该轮 tool_use 块数", () => {
+    test("timeout aborts the SDK query and returns partial evidence", async () => {
+        resetSemaphoreForTests(3);
+        let calls = 0;
+        let controller: AbortController | undefined;
+        const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
+            calls++;
+            controller = params.options.abortController;
+            return (async function* (): AsyncGenerator<SDKMessage, void> {
+                yield sysInit();
+                yield assistantText("partial before timeout");
+                await new Promise<void>((resolve) => {
+                    const signal = controller!.signal;
+                    if (signal.aborted) {
+                        resolve();
+                        return;
+                    }
+                    signal.addEventListener("abort", () => resolve(), {once: true});
+                });
+                throw new Error("aborted by test deadline");
+            })() as unknown as Query;
+        }) as QueryProvider;
+
+        const result = await runAgentSdkTest({
+            ...baseOpts,
+            timeoutMs: 10,
+            queryProvider: provider,
+        });
+
+        expect(controller).toBeDefined();
+        expect(controller!.signal.aborted).toBe(true);
+        expect(result.exitReason).toBe("timeout");
+        expect(result.output).toBe("partial before timeout");
+        expect(result.costUsd).toBe(0);
+        expect(calls).toBe(1);
+    });
+
+    test("first-turn parallelism counts tool-use blocks", () => {
         const turn = {message: {content: [{type: "tool_use"}, {type: "tool_use"}, {type: "text"}]}};
         expect(firstTurnParallelism(turn as never)).toBe(2);
         expect(firstTurnParallelism(undefined)).toBe(0);

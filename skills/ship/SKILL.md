@@ -398,7 +398,6 @@ Before calling AskUserQuestion, verify:
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
-  
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
@@ -718,7 +717,7 @@ again).
 
 **Which records feed which row.** Records carry a `plan` field only when the review
 was bound to a plan:
-- `review` / `plan-review` / `plan-eng-review` — scope to the CURRENT plan: keep only
+- `review` / `plan-review` / `plan-design-review` / `plan-eng-review` — scope to the CURRENT plan: keep only
   records whose `plan` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with `plan: "none"`, are excluded —
   the basename is what prevents cross-plan misattribution.)
@@ -729,6 +728,8 @@ Then take the most recent record per type from the set you just scoped, and igno
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
+The `plan-design-review` row is also informational planning evidence. Design Review does not grant
+ship clearance, replace `plan-eng-review`, or replace the plan-scoped code `review` row.
 `codex-review` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -747,7 +748,8 @@ consensus data). They get no table row and no consumer gates on them.
 +====================================================================+
 | Review        | Runs | Last Run            | Status    | Stage     |
 |---------------|------|---------------------|-----------|-----------|
-| plan-review   |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
+| plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
@@ -817,7 +819,9 @@ add: "Note: This is a large diff. Consider running `/plan-eng-review` or `/autop
 for architecture-level review before shipping."
 
 If plan-review is missing, mention as informational ("plan-review not run —
-recommended for direction-level changes") but do NOT block.
+recommended for direction-level changes") but do NOT block. A plan-design-review row is also
+informational preparation evidence; it does not replace code review or ship clearance, and its
+absence does not block the pre-landing review.
 
 Continue to Step 2 — do NOT block or ask. Ship runs its own review in Step 9.
 

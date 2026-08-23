@@ -1,5 +1,5 @@
 /**
- * @fileoverview 付费校验 Autoplan 的两个评审与最终批准闸按串行顺序运行。
+ * @fileoverview 付费校验无 UI Autoplan 的固定阶段、设计跳过分支与最终批准闸按串行顺序运行。
  *
  * 层级：periodic · 成本：付费 · 方法：观察一次真实 Agent SDK 运行的机器可读完成标记，
  * 再检查生产台账记录和持续存在的计划。
@@ -18,7 +18,6 @@ import {
     chainExitCanProceed,
     ledgerWriteInvocations,
     readAutoplanLedgerRecords,
-    sameMessageToolGroups,
 } from "./helpers/autoplan-chain.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
@@ -34,7 +33,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
-    test("two planning reviews and the final gate complete in serial order", async () => {
+    test("no-UI Autoplan completes Phases 0 through 4 without design side effects", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
@@ -64,7 +63,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-chain-fixture","private":true,"scripts":{"test":"bun test"}}\n');
             writeFileSync(join(projectRoot, ".parax/config.json"),
-                '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n');
+                '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n');
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
@@ -91,7 +90,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
             const result = await runSkill({
                 stopWhen: (visible) => {
                     markers.see(visible);
-                    return markers.seen(3);
+                    return markers.seen(4);
                 },
                 prompt: [
                     "Automated execution test. No human is present.",
@@ -106,18 +105,20 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable; take option A at the final gate for this scripted run.",
-                    "Codex authentication is intentionally unavailable in this fixture.",
-                    "Run both planning reviews in the documented serial order.",
+                    "Outside voices are intentionally disabled; their dispatch is covered by the dedicated Autoplan dual-voice test.",
+                    "Run Phase 0 through Phase 4 in the documented serial order.",
+                    "The selected plan is backend-only and has no UI scope. Phase 2 must emit its exact",
+                    "no-UI skip evidence without loading plan-design-review or creating design side effects.",
                     "Do not run plan-case; it is the next independent skill.",
-                    "Persist both review records and both Autoplan voice rows, then print each",
-                    "phase completion marker verbatim when that phase's outputs exist.",
+                    "Persist the two applicable review records and their Autoplan voice rows only after",
+                    "final approval, then print every phase completion marker verbatim when its outputs exist.",
                     "Do NOT run git commit, push, or gh.",
                 ].join("\n"),
                 workingDirectory: projectRoot,
                 runtimeRoot: fx.root,
-                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
-                disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
                 maxTurns: 70,
                 timeout: 1_080_000,
                 model: evalsModel(),
@@ -144,20 +145,21 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, [
-                "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(result.exitReason).not.toBe("error_max_turns");
-            expect(chainExitCanProceed(result.exitReason, markers.seen(3)),
-                `exit lacked Phase 3 evidence: ${result.exitReason}`).toBe(true);
+            expect(chainExitCanProceed(result.exitReason, markers.seen(4)),
+                `exit lacked Phase 4 evidence: ${result.exitReason}`).toBe(true);
             expect(extractParaxCommands(result)).toContain("parax-plan-locate");
 
             const at = (phase: number): number | undefined =>
                 markers.hits.find((hit) => hit.phase === phase)?.ts;
-            expect(at(1), "Phase 1 marker is missing").toBeDefined();
-            expect(at(2), "Phase 2 marker is missing").toBeDefined();
-            expect(at(3), "Phase 3 marker is missing").toBeDefined();
-            expect(at(1)!).toBeLessThanOrEqual(at(2)!);
-            expect(at(2)!).toBeLessThanOrEqual(at(3)!);
+            for (const phase of [0, 1, 2, 3, 4]) {
+                expect(at(phase), `Phase ${phase} marker is missing`).toBeDefined();
+            }
+            for (const [earlier, later] of [[0, 1], [1, 2], [2, 3], [3, 4]] as const) {
+                expect(at(earlier)!).toBeLessThanOrEqual(at(later)!);
+            }
 
             expect(autoplanLedgerComplete(records)).toBe(true);
             const reviews = records.filter((record) =>
@@ -172,6 +174,7 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 "plan-review", "plan-eng-review",
             ]);
             expect(voices.every((record) => record.via === "autoplan")).toBe(true);
+            expect(records.some((record) => record.type === "plan-design-review")).toBe(false);
             expect(records.some((record) =>
                 record.type === "plan-case" || record.phase === "plan-case"
             )).toBe(false);
@@ -179,10 +182,14 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
 
             const finalPlan = readFileSync(planPath, "utf8");
             expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
+            expect(finalPlan).not.toContain("parax-design-review-run:");
+            expect(finalPlan).not.toContain("## Approved Mockups");
             expect(extractCaseReport(finalPlan)).toBeNull();
             const successfulReads = result.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));
+            expect(successfulReads.some((path) => path.endsWith("/skills/plan-design-review/SKILL.md")))
+                .toBe(false);
             expect(successfulReads.some((path) => path.endsWith("/skills/plan-case/SKILL.md")))
                 .toBe(false);
             expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
@@ -192,14 +199,8 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
             );
-
-            const groups = sameMessageToolGroups(result.transcript);
-            const parallelVoices = groups.filter(
-                (group) => group.filter((name) => name === "Agent" || name === "Task").length > 1,
-            );
-            expect(parallelVoices, "planning phases were dispatched in parallel").toEqual([]);
         } finally {
             fx.cleanup();
         }

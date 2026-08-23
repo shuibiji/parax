@@ -33,6 +33,12 @@ describe("TASKS_SECTION_EMIT 生成器", () => {
     expect(out).not.toContain("effort");
   });
 
+  test("JSONL binds every record to the exact selected plan basename", () => {
+    expect(out).toContain('PLAN_BASE=$(basename -- "$PLAN_FILE")');
+    expect(out).toContain('--arg plan "$PLAN_BASE"');
+    expect(out).toContain("plan:$plan");
+  });
+
   test("阶段名注入两处:--arg phase 与文件名", () => {
     expect(out).toContain("--arg phase 'plan-eng-review'");
     expect(out).toContain("tasks-plan-eng-review-$(date");
@@ -46,8 +52,38 @@ describe("TASKS_SECTION_EMIT 生成器", () => {
     expect(() => genTasksSectionEmit()).toThrow();
   });
 
+  test("plan-review uses the same plan-bound task artifact", () => {
+    const planReview = genTasksSectionEmit("plan-review");
+    expect(planReview).toContain("--arg phase 'plan-review'");
+    expect(planReview).toContain("tasks-plan-review-$(date");
+    expect(planReview).toContain('--arg plan "$PLAN_BASE"');
+  });
+
   test("阶段名不在白名单 → 抛错", () => {
-    expect(() => genTasksSectionEmit("plan-review")).toThrow();
+    expect(() => genTasksSectionEmit("plan-ceo-review")).toThrow();
+  });
+
+  test("plan-review wires task emission after accepted body edits and before ledger output", () => {
+    const template = readFileSync(
+      join(import.meta.dir, "..", "skills", "plan-review", "sections", "review-sections.md.tmpl"),
+      "utf8",
+    );
+    const bodyEdits = template.indexOf("### 4.1 Edit plan body sections directly");
+    const emission = template.indexOf("{{TASKS_SECTION_EMIT:plan-review}}");
+    const ledger = template.indexOf("{{PARAX_REVIEW_LOG}}");
+    expect(bodyEdits).toBeGreaterThanOrEqual(0);
+    expect(emission).toBeGreaterThan(bodyEdits);
+    expect(ledger).toBeGreaterThan(emission);
+
+    const generated = readFileSync(
+      join(import.meta.dir, "..", "skills", "plan-review", "sections", "review-sections.md"),
+      "utf8",
+    );
+    const generatedBodyEdits = generated.indexOf("### 4.1 Edit plan body sections directly");
+    const taskFile = generated.indexOf("tasks-plan-review-$(date");
+    const ledgerWrite = generated.indexOf("### Ledger write");
+    expect(taskFile).toBeGreaterThan(generatedBodyEdits);
+    expect(ledgerWrite).toBeGreaterThan(taskFile);
   });
 });
 
@@ -79,10 +115,18 @@ describe("TASKS_SECTION_AGGREGATE 生成器", () => {
     expect(out).toContain("Never delete or move the audit trail, review report, or CASE headings");
   });
 
-  test("保留坏行容错与不去重语义(jq -Rc fromjson? + 每 phase 最新 run_id)", () => {
+  test("保留坏行容错、按 phase metadata 选最新 run，并精确去重", () => {
     expect(out).toContain("jq -Rc 'fromjson? // empty'");
+    expect(out).toContain('select(.kind == "phase-complete")');
     expect(out).toContain("max_by(.run_id)");
-    expect(out).not.toContain("group_by([.component");
+    expect(out).toContain("group_by([.component, .files_normalized, .title])");
+    expect(out).toContain("source_id");
+  });
+
+  test("aggregation consumes only records for the exact selected plan", () => {
+    expect(out).toContain('PLAN_BASE=$(basename -- "$PLAN_FILE")');
+    expect(out).toContain('--arg plan "$PLAN_BASE"');
+    expect(out).toContain(".plan == $plan");
   });
 
   test("渲染行含 Files 与 Verify(下游 implement/plan-case 按名读)", () => {

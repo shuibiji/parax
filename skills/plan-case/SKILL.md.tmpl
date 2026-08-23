@@ -61,6 +61,8 @@ not replace the rest of the requirement.
    - `## Constraints` → behavior-level red lines and denial / boundary cases
    - `## Narrowest Wedge` → behavior in scope for this round
    - `## Risks & Drawbacks` → failure and edge-case material
+   - `## Approved Mockups` → supplemental visual direction and its design run identity; the plan's
+     semantic constraints remain authoritative when a local image is unavailable
    - `## Failure Modes` (written by plan-eng-review) → systematic failure and boundary case
    - `## Implementation Tasks` (written by plan-eng-review, aggregated by autoplan) →
      Verify fields that state observable system behavior
@@ -70,7 +72,13 @@ not replace the rest of the requirement.
    Code review verifies them against the diff, repository, and command results; do not turn them
    into BDD scenarios.
 
-2. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
+2. **Freeze the design evidence used for these cases.** Set `PLAN_FILE` to the exact selected plan
+   path and run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain its
+   `designReviewRunId` and every `approvedMockups[].runId` through publication and the plan-case
+   ledger write. A plan without a design run yields `null` and `[]`; record `none` and `[]` rather
+   than inventing design evidence.
+
+3. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
    `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` and read the raw JSON array. The command
    returns current-branch audit rows plus plan-bound rows from every branch log, so planning
    evidence follows the selected project plan after a branch switch. Find the most recent record
@@ -86,6 +94,12 @@ not replace the rest of the requirement.
    - `status: "issues_found"` without a complete `risk_accepted` object remains unresolved.
    In the combinations below, risk-accepted evidence counts as ready wherever `status: "clean"`
    appears, but its accepted risk and mitigations must remain visible in the case work.
+   Before those combinations, compare the newest matching plan-eng-review row with the design
+   evidence snapshot from item 2. When the plan has a current design run, both
+   `design_review_run_id` and the complete `approved_mockup_run_ids` set must match exactly. A
+   missing legacy field or different ID means the engineering review predates the current design:
+   STOP and rerun `/plan-eng-review` (or `/autoplan`) before writing CASE. When the plan has no
+   design run, legacy missing fields are equivalent to `none` and `[]`.
    Within the last 7 days, judge:
    - Both `plan-review` AND `plan-eng-review` records exist with `status: "clean"`, and
      the latest plan-eng-review `ts` is not older than the latest plan-review `ts` →
@@ -303,11 +317,13 @@ validate the plan and retry only the missing ledger write; do not regenerate the
 retained outside-voice audit to the existing branch review log:
 
 ```bash
-echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-case","plan":"<basename>","ts":"<ISO-8601>","status":"clean","design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 echo '{"type":"outside-voice","ts":"<ISO-8601>","status":"clean","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-case","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-Use the real plan basename, timestamps, source, counts, and short HEAD. The plan-case row has no
+Use the real plan basename, timestamps, source, counts, short HEAD, and the exact design evidence
+snapshot retained in Step 1. Replace `approved_mockup_run_ids:[]` with the real JSON array when
+approved runs exist. The plan-case row has no
 `via` because plan-case is an independent required-plan stage. These rows are audit history;
 downstream skills read the selected plan itself. A write failure may be retried once; a second
 failure is BLOCKED and must not claim a completed handoff.

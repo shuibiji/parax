@@ -282,8 +282,9 @@ describe("npm packaged installation configures Claude without the plugin system"
         const installed = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax-private")
             .sort();
-        expect(installed).toHaveLength(21);
+        expect(installed).toHaveLength(22);
         expect(installed).toContain("parax-plan");
+        expect(installed).toContain("parax-plan-design-review");
         expect(installed).toContain("parax-review");
         expect(installed).toContain("parax-upgrade");
         expect(installed).not.toContain("parax-parax-upgrade");
@@ -298,6 +299,8 @@ describe("npm packaged installation configures Claude without the plugin system"
             expect(prose).not.toContain("PARAX_ROOT");
         }
         expect(existsSync(join(skillsDir, "parax-plan-eng-review", "sections", "review-sections.md")))
+            .toBe(true);
+        expect(existsSync(join(skillsDir, "parax-plan-design-review", "sections", "review-sections.md")))
             .toBe(true);
     });
 

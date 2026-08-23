@@ -1,11 +1,12 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator, second pipeline phase. Runs plan-review and
-  plan-eng-review INLINE, always and in strict serial order, then presents the
-  Final Approval Gate. Both reviews complete before the plan-case handoff.
+  Review orchestrator, second pipeline phase. Runs plan-review, conditional
+  plan-design-review for UI scope, and plan-eng-review INLINE in strict serial
+  order, then presents the Final Approval Gate. All applicable reviews complete
+  before the plan-case handoff.
   Intermediate review decisions use six principles; premise confirmation and
-  user challenges remain human decisions. Logs both reviews to the ledger
+  user challenges remain human decisions. Logs every review that ran to the ledger
   (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the ledger by
   the next standalone review that runs.
   Use when asked to "review the plan", "autoplan".
@@ -394,7 +395,6 @@ Before calling AskUserQuestion, verify:
 - [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)
-  
 ## Model-Specific Behavioral Patch (claude)
 
 The following nudges are tuned for the claude model family. They are
@@ -569,14 +569,14 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 
 <!-- /PREAMBLE -->
 
-Review the selected plan through both planning reviews and reach an approved verdict. The plan is
-one living requirement artifact; both reviews edit its body directly. Autoplan runs each review's
-methodology IN ITS OWN context (it does NOT dispatch a subagent for the primary review),
-auto-deciding every intermediate question with the six principles below. It does not generate CASE;
-that remains the next independent required-plan stage. The summary, the decision audit trail, and
-each review's findings are written into the ledger (via:"autoplan") and the standalone
-`## Decision Audit Trail` section in plan.md. The `## PARAX REVIEW REPORT` is written from the
-ledger by whichever plan-review / plan-eng-review / codex runs next.
+Review the selected plan through plan review, conditional design review, and engineering review,
+then reach an approved verdict. The plan is one living requirement artifact; every applicable review
+edits its body directly. Autoplan runs each review's methodology IN ITS OWN context (it does NOT
+dispatch a subagent for the primary review), auto-deciding every intermediate question with the six
+principles below. It does not generate CASE; plan-case remains the next independent required-plan stage.
+The summary, the decision audit trail, and each review's findings are written into the ledger
+(via:"autoplan") and the standalone `## Decision Audit Trail` section in plan.md. The
+`## PARAX REVIEW REPORT` is written from the ledger by whichever plan review or codex runs next.
 
 (Running a review standalone — `/plan-review`, `/plan-eng-review` — also edits the
 plan.md `## PARAX REVIEW REPORT` directly + logs jsonl. Only this orchestrated path is
@@ -633,6 +633,7 @@ These rules auto-answer every intermediate question:
 
 **Conflict resolution (context-dependent tiebreakers):**
 - **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
+- **plan-design-review phase:** P5 (explicit) + P1 (completeness) dominate.
 - **plan-eng-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
 
 ---
@@ -669,7 +670,7 @@ believe this is a security/feasibility risk, not just a preference."
 
 ## Sequential Execution — MANDATORY
 
-Phases MUST execute in strict order: Intake → outside-voice preflight → plan-review → plan-eng-review → Final Gate.
+Phases MUST execute in strict order: Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-eng-review → Final Gate.
 Each phase MUST complete fully before the next begins. The `/plan-case` handoff does
 not exist until the Final Approval Gate completes.
 NEVER run phases in parallel — each builds on the previous.
@@ -783,9 +784,16 @@ printf 'RESTORE_PUBLISHED=%s\n' "$restore_file"
    after publication but before that comment edit, keep the published snapshot and add the missing
    comment; do not rewrite the snapshot. Do NOT skip this step.
 
-3. **Probe codegraph once for both inline review phases.** autoplan skips each review
-   skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review) and
-   Phase 2 (plan-eng-review) both need codegraph for direction/scope and blast-radius.
+3. **Detect UI scope.** Classify the frozen plan and repository evidence using the same gate as
+   plan-design-review: new/changed screens, user interactions, forms, navigation, frontend behavior,
+   or design-system changes mean UI scope. Backend/API/infrastructure work and frontend source
+   changes with no user-visible behavior do not. Record `UI_SCOPE=yes|no` and the evidence. When
+   `UI_SCOPE=yes`, run Phase 2; otherwise print the fixed Phase 2 skip marker. This never changes later
+   phase numbers.
+
+4. **Probe codegraph once for all inline review phases.** autoplan skips each review
+   skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review),
+   conditional Phase 2 (plan-design-review), and Phase 3 (plan-eng-review) need codegraph.
 
 **Codegraph Probe Rules**
 
@@ -822,46 +830,49 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
 - Degraded source → mark "[source: Glob/Read, non-indexed]" or "🟡 callers from grep, may miss some"
 - Neither available → mark "🟡 not obtained"
 
-4. **Load prior learnings.** `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
+5. **Load prior learnings.** `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
 
-5. **Load both fixed review phases from disk:**
+6. **Load the applicable review phases from disk:**
    - `${PARAX_ROOT}/skills/plan-review/SKILL.md` (always)
+   - `${PARAX_ROOT}/skills/plan-design-review/SKILL.md` (only when `UI_SCOPE=yes`)
    - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
 
-   **Section skip list for review phases — when following plan-review /
-   plan-eng-review inline, SKIP these (autoplan handles them itself):**
+   **Section skip list for inline review phases — when following plan-review /
+   plan-design-review / plan-eng-review inline, SKIP these (autoplan handles them itself):**
    - the Preamble block (its routing/format is already in your context)
-   - Step 0 — Pre-flight (autoplan did intake above)
+   - each skill's Step 0 plan-selection/pre-flight work (autoplan did intake above)
    - the "## Prerequisite Skill Offer" section (autoplan located the plan in
      Phase 0 intake — offering again would double the prompt)
    - the Verdict Gate step (you auto-decide, not gate-and-ask)
    - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)
+   - plan-review's Step 4 still RUNS: apply the accepted body edits in 4.1, then run 4.2 so
+     `tasks-plan-review-*.jsonl` carries the build-actionable work produced by Phase 1
+   - plan-design-review's Step 7 task emission still RUNS after its plan publication; skip only its
+     Step 8 standalone ledger/dashboard/report/ExitPlanMode footer and Next Steps handoff
    - plan-eng-review's Step 5 is PARTIALLY followed, not skipped wholesale:
      - RUN 5.1 (clean prior plan-eng-review sections), 5.2 (write the `## Failure Modes`
        body section), 5.3 (write `## Implementation Tasks` body +
        the per-task JSONL emit step) — these are plan-body substance the downstream
-       plan-case/implement read, and Phase 3.1's task aggregation needs the JSONL 5.3
+       plan-case/implement read, and Phase 4.1's task aggregation needs the JSONL 5.3
        emits. Skipping them leaves the contract/failure-modes absent and tasks empty.
      - RUN 5.4 (worktree split) too, for a DIFFERENT reason: it is advisory only —
        present its lanes/conflict output in this review's transcript; it writes nothing
-       to plan.md and no downstream skill reads it. With plan-eng-review the only task
-       emitter, the tasks 5.3 just wrote are the same set 3.1 will aggregate, so 5.4 runs
-       correctly here in Phase 2.
-   - plan-review's "Step 4 — Write findings to plan.md": follow the body edits (4.1)
+       to plan.md and no downstream skill reads it. It remains an engineering-phase view;
+       Phase 4.1 is the authoritative combined task list across all review phases.
    - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
-     "## EXIT PLAN MODE GATE" sections of BOTH reviews — autoplan logs the ledger
-     itself in 3.2 (via:"autoplan"); the report is written from the ledger by the
+     "## EXIT PLAN MODE GATE" standalone sections of every review — autoplan logs the ledger
+     itself in 4.2 (via:"autoplan"); the report is written from the ledger by the
      next standalone review
    - Completion / Exit scaffolding
 
    Follow ONLY the review-specific methodology, sections, and required outputs.
 
-6. **No separate summary file.** autoplan writes no `## PARAX REVIEW REPORT` — the report
+7. **No separate summary file.** Autoplan writes no `## PARAX REVIEW REPORT` — the report
    is written from the ledger by whichever plan-review / plan-eng-review / codex runs
    next. Do NOT create an autoplan-<dt>.md file.
 
-7. Output: "Working with: [plan summary]. Loaded both review skills.
+8. Output: "Working with: [plan summary]. UI scope: [yes/no]. Loaded the applicable review skills.
    Starting the fixed review pipeline with auto-decisions."
 
 ---
@@ -942,6 +953,8 @@ this boundary instruction:
 
 This prevents Codex from treating installed parax skill files outside the repository as
 review material while still allowing it to inspect this repository's own source files.
+
+> **Phase 0 complete.** Plan path, restore point, UI scope, repository evidence, and review inputs are frozen.
 
 ---
 
@@ -1034,26 +1047,69 @@ raised by only one voice remains a disagreement to resolve against evidence.
 **Phase 1 outputs:** premise result · seven-dimension findings written into the plan body · scratch
 Decision Audit Trail rows · NOT-in-scope · What-already-exists · consensus table.
 
+After the accepted direction, premise, and scope edits are in the frozen plan, run plan-review
+Step 4.2. Publish `tasks-plan-review-*.jsonl` with a phase-complete task JSONL record even when
+Phase 1 produced zero build-actionable tasks.
+
 **Premise gate must pass** (≥1 confirmed premise) before final approval — the
 Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
-If **0 premises are confirmed**: surface at the Phase 3 Final Gate as a
+If **0 premises are confirmed**: surface at the Phase 4 Final Gate as a
 HIGH-severity issue with the recommendation "Revise (D) — fix the premises in
-plan.md before proceeding." Phase 2 still runs (plan-eng-review can inform what a
+plan.md before proceeding." Phase 3 still runs (plan-eng-review can inform what a
 viable premise looks like).
 
 Once every Phase 1 output above exists in plan.md, print exactly:
 
-> **Phase 1 complete.** Premise gate resolved; plan-review findings are in plan.md.
+> **Phase 1 complete.** Premise gate resolved; plan-review findings and tasks are in plan.md, and the phase artifact is published.
 
 ---
 
-## Phase 2 — plan-eng-review (inline + auto-decide)
+## Phase 2 — plan-design-review (conditional, inline + auto-decide)
+
+For no UI scope (`UI_SCOPE=no`), do not load images, create a board, emit design tasks, or write a
+design review record. Print exactly:
+
+> **Phase 2 complete.** Phase 2 skipped — no UI scope; no design review record.
+
+Then continue to Phase 3.
+
+If `UI_SCOPE=yes`, follow `plan-design-review/SKILL.md` at full depth under its Autoplan Phase 2
+mode. Override every intermediate AskUserQuestion with the six principles (design tiebreakers:
+P5 + P1).
+
+**Override rules:**
+- Run all seven technical dimensions and write accepted design decisions into the frozen plan.
+- Structural gaps such as missing hierarchy, states, responsive behavior, and accessibility are
+  mechanical when one complete solution follows from repository evidence; fix them explicitly.
+- Aesthetic choices with multiple viable outcomes are TASTE decisions for Phase 4.
+- A recommendation that changes the user's stated product direction is a USER CHALLENGE for Phase 4.
+- Generate and inspect mockups when image generation is available. Board feedback supplies design
+  input and can approve an image run; it does not approve the complete plan.
+- If board feedback or a later design override changes the direction, create a new design run and
+  rerun this Phase 2 before Phase 3. Never leave an older approved image attached to a contradictory
+  plan direction.
+- Publish the revised plan and `tasks-design-review-*.jsonl`. Skip the standalone design ledger,
+  dashboard, plan report, ExitPlanMode gate, and Next Steps handoff.
+
+Do not begin Phase 3 until the seven-pass completion summary, current design-run marker, approved
+mockup table when applicable, and phase-complete task JSONL are written. Then print exactly:
+
+> **Phase 2 complete.** Design findings, visual status, approved mockups, and design tasks are in plan.md.
+
+---
+
+## Phase 3 — plan-eng-review (inline + auto-decide)
 
 Follow `plan-eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
 Override: every AskUserQuestion → auto-decide with the six principles (plan-eng-review
 tiebreakers: P5 + P3).
 
 **Override rules:**
+- Before engineering analysis, run
+  `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain the current
+  `designReviewRunId` and every approved mockup run ID. The final Phase 3
+  `design_review_run_id` and `approved_mockup_run_ids` ledger fields must reproduce this exact
+  snapshot; use `none` and `[]` only when the plan has no design run.
 - Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
   both voices agree the user's stated direction should change → USER CHALLENGE.
 - Scope: never reduce a sound plan (P2).
@@ -1131,13 +1187,13 @@ the issue; DISAGREE = findings differ → taste decision; missing voice = N/A).
 When both voices agree the user's stated direction should change → USER CHALLENGE, never auto-decided.
 A concern raised by only one voice remains a disagreement to resolve against evidence.
 
-**Phase 2 outputs:** architecture findings written to the plan body · scratch Decision Audit Trail
+**Phase 3 outputs:** architecture findings written to the plan body · scratch Decision Audit Trail
 rows · failure modes and data flow · test-gap decisions · NOT-in-scope · What-already-exists ·
 engineering consensus table.
 
-Once every Phase 2 output above exists in plan.md, print exactly:
+Once every Phase 3 output above exists in plan.md, print exactly:
 
-> **Phase 2 complete.** Engineering findings, failure modes, and test-gap decisions are in plan.md.
+> **Phase 3 complete.** Engineering findings, failure modes, and test-gap decisions are in plan.md.
 
 ---
 
@@ -1174,18 +1230,23 @@ Max 2 attempts, then proceed noting what's incomplete.
 - [ ] plan-review: outside-voice result table produced with exact source and degradation status
 - [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written
+- [ ] plan-review: `tasks-plan-review-*.jsonl` contains phase-complete metadata for the frozen plan
+- [ ] plan-design-review: seven pass scores + current design-run marker + visual status +
+  `tasks-design-review-*.jsonl`, or exact `Phase 2 skipped — no UI scope` evidence
 - [ ] plan-eng-review: `## Failure Modes` body section written
   + task JSONL emitted (`tasks-plan-eng-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
 - [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
 
 ---
 
-## Phase 3 — Final Approval Gate (user decides)
+## Phase 4 — Final Approval Gate (user decides)
 
 Present the consolidated findings and all auto-decisions to the user. This is the only
 review-decision human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
 decisions and user challenges; mechanical decisions are auto-accepted unless the user
-objects. Use the AUQ format from the preamble for every question.
+objects. Use the AUQ format from the preamble for every question. If Phase 4 has not reached an A or
+B decision, the run is not finally approved: do not write any final ledger row, even when Phase 1,
+Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
 
 **STOP and present the final state**, then AskUserQuestion:
 
@@ -1207,6 +1268,7 @@ objects. Use the AUQ format from the preamble for every question.
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
+- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
 - plan-eng-review: <summary>
 
 ### Premise Gate
@@ -1217,7 +1279,7 @@ objects. Use the AUQ format from the preamble for every question.
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — accept all recommendations; verdict final; write logs (3.1-3.3), then hand off to plan-case.
+- **A) Approve** — accept all recommendations; verdict final; write logs (4.1-4.3), then hand off to plan-case.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
@@ -1229,12 +1291,13 @@ Options:
   (failure-mode and body edits from review phases already landed — only the
   finalisation steps are deferred).
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
-- **D) Revise** — the plan itself needs changing → fix in plan.md directly.
+- **D) Revise** — the plan itself needs changing → fix in plan.md directly. A design override returns
+  to Phase 2 with a new design run, then reruns Phase 3 before this gate reappears.
 - **E) Reject** — design unsound → back to /plan.
 
 ---
 
-### 3.1 Aggregate Implementation Tasks (A or B only)
+### 4.1 Aggregate Implementation Tasks (A or B only)
 
 On **A** or **B (after applying overrides)**:
 
@@ -1246,19 +1309,22 @@ On **A** or **B (after applying overrides)**:
    a standalone record of auto-decisions, not part of either generated section.
 
 2. **Aggregate per-phase tasks** into the plan body — rendered as the `T1 (P1)`
-   markdown task grammar (the same format plan-eng-review Step 5.3 writes, and the
+   markdown task grammar (the same format every task-emitting planning review writes, and the
    format implement's Files fields and plan-case's Verify fields parse). Never
    write raw JSON into plan.md. Run:
 
 ```bash
 BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
+: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+PLAN_BASE=$(basename -- "$PLAN_FILE")
 # SLUG must be recomputed here — shell state does not persist across Bash calls, so
 # the preamble's $SLUG is not visible in this block. Do not simplify this away.
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
+TASKS_DIR="$HOME/.parax/projects/$SLUG"
 # Commit window: last 5 commits on this branch — drops task lists left behind by
 # stale standalone runs whose commit is no longer near HEAD.
 COMMITS_RECENT=$(git log --format=%H -n 5 2>/dev/null | tr '\n' '|' | sed 's/|$//')
-TASK_FILES=$(find "$HOME/.parax/projects/$SLUG" -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
+TASK_FILES=$(find "$TASKS_DIR" -maxdepth 1 -name 'tasks-*.jsonl' 2>/dev/null | sort)
 if ! command -v jq >/dev/null 2>&1; then
   AGG="_jq not installed — install jq to aggregate task lists. Skipping._"
 elif [ -z "$TASK_FILES" ]; then
@@ -1268,10 +1334,11 @@ else
   # salvages the valid lines of a damaged file, the object filter drops stray JSON
   # scalars, and files_of tolerates a mistyped files field — one bad record must
   # never blank the whole section.
-  # Selection, in order: this branch's records only (task files sit at project
-  # level, so other branches' lists must never mix in) → inside the recent-commit
-  # window → the latest run_id per phase. A re-run supersedes older emissions this
-  # way, so stale files are inert and nothing is ever deleted.
+  # Selection, in order: records for this exact plan basename (task files sit at
+  # project level, so another plan on the same branch must never mix in) → this
+  # branch's records only → inside the recent-commit window → the latest run_id per
+  # phase. A re-run supersedes older emissions this way, so stale files are inert
+  # and nothing is ever deleted.
   # Count what fromjson drops. Discarding a bad line is right; discarding EVERY
   # line and then saying "no tasks emitted" is not — that reads as "this branch
   # never emitted any", and the user goes looking in the wrong place while the
@@ -1285,21 +1352,44 @@ else
   _BAD=$(( _NONBLANK - _PARSED ))
   AGG=$(printf '%s\n' "$TASK_FILES" | while IFS= read -r f; do
     [ -f "$f" ] && jq -Rc 'fromjson? // empty' "$f" 2>/dev/null
-  done | jq -rs --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
+  done | jq -rs --arg plan "$PLAN_BASE" --arg branch "$BRANCH_KEY" --arg commits "$COMMITS_RECENT" '
     def oneline: tostring | gsub("[\r\n]"; " ");
     def files_of: (.files // []) | if type=="array" then . else [.] end;
     def blank: if type=="string" then (gsub("[ \t\r\n]"; "") == "") else true end;
     map(select(type=="object"))
     | ($commits | split("|")) as $win
-    | map(select(.branch == $branch and (.commit | IN($win[]))))
+    | map(select(
+        .plan == $plan and
+        .branch == $branch and
+        (.commit | IN($win[]))
+      ))
     | group_by(.phase)
-    | map((max_by(.run_id) // null) as $latest
-        | if $latest then map(select(.run_id == $latest.run_id)) else [] end)
+    | map(
+        . as $phase_records
+        | ([.[] | select(.kind == "phase-complete")] | max_by(.run_id)) as $latest_meta
+        | if $latest_meta then
+            [.[] | select(.run_id == $latest_meta.run_id and .kind == "task")]
+          else
+            (max_by(.run_id) // null) as $latest
+            | if $latest then
+                [.[] | select(.run_id == $latest.run_id and ((.kind // "task") == "task"))]
+              else [] end
+          end
+      )
     | add // []
-    | sort_by({P1:0,P2:1,P3:2}[(.priority|tostring)] // 99)
+    | map(. + {files_normalized:(files_of | map(tostring) | sort)})
+    | group_by([.component, .files_normalized, .title])
+    | map(sort_by(
+        {P1:0,P2:1,P3:2}[(.priority|tostring)] // 99,
+        {"plan-review":0,"design-review":1,"plan-eng-review":2}[(.phase|tostring)] // 99
+      ) | .[0])
+    | sort_by(
+        {P1:0,P2:1,P3:2}[(.priority|tostring)] // 99,
+        {"plan-review":0,"design-review":1,"plan-eng-review":2}[(.phase|tostring)] // 99
+      )
     | if length == 0 then "_No tasks emitted from any review phase for this branch._"
-      elif any(.[]; (.id|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
-        then "_MALFORMED task record(s) in tasks-*.jsonl (missing id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
+      elif any(.[]; ((.source_id // .id)|blank) or (.component|blank) or (.title|blank) or (.priority|blank))
+        then "_MALFORMED task record(s) in tasks-*.jsonl (missing source_id/component/title/priority) — refusing to overwrite ## Implementation Tasks. Inspect the JSONL and re-run the review._"
       else
         # Scope summary: counts derived from the records themselves — no estimates.
         ((length|tostring) + " tasks · "
@@ -1308,7 +1398,7 @@ else
          + ([.[]|select((.priority|tostring)=="P3")]|length|tostring) + " P3 · "
          + ([.[]|files_of[]]|map(tostring)|unique|length|tostring) + " files touched"
         ) as $scope
-        | (map("- [ ] **\(.id|oneline) (\(.priority|oneline))** — \(.component|oneline) — \(.title|oneline)\n  - Surfaced by: \(.phase|oneline) — \(.source_finding|oneline)\n  - Files: \(files_of | map(oneline) | join(", "))\n  - Verify: \(.verify|oneline)") | join("\n")) as $body
+        | (to_entries | map("- [ ] **T\(.key + 1) (\(.value.priority|oneline))** — \(.value.component|oneline) — \(.value.title|oneline)\n  - Surfaced by: \(.value.phase|oneline) — \(.value.source_finding|oneline)\n  - Files: \(.value|files_of | map(oneline) | join(", "))\n  - Verify: \(.value.verify|oneline)") | join("\n")) as $body
         | "**Scope:** " + $scope + "\n\n" + $body
       end')
   # Nothing survived parsing, yet the files hold non-blank lines: the list is not
@@ -1323,7 +1413,7 @@ fi
 # Guard: overwrite only when $AGG is a real task list (first line `**Scope:**` or,
 # if the renderer ever drops the summary, `- [ ]`). Any
 # degradation/empty note (`_..._`) leaves the existing ## Implementation Tasks
-# section untouched — it was written by plan-eng-review Step 5.3 and is the most
+# section untouched — it was written by the latest standalone planning review and is the most
 # trustworthy content; autoplan has no better info here (same "do not touch" stance
 # it takes toward ## PARAX REVIEW REPORT above). Quotes keep `[ ]` literal, not a
 # glob character class. Unexpected/empty AGG falls to OVERWRITE=0 — fail toward
@@ -1339,8 +1429,8 @@ esac
 
    - **`OVERWRITE=0`** (AGG is a degradation/empty note) — leave any existing
      `## Implementation Tasks` section exactly as-is; do NOT delete or rewrite it. It
-     was written by plan-eng-review Step 5.3 and is the most trustworthy content. Only
-     if the plan body has NO `## Implementation Tasks` section at all (Step 5.3 never
+     was written by the latest standalone planning review and is the most trustworthy content. Only
+     if the plan body has NO `## Implementation Tasks` section at all (no task-emitting review
      ran) write `$AGG` as a placeholder section before the first existing of
      `## Decision Audit Trail`, `## PARAX REVIEW REPORT`, or `## PARAX CASE REPORT`
      (none present → append at end), so implement's gate does not misread the plan as gutted. If `$AGG` is the MALFORMED note (a
@@ -1354,7 +1444,7 @@ esac
      `## PARAX REVIEW REPORT`, or `## PARAX CASE REPORT`; when none exists, append it at
      end. Never delete or move the audit trail, review report, or CASE headings.
 
-### 3.2 Persist the review records (A or B only, after 3.1)
+### 4.2 Persist the review records (A or B only, after 4.1)
 
 On **A** or **B (after applying overrides)**, log one record per review that ran,
 reading status from that phase's findings, tagging `via:"autoplan"`:
@@ -1363,10 +1453,15 @@ reading status from that phase's findings, tagging `via:"autoplan"`:
 # Substitute REAL counts and values from this run. Plan-review records are counts-only —
 # no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
 echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+# Write this row only when UI Phase 2 ran; no-UI Phase 2 writes no design row.
+echo '{"type":"plan-design-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"unresolved":N,"visual_status":"pass|fail|unchecked|unavailable","design_review_run_id":"<run-id>","approved_mockup_run_ids":[],"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"via":"autoplan","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-(plan-eng-review line always written — Phase 2 always runs.) Autoplan writes NO record
+(plan-eng-review line always written — Phase 3 always runs. plan-design-review is written only when
+UI Phase 2 ran.) Replace each displayed empty approved-run array with the real JSON array. The design
+row uses the current Phase 2 marker and approvals; the engineering row uses the exact `design-read`
+snapshot retained at the start of Phase 3. Autoplan writes NO record
 under its own name — these plan-bound sub-review entries are what downstream reads, including
 after the selected plan moves to another branch.
 On **C / D / E**, log nothing.
@@ -1375,6 +1470,8 @@ On **C / D / E**, log nothing.
 whoever writes it:
 
 - `plan-review` → `"clean"` when 0 unresolved decisions and no blocking findings remain.
+- `plan-design-review` → `"clean"` when 0 unresolved design decisions and no blocking design
+  findings remain; `visual_status` separately reports pass/fail/unchecked/unavailable.
 - `plan-eng-review` → `"clean"` when **0 unresolved decisions AND `critical_gaps` is 0**.
 
 `issues_found` is a **count of everything raised this round, fixed ones included** — it is
@@ -1407,7 +1504,7 @@ its exact reason and mitigations; the latter receives the stronger re-review war
 requires a fresh explicit continue decision. Never write it when nothing was actually
 waived, and never use it to make a red review look green.
 
-### 3.3 Persist the dual-voice audit log (A or B only, after 3.2)
+### 4.3 Persist the dual-voice audit log (A or B only, after 4.2)
 
 Write one audit entry for every completed phase, including single-voice and unavailable results.
 Forensic only — no consumer gates on it. The `type` marks it as an audit entry; `status` carries the phase's real verdict
@@ -1421,9 +1518,9 @@ echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found",
 `source` = which usable outside voice results returned. `consensus_confirmed` / `consensus_disagree` =
 counts from the consensus tables.
 
-After task aggregation and all four review/audit rows are written successfully, print exactly:
+After task aggregation and all required review/audit rows are written successfully, print exactly:
 
-> **Phase 3 complete.** Final approval is persisted; the reviewed plan is ready for plan-case.
+> **Phase 4 complete.** Final approval is persisted; the reviewed plan is ready for plan-case.
 
 ---
 
@@ -1432,14 +1529,14 @@ After task aggregation and all four review/audit rows are written successfully, 
 - **Never abort the review phases.** The user chose /autoplan. Surface taste decisions and
   user challenges; never silently redirect to interactive review. Only the Final Approval
   Gate may reject or return the plan for revision.
-- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 3 Final
+- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
-  review phases to raise one; carry it to Phase 3. Everything else is auto-decided with the
+  review phases to raise one; carry it to Phase 4. Everything else is auto-decided with the
   six principles.
 - **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** Intake → outside-voice preflight → plan-review → plan-eng-review → Final Gate. Each phase builds on the last; no `/plan-case` handoff before final approval is persisted.
+- **Sequential order.** Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-eng-review → Final Gate. Each phase builds on the last; no `/plan-case` handoff before Phase 4 approval is persisted.
 - **plan.md is the living design doc — reviews edit it directly.** Reviewed substance
   (`## Failure Modes`, `## Implementation Tasks`, premise/
   constraint/wedge edits) goes into the plan BODY. The thin `## PARAX REVIEW REPORT`
@@ -1449,7 +1546,7 @@ After task aggregation and all four review/audit rows are written successfully, 
 
 ## Next Steps
 
-The selected plan now carries both planning reviews and the final approval decision.
+The selected plan now carries every applicable planning review and the final approval decision.
 - Review FAIL → correct the plan, then rerun the affected review stages.
 - PASS → Next: /plan-case (turn the reviewed behavior and failure modes into development scenarios).
 

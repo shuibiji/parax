@@ -17,14 +17,16 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 function policyProblems(autoplan: string, implement: string): string[] {
     const problems: string[] = [];
     const planReview = autoplan.indexOf("## Phase 1 — plan-review");
-    const engReview = autoplan.indexOf("## Phase 2 — plan-eng-review");
-    const finalGate = autoplan.indexOf("## Phase 3 — Final Approval Gate");
+    const designReview = autoplan.indexOf("## Phase 2 — plan-design-review");
+    const engReview = autoplan.indexOf("## Phase 3 — plan-eng-review");
+    const finalGate = autoplan.indexOf("## Phase 4 — Final Approval Gate");
     const handoff = autoplan.indexOf("## Next Steps");
 
-    if (!(planReview >= 0 && planReview < engReview && engReview < finalGate && finalGate < handoff)) {
-        problems.push("autoplan order is not plan-review -> plan-eng-review -> final gate -> handoff");
+    if (!(planReview >= 0 && planReview < designReview && designReview < engReview &&
+        engReview < finalGate && finalGate < handoff)) {
+        problems.push("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
     }
-    if (/## Phase 4 — plan-case|\/skills\/plan-case\/SKILL\.md|\/skills\/bdd\/SKILL\.md|"type":"plan-case"/.test(autoplan)) {
+    if (/## Phase 5 — plan-case|\/skills\/plan-case\/SKILL\.md|\/skills\/bdd\/SKILL\.md|"type":"plan-case"/.test(autoplan)) {
         problems.push("autoplan still embeds plan-case");
     }
 
@@ -40,11 +42,14 @@ function policyProblems(autoplan: string, implement: string): string[] {
     const missingReviewBlock = missingReviewStart < 0 || missingReviewEnd < 0
         ? ""
         : review.slice(missingReviewStart, missingReviewEnd);
-    if (!/hard gate[\s\S]*STOP/i.test(missingReviewBlock)) {
-        problems.push("implement does not stop pipeline mode when plan-eng-review never ran");
+    if (!/engineering planning evidence is absent[\s\S]*warn clearly[\s\S]*AskUserQuestion:[\s\S]*Run `[\s\S]*plan-eng-review[\s\S]*Continue for this run/i.test(missingReviewBlock)) {
+        problems.push("implement does not require an explicit decision when plan-eng-review never ran");
     }
-    if (/continue (?:anyway|for this run)/i.test(missingReviewBlock)) {
-        problems.push("implement lets authorization substitute for a missing plan-eng-review");
+    if (!/already chose B[\s\S]*do not ask again[\s\S]*only this\s+implementation run[\s\S]*do not fabricate or append[\s\S]*headless session without that prior authorization is BLOCKED[\s\S]*Explicit B proceeds/i.test(missingReviewBlock)) {
+        problems.push("implement does not honor explicit current-run continuation without fabricating review evidence");
+    }
+    if (/hard gate|STOP before writing\s+production code|cannot substitute/i.test(missingReviewBlock)) {
+        problems.push("implement still absolutely blocks an explicitly authorized run without plan-eng-review");
     }
     if (!/status: "issues_found"[\s\S]*risk_accepted:[\s\S]*proceed/i.test(review)) {
         problems.push("implement does not consume durable accepted-risk evidence");
@@ -60,6 +65,9 @@ function policyProblems(autoplan: string, implement: string): string[] {
     }
     if (!/reviewed body changed after the verdict[\s\S]*Strongly[\s\S]*do not hard-block[\s\S]*ask whether/i.test(review)) {
         problems.push("implement does not surface reviewed-body drift for an explicit decision");
+    }
+    if (!/Planning review ordering gate[\s\S]*plan-review[\s\S]*later `ts`[\s\S]*STOP before production code[\s\S]*cannot be waived/i.test(review)) {
+        problems.push("implement does not invalidate engineering evidence after a later direction review");
     }
 
     const caseEnd = implement.indexOf("4. **Codebase structure", caseStart);
@@ -96,32 +104,43 @@ describe("autoplan order and implement readiness policy", () => {
 
     test("the guard rejects a missing final gate", () => {
         const source = read("skills/autoplan/SKILL.md");
-        const autoplan = source.replace("## Phase 3 — Final Approval Gate", "## Removed final gate");
+        const autoplan = source.replace("## Phase 4 — Final Approval Gate", "## Removed final gate");
         expect(autoplan, "mutation did not reach the generated Autoplan skill").not.toBe(source);
         expect(policyProblems(autoplan, read("skills/implement/SKILL.md")))
-            .toContain("autoplan order is not plan-review -> plan-eng-review -> final gate -> handoff");
+            .toContain("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
     });
 
     test("the guard rejects plan-case embedded back into Autoplan", () => {
         const source = read("skills/autoplan/SKILL.md");
         const autoplan = source.replace(
             "## Next Steps",
-            "## Phase 4 — plan-case\n\n## Next Steps",
+            "## Phase 5 — plan-case\n\n## Next Steps",
         );
         expect(autoplan, "mutation did not reach the generated Autoplan skill").not.toBe(source);
         expect(policyProblems(autoplan, read("skills/implement/SKILL.md")))
             .toContain("autoplan still embeds plan-case");
     });
 
-    test("the guard rejects bypassing a missing engineering review", () => {
+    test("the guard rejects removing explicit continuation without engineering review", () => {
         const source = read("skills/implement/SKILL.md");
         const implement = source.replace(
-            "No qualifying `plan-eng-review` record → this is a hard gate.",
-            "No qualifying `plan-eng-review` record → continue for this run.",
+            "Explicit B proceeds while carrying",
+            "Explicit B still stops while carrying",
         );
         expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
         expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
-            .toContain("implement does not stop pipeline mode when plan-eng-review never ran");
+            .toContain("implement does not honor explicit current-run continuation without fabricating review evidence");
+    });
+
+    test("the guard rejects stale engineering evidence after a later direction review", () => {
+        const source = read("skills/implement/SKILL.md");
+        const implement = source.replace(
+            "the engineering review predates the latest\n     direction review. STOP before production code",
+            "the review order is informational. Continue before production code",
+        );
+        expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
+        expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
+            .toContain("implement does not invalidate engineering evidence after a later direction review");
     });
 
     test("the guard rejects silently continuing after engineering issues", () => {

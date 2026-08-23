@@ -25,7 +25,7 @@
  * 上游对"模板没登记"只 WARN，那条断言写的是
  * `expect(unlisted.length).toBeLessThanOrEqual(unlisted.length)` —— **恒真**，只打
  * console.warn（它自己注释成 "always passes; WARN only"，计划 v2.1 才转 FAIL）。
- * parax 直接 FAIL：实查当前四个技能全部对齐（0 未登记、0 孤儿），没有需要放行的存量。
+ * parax directly fails: all five carved skills currently align (0 unlisted and 0 orphan sections).
  * 恒真断言留在代码里是陷阱 —— 后来人看到有测试，以为守住了。
  */
 import {describe, expect, test} from "bun:test";
@@ -57,7 +57,7 @@ describe("分段登记表 ↔ 盘上文件", () => {
     test("已知的分段技能都被发现了（防动态发现空转）", () => {
         // 登记表被删时，上面那个发现函数会安静地少返回一个，
         // 于是它名下所有断言一起消失、套件照绿。这条绊线就是拦这个。
-        for (const s of ["plan", "plan-review", "plan-eng-review", "ship"]) {
+        for (const s of ["plan", "plan-review", "plan-design-review", "plan-eng-review", "ship"]) {
             expect(CARVED, `${s} 的 sections/manifest.json 不见了`).toContain(s);
         }
     });
@@ -104,7 +104,7 @@ describe("分段登记表 ↔ 盘上文件", () => {
             test("那句被动登记的说明还在（说明没了,上一条就没了理由）", () => {
                 const note = (JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as {note?: string}).note;
                 expect(note, `${skill} 的登记表缺 note`).toBeDefined();
-                expect(note).toMatch(/PASSIVE registry/);
+                expect(note).toMatch(/passive registry/i);
                 expect(note).toMatch(/no machine predicate here/);
             });
 
