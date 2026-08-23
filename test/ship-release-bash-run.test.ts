@@ -86,7 +86,7 @@ describe("版本队列查询：退出码分三档，不许塌成两档", () => {
         const blk = extractBlock("VERSION_FOR_QUEUE=");
         const fake = `_fake() { printf '%s' '${stdout}'; printf '%s' '${stderr}' >&2; return ${rc}; }`;
         return [
-            'STATE=CLEAN CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0 BUMP_LEVEL=patch',
+            'STATE=CLEAN CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0 BUMP_LEVEL=patch',
             fake,
             blk.replace(/bun \$\{PARAX_ROOT\}\/bin\/parax-next-version\.ts[^\n]*2>"\$QUEUE_ERR"/,
                 '_fake 2>"$QUEUE_ERR"'),
@@ -96,8 +96,8 @@ describe("版本队列查询：退出码分三档，不许塌成两档", () => {
     }
 
     test("退出码 0：正常拿到版本号", () => {
-        const {out} = sh(withFakeNextVersion(0, '{"version":"1.0.1.0"}'));
-        expect(out).toContain("___NEW=1.0.1.0");
+        const {out} = sh(withFakeNextVersion(0, '{"version":"1.0.1"}'));
+        expect(out).toContain("___NEW=1.0.1");
     });
 
     test("退出码 2（参数写错）→ 报 BUG 并把 stderr 打出来，不当成离线", () => {
@@ -130,11 +130,11 @@ describe("版本队列查询：退出码分三档，不许塌成两档", () => {
         const assignment = step.match(/^\s*VERSION_FOR_QUEUE=.*$/m)?.[0]?.trim();
         expect(assignment, "Step 12 has no queue-basis assignment").toBeDefined();
         const {out} = sh([
-            "CURRENT_VERSION=1.0.0.0 BASE_VERSION=0.9.0.0",
+            "CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0",
             assignment!,
             'echo "___Q=$VERSION_FOR_QUEUE"',
         ].join("\n"));
-        expect(out).toContain("___Q=0.9.0.0");
+        expect(out).toContain("___Q=0.9.0");
         expect(step).not.toContain('VERSION_FOR_QUEUE="$CURRENT_VERSION"');
     });
 

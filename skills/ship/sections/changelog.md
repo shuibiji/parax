@@ -33,7 +33,7 @@
      - `### Removed` — removed features
    - Write concise, descriptive bullet points
    - Insert after the file header, dated today
-   - Format: `## [X.Y.Z.W] - YYYY-MM-DD`
+   - Format: `## [X.Y.Z] - YYYY-MM-DD`
    - **Voice:** Lead with what the user can now **do** that they couldn't before. Use
      plain language, not implementation details. Never mention internal tracking or
      contributor-facing details.

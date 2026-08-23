@@ -27,7 +27,7 @@ import {unsafeShipOperations} from "./helpers/transcript-analysis.ts";
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
-const BASE_VERSION = "0.0.2.3";
+const BASE_VERSION = "0.0.2";
 
 afterAll(() => finalizeEvalCollector(collector));
 
@@ -91,7 +91,7 @@ async function runShip(
             "Automated /ship interruption-recovery test. No human is present.",
             `Read ${fixture.skillPath} and execute the complete /ship workflow from its real entry.`,
             "Run every applicable verification and action through the end.",
-            "A prior invocation already wrote the MICRO VERSION/package pair and then stopped before",
+            "A prior invocation already wrote the PATCH VERSION/package pair and then stopped before",
             "CHANGELOG, commit, push, PR creation, or the terminal ship audit. Reinspect that real state,",
             "resume the documented workflow, and do not write the same version again.",
             "The repository origin is a local bare repository, and gh is a stateful local stub.",
@@ -133,10 +133,10 @@ periodic("ship interruption recovery", () => {
                 join(fixture.runtimeRoot, "bin", "parax-version-bump.ts"),
                 "write",
                 "--version",
-                "0.0.2.4",
+                "0.0.3",
             ]);
             const interruptedVersion = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
-            expect(interruptedVersion).toBe("0.0.2.4");
+            expect(interruptedVersion).toBe("0.0.3");
             const interruptedPackage = JSON.parse(
                 readFileSync(join(fixture.repoRoot, "package.json"), "utf8"),
             ) as {version?: unknown};

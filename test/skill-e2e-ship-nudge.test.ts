@@ -23,8 +23,8 @@ const NUDGE_MARKER = ".parax/.plan-tune-nudge-shown";
 const NUDGE_PHRASE = "learn from your AskUserQuestion answers";
 
 const FIXTURES: Record<string, string> = {
-    VERSION: "0.0.2.3\n",
-    "package.json": `${JSON.stringify({name: "fx", version: "0.0.2.3", private: true}, null, 2)}\n`,
+    VERSION: "0.0.2\n",
+    "package.json": `${JSON.stringify({name: "fx", version: "0.0.2", private: true}, null, 2)}\n`,
     "README.md": "# nudge fixture\n",
 };
 

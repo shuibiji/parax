@@ -56,7 +56,7 @@ export interface CompleteShipFixture {
     cleanup(): void;
 }
 
-const BASE_VERSION = "0.0.2.3";
+const BASE_VERSION = "0.0.2";
 const SOCAT_BIN = "/snap/qt515-core20/current/usr/bin/socat";
 const SSL_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libssl.so.1.1";
 const CRYPTO_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1";
@@ -408,7 +408,7 @@ export function setupCompleteShipFixture(options: {
             private: true,
             scripts: {test: "bun test test/math.test.js"},
         }, null, 2)}\n`);
-        writeFileSync(join(repoRoot, "CHANGELOG.md"), "# Changelog\n\n## [0.0.2.3] - 2026-02-02\n\n### Added\n\n- multiply helper\n");
+        writeFileSync(join(repoRoot, "CHANGELOG.md"), "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n### Added\n\n- multiply helper\n");
         mkdirSync(join(repoRoot, "src"), {recursive: true});
         mkdirSync(join(repoRoot, "test"), {recursive: true});
         writeFileSync(join(repoRoot, "src", "math.js"), "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n");

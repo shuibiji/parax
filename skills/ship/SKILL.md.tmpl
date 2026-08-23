@@ -74,7 +74,7 @@ the locator or select another plan:
 
 **Never stop for:**
 - Uncommitted changes (always include them)
-- Version bump choice (auto-pick MICRO or PATCH — see Step 12)
+- Version bump choice (auto-pick PATCH — see Step 12)
 - CHANGELOG content (auto-generate from diff)
 - Commit message approval (auto-commit)
 - Multi-file changesets (auto-split into bisectable commits)
@@ -229,12 +229,13 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    - **DRIFT_UNEXPECTED** → **STOP**. package.json disagrees with VERSION while VERSION
      matches base — a manual edit bypassed /ship. Reconcile manually, then re-run.
 
-2. **Decide the bump level** from the diff (agent judgment):
-   - **`micro`**: <50 lines, trivial tweaks/config. **`patch`**: 50+ lines, no feature signals.
-   - **`minor`**: **ASK** if any feature signal (new route/page, migration, new module),
-     OR 500+ lines. **`major`**: **ASK** — milestones or breaking changes only.
+2. **Decide the bump level** from compatibility impact (agent judgment):
+   - **`patch`**: auto-pick for backwards-compatible fixes, documentation, or config changes.
+     Diff size does not change the SemVer level.
+   - **`minor`**: **ASK** for backwards-compatible feature signals (new route/page,
+     migration, or module). **`major`**: **ASK** for breaking changes or milestones only.
    Save the chosen level as `BUMP_LEVEL`, **lowercase, exactly as spelled above** — the CLI
-   accepts `major|minor|patch|micro` and rejects any other casing. The level is the
+   accepts `major|minor|patch` and rejects any other casing. The level is the
    user-intended bump; queue-aware placement may advance the slot without changing it.
 
 3. **Queue-aware pick** (workspace-aware ship). FRESH and ALREADY_BUMPED both recompute
@@ -268,7 +269,7 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    ```bash
    bun ${PARAX_ROOT}/bin/parax-version-bump.ts write --version "$NEW_VERSION"
    ```
-   The CLI validates the 4-digit `MAJOR.MINOR.PATCH.MICRO` pattern and writes **both**
+   The CLI validates the 3-part `MAJOR.MINOR.PATCH` SemVer and writes **both**
    VERSION and package.json. On a half-write (VERSION written, package.json failed) it
    exits 3 — re-run, and classify will report DRIFT_STALE_PKG for `repair` to fix.
 
@@ -307,7 +308,7 @@ understand what changed.
 
 ```bash
 git commit -m "$(cat <<'EOF'
-chore: bump version and changelog (vX.Y.Z.W)
+chore: bump version and changelog (vX.Y.Z)
 
 {{CO_AUTHOR_TRAILER}}
 EOF
@@ -456,7 +457,7 @@ Read it now, and redo that step. Deterministic version work goes through
 - **Never ask for trivial confirmations** (e.g., "ready to push?", "create PR?"). DO
   stop for: version bumps (MINOR/MAJOR), pre-landing review findings (ASK items), and
   adversarial-review P1 findings (large diffs only).
-- **Always use the 4-digit version format** from the VERSION file.
+- **Always use the 3-part SemVer format** from the VERSION file.
 - **Date format in CHANGELOG:** `YYYY-MM-DD`
 - **Split commits for bisectability** — each commit = one logical change.
 - **Never push without fresh verification evidence.** If code changed after Step 5

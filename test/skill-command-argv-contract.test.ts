@@ -148,7 +148,7 @@ describe("question-preference argv", () => {
 describe("version-bump argv", () => {
     test("文档形状:classify/write/repair 与可选 version-path", () => {
         ok(parseVersionBumpArgv(["classify", "--base", "main"]));
-        ok(parseVersionBumpArgv(["write", "--version", "1.2.3.4"]));
+        ok(parseVersionBumpArgv(["write", "--version", "1.2.3"]));
         ok(parseVersionBumpArgv(["repair", "--version-path", "pkg/VERSION"]));
         ok(parseVersionBumpArgv(["write", "--version", "$NEW_VERSION"], {allowPlaceholders: true}));
     });
@@ -157,31 +157,32 @@ describe("version-bump argv", () => {
         bad(parseVersionBumpArgv(["classify"]));
         bad(parseVersionBumpArgv(["classify", "--base"]));
         bad(parseVersionBumpArgv(["write"]));
-        bad(parseVersionBumpArgv(["write", "--version", "1.2.3"]));
+        bad(parseVersionBumpArgv(["write", "--version", "1.2.3.4"]));
         bad(parseVersionBumpArgv(["repair", "--version-path", "--bogus"]));
     });
 
     test("未知/位置 token 与重复 flag 沿用旧 CLI 行为", () => {
-        expect(parseVersionBumpArgv(["write", "--version", "1.2.3.4", "extra", "--bogus"])).toEqual({
+        expect(parseVersionBumpArgv(["write", "--version", "1.2.3", "extra", "--bogus"])).toEqual({
             ok: true,
-            value: {subcommand: "write", version: "1.2.3.4", versionPath: undefined, ignoredArgs: ["extra", "--bogus"]},
+            value: {subcommand: "write", version: "1.2.3", versionPath: undefined, ignoredArgs: ["extra", "--bogus"]},
         });
-        const duplicate = parseVersionBumpArgv(["write", "--version", "1.2.3.4", "--version", "9.9.9.9"]);
-        expect(duplicate.ok && duplicate.value.subcommand === "write" && duplicate.value.version).toBe("1.2.3.4");
+        const duplicate = parseVersionBumpArgv(["write", "--version", "1.2.3", "--version", "9.9.9"]);
+        expect(duplicate.ok && duplicate.value.subcommand === "write" && duplicate.value.version).toBe("1.2.3");
     });
 });
 
 describe("next-version argv", () => {
     test("文档形状与可选 flags", () => {
-        ok(parseNextVersionArgv(["--base", "main", "--bump", "patch", "--current-version", "1.2.3.4"]));
-        ok(parseNextVersionArgv(["--bump", "micro", "--workspace-root", "null", "--version-path", "pkg/VERSION", "--exclude-pr", "12"]));
+        ok(parseNextVersionArgv(["--base", "main", "--bump", "patch", "--current-version", "1.2.3"]));
+        ok(parseNextVersionArgv(["--bump", "patch", "--workspace-root", "null", "--version-path", "pkg/VERSION", "--exclude-pr", "12"]));
     });
 
     test("--bump 必填/值域与 recognized flag 缺值拒绝", () => {
         bad(parseNextVersionArgv(["--base", "main"]));
         bad(parseNextVersionArgv(["--bump", "turbo"]));
         bad(parseNextVersionArgv(["--bump"]));
-        bad(parseNextVersionArgv(["--bump", "micro", "--base", "--current-version", "1.2.3.4"]));
+        bad(parseNextVersionArgv(["--bump", "micro"]));
+        bad(parseNextVersionArgv(["--bump", "patch", "--base", "--current-version", "1.2.3"]));
     });
 
     test("未知 token 和非法 exclude-pr 沿用旧 CLI 的忽略/自动探测行为", () => {

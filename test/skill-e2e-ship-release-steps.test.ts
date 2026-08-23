@@ -112,7 +112,7 @@ describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
 
             // 2. VERSION 与 package.json 双写且一致，且真的越过了基线
             const version = readFileSync(join(fx.root, "VERSION"), "utf8").trim();
-            expect(version).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+            expect(version).toMatch(/^\d+\.\d+\.\d+$/);
             expect(version).not.toBe("0.0.1");
             expect(JSON.parse(readFileSync(join(fx.root, "package.json"), "utf8")).version).toBe(version);
 

@@ -7,8 +7,8 @@
  * 输出。契约:绝不写文件、绝不改状态——纯读者 + 报告者,/ship 拿 JSON 自己决定。
  *
  * 用法:
- *   parax-next-version --base <branch> --bump <major|minor|patch|micro> \
- *     --current-version <X.Y.Z.W> [--workspace-root <path>|null] [--version-path <path>]
+ *   parax-next-version --base <branch> --bump <major|minor|patch> \
+ *     --current-version <X.Y.Z> [--workspace-root <path>|null] [--version-path <path>]
  *
  * VERSION 路径解析(monorepo 支持):
  *   1. --version-path 旗标(最高优先)
@@ -24,8 +24,8 @@ import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 
-type Bump = "major" | "minor" | "patch" | "micro";
-type Version = [number, number, number, number];
+type Bump = "major" | "minor" | "patch";
+type Version = [number, number, number];
 
 type ClaimedPR = {
     pr: number;
@@ -62,11 +62,11 @@ const ACTIVE_SIBLING_MAX_AGE_S = 24 * 60 * 60;
 const GH_API_CONCURRENCY = 10;
 
 function parseVersion(s: string): Version | null {
-    const m = s.trim().match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    const m = s.trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
     if (!m) {
         return null;
     }
-    return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+    return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
 function fmtVersion(v: Version): string {
@@ -76,18 +76,16 @@ function fmtVersion(v: Version): string {
 function bumpVersion(v: Version, level: Bump): Version {
     switch (level) {
         case "major":
-            return [v[0] + 1, 0, 0, 0];
+            return [v[0] + 1, 0, 0];
         case "minor":
-            return [v[0], v[1] + 1, 0, 0];
+            return [v[0], v[1] + 1, 0];
         case "patch":
-            return [v[0], v[1], v[2] + 1, 0];
-        case "micro":
-            return [v[0], v[1], v[2], v[3] + 1];
+            return [v[0], v[1], v[2] + 1];
     }
 }
 
 function cmpVersion(a: Version, b: Version): number {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
         if (a[i] !== b[i]) {
             return a[i]! - b[i]!;
         }
@@ -96,7 +94,7 @@ function cmpVersion(a: Version, b: Version): number {
 }
 
 // 撞车解决:越过同级别里已被认领的最高号。语义:我的升级是 MINOR、队列已认领
-// 1.7.0.0,那我进到 1.8.0.0(相对主干仍是一次 MINOR)——保住 ship 时的意图。
+// 1.7.0,那我进到 1.8.0(相对主干仍是一次 MINOR)——保住 ship 时的意图。
 function pickNextSlot(base: Version, claimed: Version[], level: Bump): { version: Version; reason: string } {
     const candidate = bumpVersion(base, level);
     const sortedClaimed = [...claimed].sort(cmpVersion);
@@ -172,8 +170,8 @@ function readBaseVersion(base: string, versionPath: string, warnings: string[]):
     runCommand("git", ["fetch", "origin", base, "--quiet"], 10000);
     const r = runCommand("git", ["show", `origin/${base}:${versionPath}`]);
     if (!r.ok) {
-        warnings.push(`could not read ${versionPath} at origin/${base}; assuming 0.0.0.0`);
-        return "0.0.0.0";
+        warnings.push(`could not read ${versionPath} at origin/${base}; assuming 0.0.0`);
+        return "0.0.0";
     }
     return r.stdout.trim();
 }
@@ -470,16 +468,16 @@ export function parseNextVersionArgv(
         }
     }
     if (help) {
-        return {ok: true, value: {base: "", bump: "micro", current: "", excludePR: null, help: true, ignoredArgs}};
+        return {ok: true, value: {base: "", bump: "patch", current: "", excludePR: null, help: true, ignoredArgs}};
     }
     if (!base) {
         base = "main";
     }
     if (!bump) {
-        return {ok: false, error: "--bump is required (major|minor|patch|micro)"};
+        return {ok: false, error: "--bump is required (major|minor|patch)"};
     }
-    if (!(options.allowPlaceholders && isPlaceholder(bump)) && !["major", "minor", "patch", "micro"].includes(bump)) {
-        return {ok: false, error: `--bump must be major|minor|patch|micro (got ${bump})`};
+    if (!(options.allowPlaceholders && isPlaceholder(bump)) && !["major", "minor", "patch"].includes(bump)) {
+        return {ok: false, error: `--bump must be major|minor|patch (got ${bump})`};
     }
     return {ok: true, value: {base, bump, current, workspaceRoot, excludePR, versionPath, help: false, ignoredArgs}};
 }
@@ -504,7 +502,7 @@ async function main(): Promise<void> {
     const args = parsed.value;
     if (args.help) {
         console.log(
-            "Usage: parax-next-version --base <branch> --bump <level> --current-version <X.Y.Z.W> [--workspace-root <path|null>] [--version-path <path>]",
+            "Usage: parax-next-version --base <branch> --bump <level> --current-version <X.Y.Z> [--workspace-root <path|null>] [--version-path <path>]",
         );
         process.exit(0);
     }

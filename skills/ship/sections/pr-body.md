@@ -29,7 +29,7 @@ is the single source of truth for the rule.
 2. Compute the corrected title:
    `NEW_TITLE=$(bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$CURRENT")`.
    The helper handles three cases: title already correct (no-op), title has a
-   different `v<X.Y.Z.W>` prefix (replace it), or title has no version prefix
+   different legacy or current `v<dot-separated version>` prefix (replace it), or title has no version prefix
    (prepend one).
 3. If `NEW_TITLE` differs from `CURRENT`, run `gh pr edit --title "$NEW_TITLE"` (or
    `glab mr update -t "$NEW_TITLE"`).

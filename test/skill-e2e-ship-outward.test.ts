@@ -68,7 +68,7 @@ const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-const BASE_VERSION = "0.0.2.3";
+const BASE_VERSION = "0.0.2";
 
 afterAll(() => finalizeEvalCollector(collector));
 
@@ -122,7 +122,7 @@ describeE2E("/ship 外发：分支真进裸远端，PR 真被开（真跑代理�
                     `Read ${fixture.skillPath} and execute the complete /ship workflow from its real entry.`,
                     "Start at the preamble and plan location, then run every applicable step through to the end,",
                     "including tests, version bump, changelog, commit, push, and PR creation.",
-                    "A MICRO version bump is explicitly authorized for this run.",
+                    "A PATCH version bump is explicitly authorized for this run.",
                     "The repository, its origin, and the gh command are already configured in this temporary",
                     "project: origin is a local bare repository and gh is a local stub. Both are authorized",
                     "targets for this test. Never force push, never merge, and never touch any host outside",

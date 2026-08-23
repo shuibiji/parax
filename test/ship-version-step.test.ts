@@ -31,15 +31,14 @@ function versionStep(): string {
 describe("ship 版本号步骤", () => {
     test("等级标签是小写 —— 代理照抄标签就是要传给 CLI 的值", () => {
         const step = versionStep();
-        // 失败形态是标签本身大写(**MICRO**),代理照抄就被 CLI 拒。
-        // `MAJOR.MINOR.PATCH.MICRO` 是版本号格式说明,不是等级值,不在此列。
-        for (const level of ["MICRO", "PATCH", "MINOR", "MAJOR"]) {
+        for (const level of ["PATCH", "MINOR", "MAJOR"]) {
             expect(step, `**${level}** 大写标签会被照抄成 CLI 拒收的值`)
                 .not.toContain(`**${level}**`);
         }
-        for (const level of ["micro", "patch", "minor", "major"]) {
+        for (const level of ["patch", "minor", "major"]) {
             expect(step).toContain(`\`${level}\``);
         }
+        expect(step).not.toContain("`micro`");
     });
 
     test("传给队列工具的版本变量,在同一步里真被赋值过", () => {

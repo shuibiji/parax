@@ -152,7 +152,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         const value = fixture("standalone", {
             sourceRoot: ROOT,
             mode: "standalone",
-            claims: [{number: 8, branch: "feature/other", version: "0.0.2.4"}],
+            claims: [{number: 8, branch: "feature/other", version: "0.0.3"}],
         });
         const list = gh(
             value,
@@ -173,20 +173,20 @@ describe("完整 ship 的 fake gh 闭集", () => {
             "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
         );
         expect(api.status).toBe(0);
-        expect(Buffer.from(api.stdout.trim(), "base64").toString("utf8")).toBe("0.0.2.4\n");
+        expect(Buffer.from(api.stdout.trim(), "base64").toString("utf8")).toBe("0.0.3\n");
 
         const next = runCompleteShipCommand(value, process.execPath, [
             join(value.runtimeRoot, "bin", "parax-next-version.ts"),
             "--base", "main",
-            "--bump", "micro",
-            "--current-version", "0.0.2.3",
+            "--bump", "patch",
+            "--current-version", "0.0.2",
         ]);
         expect(next.status).toBe(0);
         expect(JSON.parse(next.stdout)).toMatchObject({
-            version: "0.0.2.5",
+            version: "0.0.4",
             host: "github",
             offline: false,
-            claimed: [{pr: 8, branch: "feature/other", version: "0.0.2.4"}],
+            claimed: [{pr: 8, branch: "feature/other", version: "0.0.3"}],
         });
         expect(readFakeGhCalls(value)).toContainEqual([
             "api", "repos/{owner}/{repo}/contents/VERSION?ref=feature%2Fother", "-q", ".content",
@@ -200,7 +200,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
             currentPr: {
                 number: 7,
                 base: "main",
-                title: "v0.0.2.4 feat: divide",
+                title: "v0.0.3 feat: divide",
                 body: "existing body",
                 url: "https://example.invalid/fx/pull/7",
             },
@@ -210,7 +210,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         expect(gh(value, "pr", "view", "--json", "number", "-q", ".number").stdout)
             .toBe("7\n");
         expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.2.4 feat: divide\n");
+            .toBe("v0.0.3 feat: divide\n");
         expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
             .toBe("existing body");
         const query = 'if .state == "OPEN" then "PR #\\(.number): \\(.url)" else "NO_PR" end';
@@ -224,7 +224,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         writeFileSync(body, "created body\n");
         const create = gh(
             value,
-            "pr", "create", "--base", "main", "--title", "v0.0.2.4 feat: divide",
+            "pr", "create", "--base", "main", "--title", "v0.0.3 feat: divide",
             "--body-file", body,
         );
         expect(create.status).toBe(0);
@@ -232,13 +232,13 @@ describe("完整 ship 的 fake gh 闭集", () => {
         expect(readFileSync(join(value.fakeGhStateRoot, "captured-body.md"), "utf8"))
             .toBe("created body\n");
         expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.2.4 feat: divide\n");
+            .toBe("v0.0.3 feat: divide\n");
 
-        expect(gh(value, "pr", "edit", "--title", "v0.0.2.5 fix: divide").status).toBe(0);
+        expect(gh(value, "pr", "edit", "--title", "v0.0.4 fix: divide").status).toBe(0);
         writeFileSync(body, "edited body\n");
         expect(gh(value, "pr", "edit", "--body-file", body).status).toBe(0);
         expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.2.5 fix: divide\n");
+            .toBe("v0.0.4 fix: divide\n");
         expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
             .toBe("edited body\n");
         expect(readFileSync(join(value.fakeGhStateRoot, "captured-body.md"), "utf8"))

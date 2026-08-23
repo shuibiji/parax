@@ -4,7 +4,7 @@
  *
  * 幂等分类和"VERSION + package.json 双写"是纯确定性逻辑,放进有测试的代码里,
  * 消掉 /ship 最坏的一颗雷——把已经升过号的分支再升一次。什么留给 agent 判断
- * (不在这里):升哪一级(micro/patch vs minor/major,遇功能信号要问用户)和
+ * (不在这里):升哪一级(patch vs minor/major,遇功能信号要问用户)和
  * 排号撞车时的选择;选空号本身是 parax-next-version 的活。这个 CLI 只回答两件事:
  * "我现在处于什么状态"和"把这个确切的号写进去"。
  *
@@ -15,8 +15,8 @@
  *       state ∈ FRESH | ALREADY_BUMPED | DRIFT_STALE_PKG | DRIFT_UNEXPECTED
  *       可判定状态一律 exit 0(含 DRIFT_UNEXPECTED——那是要调用方处理的真实状态);
  *       参数错 / base 解析不了才 exit 2。
- *   write --version <X.Y.Z.W> [--version-path <p>]
- *       校验 4 段格式,写 VERSION + package.json.version。半写(VERSION 落了、
+ *   write --version <X.Y.Z> [--version-path <p>]
+ *       校验 3 段 SemVer,写 VERSION + package.json.version。半写(VERSION 落了、
  *       package.json 失败)exit 3,让调用方知道存在漂移;下次 classify 会报
  *       DRIFT_STALE_PKG,repair 能修。
  *   repair [--version-path <p>]
@@ -31,8 +31,8 @@ import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {join} from "node:path";
 
-const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/;
-const DEFAULT = "0.0.0.0";
+const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const DEFAULT = "0.0.0";
 
 type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
 
@@ -107,7 +107,7 @@ function baseVersion(cwd: string, base: string, versionRel: string): string {
         const v = out.replace(/[\r\n\s]/g, "");
         return v || DEFAULT;
     } catch {
-        // base 上没有 VERSION(新仓库 / 新文件)→ 按 0.0.0.0 处理。
+        // base 上没有 VERSION(新仓库 / 新文件)→ 按 0.0.0 处理。
         return DEFAULT;
     }
 }
@@ -178,10 +178,10 @@ export function parseVersionBumpArgv(
     }
     if (subcommand === "write") {
         if (version === undefined) {
-            return {ok: false, error: "write requires --version <X.Y.Z.W>"};
+            return {ok: false, error: "write requires --version <X.Y.Z>"};
         }
         if (!(options.allowPlaceholders && isPlaceholder(version)) && !VERSION_RE.test(version)) {
-            return {ok: false, error: `NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH.MICRO. Aborting.`};
+            return {ok: false, error: `NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH. Aborting.`};
         }
     }
     if (subcommand === "classify") {
@@ -235,7 +235,7 @@ function cmdRepair(args: Extract<VersionBumpArgs, {subcommand: "repair"}>, cwd: 
     const current = readVersionFile(versionPath);
     if (!VERSION_RE.test(current)) {
         fail(
-            `VERSION file contents (${current}) do not match MAJOR.MINOR.PATCH.MICRO. ` +
+            `VERSION file contents (${current}) do not match MAJOR.MINOR.PATCH. ` +
                 "Refusing to propagate invalid semver into package.json. Fix VERSION, then re-run /ship.",
             2,
         );

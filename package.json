@@ -1,6 +1,6 @@
 {
   "name": "parax-skills",
-  "version": "0.1.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "PRD-driven, gated, traceable agent skills for Claude Code and Codex.",
   "bin": {

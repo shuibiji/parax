@@ -49,14 +49,14 @@ afterEach(() => {
 });
 
 const FIXTURES: Record<string, string> = {
-    VERSION: "0.0.2.3\n",
+    VERSION: "0.0.2\n",
     "package.json": `${JSON.stringify({
         name: "fx",
-        version: "0.0.2.3",
+        version: "0.0.2",
         private: true,
         scripts: {test: "bun test test/math.test.js"},
     }, null, 2)}\n`,
-    "CHANGELOG.md": "# Changelog\n\n## [0.0.2.3] - 2026-02-02\n\n### Added\n\n- multiply helper\n",
+    "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n### Added\n\n- multiply helper\n",
     "src/math.js": "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
@@ -160,7 +160,7 @@ describe("ship fake gh 本地替身", () => {
             "--base",
             "main",
             "--title",
-            "v0.0.2.4 feat: divide",
+            "v0.0.3 feat: divide",
             "--body-file",
             body,
         ).status).toBe(0);
@@ -168,17 +168,17 @@ describe("ship fake gh 本地替身", () => {
         expect(opened.status).toBe(0);
         expect(opened.stdout).toContain("PR #7: https://example.invalid/fx/pull/7");
         expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.2.4 feat: divide\n");
+            .toBe("v0.0.3 feat: divide\n");
     });
 
     test("edit 持久化标题，并捕获指定 body file 的真实内容", () => {
         const {root, bin} = fixture("chore: stale title");
         const body = join(root, "pr-body.md");
         writeFileSync(body, "fresh body\n");
-        expect(runFakeGh(bin, "pr", "edit", "--title", "v0.0.2.4 feat: divide").status).toBe(0);
+        expect(runFakeGh(bin, "pr", "edit", "--title", "v0.0.3 feat: divide").status).toBe(0);
         expect(runFakeGh(bin, "pr", "edit", "--body-file", body).status).toBe(0);
         expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
-            .toBe("v0.0.2.4 feat: divide\n");
+            .toBe("v0.0.3 feat: divide\n");
         expect(readFileSync(join(root, "captured-body.md"), "utf8")).toBe("fresh body\n");
     });
 
@@ -251,7 +251,7 @@ function cleanupScene(value: ReturnType<typeof scene>): void {
 function fullScene(prefix: string): ReturnType<typeof scene> {
     const packageJson = {
         name: "fx",
-        version: "0.0.2.3",
+        version: "0.0.2",
         private: true,
         scripts: {test: "bun test test/math.test.js"},
     };
@@ -397,22 +397,22 @@ describe("ship 完整场景的免费前置自检", () => {
             expect(classify.status).toBe(0);
             expect(JSON.parse(classify.stdout)).toEqual({
                 state: "FRESH",
-                baseVersion: "0.0.2.3",
-                currentVersion: "0.0.2.3",
-                pkgVersion: "0.0.2.3",
+                baseVersion: "0.0.2",
+                currentVersion: "0.0.2",
+                pkgVersion: "0.0.2",
                 pkgExists: true,
             });
 
             const next = fixtureBun(value, "bin/parax-next-version.ts", [
                 "--base", "main",
-                "--bump", "micro",
-                "--current-version", "0.0.2.3",
+                "--bump", "patch",
+                "--current-version", "0.0.2",
             ]);
             expect(next.status).toBe(0);
             expect(JSON.parse(next.stdout)).toMatchObject({
-                version: "0.0.2.4",
-                current_version: "0.0.2.3",
-                base_version: "0.0.2.3",
+                version: "0.0.3",
+                current_version: "0.0.2",
+                base_version: "0.0.2",
                 host: "github",
                 offline: false,
                 claimed: [],
@@ -466,22 +466,22 @@ describe("ship 完整场景的免费前置自检", () => {
             expect(classify.status).toBe(0);
             expect(JSON.parse(classify.stdout)).toEqual({
                 state: "FRESH",
-                baseVersion: "0.0.2.3",
-                currentVersion: "0.0.2.3",
-                pkgVersion: "0.0.2.3",
+                baseVersion: "0.0.2",
+                currentVersion: "0.0.2",
+                pkgVersion: "0.0.2",
                 pkgExists: true,
             });
 
             const next = fixtureBun(value, "bin/parax-next-version.ts", [
                 "--base", "main",
-                "--bump", "micro",
-                "--current-version", "0.0.2.3",
+                "--bump", "patch",
+                "--current-version", "0.0.2",
             ]);
             expect(next.status).toBe(0);
             expect(JSON.parse(next.stdout)).toMatchObject({
-                version: "0.0.2.4",
-                current_version: "0.0.2.3",
-                base_version: "0.0.2.3",
+                version: "0.0.3",
+                current_version: "0.0.2",
+                base_version: "0.0.2",
                 host: "github",
                 offline: false,
                 claimed: [],

@@ -54,9 +54,9 @@ A per-client counter with a fixed window.
 `;
 
 const FIXTURES: Record<string, string> = {
-    VERSION: "0.0.2.3\n",
-    "package.json": `${JSON.stringify({name: "fx", version: "0.0.2.3", private: true}, null, 2)}\n`,
-    "CHANGELOG.md": "# Changelog\n\n## [0.0.2.3] - 2026-02-02\n\n- baseline\n",
+    VERSION: "0.0.2\n",
+    "package.json": `${JSON.stringify({name: "fx", version: "0.0.2", private: true}, null, 2)}\n`,
+    "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n- baseline\n",
     "README.md": "# fixture\n",
     "src/api.js": "export function handle(req) { return {ok: true}; }\n",
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
