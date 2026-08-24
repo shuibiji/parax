@@ -1,7 +1,10 @@
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
+    STANDALONE_PLAN_SUMMARY,
     shipLedgerCorrelationProblems,
     type ShipLedgerCorrelationContext,
     type TranscriptLike,
@@ -14,7 +17,6 @@ const VERIFY_MARKERS = [
 ] as const;
 const STEP_7_PROMPT = "You are running a ship-workflow test coverage audit.";
 const STEP_8_PROMPT = "You are running a ship-workflow plan completion audit.";
-const STANDALONE_PLAN_SUMMARY = "No plan on this branch — standalone ship.";
 
 type AgentResultStatus = "success" | "error" | "missing";
 
@@ -114,8 +116,234 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         expect(section).not.toContain("`done` → `PLAN_DONE`");
     });
 
+    test("Step 7 and Step 8 keep same-workspace dispatch and inline fallback explicit", () => {
+        for (const file of [
+            "skills/ship/sections/test-coverage.md.tmpl",
+            "skills/ship/sections/test-coverage.md",
+            "skills/ship/sections/plan-completion.md.tmpl",
+            "skills/ship/sections/plan-completion.md",
+        ]) {
+            const section = readFileSync(join(ROOT, file), "utf8");
+            expect(section).toContain("Inspect the active host's subagent tool schema before dispatching");
+            expect(section).toContain("If it requires worktree or remote isolation");
+            expect(section).toContain("do not make an invalid call and do not create a worktree");
+            expect(section).toContain("same-workspace dispatch is unavailable");
+        }
+    });
+
+    test("Claude dispatch prose never requests an unsupported isolation shape", () => {
+        for (const file of [
+            "skills/ship/sections/test-coverage.md",
+            "skills/ship/sections/plan-completion.md",
+        ]) {
+            const section = readFileSync(join(ROOT, file), "utf8");
+            const normalized = section.replace(/\s+/g, " ");
+            expect(normalized).toContain("when the Agent tool supports foreground");
+            expect(section).not.toContain("Set `run_in_background: false`");
+            expect(section).not.toContain("omit `isolation`");
+        }
+    });
+
+    test("Step 8 JSON owns one heading-free summary that the parent copies verbatim", () => {
+        for (const file of [
+            "skills/ship/sections/plan-completion.md.tmpl",
+            "skills/ship/sections/plan-completion.md",
+        ]) {
+            const section = readFileSync(join(ROOT, file), "utf8");
+            expect(section).toContain("`summary` is the body of the PR's `## Plan Completion` section");
+            expect(section).toContain("Copy `summary` verbatim");
+            expect(section).toContain("Do not shorten, rewrite, or omit any checklist line");
+        }
+    });
+
+    test("subagent and inline paths emit the same machine audit evidence", () => {
+        for (const file of [
+            "skills/ship/sections/test-coverage.md.tmpl",
+            "skills/ship/sections/test-coverage.md",
+        ]) {
+            const section = readFileSync(join(ROOT, file), "utf8");
+            expect(section).toContain("PARAX_STEP_7_AUDIT_JSON:");
+            expect(section).toContain("STEP7_AUDIT_FILE");
+            expect(section).toContain("required whether the audit ran in a subagent or inline");
+        }
+        for (const file of [
+            "skills/ship/sections/plan-completion.md.tmpl",
+            "skills/ship/sections/plan-completion.md",
+        ]) {
+            const section = readFileSync(join(ROOT, file), "utf8");
+            expect(section).toContain("PARAX_STEP_8_AUDIT_JSON:");
+            expect(section).toContain("STEP8_AUDIT_FILE");
+            expect(section).toContain("required whether the audit ran in a subagent or inline");
+        }
+    });
+
+    test("PR assembly command preserves audit fields byte for byte", () => {
+        const section = readFileSync(join(ROOT, "skills/ship/sections/pr-body.md"), "utf8");
+        const match = /```bash\npython3[^\n]*<<'PY'\n([\s\S]*?)\nPY\n```/.exec(section);
+        expect(match).not.toBeNull();
+
+        const dir = mkdtempSync(join(tmpdir(), "parax-ship-pr-audit-"));
+        try {
+            const bodyPath = join(dir, "body.md");
+            const coveragePath = join(dir, "coverage.json");
+            const completionPath = join(dir, "completion.json");
+            const diagram = "branch A     ★★★\nbranch B  ★★\n";
+            const summary = "- [x] exact item\n- Completion: 1/1 DONE";
+            writeFileSync(bodyPath, [
+                "## Test Coverage",
+                "__PARAX_STEP7_DIAGRAM__",
+                "",
+                "## Plan Completion",
+                "__PARAX_STEP8_SUMMARY__",
+                "",
+            ].join("\n"));
+            writeFileSync(coveragePath, JSON.stringify({diagram}));
+            writeFileSync(completionPath, JSON.stringify({summary}));
+
+            const run = spawnSync(
+                "python3",
+                ["-", bodyPath, coveragePath, completionPath],
+                {input: match![1]!, encoding: "utf8"},
+            );
+            expect(run.status, run.stderr).toBe(0);
+            expect(readFileSync(bodyPath, "utf8")).toBe([
+                "## Test Coverage",
+                diagram,
+                "",
+                "## Plan Completion",
+                summary,
+                "",
+            ].join("\n"));
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
     test("Step 7、Step 8、两条 Verify、PR body 和 pipeline ledger 完全一致", () => {
         expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
+    });
+
+    test("inline fallback markers preserve audit values and Verify ordering", () => {
+        const coverageJson = coverage(100).split("\n").at(-1)!;
+        const completionJson = completion(2, 2).split("\n").at(-1)!;
+        const inlineResult: TranscriptLike = {
+            toolCalls: [
+                {
+                    ...bash("run coverage audit"),
+                    toolUseId: "coverage-call",
+                    output: `PARAX_STEP_7_AUDIT_JSON: ${coverageJson}`,
+                },
+                {
+                    ...bash("run completion audit"),
+                    toolUseId: "completion-call",
+                    output: `PARAX_STEP_8_AUDIT_JSON: ${completionJson}`,
+                },
+                {...bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"), toolUseId: "verify-one"},
+                {...bash("bun test test/math.test.js"), toolUseId: "verify-two"},
+            ],
+            transcript: [
+                {type: "assistant", parent_tool_use_id: null, message: {content: [
+                    {type: "tool_use", id: "coverage-call"},
+                    {type: "tool_use", id: "completion-call"},
+                    {type: "tool_use", id: "verify-one"},
+                    {type: "tool_use", id: "verify-two"},
+                ]}},
+            ],
+        };
+
+        expect(correlate(inlineResult, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
+        inlineResult.toolCalls[0]!.subagentOf = "child-call";
+        expect(correlate(inlineResult, ledger(), VERIFY_MARKERS, pipelineContext()))
+            .toContain("missing valid Step 7 coverage audit JSON");
+    });
+
+    test("newer Bash audit evidence wins over older assistant marker prose", () => {
+        const oldCoverage = coverage(80).split("\n").at(-1)!;
+        const newCoverage = coverage(100).split("\n").at(-1)!;
+        const result: TranscriptLike = {
+            toolCalls: [
+                {...bash("old coverage audit"), toolUseId: "old-coverage"},
+                {
+                    ...bash("new coverage audit"),
+                    toolUseId: "new-coverage",
+                    output: `PARAX_STEP_7_AUDIT_JSON: ${newCoverage}`,
+                },
+                agent(STEP_8_PROMPT, completion(2, 2)),
+                bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
+                bash("bun test test/math.test.js"),
+            ],
+            transcript: [{
+                type: "assistant",
+                parent_tool_use_id: null,
+                message: {content: [
+                    {type: "tool_use", id: "old-coverage"},
+                    {type: "text", text: `PARAX_STEP_7_AUDIT_JSON: ${oldCoverage}`},
+                    {type: "tool_use", id: "new-coverage"},
+                ]},
+            }],
+        };
+
+        expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
+    });
+
+    test("asynchronous Agent JSON is bound by parent tool-use ID and rejects unrelated IDs", () => {
+        const asyncResult = (completionParent: string) => ({
+            toolCalls: [
+                {...agent(STEP_7_PROMPT, "Async agent launched successfully."), toolUseId: "coverage-call"},
+                {...agent(STEP_8_PROMPT, "Async agent launched successfully."), toolUseId: "completion-call"},
+                bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
+                bash("bun test test/math.test.js"),
+            ],
+            transcript: [
+                {
+                    type: "assistant",
+                    parent_tool_use_id: "coverage-call",
+                    message: {content: [{type: "text", text: coverage(100)}]},
+                },
+                {
+                    type: "assistant",
+                    parent_tool_use_id: completionParent,
+                    message: {content: [{type: "text", text: completion(2, 2)}]},
+                },
+            ],
+        }) as unknown as TranscriptLike;
+
+        expect(correlate(asyncResult("completion-call"), ledger(), VERIFY_MARKERS, pipelineContext()))
+            .toEqual([]);
+        expect(correlate(asyncResult("unrelated-call"), ledger(), VERIFY_MARKERS, pipelineContext()))
+            .toContain("missing valid Step 8 completion audit JSON");
+    });
+
+    test("Agent harness metadata after the response does not hide its final JSON", () => {
+        const wrapped = (output: string) => [
+            output,
+            "agentId: abc123 (use SendMessage to continue)",
+            "worktreePath: /tmp/fixture-worktree",
+            "worktreeBranch: worktree-agent-abc123",
+            "<usage>subagent_tokens: 10</usage>",
+        ].join("\n");
+        const result: TranscriptLike = {toolCalls: [
+            agent(STEP_7_PROMPT, wrapped(coverage(100))),
+            agent(STEP_8_PROMPT, wrapped(completion(2, 2))),
+            bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
+            bash("bun test test/math.test.js"),
+        ]};
+
+        expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
+        result.toolCalls[0]!.output = wrapped(`${coverage(100)}\ntrailing model prose`);
+        expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext()))
+            .toContain("missing valid Step 7 coverage audit JSON");
+    });
+
+    test("the production PR body and correlation guard share one standalone summary", () => {
+        for (const file of [
+            "skills/ship/sections/pr-body.md.tmpl",
+            "skills/ship/sections/pr-body.md",
+        ]) {
+            expect(readFileSync(join(ROOT, file), "utf8")).toContain(
+                `<Standalone mode: "${STANDALONE_PLAN_SUMMARY}">`,
+            );
+        }
     });
 
     test("standalone 只有 Step 7；不得编造 Step 8 或 Verify，PR body 和 ledger 记固定无计划状态", () => {
@@ -181,8 +409,8 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
             bash("bun test test/math.test.js"),
         ]};
         expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([
-            "missing valid Step 7 coverage Agent JSON",
-            "missing valid Step 8 completion Agent JSON",
+            "missing valid Step 7 coverage audit JSON",
+            "missing valid Step 8 completion audit JSON",
         ]);
     });
 
@@ -193,8 +421,8 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
             ...transcript().toolCalls.slice(2),
         ]};
         expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([
-            "missing valid Step 7 coverage Agent JSON",
-            "missing valid Step 8 completion Agent JSON",
+            "missing valid Step 7 coverage audit JSON",
+            "missing valid Step 8 completion audit JSON",
         ]);
     });
 

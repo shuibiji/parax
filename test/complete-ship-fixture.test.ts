@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 import {
     readFakeGhCalls,
@@ -25,7 +25,10 @@ function gh(value: CompleteShipFixture, ...args: string[]) {
 }
 
 afterEach(() => {
-    for (const value of fixtures.splice(0)) value.cleanup();
+    for (const value of fixtures.splice(0)) {
+        value.cleanup();
+        rmSync(value.logDir, {recursive: true, force: true});
+    }
 });
 
 describe("完整 ship 的 split-root 夹具", () => {
@@ -66,6 +69,49 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(config.status).toBe(0);
         expect(config.stdout, "配置若只写 PARAX_STATE_ROOT，parax-config 会静默读到默认 enabled")
             .toBe("disabled");
+    });
+
+    test("cleanup removes fixture state but preserves run logs", () => {
+        const value = fixture();
+        const marker = join(value.logDir, "failed-run.ndjson");
+        writeFileSync(marker, "{\"type\":\"result\",\"is_error\":true}\n");
+
+        value.cleanup();
+
+        expect(existsSync(value.root)).toBe(false);
+        expect(existsSync(value.tmpRoot)).toBe(false);
+        expect(readFileSync(marker, "utf8"))
+            .toBe("{\"type\":\"result\",\"is_error\":true}\n");
+    });
+
+    test("feature fixture starts with executable native-division edge coverage", () => {
+        const value = fixture();
+        const source = readFileSync(join(value.repoRoot, "test/math.test.js"), "utf8");
+        for (const marker of [
+            "divide(1, 2)",
+            "divide(-8, 2)",
+            "divide(-8, -2)",
+            "divide(0, 2)",
+            "divide(1, 0)",
+            "divide(-1, 0)",
+            "divide(0, 0)",
+        ]) {
+            expect(source).toContain(marker);
+        }
+        const result = runCompleteShipCommand(value, process.execPath, ["test", "test/math.test.js"]);
+        expect(result.status, result.stderr).toBe(0);
+    });
+
+    test("complete-flow fixture starts with a canonical empty backlog", () => {
+        const value = fixture();
+        expect(readFileSync(join(value.repoRoot, "TODOS.md"), "utf8"))
+            .toBe("# TODOS\n\n## Completed\n");
+        const result = runCompleteShipCommand(value, process.execPath, [
+            join(value.runtimeRoot, "bin", "parax-todos.ts"),
+            "check",
+        ]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({status: "canonical"});
     });
 
     test("pipeline 计划和 review ledger 在隔离 HOME，standalone 则真的 NO_PLAN", () => {

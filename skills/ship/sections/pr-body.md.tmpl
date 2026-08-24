@@ -56,7 +56,7 @@ Every substantive commit must appear in at least one section. If a commit's work
 isn't reflected in the summary, you missed it.>
 
 ## Test Coverage
-<coverage diagram from Step 7, or "All new code paths have test coverage.">
+<If Step 7 ran: __PARAX_STEP7_DIAGRAM__; if skipped: "All new code paths have test coverage.">
 <If Step 7 ran: "Tests: {before} → {after} (+{delta} new)">
 
 ## Pre-Landing Review
@@ -70,7 +70,7 @@ isn't reflected in the summary, you missed it.>
 <If no scope drift: omit this section>
 
 ## Plan Completion
-<Pipeline mode: completion checklist summary from Step 8; list any deferred items>
+<Pipeline mode: __PARAX_STEP8_SUMMARY__>
 <Standalone mode: "No project plan selected — standalone ship.">
 
 ## Verification Results
@@ -89,6 +89,40 @@ suite that did not run; if tests were skipped entirely, state why instead.>
 to `gh`/`glab` — the bytes you reviewed are exactly the bytes sent. The PR body is
 world-readable on a public repo: before sending, re-read the composed body once for
 anything that looks like a credential or internal secret and remove it.
+
+**Exact audit insertion:** never redraw the coverage diagram or rewrite the Plan summary.
+Compose with the literal tokens above, then replace each token from its Step 7/8 JSON file
+using code, not model transcription. Pipeline mode replaces both tokens; standalone mode
+uses the fixed sentence and must not include the Step 8 token. Assert each applicable token
+occurs exactly once before replacement and that no `__PARAX_STEP` token remains afterward.
+The inserted strings must be exactly `diagram` and `summary`, including whitespace.
+
+```bash
+python3 - "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_AUDIT_FILE:-}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+body_path = Path(sys.argv[1])
+body = body_path.read_text(encoding="utf-8")
+replacements = {}
+if sys.argv[2]:
+    replacements["__PARAX_STEP7_DIAGRAM__"] = json.loads(
+        Path(sys.argv[2]).read_text(encoding="utf-8")
+    )["diagram"]
+if sys.argv[3]:
+    replacements["__PARAX_STEP8_SUMMARY__"] = json.loads(
+        Path(sys.argv[3]).read_text(encoding="utf-8")
+    )["summary"]
+for token, value in replacements.items():
+    if body.count(token) != 1:
+        raise SystemExit(f"expected exactly one {token}")
+    body = body.replace(token, value)
+if "__PARAX_STEP" in body:
+    raise SystemExit("unresolved ParaX audit token")
+body_path.write_text(body, encoding="utf-8")
+PY
+```
 
 **If GitHub:**
 

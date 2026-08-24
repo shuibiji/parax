@@ -190,6 +190,15 @@ describe("TODOS artifact", () => {
         expect(text(fx.target)).toBe(before);
     });
 
+    test("classifies an existing empty backlog as disorganized and preserves it", () => {
+        const fx = fixture();
+        writeFileSync(fx.target, "");
+
+        expect(inspectTodos(fx.target)).toMatchObject({status: "disorganized"});
+        expect(() => addTodo(fx.target, input())).toThrow("disorganized");
+        expect(text(fx.target)).toBe("");
+    });
+
     test("rejects invalid fields and disorganized automatic writes without changing bytes", () => {
         const fx = fixture();
         expect(() => addTodo(fx.target, input({priority: "P9" as TodoInput["priority"]})))

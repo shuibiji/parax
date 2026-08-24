@@ -1,15 +1,20 @@
 import type {BuildContext} from "./index.ts";
 
 const CLAUDE_FRAGMENTS: Record<string, string> = {
-    "coverage-dispatch": `**Dispatch this step as a subagent** using the Agent tool with
-\`subagent_type: "general-purpose"\`. The subagent runs the coverage audit in a fresh
-context window — the parent only sees the conclusion, not intermediate file reads.`,
+    "coverage-dispatch": `**Dispatch this step as a subagent** when the Agent tool supports foreground,
+current-workspace execution using \`subagent_type: "general-purpose"\`. Do not use worktree or remote
+isolation: generated tests and commits must land on the current business branch. If the Agent tool
+schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+When dispatch is available, the audit runs in a fresh context window and the parent sees only the
+conclusion, not intermediate file reads.`,
     "coverage-collect": "",
     "completion-standalone": "do **not** call an Agent for Step 8",
-    "completion-dispatch": `**Dispatch the pipeline audit as a subagent** using the Agent tool with
-\`subagent_type: "general-purpose"\`. The subagent reads the plan file and every referenced
-code file in its own fresh context; the parent gets only the conclusion. Do NOT run it inline —
-the plan plus the files it names would crowd the parent context for the ten steps that follow.`,
+    "completion-dispatch": `**Dispatch the pipeline audit as a subagent** when the Agent tool supports
+foreground, current-workspace execution using \`subagent_type: "general-purpose"\`. Do not use
+worktree or remote isolation: the audit must read the current business branch. If the Agent tool
+schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+When dispatch is available, the subagent reads the plan and referenced code in a fresh context and
+the parent receives only the conclusion.`,
     "completion-collect": "",
 };
 

@@ -11,10 +11,18 @@
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
   Do not rerun the locator or select another plan.
 
-**Dispatch the pipeline audit as a subagent** using the Agent tool with
-`subagent_type: "general-purpose"`. The subagent reads the plan file and every referenced
-code file in its own fresh context; the parent gets only the conclusion. Do NOT run it inline —
-the plan plus the files it names would crowd the parent context for the ten steps that follow.
+**Dispatch the pipeline audit as a subagent** when the Agent tool supports
+foreground, current-workspace execution using `subagent_type: "general-purpose"`. Do not use
+worktree or remote isolation: the audit must read the current business branch. If the Agent tool
+schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+When dispatch is available, the subagent reads the plan and referenced code in a fresh context and
+the parent receives only the conclusion.
+
+**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
+tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
+the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
+do not make an invalid call and do not create a worktree. Run the inline fallback instead so the
+audit reads the same current business branch as the parent's later checks.
 
 **Subagent prompt:** pass these instructions to the subagent:
 
@@ -192,6 +200,10 @@ Evaluate in priority order:
 > text after it):
 > `{"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"<markdown checklist for the PR body>"}`
 >
+> `summary` is the body of the PR's `## Plan Completion` section. Include only the
+> checklist and its completion line. Do not include that heading or Scope Check text;
+> scope drift is handled separately.
+>
 > If you could not run the audit (plan unreadable, parse failure), output this instead — never
 > a count object: `{"audit_failed":true,"reason":"<one line>"}`
 
@@ -202,12 +214,23 @@ Evaluate in priority order:
    record. Use `summary` for the PR body. These come from the JSON, not from re-reading prose.
 3. If `not_done > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
    out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
-4. Embed `summary` in the PR body's `## Plan Completion` section (Step 19). If UNVERIFIABLE
-   items were confirmed individually, also embed `## Plan Completion — Manual Verifications`
-   listing each confirmed item with the evidence the user cited.
+4. Copy `summary` verbatim into the PR body's `## Plan Completion` section (Step 19).
+   Do not shorten, rewrite, or omit any checklist line. If UNVERIFIABLE items were confirmed
+   individually, also embed `## Plan Completion — Manual Verifications` listing each confirmed
+   item with the evidence the user cited.
+5. Store this exact parsed object once in a private temp JSON file and retain its path as
+   `STEP8_AUDIT_FILE`. Create it under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` with `mktemp`,
+   mode 0600, and validate it with `jq -e .`. Do not later reconstruct the object or rewrite
+   `summary` from prose.
+6. Print one machine-evidence line as plain text, without backticks or a code fence, by reading
+the compact object from that file:
+   `PARAX_STEP_8_AUDIT_JSON: {"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"..."}`.
+   Emit it with `printf 'PARAX_STEP_8_AUDIT_JSON: %s\n' "$(jq -c . "$STEP8_AUDIT_FILE")"`.
+   This line is required whether the audit ran in a subagent or inline.
 
-**If the subagent fails, returns invalid JSON, or returns `audit_failed`:** fall back to running
-the audit inline (the parent applies the same extraction and classification logic). If the inline
+**If same-workspace dispatch is unavailable, or the subagent fails, returns invalid JSON, or
+returns `audit_failed`:** run the audit inline and store its result in `STEP8_AUDIT_FILE`. The
+parent applies the same extraction and classification logic and prints the same `PARAX_STEP_8_AUDIT_JSON:` evidence line. If the inline
 fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
 "Plan completion audit could not run ({reason})."
 - **A)** Skip the audit and ship anyway — record `verification_result:"skipped"` in the Step 20

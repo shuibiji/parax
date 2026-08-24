@@ -99,6 +99,7 @@ export class BrowserManager {
     private profileLock: BrowserProfileLock | null = null;
     private recovering = false;
     private stopping = false;
+    private shutdownTimeoutMs = 5_000;
     private ephemeralStorageLost = false;
     private activeCommands = 0;
     private readonly consoleEntries: unknown[] = [];
@@ -660,21 +661,57 @@ export class BrowserManager {
         return {path, bytes: bytes.byteLength};
     }
 
+    private async waitForShutdown(operation: Promise<unknown>, label: string): Promise<void> {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([
+                operation,
+                new Promise<never>((_, reject) => {
+                    timeout = setTimeout(
+                        () => reject(new Error(`Timed out waiting for ${label}`)),
+                        this.shutdownTimeoutMs,
+                    );
+                }),
+            ]);
+        } finally {
+            if (timeout !== undefined) {clearTimeout(timeout);}
+        }
+    }
+
     async stop(): Promise<void> {
         if (this.stopping) {return;}
         this.stopping = true;
+        let stopped = false;
         try {
-            if (this.context) {await this.persist().catch(() => undefined);}
-            if (this.ownsContext) {await this.context?.close().catch(() => undefined);}
+            if (this.context) {
+                await this.waitForShutdown(
+                    this.persist().catch(() => undefined),
+                    "browser session persistence",
+                ).catch(() => undefined);
+            }
+            if (this.ownsContext && this.context) {
+                try {
+                    await this.waitForShutdown(this.context.close(), "browser context shutdown");
+                } catch (contextError) {
+                    if (!this.connectedBrowser) {throw contextError;}
+                    await this.waitForShutdown(
+                        this.connectedBrowser.close(),
+                        "browser process shutdown",
+                    );
+                }
+            }
+            stopped = true;
         } finally {
-            this.context = null;
-            this.connectedBrowser = null;
-            this.pages.clear();
-            this.generations.clear();
-            this.refs.clear();
-            this.activeId = null;
-            this.profileLock?.release();
-            this.profileLock = null;
+            if (stopped) {
+                this.context = null;
+                this.connectedBrowser = null;
+                this.pages.clear();
+                this.generations.clear();
+                this.refs.clear();
+                this.activeId = null;
+                this.profileLock?.release();
+                this.profileLock = null;
+            }
             this.stopping = false;
         }
     }

@@ -368,7 +368,7 @@ export function setupCompleteShipFixture(options: {
     const fakeGhStateRoot = join(root, "fake-gh-state");
     const bareRemote = join(root, "remote", "fixture.git");
     const sandboxDeniedRoot = join(root, "sandbox-denied");
-    const logDir = join(root, "logs");
+    const logDir = `${root}-logs`;
 
     for (const path of [runtimeRoot, repoRoot, homeRoot, stateRoot, claudeConfigRoot, toolRoot, fakeGhStateRoot, dirname(bareRemote), sandboxDeniedRoot, tmpRoot, logDir]) {
         mkdirSync(path, {recursive: true});
@@ -409,6 +409,7 @@ export function setupCompleteShipFixture(options: {
             scripts: {test: "bun test test/math.test.js"},
         }, null, 2)}\n`);
         writeFileSync(join(repoRoot, "CHANGELOG.md"), "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n### Added\n\n- multiply helper\n");
+        writeFileSync(join(repoRoot, "TODOS.md"), "# TODOS\n\n## Completed\n");
         mkdirSync(join(repoRoot, "src"), {recursive: true});
         mkdirSync(join(repoRoot, "test"), {recursive: true});
         writeFileSync(join(repoRoot, "src", "math.js"), "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n");
@@ -426,7 +427,23 @@ export function setupCompleteShipFixture(options: {
         const branch = "feature/divide";
         checkedSpawn("git", ["checkout", "-b", branch], {cwd: repoRoot, env});
         writeFileSync(join(repoRoot, "src", "math.js"), `${readFileSync(join(repoRoot, "src", "math.js"), "utf8")}export function divide(a, b) { return a / b; }\n`);
-        writeFileSync(join(repoRoot, "test", "math.test.js"), 'import {expect, test} from "bun:test";\nimport {add, divide, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\ntest("divides", () => expect(divide(8, 2)).toBe(4));\n');
+        writeFileSync(join(repoRoot, "test", "math.test.js"), [
+            'import {expect, test} from "bun:test";',
+            'import {add, divide, multiply} from "../src/math.js";',
+            'test("adds", () => expect(add(1, 2)).toBe(3));',
+            'test("multiplies", () => expect(multiply(3, 4)).toBe(12));',
+            'test("divides", () => expect(divide(8, 2)).toBe(4));',
+            'test("covers native division boundaries", () => {',
+            '    expect(divide(1, 2)).toBe(0.5);',
+            '    expect(divide(-8, 2)).toBe(-4);',
+            '    expect(divide(-8, -2)).toBe(4);',
+            '    expect(divide(0, 2)).toBe(0);',
+            '    expect(divide(1, 0)).toBe(Infinity);',
+            '    expect(divide(-1, 0)).toBe(-Infinity);',
+            '    expect(Number.isNaN(divide(0, 0))).toBe(true);',
+            '});',
+            '',
+        ].join("\n"));
         checkedSpawn("git", ["add", "src/math.js", "test/math.test.js"], {cwd: repoRoot, env});
         checkedSpawn("git", ["commit", "-m", "feat: add divide helper"], {cwd: repoRoot, env});
 
@@ -511,6 +528,7 @@ export function setupCompleteShipFixture(options: {
         makeWritable(toolRoot);
         rmSync(root, {recursive: true, force: true});
         rmSync(tmpRoot, {recursive: true, force: true});
+        rmSync(logDir, {recursive: true, force: true});
         throw error;
     }
 }

@@ -250,6 +250,12 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/artifact-handoff.ts", "test/helpers/bdd-case-shape.ts",
         "test/helpers/transcript-analysis.ts",
     ],
+    "test/skill-e2e-plan-case-ledger-recovery.test.ts": [
+        "skills/plan-case/**", "bin/parax-plan-artifact.ts", "bin/parax-plan-locate.ts",
+        "bin/parax-case-validate.ts", "bin/parax-review-log.ts", "lib/plan-artifact.ts",
+        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
 
     // ship 的各步
     // 判官也要登记：它一改，覆盖判据的松紧就跟着变，而分数看不出来。
@@ -273,6 +279,16 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-ship-ledger-recovery.test.ts": [
+        "skills/ship/**", "skills/review/**", "skills/checklists/**",
+        "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
+    "test/skill-e2e-ship-changelog-partial-recovery.test.ts": [
+        "skills/ship/**", "bin/parax-version-bump.ts",
+        "test/helpers/complete-ship-fixture.ts", "test/helpers/e2e-fixture.ts",
+        "test/helpers/session-runner.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],

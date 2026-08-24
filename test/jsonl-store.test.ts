@@ -84,6 +84,24 @@ describe("appendJsonl and readJsonl", () => {
     expect(warnings[1]).toContain("line 5: malformed JSON");
   });
 
+  test("preserves the next append after an interrupted partial tail", () => {
+    const file = join(sandbox, "interrupted.jsonl");
+    writeFileSync(file, `${JSON.stringify({id: 1})}\n{"id":2,"partial":`);
+
+    appendJsonl(file, {id: 3});
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
+    try {
+      expect(readJsonl(file)).toEqual([{id: 1}, {id: 3}]);
+    } finally {
+      console.warn = originalWarn;
+    }
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("line 2: malformed JSON");
+  });
+
   test("rejects values JSON.stringify cannot serialize as a record", () => {
     for (const value of [undefined, () => undefined, Symbol("x")]) {
       expect(() => appendJsonl(join(sandbox, "bad.jsonl"), value)).toThrow(TypeError);

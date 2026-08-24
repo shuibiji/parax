@@ -1,7 +1,16 @@
 /**
  * @fileoverview 按行存 JSON 的小工具:读一批、往后追加一条、整份覆盖写,外加一道"提示注入"检查。
  */
-import {existsSync, readFileSync, mkdirSync, appendFileSync} from "node:fs";
+import {
+    appendFileSync,
+    closeSync,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    readSync,
+    statSync,
+} from "node:fs";
 import {homedir} from "node:os";
 import {dirname} from "node:path";
 import {writeFileAtomic} from "./file-transaction.ts";
@@ -81,6 +90,20 @@ export function readJsonl(path: string): unknown[] {
     return records;
 }
 
+function interruptedTailSeparator(path: string): string {
+    if (!existsSync(path)) {return "";}
+    const size = statSync(path).size;
+    if (size === 0) {return "";}
+    const fd = openSync(path, "r");
+    const last = Buffer.allocUnsafe(1);
+    try {
+        readSync(fd, last, 0, 1, size - 1);
+    } finally {
+        closeSync(fd);
+    }
+    return last[0] === 0x0a ? "" : "\n";
+}
+
 /** 在文件末尾追加一条记录(只加不改),目录不存在会自动建。
  *  这种文件靠"一条记录一行"来存,所以记录本身不能含换行:正常转成 JSON 不会有换行,
  *  但万一哪天改成带缩进的写法就会冒出换行,这里兜底挡掉,免得把一行拆成多行、破坏格式。
@@ -95,7 +118,7 @@ export function appendJsonl(path: string, record: unknown): void {
     }
     const real = expandTilde(path);
     mkdirSync(dirname(real), {recursive: true});
-    appendFileSync(real, `${line}\n`, "utf8");
+    appendFileSync(real, `${interruptedTailSeparator(real)}${line}\n`, "utf8");
 }
 
 /** 把一个 JSON 对象整份写进文件(覆盖式,不是追加),目录不存在会自动建,~ 在这里展开成主目录。

@@ -91,6 +91,58 @@ afterEach(() => {
 });
 
 describe("browser manager", () => {
+    test("falls back to browser-process shutdown when context shutdown stalls", async () => {
+        const browser = manager(fixture());
+        const internal = browser as unknown as {
+            context: {close(): Promise<void>} | null;
+            connectedBrowser: {close(): Promise<void>} | null;
+            ownsContext: boolean;
+            profileLock: {release(): void} | null;
+            shutdownTimeoutMs: number;
+        };
+        let processCloses = 0;
+        let releases = 0;
+        internal.context = {close: () => new Promise(() => undefined)};
+        internal.connectedBrowser = {close: async () => {processCloses += 1;}};
+        internal.ownsContext = true;
+        internal.profileLock = {release: () => {releases += 1;}};
+        internal.shutdownTimeoutMs = 5;
+
+        await browser.stop();
+
+        expect(processCloses).toBe(1);
+        expect(releases).toBe(1);
+        expect(internal.context).toBeNull();
+    });
+
+    test("keeps profile ownership when both browser shutdown paths stall", async () => {
+        const browser = manager(fixture());
+        const internal = browser as unknown as {
+            context: {close(): Promise<void>} | null;
+            connectedBrowser: {close(): Promise<void>} | null;
+            ownsContext: boolean;
+            profileLock: {release(): void} | null;
+            shutdownTimeoutMs: number;
+        };
+        let releases = 0;
+        internal.context = {close: () => new Promise(() => undefined)};
+        internal.connectedBrowser = {close: () => new Promise(() => undefined)};
+        internal.ownsContext = true;
+        internal.profileLock = {release: () => {releases += 1;}};
+        internal.shutdownTimeoutMs = 5;
+
+        await expect(browser.stop()).rejects.toThrow(
+            "Timed out waiting for browser process shutdown",
+        );
+        expect(releases).toBe(0);
+        expect(internal.context).not.toBeNull();
+
+        internal.context = {close: async () => undefined};
+        internal.connectedBrowser = {close: async () => undefined};
+        await browser.stop();
+        expect(releases).toBe(1);
+    });
+
     test.skipIf(!executablePath)("persists Profile state and tabs but reports sessionStorage loss after restart", async () => {
         const fx = fixture();
         const {origin} = serve();

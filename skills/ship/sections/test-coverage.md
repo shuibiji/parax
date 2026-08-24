@@ -1,9 +1,18 @@
 <!-- AUTO-GENERATED from ship/sections/test-coverage.md.tmpl — do not edit directly -->
 ## Step 7: Test Coverage Audit
 
-**Dispatch this step as a subagent** using the Agent tool with
-`subagent_type: "general-purpose"`. The subagent runs the coverage audit in a fresh
-context window — the parent only sees the conclusion, not intermediate file reads.
+**Dispatch this step as a subagent** when the Agent tool supports foreground,
+current-workspace execution using `subagent_type: "general-purpose"`. Do not use worktree or remote
+isolation: generated tests and commits must land on the current business branch. If the Agent tool
+schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
+When dispatch is available, the audit runs in a fresh context window and the parent sees only the
+conclusion, not intermediate file reads.
+
+**Dispatch gate:** Inspect the active host's subagent tool schema before dispatching. If that
+tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
+the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
+do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
+generated tests and commits land on the current business branch.
 
 **Subagent prompt:** Pass the following instructions, with `<base>` substituted:
 
@@ -79,9 +88,19 @@ context window — the parent only sees the conclusion, not intermediate file re
 2. Store `coverage_pct` (for Step 20 metrics), `gaps` (user summary), `tests_added`.
 3. Embed `diagram` verbatim in the PR body's `## Test Coverage` section (Step 19).
 4. Print: `Coverage: {coverage_pct}%, {gaps} gaps. {tests_added.length} tests added.`
+5. Store this exact parsed object once in a private temp JSON file and retain its path as
+   `STEP7_AUDIT_FILE`. Create it under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` with `mktemp`,
+   mode 0600, and validate it with `jq -e .`. Do not later reconstruct the object or redraw the
+   diagram from prose.
+6. Print one machine-evidence line as plain text, without backticks or a code fence, by reading
+the compact object from that file:
+   `PARAX_STEP_7_AUDIT_JSON: {"coverage_pct":N,"gaps":N,"diagram":"...","tests_added":[...]}`.
+   Emit it with `printf 'PARAX_STEP_7_AUDIT_JSON: %s\n' "$(jq -c . "$STEP7_AUDIT_FILE")"`.
+   This line is required whether the audit ran in a subagent or inline.
 
-**If the subagent fails, times out, or returns invalid JSON:** Fall back to running
-the audit inline in the parent. Do not block /ship on subagent failure — partial
+**If same-workspace dispatch is unavailable, or the subagent fails, times out, or returns
+invalid JSON:** run the audit inline in the parent, store its result in `STEP7_AUDIT_FILE`, and
+produce the same JSON object and `PARAX_STEP_7_AUDIT_JSON:` evidence line from that file. Do not block /ship on subagent failure — partial
 results are better than none.
 
 ---

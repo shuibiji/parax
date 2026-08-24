@@ -335,6 +335,7 @@ export function replaceReviewReport(text: string, body: string): string {
 
 /** 返回计划产物中生成段落的排序与重复错误。 */
 export function checkPlanArtifactShape(text: string): string[] {
+    if (!text.trim()) {return ["Plan artifact cannot be empty"];}
     const problems: string[] = [];
     const sections = secondLevelSections(text);
     const mockups = sections.filter((section) => section.heading === APPROVED_MOCKUPS_HEADING);
@@ -395,6 +396,8 @@ export function checkPlanArtifactShape(text: string): string[] {
     }
     if (reviews.length > 1) {
         problems.push(`PARAX REVIEW REPORT appears ${reviews.length} times`);
+    } else if (reviews.length === 1 && sectionBody(text, REVIEW_REPORT_HEADING)?.trim() === "") {
+        problems.push("PARAX REVIEW REPORT cannot be empty");
     }
     if (cases.length > 1) {
         problems.push(`PARAX CASE REPORT appears ${cases.length} times`);

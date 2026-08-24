@@ -13,12 +13,14 @@ export interface ToolCallLike {
     input: Record<string, unknown>;
     resultStatus?: "success" | "error" | "missing";
     output?: string;
+    toolUseId?: string;
     /** 有值 = 这次调用是子代理发的,值是派它出去那次 Agent 调用的 id;父会话自己发的没有。 */
     subagentOf?: string;
 }
 export interface TranscriptLike {
     toolCalls: ToolCallLike[];
     output?: string;
+    transcript?: Record<string, unknown>[];
 }
 
 /**
@@ -556,6 +558,17 @@ function lastLineJson(output: string | undefined): Record<string, unknown> | nul
     }
 }
 
+function agentResponseOutput(output: string | undefined): string | undefined {
+    if (typeof output !== "string") {return output;}
+    const marker = output.lastIndexOf("agentId: ");
+    if (marker < 0) {return output;}
+    const suffix = output.slice(marker);
+    if (!/^agentId: [A-Za-z0-9-]+ \(use SendMessage[\s\S]*<usage>[\s\S]*<\/usage>$/.test(suffix)) {
+        return output;
+    }
+    return output.slice(0, marker).trimEnd();
+}
+
 function isFiniteNonnegative(value: unknown): value is number {
     return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
@@ -580,7 +593,9 @@ function completionAudit(value: Record<string, unknown>): CompletionAuditJson | 
 
 const STEP_7_AGENT_PROMPT_MARKER = "You are running a ship-workflow test coverage audit.";
 const STEP_8_AGENT_PROMPT_MARKER = "You are running a ship-workflow plan completion audit.";
-const STANDALONE_PLAN_SUMMARY = "No plan on this branch — standalone ship.";
+const STEP_7_INLINE_MARKER = "PARAX_STEP_7_AUDIT_JSON:";
+const STEP_8_INLINE_MARKER = "PARAX_STEP_8_AUDIT_JSON:";
+export const STANDALONE_PLAN_SUMMARY = "No project plan selected — standalone ship.";
 
 function agentPrompt(call: ToolCallLike): string | null {
     const prompt = call.input["prompt"];
@@ -591,7 +606,24 @@ function isStepAgent(call: ToolCallLike, promptMarker: string): boolean {
     return call.tool === "Agent" && agentPrompt(call)?.includes(promptMarker) === true;
 }
 
-interface StepAgentEvidence<T> {
+function childAssistantOutputs(result: TranscriptLike, toolUseId: string | undefined): string[] {
+    if (!toolUseId) {return [];}
+    const outputs: string[] = [];
+    for (const event of result.transcript ?? []) {
+        if (event["type"] !== "assistant" || event["parent_tool_use_id"] !== toolUseId) {continue;}
+        const message = event["message"] as {content?: unknown[]} | undefined;
+        for (const block of message?.content ?? []) {
+            if (!block || typeof block !== "object") {continue;}
+            const value = block as {type?: unknown; text?: unknown};
+            if (value.type === "text" && typeof value.text === "string") {
+                outputs.push(value.text);
+            }
+        }
+    }
+    return outputs;
+}
+
+interface StepAuditEvidence<T> {
     audit: T;
     callIndex: number;
 }
@@ -600,16 +632,99 @@ function latestStepAgentJson<T>(
     result: TranscriptLike,
     promptMarker: string,
     parse: (value: Record<string, unknown>) => T | null,
-): StepAgentEvidence<T> | null {
-    let latest: StepAgentEvidence<T> | null = null;
+): StepAuditEvidence<T> | null {
+    let latest: StepAuditEvidence<T> | null = null;
     for (const [callIndex, call] of result.toolCalls.entries()) {
         if (!isStepAgent(call, promptMarker) || call.resultStatus !== "success") { continue; }
-        const value = lastLineJson(call.output);
-        if (!value) { continue; }
-        const audit = parse(value);
-        if (audit) { latest = {audit, callIndex}; }
+        const outputs = [
+            agentResponseOutput(call.output),
+            ...childAssistantOutputs(result, call.toolUseId),
+        ];
+        for (const output of outputs) {
+            const value = lastLineJson(output);
+            if (!value) { continue; }
+            const audit = parse(value);
+            if (audit) { latest = {audit, callIndex}; }
+        }
     }
     return latest;
+}
+
+function markedAuditJson<T>(
+    output: string,
+    marker: string,
+    parse: (value: Record<string, unknown>) => T | null,
+): T | null {
+    for (const line of output.split("\n")) {
+        const trimmed = line.trim();
+        const evidenceLine = trimmed.startsWith("`") && trimmed.endsWith("`")
+            ? trimmed.slice(1, -1)
+            : trimmed;
+        if (!evidenceLine.startsWith(marker)) {continue;}
+        const json = lastLineJson(evidenceLine.slice(marker.length).trim());
+        if (!json) {continue;}
+        const audit = parse(json);
+        if (audit) {return audit;}
+    }
+    return null;
+}
+
+function latestInlineStepJson<T>(
+    result: TranscriptLike,
+    marker: string,
+    parse: (value: Record<string, unknown>) => T | null,
+): StepAuditEvidence<T> | null {
+    const callIndexes = new Map<string, number>();
+    let latest: StepAuditEvidence<T> | null = null;
+    for (const [index, call] of result.toolCalls.entries()) {
+        if (call.toolUseId) {callIndexes.set(call.toolUseId, index);}
+        if (call.subagentOf !== undefined || call.resultStatus !== "success") {continue;}
+        const audit = markedAuditJson(call.output ?? "", marker, parse);
+        if (audit) {latest = {audit, callIndex: index};}
+    }
+
+    let lastCallIndex = -1;
+    for (const event of result.transcript ?? []) {
+        if (event["type"] !== "assistant" || event["parent_tool_use_id"] != null) {continue;}
+        const message = event["message"] as {content?: unknown[]} | undefined;
+        for (const block of message?.content ?? []) {
+            if (!block || typeof block !== "object") {continue;}
+            const value = block as {type?: unknown; id?: unknown; text?: unknown};
+            if (value.type === "tool_use" && typeof value.id === "string") {
+                const index = callIndexes.get(value.id);
+                if (index !== undefined) {lastCallIndex = Math.max(lastCallIndex, index);}
+                continue;
+            }
+            if (value.type !== "text" || typeof value.text !== "string") {continue;}
+            for (const line of value.text.split("\n")) {
+                const trimmed = line.trim();
+                const evidenceLine = trimmed.startsWith("`") && trimmed.endsWith("`")
+                    ? trimmed.slice(1, -1)
+                    : trimmed;
+                if (!evidenceLine.startsWith(marker)) {continue;}
+                const json = lastLineJson(evidenceLine.slice(marker.length).trim());
+                if (!json) {continue;}
+                const audit = parse(json);
+                if (audit && (latest === null || lastCallIndex >= latest.callIndex)) {
+                    latest = {audit, callIndex: lastCallIndex};
+                }
+            }
+        }
+    }
+    return latest;
+}
+
+function latestStepAuditJson<T>(
+    result: TranscriptLike,
+    promptMarker: string,
+    inlineMarker: string,
+    parse: (value: Record<string, unknown>) => T | null,
+): StepAuditEvidence<T> | null {
+    const agent = latestStepAgentJson(result, promptMarker, parse);
+    const inline = latestInlineStepJson(result, inlineMarker, parse);
+    if (!agent) {return inline;}
+    if (!inline) {return agent;}
+    return inline.callIndex >= agent.callIndex ? inline : agent;
 }
 
 function markdownSection(body: string, title: string): string | null {
@@ -636,8 +751,9 @@ export interface ShipLedgerCorrelationContext {
 }
 
 /**
- * 对账完整 ship 的三份运行事实：Step 7 Agent JSON、Step 8 Agent JSON、Step 8.1
- * 真正执行的 Verify Bash，与 Step 20 写下的 ledger。字段存在但来自另一组数字也会失败。
+ * Reconciles complete Ship runtime facts: Step 7 audit JSON, Step 8 audit JSON, Step 8.1
+ * Verify Bash execution, and the Step 20 ledger. Audit JSON may come from a supported
+ * same-workspace subagent or from the required inline-fallback evidence marker.
  */
 export function shipLedgerCorrelationProblems(
     result: TranscriptLike,
@@ -646,15 +762,25 @@ export function shipLedgerCorrelationProblems(
     context: ShipLedgerCorrelationContext,
 ): string[] {
     const problems: string[] = [];
-    const coverageEvidence = latestStepAgentJson(result, STEP_7_AGENT_PROMPT_MARKER, coverageAudit);
-    const completionEvidence = latestStepAgentJson(result, STEP_8_AGENT_PROMPT_MARKER, completionAudit);
+    const coverageEvidence = latestStepAuditJson(
+        result,
+        STEP_7_AGENT_PROMPT_MARKER,
+        STEP_7_INLINE_MARKER,
+        coverageAudit,
+    );
+    const completionEvidence = latestStepAuditJson(
+        result,
+        STEP_8_AGENT_PROMPT_MARKER,
+        STEP_8_INLINE_MARKER,
+        completionAudit,
+    );
     const coverage = coverageEvidence?.audit ?? null;
     const completion = completionEvidence?.audit ?? null;
     const coverageSection = markdownSection(context.prBody, "Test Coverage");
     const completionSection = markdownSection(context.prBody, "Plan Completion");
 
     if (!coverage) {
-        problems.push("missing valid Step 7 coverage Agent JSON");
+        problems.push("missing valid Step 7 coverage audit JSON");
     } else {
         if (ledger["coverage_pct"] !== coverage.coverage_pct) {
             problems.push(
@@ -680,7 +806,7 @@ export function shipLedgerCorrelationProblems(
             problems.push(`PR body missing standalone plan summary: ${STANDALONE_PLAN_SUMMARY}`);
         }
     } else if (!completion) {
-        problems.push("missing valid Step 8 completion Agent JSON");
+        problems.push("missing valid Step 8 completion audit JSON");
     } else {
         if (ledger["plan_items_total"] !== completion.total_items) {
             problems.push(

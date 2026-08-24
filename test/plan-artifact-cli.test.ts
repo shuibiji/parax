@@ -181,6 +181,32 @@ describe("plan artifact CLI", () => {
         expect(run("check", plan).stdout).toBe("VALID_PLAN_ARTIFACT\n");
     });
 
+    test("rejects an empty staged Plan revision without changing the selected Plan", () => {
+        const {dir, plan} = fixture();
+        const staged = join(dir, "empty-plan.md");
+        const before = readFileSync(plan, "utf8");
+        writeFileSync(staged, "  \n\t\n");
+
+        const result = run("plan-replace", plan, staged);
+
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("Plan artifact cannot be empty");
+        expect(readFileSync(plan, "utf8")).toBe(before);
+    });
+
+    test("rejects an empty review report without changing the selected Plan", () => {
+        const {dir, plan} = fixture();
+        const staged = join(dir, "empty-report.md");
+        const before = readFileSync(plan, "utf8");
+        writeFileSync(staged, "  \n");
+
+        const result = run("report-replace", plan, staged);
+
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("PARAX REVIEW REPORT cannot be empty");
+        expect(readFileSync(plan, "utf8")).toBe(before);
+    });
+
     test("reports an absent CASE without fabricating content", () => {
         const {plan} = fixture();
         const result = run("case-read", plan);
