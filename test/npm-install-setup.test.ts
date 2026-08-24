@@ -61,6 +61,7 @@ let installResult: RunResult;
 let setupResult: RunResult = {exitCode: -1, stdout: "", stderr: "setup did not run"};
 let collisionResult: RunResult = {exitCode: -1, stdout: "", stderr: "collision probe did not run"};
 let rerunResult: RunResult = {exitCode: -1, stdout: "", stderr: "repair setup did not run"};
+let browserResult: RunResult = {exitCode: -1, stdout: "", stderr: "installed browser did not run"};
 let beforeHead = "";
 let afterHead = "";
 let beforeRefs = "";
@@ -223,11 +224,20 @@ beforeAll(() => {
         // Destroy one copied runtime asset and one registration. A normal setup rerun must repair both
         // without duplicating hooks or changing unrelated settings.
         rmSync(join(runtimeRoot, "bin"), {recursive: true, force: true});
+        rmSync(join(runtimeRoot, "node_modules", "playwright"), {recursive: true, force: true});
         unlinkSync(join(configDir, "skills", "parax-plan"));
         rerunResult = run([
             installedCli, "setup", "--host", "claude",
         ], installCwd, isolatedEnv());
         settingsAfterRepair = readFileSync(join(configDir, "settings.json"), "utf8");
+        if (rerunResult.exitCode === 0) {
+            browserResult = run([
+                "bun", join(runtimeRoot, "bin", "parax-browser.ts"), "status",
+            ], installCwd, {
+                ...isolatedEnv(),
+                PARAX_PROJECT_SLUG: "owner-repo",
+            });
+        }
     }
 
     afterHead = git("rev-parse", "HEAD");
@@ -254,21 +264,45 @@ describe("npm packaged installation configures Claude without the plugin system"
         expect(realpathSync(installedPackage).startsWith(realpathSync(ROOT))).toBe(false);
     });
 
-    test("the npm package contains no Claude plugin manifest", () => {
+    test("the npm package contains browser runtime sources and no Claude plugin manifest", () => {
+        for (const path of [
+            "assets/pretext/pretext.js",
+            "assets/pretext/LICENSE",
+            "bin/parax-browser.ts",
+            "lib/browser-commands.ts",
+            "lib/browser-daemon-client.ts",
+            "lib/browser-daemon.ts",
+            "lib/browser-manager.ts",
+            "lib/browser-state.ts",
+        ]) {
+            expect(packedFiles).toContain(path);
+        }
         expect(packedFiles.some((path) => path.startsWith(".claude-plugin/"))).toBe(false);
         expect(existsSync(join(installedPackage, ".claude-plugin"))).toBe(false);
     });
 
     test("explicit setup creates a complete durable runtime root and repairs missing assets", () => {
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
-        for (const asset of ["bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"]) {
+        for (const asset of ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);
             expect(realpathSync(target).startsWith(realpathSync(runtimeRoot))).toBe(true);
             expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
         }
+        expect(readFileSync(join(runtimeRoot, "assets", "pretext", "pretext.js")))
+            .toEqual(readFileSync(join(ROOT, "assets", "pretext", "pretext.js")));
+        expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
+            .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
         expect(existsSync(join(runtimeRoot, ".parax-owned.json"))).toBe(true);
+        for (const dependency of ["@clack/prompts", "playwright", "playwright-core"]) {
+            const target = join(runtimeRoot, "node_modules", dependency);
+            expect(existsSync(join(target, "package.json")), `${dependency} was not copied into the durable runtime`).toBe(true);
+            expect(realpathSync(target).startsWith(realpathSync(runtimeRoot))).toBe(true);
+            expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
+        }
+        expect(browserResult.exitCode, browserResult.stderr).toBe(0);
+        expect(JSON.parse(browserResult.stdout)).toEqual({ok: true, running: false, slug: "owner-repo"});
     });
 
     test("setup points to safe defaults and the public config editor instead of asking every setting", () => {
@@ -282,7 +316,7 @@ describe("npm packaged installation configures Claude without the plugin system"
         const installed = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax-private")
             .sort();
-        expect(installed).toHaveLength(22);
+        expect(installed).toHaveLength(26);
         expect(installed).toContain("parax-plan");
         expect(installed).toContain("parax-plan-design-review");
         expect(installed).toContain("parax-review");

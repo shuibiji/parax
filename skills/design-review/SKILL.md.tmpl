@@ -1,0 +1,83 @@
+---
+name: design-review
+description: |
+  Reviews a running real page through the persistent local browser, captures responsive
+  evidence, optionally fixes confirmed issues with before/after proof, and publishes a
+  finalized Design audit. A Plan and prototype comparison are optional.
+  Use when asked to "review the implemented UI", "audit this running page".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - review the implemented UI
+  - audit this running page
+  - design review
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Review rendered behavior on a running real page. Static source inspection supports the audit but does
+not replace browser proof. A missing Plan is valid. Report-only mode never edits source; fix mode
+requires separate authorization and a clean worktree.
+
+{{PRIOR_LEARNINGS}}
+
+{{TODOS_POLICY:review}}
+
+{{DESIGN_SYSTEM_POLICY:review}}
+
+{{DESIGN_REVIEW_POLICY}}
+
+{{SECTION_INDEX:design-review}}
+
+---
+
+## Step 0 — Freeze scope, mode, and evidence identity
+
+{{SECTION:intake-and-browser}}
+
+---
+
+## Step 1 — Run ordered browser dimensions
+
+Run the selected Full, Quick, Deep, Diff-aware, or Regression scope in the order defined by the shared
+policy. Record each observation with page/state, viewport, evidence path, expected behavior, actual
+behavior, user impact, and confidence. Do not convert taste disagreement into a defect.
+
+---
+
+## Step 2 — Confirm and fix eligible issues
+
+{{SECTION:audit-and-fix}}
+
+---
+
+## Step 3 — Publish report and follow-up
+
+{{SECTION:report-and-followup}}
+
+## Section self-check (before you finish)
+
+Confirm you Read all three sections named by the Section index and completed running-page intake,
+ordered audit and fix work, report publication, and follow-up from those files. If any carved step was
+executed from memory, stop, Read the missing section, and redo that step.
+
+---
+
+## Completion
+
+Report exact audit directory, target URL with secrets redacted, compared Plan/run identities, mode,
+screenshot viewports, confirmed findings, fixed commits, tests, TODO annotations/additions, DESIGN
+proposal status, finalized report path, and review-log result. Mark anything not run as not run.
+
+{{REVIEW_DASHBOARD}}
+
+{{CAPTURE_LEARNINGS}}

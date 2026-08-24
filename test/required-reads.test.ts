@@ -97,6 +97,10 @@ describe("★ 登记表 ↔ 付费用例，对账", () => {
      * `behavioral: "external"` 的条目自带 `externalTest`,其余按 scenario 归属。
      */
     const VERIFIED_BY: Readonly<Record<string, string>> = {
+        "design-consultation": "test/skill-e2e-design-consultation.test.ts",
+        "design-shotgun": "test/skill-e2e-design-shotgun.test.ts",
+        "design-html": "test/skill-e2e-design-html.test.ts",
+        "design-review": "test/skill-e2e-design-review.test.ts",
         plan: "test/skill-e2e-main-workflows.test.ts",
         "plan-review": "test/skill-e2e-main-workflows.test.ts",
         "plan-design-review": "test/skill-e2e-main-workflows.test.ts",

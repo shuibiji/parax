@@ -28,6 +28,33 @@ function writeReview(cwd: string, home: string, record: Record<string, unknown>)
     expect(result.status, result.stderr).toBe(0);
 }
 
+function createRepoFixture(): {root: string; repo: string; home: string; project: string} {
+    const root = mkdtempSync(join(tmpdir(), "parax-project-review-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    git(repo, home, "init", "-q", "-b", "main");
+    git(repo, home, "config", "user.name", "review fixture");
+    git(repo, home, "config", "user.email", "review@fixture.test");
+    writeFileSync(join(repo, "README.md"), "fixture\n");
+    git(repo, home, "add", "README.md");
+    git(repo, home, "commit", "-qm", "seed");
+
+    const slugResult = run(repo, home, ["bun", SLUG]);
+    expect(slugResult.status, slugResult.stderr).toBe(0);
+    const project = join(home, ".parax", "projects", slugResult.stdout.trim());
+    mkdirSync(project, {recursive: true});
+    return {root, repo, home, project};
+}
+
+function readReviews(cwd: string, home: string): Array<Record<string, unknown>> {
+    const result = run(cwd, home, ["bun", REVIEW_LOG, "read"]);
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+}
+
 afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
 });
@@ -77,5 +104,101 @@ describe("project-plan review evidence", () => {
         const records = JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         expect(records.some((record) => record.type === "plan-eng-review" && record.plan === plan)).toBe(true);
         expect(records.some((record) => record.type === "outside-voice")).toBe(false);
+    });
+
+    test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = "review-fixture-main-plan-20260820-100000.md";
+        writeFileSync(join(project, plan), "# Plan\n\n## Problem Statement\nBuild it.\n");
+
+        writeReview(repo, home, {
+            type: "design-review",
+            plan,
+            ts: "2026-08-20T10:00:00Z",
+            status: "clean",
+            audit_id: "plan-audit",
+            report_path: "/audit/plan-report.md",
+            commit: "seed",
+        });
+        writeReview(repo, home, {
+            type: "design-review",
+            ts: "2026-08-20T10:01:00Z",
+            status: "issues_found",
+            audit_id: "standalone-audit",
+            report_path: "/audit/standalone-report.md",
+            commit: "seed",
+        });
+        writeReview(repo, home, {
+            type: "design-review-lite",
+            ts: "2026-08-20T10:02:00Z",
+            status: "clean",
+            frontend_files: 2,
+            mechanical_issues: 0,
+            unresolved_visual_recommendations: 1,
+            commit: "seed",
+        });
+
+        git(repo, home, "checkout", "-qb", "feature-auth");
+        expect(readReviews(repo, home)).toEqual([
+            expect.objectContaining({
+                type: "design-review",
+                plan,
+                audit_id: "plan-audit",
+                report_path: "/audit/plan-report.md",
+            }),
+        ]);
+
+        writeReview(repo, home, {
+            type: "design-review",
+            ts: "2026-08-20T10:03:00Z",
+            status: "clean",
+            audit_id: "feature-audit",
+            report_path: "/audit/feature-report.md",
+            commit: "seed",
+        });
+        writeReview(repo, home, {
+            type: "design-review-lite",
+            ts: "2026-08-20T10:04:00Z",
+            status: "issues_found",
+            frontend_files: 3,
+            mechanical_issues: 1,
+            unresolved_visual_recommendations: 0,
+            commit: "seed",
+        });
+        const featureRecords = readReviews(repo, home);
+        expect(featureRecords).toHaveLength(3);
+        expect(featureRecords).toEqual(expect.arrayContaining([
+            expect.objectContaining({type: "design-review", plan, audit_id: "plan-audit"}),
+            expect.objectContaining({type: "design-review", audit_id: "feature-audit"}),
+            expect.objectContaining({type: "design-review-lite", mechanical_issues: 1}),
+        ]));
+    });
+
+    test("rejects unsafe full Design Plan bindings and every lite Plan binding", () => {
+        const {repo, home} = createRepoFixture();
+        for (const record of [
+            {type: "design-review", plan: "../other-plan.md"},
+            {type: "design-review", plan: "none"},
+            {type: "design-review-lite", plan: "valid-plan.md"},
+        ]) {
+            const result = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify({
+                ...record,
+                ts: "2026-08-20T10:00:00Z",
+                status: "clean",
+                commit: "seed",
+            }));
+            expect(result.status).toBe(1);
+            expect(result.stderr).toMatch(/plan/i);
+        }
+
+        writeReview(repo, home, {
+            type: "design-review",
+            ts: "2026-08-20T10:01:00Z",
+            status: "clean",
+            audit_id: "standalone-audit",
+            report_path: "/audit/report.md",
+            commit: "seed",
+        });
+        expect(readReviews(repo, home)).toHaveLength(1);
     });
 });

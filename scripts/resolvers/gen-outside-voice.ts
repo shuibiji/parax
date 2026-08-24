@@ -88,6 +88,8 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
+If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
+
 Agreement across blind and contextual review is a complementary signal, not a same-input vote and
 not permission to act — the user decides. If one voice is missing, report the degradation and do not
 claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;

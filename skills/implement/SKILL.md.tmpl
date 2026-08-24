@@ -210,7 +210,46 @@ esac
    - Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD without
      this prompt.
 
-4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
+4. **Design artifact handoff** (optional in both modes):
+   - Pipeline mode reads the exact selected Plan's proposal and approved direction through:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-read "$PLAN_FILE"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
+```
+
+     A proposal without an approved direction is context only and is never materialized. When both
+     exist, resolve the direction's exact run ID through `DESIGN_RUN_ID="<run-id>" bun
+     ${PARAX_ROOT}/bin/parax-design.ts run show`. If root `DESIGN.md` is missing, stage the exact
+     proposal and materialize it only through `parax-design.ts system write` bound to that approved
+     run. If root and Plan conflict, show the exact diff and ask which source governs this
+     implementation; replacement requires the writer's exact current digest. Never overwrite root
+     DESIGN.md silently.
+   - Pipeline mode may inspect `parax-design.ts finalized list`, but only a finalized run whose
+     validated session is bound to this exact Plan and whose run identity is explicitly referenced or
+     selected is eligible. No reference means continue without a prototype. Never choose the newest.
+   - Standalone mode does not search Design runs. Read finalized metadata only when the user asked to
+     implement a prototype and supplied or explicitly selected its exact run directory. Ordinary
+     standalone implementation continues without DESIGN, mockup, or finalized artifacts.
+   - For an accepted exact finalized run, execute:
+
+```bash
+DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
+DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized dependencies
+```
+
+     Standalone HTML carries no package dependency. For `tsx`, `svelte`, or `vue`, install the declared
+     dependency into the nearest owning business package before adding production imports:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-pretext-install.ts install "<existing-target-file-or-owning-package-dir>"
+```
+
+     The command must report direct `@chenglou/pretext: 0.0.8` ownership and a matching lockfile
+     update. An already exact package is a no-op. Do not install for vanilla HTML, for an unselected
+     artifact, or into the ParaX runtime.
+
+5. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
    change boundaries.
 
@@ -300,7 +339,7 @@ Then build:
 - **No CASE** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the second example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
+  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.5 — use those findings here.)
 - **A planning-level hole surfaces while building** — standalone mode: the work has outgrown a
   bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
   not edit the plan or CASE from `/implement`; both are read-only inputs here.

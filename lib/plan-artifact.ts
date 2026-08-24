@@ -5,6 +5,8 @@
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 export const CASE_REPORT_HEADING = "## PARAX CASE REPORT";
 export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
+export const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
+export const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
 export const DESIGN_REVIEW_RUN_MARKER = "parax-design-review-run";
 
 export interface ApprovedMockup {
@@ -117,6 +119,45 @@ function insertBlockBefore(text: string, block: string, anchors: readonly string
         .find((section) => section !== undefined);
     if (anchor === undefined) {return `${text.trimEnd()}\n\n${block.trim()}\n`;}
     return `${text.slice(0, anchor.start).trimEnd()}\n\n${block.trim()}\n\n${text.slice(anchor.start).trimStart().trimEnd()}\n`;
+}
+
+export function extractProposedDesign(text: string): string | null {
+    const body = sectionBody(text, PROPOSED_DESIGN_HEADING);
+    if (body === null) {return null;}
+    const matched = /^(~{4,}|`{4,})markdown\s*\n([\s\S]*?)\n\1\s*$/.exec(body.trim());
+    return matched ? `${matched[2]!.trimEnd()}\n` : body;
+}
+
+export function replaceProposedDesign(text: string, body: string): string {
+    const content = body.trim();
+    if (!/^# Design System — .+/m.test(content)) {
+        throw new Error("Proposed DESIGN.md must contain a Design System title");
+    }
+    const without = removeSections(text, new Set([PROPOSED_DESIGN_HEADING]));
+    const fenced = `~~~~markdown\n${content}\n~~~~`;
+    return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced, [
+        APPROVED_DESIGN_DIRECTION_HEADING,
+        "## Implementation Tasks",
+        "## Decision Audit Trail",
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+}
+
+export function extractApprovedDesignDirection(text: string): string | null {
+    return sectionBody(text, APPROVED_DESIGN_DIRECTION_HEADING);
+}
+
+export function replaceApprovedDesignDirection(text: string, body: string): string {
+    const content = body.trim();
+    if (!content) {throw new Error("Approved Design Direction cannot be empty");}
+    const without = removeSections(text, new Set([APPROVED_DESIGN_DIRECTION_HEADING]));
+    return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
+        "## Implementation Tasks",
+        "## Decision Audit Trail",
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
 }
 
 interface DesignRunMarker {
@@ -297,9 +338,38 @@ export function checkPlanArtifactShape(text: string): string[] {
     const problems: string[] = [];
     const sections = secondLevelSections(text);
     const mockups = sections.filter((section) => section.heading === APPROVED_MOCKUPS_HEADING);
+    const proposedDesigns = sections.filter((section) => section.heading === PROPOSED_DESIGN_HEADING);
+    const approvedDirections = sections.filter((section) => section.heading === APPROVED_DESIGN_DIRECTION_HEADING);
     const reviews = sections.filter((section) => section.heading === REVIEW_REPORT_HEADING);
     const cases = sections.filter((section) => section.heading === CASE_REPORT_HEADING);
     const markers = designRunMarkers(text);
+    if (proposedDesigns.length > 1) {
+        problems.push(`Proposed DESIGN.md appears ${proposedDesigns.length} times`);
+    }
+    if (approvedDirections.length > 1) {
+        problems.push(`Approved Design Direction appears ${approvedDirections.length} times`);
+    }
+    const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
+    if (proposedDesigns.length === 1) {
+        if (tasks && proposedDesigns[0]!.start > tasks.start) {
+            problems.push("Proposed DESIGN.md must precede Implementation Tasks");
+        }
+        const proposal = extractProposedDesign(text);
+        if (!proposal?.trim().startsWith("# Design System — ")) {
+            problems.push("Proposed DESIGN.md must contain a Design System title");
+        }
+    }
+    if (approvedDirections.length === 1) {
+        if (tasks && approvedDirections[0]!.start > tasks.start) {
+            problems.push("Approved Design Direction must precede Implementation Tasks");
+        }
+        if (!extractApprovedDesignDirection(text)?.trim()) {
+            problems.push("Approved Design Direction cannot be empty");
+        }
+        if (proposedDesigns.length === 1 && approvedDirections[0]!.start < proposedDesigns[0]!.start) {
+            problems.push("Approved Design Direction must follow Proposed DESIGN.md");
+        }
+    }
     if (mockups.length > 1) {
         problems.push(`Approved Mockups appears ${mockups.length} times`);
     }

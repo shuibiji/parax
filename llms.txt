@@ -17,6 +17,10 @@ Conventions:
 - [/codex](skills/codex/SKILL.md): Second opinion from a different model (the Codex CLI), in three modes — review (independent branch-diff review with a P1 pass/fail gate), challenge (adversarial "try to break it"), and consult (ask Codex a free question or have it read a plan, with optional session continuity for follow-ups).
 - [/context-restore](skills/context-restore/SKILL.md): Restore a saved project checkpoint and show the work, decisions, and next steps.
 - [/context-save](skills/context-save/SKILL.md): Save the current working context to a small, project-scoped checkpoint.
+- [/design-consultation](skills/design-consultation/SKILL.md): Establishes or updates a project design system from product context and explicit preferences.
+- [/design-html](skills/design-html/SKILL.md): Turns one exact approved direction, Plan reference, image, prototype, or description into a validated standalone HTML or framework prototype.
+- [/design-review](skills/design-review/SKILL.md): Reviews a running real page through the persistent local browser, captures responsive evidence, optionally fixes confirmed issues with before/after proof, and publishes a finalized Design audit.
+- [/design-shotgun](skills/design-shotgun/SKILL.md): Explores several materially distinct visual directions from one exact input, then collects structured comparison feedback and records the approved direction and taste.
 - [/freeze](skills/freeze/SKILL.md): Directory write-freeze.
 - [/implement](skills/implement/SKILL.md): Implementation phase with pipeline and standalone modes.
 - [/learn](skills/learn/SKILL.md): Learnings query/maintenance interface over learnings.jsonl.

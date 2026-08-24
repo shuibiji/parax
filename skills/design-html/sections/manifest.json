@@ -1,0 +1,20 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "design-html",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "source-and-generation",
+      "file": "source-and-generation.md",
+      "title": "Exact source selection and prototype generation",
+      "trigger": "selecting one source, output mode, and implementation constraints"
+    },
+    {
+      "id": "preview-and-finalize",
+      "file": "preview-and-finalize.md",
+      "title": "Local browser preview, four-width proof, and finalization",
+      "trigger": "previewing, correcting, approving, and finalizing the prototype"
+    }
+  ]
+}

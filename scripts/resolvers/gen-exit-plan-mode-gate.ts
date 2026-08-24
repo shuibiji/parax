@@ -32,5 +32,7 @@ missing work — do NOT call ExitPlanMode:
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
 plan body is not the report; only the structured table-bearing section in the valid generated
-section order satisfies the gate.`;
+section order satisfies the gate.
+
+<!-- END EXIT PLAN MODE GATE -->`;
 }

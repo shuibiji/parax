@@ -1,0 +1,26 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "design-review",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "intake-and-browser",
+      "file": "intake-and-browser.md",
+      "title": "Running-page intake and browser evidence setup",
+      "trigger": "freezing review mode, real-page target, optional comparisons, and browser state"
+    },
+    {
+      "id": "audit-and-fix",
+      "file": "audit-and-fix.md",
+      "title": "Ordered audit dimensions and proven fix loop",
+      "trigger": "confirming findings and applying authorized fixes with browser proof"
+    },
+    {
+      "id": "report-and-followup",
+      "file": "report-and-followup.md",
+      "title": "Audit report, DESIGN proposal, TODO decisions, and ledger handoff",
+      "trigger": "publishing the final audit and its exact downstream handoffs"
+    }
+  ]
+}

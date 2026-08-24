@@ -38,7 +38,8 @@ metadata:
 # Ship: Fully Automated Ship Workflow
 
 You are running the `/ship` workflow. This is a **non-interactive, fully automated**
-workflow. Do NOT ask for confirmation at any step. The user said `/ship` which means
+workflow except for the shared backlog's explicit create or two-stage reorganization gates.
+Do not ask for confirmation anywhere else. The user said `/ship` which means
 DO IT. Run straight through and output the PR URL at the end.
 
 **Two modes, determined once before Step 1:**
@@ -197,6 +198,8 @@ show them.
 
 {{SECTION:pre-merge-review}}
 
+{{SECTION:design-review-lite}}
+
 {{SECTION:adversarial}}
 
 ## Step 12: Version bump (auto-decide)
@@ -274,6 +277,8 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    exits 3 — re-run, and classify will report DRIFT_STALE_PKG for `repair` to fix.
 
 {{SECTION:changelog}}
+
+{{SECTION:todos}}
 
 ## Step 15: Commit (bisectable chunks)
 

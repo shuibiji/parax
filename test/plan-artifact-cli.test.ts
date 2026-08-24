@@ -150,6 +150,37 @@ describe("plan artifact CLI", () => {
         expect(locate(plan)).toBe(`PLAN: ${plan}`);
     });
 
+    test("replaces and reads approved Design proposal sections without hand-editing the Plan", () => {
+        const {dir, plan} = fixture();
+        const proposal = join(dir, "design.md");
+        const direction = join(dir, "direction.md");
+        writeFileSync(proposal, [
+            "# Design System — Fixture",
+            "",
+            "## Product Context",
+            "Fixture context.",
+            "",
+            "## Aesthetic Direction",
+            "Industrial.",
+            "",
+        ].join("\n"));
+        writeFileSync(direction, "- **Run ID:** consultation-fixture\n- **Direction:** Use the approved system\n");
+
+        expect(run("design-proposal-replace", plan, proposal)).toEqual({
+            status: 0,
+            stdout: "DESIGN_PROPOSAL_REPLACED\n",
+            stderr: "",
+        });
+        expect(run("design-direction-replace", plan, direction)).toEqual({
+            status: 0,
+            stdout: "DESIGN_DIRECTION_REPLACED\n",
+            stderr: "",
+        });
+        expect(run("design-proposal-read", plan).stdout).toBe(`${readFileSync(proposal, "utf8").trimEnd()}\n`);
+        expect(run("design-direction-read", plan).stdout).toBe(readFileSync(direction, "utf8"));
+        expect(run("check", plan).stdout).toBe("VALID_PLAN_ARTIFACT\n");
+    });
+
     test("reports an absent CASE without fabricating content", () => {
         const {plan} = fixture();
         const result = run("case-read", plan);

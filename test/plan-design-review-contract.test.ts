@@ -151,7 +151,7 @@ describe("initial design review artifact wiring", () => {
             "dashboard does not mark design evidence informational",
         ).toBe(true);
         expect(
-            /design review[\s\S]{0,500}(does not|never).*clearance/i.test(text),
+            /(?:design[- ]review|design evidence)[\s\S]{0,500}(does not|never|none).*clearance/i.test(text),
             "dashboard lets design review grant ship clearance",
         ).toBe(true);
     });

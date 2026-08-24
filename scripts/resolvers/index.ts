@@ -53,6 +53,12 @@ import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
 import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
 import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
 import {genPlanDesignReview} from "./gen-plan-design-review.ts";
+import {genTodosPolicy} from "./gen-todos-policy.ts";
+import {genDesignRuntime} from "./gen-design-runtime.ts";
+import {genDesignSystemPolicy} from "./gen-design-system-policy.ts";
+import {genDesignHtmlPolicy} from "./gen-design-html-policy.ts";
+import {genDesignReviewPolicy} from "./gen-design-review-policy.ts";
+import {genDesignReviewLite} from "./gen-design-review-lite.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
 export interface BuildContext {
@@ -149,10 +155,22 @@ export const RESOLVERS: Record<string, Resolver> = {
     SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
     /** plan-design-review 的宿主图片生成、daemon 和 standalone/Autoplan 分叉。 */
     PLAN_DESIGN_REVIEW: (ctx, arg) => genPlanDesignReview(ctx, arg),
+    /** Shared approved image run, inspection, board, feedback, and taste flow. */
+    DESIGN_RUNTIME: (ctx, arg) => genDesignRuntime(ctx, arg),
+    /** Shared root/Plan DESIGN.md parsing, conflict, proposal, and approved-write policy. */
+    DESIGN_SYSTEM_POLICY: (_ctx, arg) => genDesignSystemPolicy(arg),
+    /** Exact prototype source, offline Pretext, browser preview, and finalized handoff. */
+    DESIGN_HTML_POLICY: () => genDesignHtmlPolicy(),
+    /** Running-page browser audit, fix proof, report, and follow-up policy. */
+    DESIGN_REVIEW_POLICY: () => genDesignReviewPolicy(),
+    /** Static frontend Ship pass kept distinct from a full running-page review. */
+    DESIGN_REVIEW_LITE: () => genDesignReviewLite(),
     /** 单个评审阶段发任务:markdown 清单写入 plan 正文 + 每阶段 JSONL 落盘(阶段名走白名单)。 */
     TASKS_SECTION_EMIT: (_ctx, arg) => genTasksSectionEmit(arg),
     /** autoplan 跨阶段汇总 JSONL:metadata 选最新 run、精确去重并统一任务编号。 */
     TASKS_SECTION_AGGREGATE: () => genTasksSectionAggregate(),
+    /** Shared project backlog read, approved-write, review, failure, and Ship maintenance policy. */
+    TODOS_POLICY: (_ctx, arg) => genTodosPolicy(arg),
     /** 提交合著者签名行:按目标宿主署对应模型名。 */
     CO_AUTHOR_TRAILER: (ctx) => genCoAuthorTrailer(ctx),
 };

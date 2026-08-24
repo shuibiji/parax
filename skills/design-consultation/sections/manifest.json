@@ -1,0 +1,20 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "design-consultation",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "intake-and-system",
+      "file": "intake-and-system.md",
+      "title": "Product intake and Design System evidence",
+      "trigger": "reading product context, repository conventions, Design sources, and taste evidence"
+    },
+    {
+      "id": "visual-and-publication",
+      "file": "visual-and-publication.md",
+      "title": "Optional visual comparison and approved publication",
+      "trigger": "running the optional visual comparison and preparing the approved artifact publication"
+    }
+  ]
+}

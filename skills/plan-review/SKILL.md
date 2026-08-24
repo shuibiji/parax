@@ -365,7 +365,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -605,6 +605,16 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
+Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
+```
+
+The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+
+Do not write, annotate, reorganize, or complete any item in this mode.
+
 ## Section index — Read each section when its situation applies
 
 This skill is a decision-tree skeleton. The steps below point to on-demand
@@ -815,6 +825,18 @@ missing work — do NOT call ExitPlanMode:
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
 plan body is not the report; only the structured table-bearing section in the valid generated
 section order satisfies the gate.
+
+<!-- END EXIT PLAN MODE GATE -->
+
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

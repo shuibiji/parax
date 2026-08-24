@@ -252,12 +252,12 @@ describe("消费方由 preamble-tier 决定，不是手写清单", () => {
         expect(leaked, "这些不是 tier 2 却带了提问格式段").toEqual([]);
     });
 
-    test("the current mapping has 12 consumers and no exceptions", () => {
+    test("the current mapping has 16 consumers and no exceptions", () => {
         // The fixed count makes adding or removing an interactive skill an explicit contract change.
         const tier2 = allSkills.filter((s) => tierOf(s) === 2);
         expect(tier2.length,
             `tier 2 技能数变了（现在 ${tier2.length} 个：${tier2.join("、")}）。` +
-            `confirm that the addition or removal is intentional, then update this count and the generator file header.`).toBe(12);
-        expect(tier2.filter(hasSection)).toHaveLength(12);
+            `confirm that the addition or removal is intentional, then update this count and the generator file header.`).toBe(16);
+        expect(tier2.filter(hasSection)).toHaveLength(16);
     });
 });

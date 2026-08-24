@@ -8,11 +8,35 @@ import {deriveSlug} from "./parax-slug.ts";
 import {
     createDesignRun,
     importGeneratedImage,
+    listDesignRuns,
+    readDesignApproval,
     readDesignSession,
     transitionDesignRun,
     writeDesignApproval,
+    DESIGN_INPUT_TYPES,
+    DESIGN_RUN_KINDS,
+    type DesignInputType,
+    type DesignRunKind,
     type VisualInspectionStatus,
 } from "../lib/design-artifact.ts";
+import {inspectDesignSystem, writeDesignSystem} from "../lib/design-system-artifact.ts";
+import {
+    FINALIZED_OUTPUT_TYPES,
+    FINALIZED_PRETEXT_VERSION,
+    listFinalizedDesigns,
+    readFinalizedDependencies,
+    readFinalizedDesign,
+    writeFinalizedDesign,
+    type FinalizedOutputType,
+} from "../lib/design-finalized.ts";
+import {
+    addDesignAuditScreenshot,
+    createDesignAudit,
+    finalizeDesignAudit,
+    listFinalizedDesignAudits,
+    readDesignAudit,
+    type DesignAuditScreenshotPhase,
+} from "../lib/design-audit.ts";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {
     designDaemonStatus,
@@ -22,14 +46,26 @@ import {
 } from "../lib/design-daemon-client.ts";
 import {startDesignDaemon} from "../lib/design-daemon.ts";
 import {designDaemonPaths, readDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {
+    normalizeDesignTasteEvidence,
+    readDesignTasteProfile,
+    recordApprovedDesignTaste,
+    type DesignTasteEvidence,
+} from "../lib/design-taste.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
-export const DESIGN_SUBCOMMANDS = ["run", "image", "board", "daemon", "daemon-run"] as const;
+export const DESIGN_SUBCOMMANDS = [
+    "run", "image", "board", "system", "finalized", "audit", "taste", "daemon", "daemon-run",
+] as const;
 
 type DesignArgs =
-    | {cmd: "run"; action: "create" | "approve"}
+    | {cmd: "run"; action: "create" | "approve" | "list" | "show"}
     | {cmd: "image"; action: "import"}
     | {cmd: "board"; action: "render" | "publish" | "list"}
+    | {cmd: "system"; action: "check" | "write"}
+    | {cmd: "finalized"; action: "write" | "read" | "dependencies" | "list"}
+    | {cmd: "audit"; action: "create" | "add-screenshot" | "finalize" | "read" | "list"}
+    | {cmd: "taste"; action: "show"}
     | {cmd: "daemon"; action: "status" | "stop"; force: boolean}
     | {cmd: "daemon-run"; stateFile: string; runtimeVersion: string};
 
@@ -47,8 +83,8 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "run") {
         const action = argv[1] ?? "";
-        if (action !== "create" && action !== "approve") {
-            return {ok: false, error: "run requires create or approve"};
+        if (action !== "create" && action !== "approve" && action !== "list" && action !== "show") {
+            return {ok: false, error: "run requires create, approve, list, or show"};
         }
         return {ok: true, value: {cmd, action}};
     }
@@ -64,6 +100,33 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
             return {ok: false, error: "board requires render, publish, or list"};
         }
         return {ok: true, value: {cmd, action}};
+    }
+    if (cmd === "system") {
+        const action = argv[1] ?? "";
+        if (action !== "check" && action !== "write") {
+            return {ok: false, error: "system requires check or write"};
+        }
+        return {ok: true, value: {cmd, action}};
+    }
+    if (cmd === "finalized") {
+        const action = argv[1] ?? "";
+        if (action !== "write" && action !== "read" && action !== "dependencies" && action !== "list") {
+            return {ok: false, error: "finalized requires write, read, dependencies, or list"};
+        }
+        return {ok: true, value: {cmd, action}};
+    }
+    if (cmd === "audit") {
+        const action = argv[1] ?? "";
+        if (action !== "create" && action !== "add-screenshot" && action !== "finalize" && action !== "read" && action !== "list") {
+            return {ok: false, error: "audit requires create, add-screenshot, finalize, read, or list"};
+        }
+        return {ok: true, value: {cmd, action}};
+    }
+    if (cmd === "taste") {
+        if (argv[1] !== "show") {
+            return {ok: false, error: "taste requires show"};
+        }
+        return {ok: true, value: {cmd, action: "show"}};
     }
     if (cmd === "daemon") {
         const action = argv[1] ?? "status";
@@ -99,6 +162,30 @@ function requiredEnv(name: string): string {
     return value;
 }
 
+function optionalEnv(name: string): string | null {
+    const value = process.env[name]?.trim() ?? "";
+    return value || null;
+}
+
+function requiredTasteEvidence(): DesignTasteEvidence {
+    const raw = requiredEnv("DESIGN_TASTE_EVIDENCE");
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (error) {
+        throw new Error(`DESIGN_TASTE_EVIDENCE must be valid JSON: ${(error as Error).message}`);
+    }
+    return normalizeDesignTasteEvidence(parsed);
+}
+
+function requiredIntegerEnv(name: string): number {
+    const value = requiredEnv(name);
+    if (!/^\d+$/.test(value)) {throw new Error(`${name} must be a positive integer`);}
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {throw new Error(`${name} must be a positive integer`);}
+    return parsed;
+}
+
 function capabilityToken(): string {
     const supplied = process.env["DESIGN_CAPABILITY_TOKEN"]?.trim() ?? "";
     if (supplied && supplied.length < 16) {
@@ -123,16 +210,152 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 2;
     }
     const args = parsed.value;
+    if (args.cmd === "run" && args.action === "list") {
+        process.stdout.write(`${JSON.stringify({runs: listDesignRuns(stateRoot(), slug())})}\n`);
+        return 0;
+    }
+    if (args.cmd === "run" && args.action === "show") {
+        const runId = requiredEnv("DESIGN_RUN_ID");
+        const matches = listDesignRuns(stateRoot(), slug()).filter((item) => item.session.runId === runId);
+        if (matches.length === 0) {throw new Error(`design run not found: ${runId}`);}
+        if (matches.length > 1) {throw new Error(`design run ID is ambiguous: ${runId}`);}
+        process.stdout.write(`${JSON.stringify(matches[0])}\n`);
+        return 0;
+    }
+    if (args.cmd === "taste") {
+        process.stdout.write(`${JSON.stringify(readDesignTasteProfile(stateRoot(), slug()))}\n`);
+        return 0;
+    }
     if (args.cmd === "run" && args.action === "create") {
+        const plan = optionalEnv("DESIGN_PLAN");
+        const kindValue = optionalEnv("DESIGN_KIND");
+        const inputTypeValue = optionalEnv("DESIGN_INPUT_TYPE");
+        const inputValue = optionalEnv("DESIGN_INPUT_VALUE");
+        const backwardPlan = plan !== null && kindValue === null && inputTypeValue === null && inputValue === null;
+        if (!backwardPlan && (kindValue === null || inputTypeValue === null || inputValue === null)) {
+            throw new Error("DESIGN_KIND, DESIGN_INPUT_TYPE, and DESIGN_INPUT_VALUE are required for a standalone run");
+        }
+        if (kindValue !== null && !DESIGN_RUN_KINDS.includes(kindValue as DesignRunKind)) {
+            throw new Error(`DESIGN_KIND must be ${DESIGN_RUN_KINDS.join(" | ")}`);
+        }
+        if (inputTypeValue !== null && !DESIGN_INPUT_TYPES.includes(inputTypeValue as DesignInputType)) {
+            throw new Error(`DESIGN_INPUT_TYPE must be ${DESIGN_INPUT_TYPES.join(" | ")}`);
+        }
         const created = createDesignRun({
             stateRoot: stateRoot(),
             slug: slug(),
             screen: requiredEnv("DESIGN_SCREEN"),
             branch: requiredEnv("DESIGN_BRANCH"),
-            plan: requiredEnv("DESIGN_PLAN"),
+            plan,
+            kind: kindValue as DesignRunKind | undefined,
+            input: inputTypeValue && inputValue
+                ? {type: inputTypeValue as DesignInputType, value: inputValue}
+                : undefined,
             runId: process.env["DESIGN_RUN_ID"]?.trim() || undefined,
         });
         process.stdout.write(`${JSON.stringify({runDir: created.runDir, session: created.session})}\n`);
+        return 0;
+    }
+    if (args.cmd === "system") {
+        const target = optionalEnv("DESIGN_SYSTEM_TARGET") ?? join(process.cwd(), "DESIGN.md");
+        if (args.action === "check") {
+            process.stdout.write(`${JSON.stringify(inspectDesignSystem(target))}\n`);
+            return 0;
+        }
+        const staged = requiredEnv("DESIGN_SYSTEM_STAGED");
+        const written = writeDesignSystem({
+            target,
+            content: readFileSync(staged, "utf8"),
+            approvalRunDir: requiredEnv("DESIGN_APPROVAL_RUN_DIR"),
+            ...(optionalEnv("DESIGN_SYSTEM_EXPECTED_DIGEST")
+                ? {expectedCurrentDigest: optionalEnv("DESIGN_SYSTEM_EXPECTED_DIGEST")!}
+                : {}),
+        });
+        process.stdout.write(`${JSON.stringify(written)}\n`);
+        return 0;
+    }
+    if (args.cmd === "finalized") {
+        if (args.action === "list") {
+            process.stdout.write(`${JSON.stringify({finalized: listFinalizedDesigns(stateRoot(), slug())})}\n`);
+            return 0;
+        }
+        const runDir = requiredEnv("DESIGN_RUN_DIR");
+        if (args.action === "read") {
+            process.stdout.write(`${JSON.stringify(readFinalizedDesign(runDir))}\n`);
+            return 0;
+        }
+        if (args.action === "dependencies") {
+            process.stdout.write(`${JSON.stringify(readFinalizedDependencies(runDir))}\n`);
+            return 0;
+        }
+        const sourceType = requiredEnv("DESIGN_FINALIZED_SOURCE_TYPE");
+        if (!DESIGN_INPUT_TYPES.includes(sourceType as DesignInputType)) {
+            throw new Error(`DESIGN_FINALIZED_SOURCE_TYPE must be ${DESIGN_INPUT_TYPES.join(" | ")}`);
+        }
+        const outputType = requiredEnv("DESIGN_FINALIZED_OUTPUT_TYPE");
+        if (!FINALIZED_OUTPUT_TYPES.includes(outputType as FinalizedOutputType)) {
+            throw new Error(`DESIGN_FINALIZED_OUTPUT_TYPE must be ${FINALIZED_OUTPUT_TYPES.join(" | ")}`);
+        }
+        const metadata = writeFinalizedDesign({
+            runDir,
+            source: {
+                type: sourceType as DesignInputType,
+                value: requiredEnv("DESIGN_FINALIZED_SOURCE_VALUE"),
+            },
+            stagedPath: requiredEnv("DESIGN_FINALIZED_STAGED"),
+            outputType: outputType as FinalizedOutputType,
+            pretextVersion: FINALIZED_PRETEXT_VERSION,
+        });
+        process.stdout.write(`${JSON.stringify(metadata)}\n`);
+        return 0;
+    }
+    if (args.cmd === "audit") {
+        if (args.action === "list") {
+            process.stdout.write(`${JSON.stringify({audits: listFinalizedDesignAudits(stateRoot(), slug())})}\n`);
+            return 0;
+        }
+        if (args.action === "create") {
+            const compared: {plan?: string; mockupRunId?: string; finalizedRunId?: string} = {};
+            const plan = optionalEnv("DESIGN_AUDIT_COMPARE_PLAN");
+            const mockup = optionalEnv("DESIGN_AUDIT_COMPARE_MOCKUP");
+            const finalized = optionalEnv("DESIGN_AUDIT_COMPARE_FINALIZED");
+            if (plan) {compared.plan = plan;}
+            if (mockup) {compared.mockupRunId = mockup;}
+            if (finalized) {compared.finalizedRunId = finalized;}
+            const created = createDesignAudit({
+                stateRoot: stateRoot(),
+                slug: slug(),
+                auditId: requiredEnv("DESIGN_AUDIT_ID"),
+                targetUrl: requiredEnv("DESIGN_AUDIT_URL"),
+                compared,
+            });
+            process.stdout.write(`${JSON.stringify(created)}\n`);
+            return 0;
+        }
+        const auditDir = requiredEnv("DESIGN_AUDIT_DIR");
+        if (args.action === "read") {
+            process.stdout.write(`${JSON.stringify(readDesignAudit(auditDir))}\n`);
+            return 0;
+        }
+        if (args.action === "add-screenshot") {
+            const phase = optionalEnv("DESIGN_AUDIT_SCREENSHOT_PHASE") ?? "evidence";
+            if (!(phase === "evidence" || phase === "before" || phase === "after")) {
+                throw new Error("DESIGN_AUDIT_SCREENSHOT_PHASE must be evidence, before, or after");
+            }
+            const added = addDesignAuditScreenshot(auditDir, {
+                phase: phase as DesignAuditScreenshotPhase,
+                width: requiredIntegerEnv("DESIGN_AUDIT_WIDTH"),
+                height: requiredIntegerEnv("DESIGN_AUDIT_HEIGHT"),
+                path: requiredEnv("DESIGN_AUDIT_SCREENSHOT"),
+            });
+            process.stdout.write(`${JSON.stringify(added)}\n`);
+            return 0;
+        }
+        const finalized = finalizeDesignAudit(auditDir, {
+            stagedReportPath: requiredEnv("DESIGN_AUDIT_REPORT"),
+            summary: requiredEnv("DESIGN_AUDIT_SUMMARY"),
+        });
+        process.stdout.write(`${JSON.stringify(finalized)}\n`);
         return 0;
     }
     if (args.cmd === "image") {
@@ -186,6 +409,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     if (args.cmd === "run" && args.action === "approve") {
         const runDir = requiredEnv("DESIGN_RUN_DIR");
         const session = readDesignSession(runDir);
+        const tasteEvidence = session.kind === "consultation" || session.kind === "shotgun"
+            ? requiredTasteEvidence()
+            : null;
         const label = requiredEnv("DESIGN_APPROVED_LABEL").toUpperCase();
         const variant = session.variants.find((item) => item.label === label);
         if (!variant) {throw new Error(`approved variant ${label} is not part of this design run`);}
@@ -200,7 +426,15 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             approvedAt: process.env["DESIGN_APPROVED_AT"]?.trim() || new Date().toISOString(),
         };
         writeDesignApproval(runDir, approval);
-        process.stdout.write(`${JSON.stringify(approval)}\n`);
+        if (tasteEvidence) {
+            recordApprovedDesignTaste({
+                stateRoot: stateRoot(),
+                slug: slug(),
+                runDir,
+                evidence: tasteEvidence,
+            });
+        }
+        process.stdout.write(`${JSON.stringify(readDesignApproval(runDir))}\n`);
         return 0;
     }
     if (args.cmd === "daemon-run") {

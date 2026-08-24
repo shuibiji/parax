@@ -86,6 +86,31 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "parax-unique",
     },
+    {
+        file: "scripts/resolvers/gen-design-runtime.ts", exports: ["genDesignRuntime"],
+        guards: ["test/design-shotgun-consumption.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-design-system-policy.ts", exports: ["genDesignSystemPolicy"],
+        guards: ["test/design-system-consumption.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-design-html-policy.ts", exports: ["genDesignHtmlPolicy"],
+        guards: ["test/design-html-consumption.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-design-review-policy.ts", exports: ["genDesignReviewPolicy"],
+        guards: ["test/design-review-ledger.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-design-review-lite.ts", exports: ["genDesignReviewLite"],
+        guards: ["test/design-review-ledger.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-exit-plan-mode-gate.ts", exports: ["genExitPlanModeGate"], guards: ["test/exit-plan-mode-gate.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-implementation-parallelism-advisory.ts",
@@ -158,6 +183,16 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
+    {
+        file: "scripts/resolvers/gen-todos-policy.ts",
+        exports: ["genTodosPolicy", "genTodosFormat", "validateTodosSkillAccess"],
+        guards: [
+            "test/todos-policy.test.ts",
+            "test/todos-format-generation.test.ts",
+            "test/todos-skill-matrix.test.ts",
+        ],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/auq-format-checks.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"],

@@ -369,7 +369,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -645,11 +645,27 @@ If **"Investigate and fix now"**:
 - Re-run the tests to confirm green, then continue with the workflow.
 
 If **"Add as P0 TODO"**:
-- If `TODOS.md` exists, append the entry; if it does not exist, create it
-  with a standard header first.
-- The entry must include: a title, the error output, which branch it was
-  noticed on, and priority P0.
-- Continue with the workflow — treat the pre-existing failure as non-blocking.
+
+Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Write one temporary JSON input with full context, then run the shared add command:
+
+```json
+{
+  "component": "Tests",
+  "title": "<specific unresolved failure>",
+  "what": "<observable failure>",
+  "why": "<user or release impact>",
+  "context": "<command, failing case, file, and evidence>",
+  "effort": "<S|M|L|XL>",
+  "priority": "P0",
+  "sourceKey": "<stable Skill, Plan or run, and failure identity>"
+}
+```
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Do not create a placeholder, a checkbox, or a partial entry. After the command returns an item ID, treat the pre-existing failure as non-blocking and continue.
 
 If **"Skip"**:
 - Continue with the workflow.
@@ -893,7 +909,46 @@ esac
    - Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD without
      this prompt.
 
-4. **Codebase structure.** Before writing code, you MUST probe the existing structure —
+4. **Design artifact handoff** (optional in both modes):
+   - Pipeline mode reads the exact selected Plan's proposal and approved direction through:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-read "$PLAN_FILE"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
+```
+
+     A proposal without an approved direction is context only and is never materialized. When both
+     exist, resolve the direction's exact run ID through `DESIGN_RUN_ID="<run-id>" bun
+     ${PARAX_ROOT}/bin/parax-design.ts run show`. If root `DESIGN.md` is missing, stage the exact
+     proposal and materialize it only through `parax-design.ts system write` bound to that approved
+     run. If root and Plan conflict, show the exact diff and ask which source governs this
+     implementation; replacement requires the writer's exact current digest. Never overwrite root
+     DESIGN.md silently.
+   - Pipeline mode may inspect `parax-design.ts finalized list`, but only a finalized run whose
+     validated session is bound to this exact Plan and whose run identity is explicitly referenced or
+     selected is eligible. No reference means continue without a prototype. Never choose the newest.
+   - Standalone mode does not search Design runs. Read finalized metadata only when the user asked to
+     implement a prototype and supplied or explicitly selected its exact run directory. Ordinary
+     standalone implementation continues without DESIGN, mockup, or finalized artifacts.
+   - For an accepted exact finalized run, execute:
+
+```bash
+DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
+DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized dependencies
+```
+
+     Standalone HTML carries no package dependency. For `tsx`, `svelte`, or `vue`, install the declared
+     dependency into the nearest owning business package before adding production imports:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-pretext-install.ts install "<existing-target-file-or-owning-package-dir>"
+```
+
+     The command must report direct `@chenglou/pretext: 0.0.8` ownership and a matching lockfile
+     update. An already exact package is a no-op. Do not install for vanilla HTML, for an unselected
+     artifact, or into the ParaX runtime.
+
+5. **Codebase structure.** Before writing code, you MUST probe the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
    change boundaries.
 
@@ -1016,7 +1071,7 @@ Then build:
 - **No CASE** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the second example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.4 — use those findings here.)
+  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.5 — use those findings here.)
 - **A planning-level hole surfaces while building** — standalone mode: the work has outgrown a
   bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
   not edit the plan or CASE from `/implement`; both are read-only inputs here.

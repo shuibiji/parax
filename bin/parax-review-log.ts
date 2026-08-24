@@ -26,19 +26,30 @@ function reviewLogPath(slug: string): string {
     return `${dir}/${branch}-reviews.jsonl`;
 }
 
-/** 校验规划评审记录必需的计划文件名。 */
-function planningReviewPlanError(record: Record<string, unknown>): string {
-    if (
-        record["type"] !== "plan-review" &&
-        record["type"] !== "plan-design-review" &&
-        record["type"] !== "plan-eng-review"
-    ) {
-        return "";
-    }
+/** Validate Plan ownership for planning and Design review records. */
+function reviewPlanError(record: Record<string, unknown>): string {
+    const type = record["type"];
+    const hasPlan = Object.hasOwn(record, "plan");
     const plan = record["plan"];
-    return typeof plan === "string" && plan !== "" && basename(plan) === plan
-        ? ""
-        : "planning review record requires a valid plan basename";
+    const validPlan = typeof plan === "string" && plan !== "" && plan !== "none"
+        && basename(plan) === plan;
+
+    if (
+        type === "plan-review" ||
+        type === "plan-design-review" ||
+        type === "plan-eng-review"
+    ) {
+        return validPlan ? "" : "planning review record requires a valid plan basename";
+    }
+    if (type === "design-review") {
+        return !hasPlan || validPlan
+            ? ""
+            : "plan-bound design-review record requires a valid plan basename";
+    }
+    if (type === "design-review-lite" && hasPlan) {
+        return "design-review-lite record must not carry a plan";
+    }
+    return "";
 }
 
 function isPlanBound(record: unknown): boolean {
@@ -173,7 +184,7 @@ function dispatch(argv: readonly string[]): number {
             return 1;
         }
         const object = record as Record<string, unknown>;
-        const planError = planningReviewPlanError(object);
+        const planError = reviewPlanError(object);
         if (planError !== "") {
             process.stderr.write(`review-log write: ${planError}\n`);
             return 1;

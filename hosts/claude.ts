@@ -34,7 +34,7 @@ const claude: HostConfig = {
     suppressedResolvers: [],
 
     runtimeRoot: {
-        globalSymlinks: ["bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"],
+        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"],
     },
 
     install: {

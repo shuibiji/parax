@@ -61,6 +61,8 @@ function writtenTypes(): Map<string, Set<string>> {
 const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "plan-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-design-review": {readers: ["dashboard"]},
+    "design-review": {readers: ["dashboard"]},
+    "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-case": {readers: [], note: "Audit history only; downstream reads the selected plan itself"},
     "review": {readers: ["ship", "codex", "dashboard"]},

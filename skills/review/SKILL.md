@@ -367,7 +367,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -645,11 +645,27 @@ If **"Investigate and fix now"**:
 - Re-run the tests to confirm green, then continue with the workflow.
 
 If **"Add as P0 TODO"**:
-- If `TODOS.md` exists, append the entry; if it does not exist, create it
-  with a standard header first.
-- The entry must include: a title, the error output, which branch it was
-  noticed on, and priority P0.
-- Continue with the workflow — treat the pre-existing failure as non-blocking.
+
+Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Write one temporary JSON input with full context, then run the shared add command:
+
+```json
+{
+  "component": "Tests",
+  "title": "<specific unresolved failure>",
+  "what": "<observable failure>",
+  "why": "<user or release impact>",
+  "context": "<command, failing case, file, and evidence>",
+  "effort": "<S|M|L|XL>",
+  "priority": "P0",
+  "sourceKey": "<stable Skill, Plan or run, and failure identity>"
+}
+```
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Do not create a placeholder, a checkbox, or a partial entry. After the command returns an item ID, treat the pre-existing failure as non-blocking and continue.
 
 If **"Skip"**:
 - Continue with the workflow.
@@ -690,6 +706,60 @@ would never fire.
 Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
+
+Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
+```
+
+The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+
+Cross-reference relevant open items against the exact files and evidence under review. For each deferred finding, apply the one-item Add/Skip flow below:
+
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
+
+When the current change demonstrably fixes an existing open item, copy its exact `parax-todo-id` marker into a temporary JSON input containing `id`, the current Skill name, branch, and UTC date. Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts annotate-fixed < "$TODO_INPUT"
+```
+
+This records the fix as pending ship without moving the item. Only Ship moves an item to `## Completed`. If the fix is uncertain or only partial, leave the item open and unannotated.
+
+## Design System Artifact Policy
+
+Check the root artifact through the production parser:
+
+```bash
+DESIGN_SYSTEM_TARGET="<repository-root>/DESIGN.md" \
+bun ${PARAX_ROOT}/bin/parax-design.ts system check
+```
+
+When a Plan is selected, read its sources through the Plan artifact CLI instead of parsing Markdown
+by hand:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-read "$PLAN_FILE"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
+```
+
+The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
+`Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
+text follows the user's language. Root and Plan sources may match, differ, or be independently
+absent. A conflict requires an explicit source decision; never choose the newest file or silently
+overwrite either source. A root replacement requires the exact current SHA-256 digest reported by
+the shared writer.
+
+This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
 
 ## Detect platform and base branch
 
@@ -853,6 +923,13 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   tracked produces no diff line at all — list them with
   \`git ls-files --others --exclude-standard\` and Read each one in full, or it is reviewed
   as if it did not exist.**
+- **Rendered Design audit context:** run
+  `bun ${PARAX_ROOT}/bin/parax-design.ts audit list`. For each finalized audit bound to the exact
+  selected Plan or current implementation surface, show its audit ID, target, report path, compared
+  run identities, summary, and timestamp. Read the exact report only when it is relevant to this
+  review. In standalone mode, require an explicit audit choice when several candidates apply; do not
+  select the newest. This static code review consumes existing browser evidence but must not claim it
+  ran a browser, captured screenshots, or completed `/design-review` itself.
 - **Pipeline mode** (plan selected):
   - **Primary requirement**: read the complete selected plan. Review every actionable obligation,
     not only Wedge/Constraints and not only CASE.
@@ -902,8 +979,8 @@ Before reviewing code quality, check: **did they build what was requested — no
    - **Fallback (no plan file — standalone review):** read commit messages —
      `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git log "$DIFF_BASE"..HEAD --oneline; else echo "base unresolvable — showing the last 20 commits; some may predate this branch"; git log -20 --oneline; fi`
      (never run `git log ..HEAD` with an empty base: git reads it as `HEAD..HEAD`, prints
-     nothing and exits 0, so the intent source would go silently blank) — plus `TODOS.md`
-     (if it exists) and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
+     nothing and exits 0, so the intent source would go silently blank) — plus canonical `TODOS.md`
+     open items before `## Completed` (if the file exists; completed history is never current intent) and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
      **No PR is the normal case, not a problem to report.** /review is the gate that runs
      BEFORE /ship, and /ship is what opens the PR — so at review time there usually is
      none. Take the empty result and move on; do not hunt for one and do not raise its
@@ -1119,13 +1196,21 @@ Completion results augment the Scope Drift step (whichever source the items came
   findings, then offer: A) Stop and implement the missing items now,
   B) Continue anyway — record each as a P1 TODO in TODOS.md,
   C) These items were intentionally dropped — remove from scope.
-- **If B: actually write the deferral.** Append one line per item to `TODOS.md` in the
-  repo root (create the file if it doesn't exist). Cite the item's real origin — a fallback
-  item was never in a plan, so do not claim one:
-  - source `plan` → `- [ ] P1: <item> — deferred from plan: <plan-file>`
-  - source `fallback` → `- [ ] P1: <item> — deferred from branch intent (commit/TODOS/PR)`
+- **If B: actually write the deferral.** Handle each item separately through the shared
+  approved-write policy. Preserve its real origin in `Context` and in a stable source key:
+  a fallback item was never in a plan, so do not claim one.
 
-  A deferral that never lands in TODOS.md is a silent drop, not a deferral.
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
+
+  A deferral whose shared command did not return an item ID is a silent drop, not a deferral.
 
 Update the scope drift output with the completion context. The `Source` line names where the
 intent came from — omit the `Plan` line entirely when there is no plan file:

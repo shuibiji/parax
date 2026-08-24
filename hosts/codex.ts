@@ -54,7 +54,7 @@ const codex: HostConfig = {
         // $PARAX_ROOT/bin/…、$PARAX_ROOT/lib/…、$PARAX_ROOT/docs/…、$PARAX_ROOT/skills/…；
         // 跨技能 SKILL.md 则在生成时改写为 $PARAX_SKILLS_ROOT/parax-<skill>/SKILL.md，
         // 指向同级的 Codex 技能目录。
-        globalSymlinks: ["bin", "lib", "docs", "skills"],
+        globalSymlinks: ["assets", "bin", "lib", "docs", "skills", "package.json"],
     },
 
     install: {

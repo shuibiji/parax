@@ -369,7 +369,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -618,6 +618,16 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
+Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
+```
+
+The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+
+Do not write, annotate, reorganize, or complete any item in this mode.
+
 ---
 
 ## The 6 Decision Principles
@@ -860,6 +870,9 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
        present its lanes/conflict output in this review's transcript; it writes nothing
        to plan.md and no downstream skill reads it. It remains an engineering-phase view;
        Phase 4.1 is the authoritative combined task list across all review phases.
+   - each review's shared TODO read/write policy — intake already read the backlog; retain only exact
+     findings whose phase decision was Add, with phase and finding identity, and do not write them until
+     the single Phase 4 aggregation below
    - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
      "## EXIT PLAN MODE GATE" standalone sections of every review — autoplan logs the ledger
      itself in 4.2 (via:"autoplan"); the report is written from the ledger by the
@@ -1443,6 +1456,18 @@ esac
      exactly one fresh section before the first existing of `## Decision Audit Trail`,
      `## PARAX REVIEW REPORT`, or `## PARAX CASE REPORT`; when none exists, append it at
      end. Never delete or move the audit trail, review report, or CASE headings.
+
+Write only backlog deferrals that an inline phase already decided to Add. Use each phase and finding identity as the stable source key, write each item once, and report every returned item ID:
+
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
 
 ### 4.2 Persist the review records (A or B only, after 4.1)
 

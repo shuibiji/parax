@@ -28,6 +28,8 @@
  * - review
  * - ship
  */
+import {genTodosPolicy} from "./gen-todos-policy.ts";
+
 export function genTestFailureTriage(): string {
     return `## Test Failure Ownership Triage
 
@@ -92,11 +94,8 @@ If **"Investigate and fix now"**:
 - Re-run the tests to confirm green, then continue with the workflow.
 
 If **"Add as P0 TODO"**:
-- If \`TODOS.md\` exists, append the entry; if it does not exist, create it
-  with a standard header first.
-- The entry must include: a title, the error output, which branch it was
-  noticed on, and priority P0.
-- Continue with the workflow — treat the pre-existing failure as non-blocking.
+
+${genTodosPolicy("failure")}
 
 If **"Skip"**:
 - Continue with the workflow.

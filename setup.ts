@@ -29,7 +29,8 @@ import {
     unlinkSync,
     writeFileSync,
 } from "node:fs";
-import {dirname, join, resolve} from "node:path";
+import {createRequire} from "node:module";
+import {dirname, join, relative, resolve, sep} from "node:path";
 import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
@@ -64,9 +65,7 @@ const CLAUDE_SETTINGS = join(
     "settings.json",
 );
 const HOOK_SOURCE = "parax-npm-setup";
-const CLAUDE_RUNTIME_ASSETS = [
-    "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json",
-] as const;
+const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
 
 interface HookCommand {
     type: string;
@@ -105,6 +104,88 @@ function copyForce(src: string, dst: string): void {
     mkdirSync(dirname(dst), {recursive: true});
     rmSync(dst, {recursive: true, force: true});
     cpSync(src, dst, {recursive: true, force: true, dereference: true});
+}
+
+/** Copy the runtime assets declared by one host into its durable root. */
+function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
+    for (const asset of host.runtimeRoot.globalSymlinks) {
+        const source = join(REPO_ROOT, asset);
+        if (existsSync(source)) {
+            copyForce(source, join(targetRoot, asset));
+        }
+    }
+    for (const [dir, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
+        const targetDir = join(targetRoot, dir);
+        mkdirSync(targetDir, {recursive: true});
+        for (const file of files) {
+            const source = join(REPO_ROOT, dir, file);
+            if (existsSync(source)) {
+                copyForce(source, join(targetDir, file));
+            }
+        }
+    }
+}
+
+function copyRuntimeDependencies(targetRoot: string): void {
+    const runtimeModules = join(targetRoot, "node_modules");
+    rmSync(runtimeModules, {recursive: true, force: true});
+    const sourcePackage = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
+        dependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+    };
+    const queue = [
+        ...Object.keys(sourcePackage.dependencies ?? {})
+            .filter((name) => !BUILD_ONLY_RUNTIME_DEPENDENCIES.has(name))
+            .map((name) => ({
+                name,
+                requester: createRequire(join(REPO_ROOT, "package.json")),
+                optional: false,
+            })),
+        ...Object.keys(sourcePackage.optionalDependencies ?? {}).map((name) => ({
+            name,
+            requester: createRequire(join(REPO_ROOT, "package.json")),
+            optional: true,
+        })),
+    ];
+    const copied = new Map<string, string>();
+
+    while (queue.length > 0) {
+        const item = queue.shift()!;
+        let packageJson: string;
+        try {
+            packageJson = item.requester.resolve(`${item.name}/package.json`);
+        } catch (error) {
+            if (item.optional) continue;
+            throw new Error(`cannot resolve runtime dependency ${item.name}: ${(error as Error).message}`);
+        }
+        const packageRoot = dirname(packageJson);
+        const prior = copied.get(item.name);
+        if (prior) {
+            if (prior !== packageRoot) {
+                throw new Error(`runtime dependency ${item.name} resolves to multiple package roots`);
+            }
+            continue;
+        }
+        copied.set(item.name, packageRoot);
+        const target = join(runtimeModules, item.name);
+        mkdirSync(dirname(target), {recursive: true});
+        cpSync(packageRoot, target, {
+            recursive: true,
+            force: true,
+            dereference: true,
+            filter: (source) => !relative(packageRoot, source).split(sep).includes("node_modules"),
+        });
+
+        const manifest = JSON.parse(readFileSync(packageJson, "utf8")) as {
+            dependencies?: Record<string, string>;
+            optionalDependencies?: Record<string, string>;
+        };
+        const requester = createRequire(packageJson);
+        queue.push(
+            ...Object.keys(manifest.dependencies ?? {}).map((name) => ({name, requester, optional: false})),
+            ...Object.keys(manifest.optionalDependencies ?? {}).map((name) => ({name, requester, optional: true})),
+        );
+    }
 }
 
 function assertRuntimeAvailable(host: HostConfig): void {
@@ -394,12 +475,8 @@ function installClaude(host: HostConfig): void {
         writeRuntimeOwnership(host, REPO_ROOT);
     }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
-    for (const asset of CLAUDE_RUNTIME_ASSETS) {
-        const source = join(REPO_ROOT, asset);
-        if (existsSync(source)) {
-            copyForce(source, join(CLAUDE_RUNTIME_ROOT, asset));
-        }
-    }
+    copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
+    copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
     const linked = installClaudeSkills();
     installClaudeHooks();
     writeRuntimeOwnership(host, REPO_ROOT);
@@ -426,22 +503,8 @@ function installCodex(host: HostConfig): void {
 
     const runtimeRoot = join(homedir(), host.globalRoot);
     mkdirSync(runtimeRoot, {recursive: true});
-    for (const asset of host.runtimeRoot.globalSymlinks) {
-        const src = join(REPO_ROOT, asset);
-        if (existsSync(src)) {
-            copyForce(src, join(runtimeRoot, asset));
-        }
-    }
-    for (const [dir, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
-        const targetDir = join(runtimeRoot, dir);
-        mkdirSync(targetDir, {recursive: true});
-        for (const file of files) {
-            const src = join(REPO_ROOT, dir, file);
-            if (existsSync(src)) {
-                copyForce(src, join(targetDir, file));
-            }
-        }
-    }
+    copyHostRuntimeAssets(host, runtimeRoot);
+    copyRuntimeDependencies(runtimeRoot);
 
     const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
     const canonicalRoot = join(runtimeRoot, "codex-skills");

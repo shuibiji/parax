@@ -1,0 +1,112 @@
+---
+name: design-consultation
+description: |
+  Establishes or updates a project design system from product context and explicit
+  preferences. Works at repository root or against one exact selected Plan, can run an
+  optional visual comparison loop, and publishes only after final approval.
+  Use when asked to "define the design system", "choose a design direction".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - define the design system
+  - choose a design direction
+  - design consultation
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Establish one coherent design direction and a canonical Design System artifact. This workflow may
+write root `DESIGN.md` or the exact selected Plan, never both in one run. It does not edit
+application code or root `TODOS.md`.
+
+{{PRIOR_LEARNINGS}}
+
+{{DESIGN_SYSTEM_POLICY:consultation}}
+
+{{DESIGN_RUNTIME:consultation}}
+
+{{SECTION_INDEX:design-consultation}}
+
+---
+
+## Step 0 — Select root or Plan mode
+
+1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, validate it with
+   `parax-plan-artifact.ts check`, and use Plan mode.
+2. Otherwise use root mode. Do not search for or select a Plan merely because Plan files exist.
+3. State the selected mode, repository root, branch, and exact output target before asking design
+   questions.
+
+---
+
+## Step 1 — Read product and design context
+
+{{SECTION:intake-and-system}}
+
+---
+
+## Step 2 — Resolve real preference decisions
+
+Ask one decision at a time. Ask only when product evidence, repository conventions, root/Plan Design
+sources, and the decayed taste view do not settle the choice. Cover product context, aesthetic
+direction, typography, color, spacing/density, layout, motion, accessibility, responsive behavior,
+and dark mode where relevant. A stored taste signal is prior evidence, not user approval for this run.
+
+State conflicts explicitly. Keep both sides of a taste conflict visible; do not silently follow the
+higher count.
+
+---
+
+## Step 3 — Draft the canonical system
+
+Produce the complete fixed English heading structure in the user's semantic language. Every section
+must contain concrete choices and rationale grounded in the repository and confirmed decisions.
+Include an initial Decisions Log row. Validate the staged artifact through `parax-design.ts system
+check` before showing it for approval.
+
+---
+
+## Step 4 — Optional visual comparison
+
+Ask whether a visual comparison would make the unresolved direction easier to decide. Declining
+continues with the text system. Accepting runs one consultation image run through the shared Design
+Runtime; it does not invoke `/design-shotgun`.
+
+{{SECTION:visual-and-publication}}
+
+---
+
+## Step 5 — Publish after final approval
+
+Show the complete staged system, exact target, source run when visual evidence exists, and any root vs
+Plan conflict. Obtain final approval. Root mode uses only the shared approved writer. Plan mode uses
+only the two Plan artifact replacement commands. Reruns validate durable artifacts and no-op when the
+approved content is already present.
+
+The approval command for a visual consultation requires structured taste evidence. Text-only
+consultation does not fabricate an approved image or taste update.
+
+## Section self-check (before you finish)
+
+Confirm you Read both sections named by the Section index and completed the intake, evidence,
+optional visual comparison, and publication flow from those files. If any carved step was executed
+from memory, stop, Read the missing section, and redo that step.
+
+---
+
+## Next Steps
+
+- If the user wants broader alternatives, recommend `/design-shotgun`; do not invoke it.
+- If the direction is accepted and a working prototype would help, recommend `/design-html`; do not
+  invoke it.
+
+{{CAPTURE_LEARNINGS}}

@@ -29,8 +29,8 @@ Before reviewing code quality, check: **did they build what was requested — no
    - **Fallback (no plan file — standalone review):** read commit messages —
      \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git log "$DIFF_BASE"..HEAD --oneline; else echo "base unresolvable — showing the last 20 commits; some may predate this branch"; git log -20 --oneline; fi\`
      (never run \`git log ..HEAD\` with an empty base: git reads it as \`HEAD..HEAD\`, prints
-     nothing and exits 0, so the intent source would go silently blank) — plus \`TODOS.md\`
-     (if it exists) and the PR description (\`gh pr view --json body --jq .body 2>/dev/null || true\`).
+     nothing and exits 0, so the intent source would go silently blank) — plus canonical \`TODOS.md\`
+     open items before \`## Completed\` (if the file exists; completed history is never current intent) and the PR description (\`gh pr view --json body --jq .body 2>/dev/null || true\`).
      **No PR is the normal case, not a problem to report.** /review is the gate that runs
      BEFORE /ship, and /ship is what opens the PR — so at review time there usually is
      none. Take the empty result and move on; do not hunt for one and do not raise its

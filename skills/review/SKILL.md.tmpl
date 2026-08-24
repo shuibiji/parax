@@ -47,6 +47,10 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 {{PRIOR_LEARNINGS}}
 
+{{TODOS_POLICY:review}}
+
+{{DESIGN_SYSTEM_POLICY:consumer}}
+
 {{BASE_BRANCH_DETECT}}
 
 ---
@@ -137,6 +141,13 @@ echo "BRANCH: $branch"
   tracked produces no diff line at all — list them with
   \`git ls-files --others --exclude-standard\` and Read each one in full, or it is reviewed
   as if it did not exist.**
+- **Rendered Design audit context:** run
+  `bun ${PARAX_ROOT}/bin/parax-design.ts audit list`. For each finalized audit bound to the exact
+  selected Plan or current implementation surface, show its audit ID, target, report path, compared
+  run identities, summary, and timestamp. Read the exact report only when it is relevant to this
+  review. In standalone mode, require an explicit audit choice when several candidates apply; do not
+  select the newest. This static code review consumes existing browser evidence but must not claim it
+  ran a browser, captured screenshots, or completed `/design-review` itself.
 - **Pipeline mode** (plan selected):
   - **Primary requirement**: read the complete selected plan. Review every actionable obligation,
     not only Wedge/Constraints and not only CASE.

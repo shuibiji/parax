@@ -1,0 +1,265 @@
+// Tier: gate · Cost: free · Method: loopback contract plus isolated real daemon subprocesses.
+import {afterEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {chromium} from "playwright";
+
+import {type BrowserRequest} from "../lib/browser-commands.ts";
+import {
+    browserDaemonStatus,
+    ensureBrowserDaemon,
+    sendBrowserCommand,
+    stopBrowserDaemon,
+} from "../lib/browser-daemon-client.ts";
+import {createBrowserDaemonRuntime, startBrowserDaemon} from "../lib/browser-daemon.ts";
+import {
+    browserPaths,
+    isProcessAlive,
+    readBrowserSession,
+    readBrowserState,
+    verifyBrowserProcessIdentity,
+    type BrowserDaemonState,
+} from "../lib/browser-state.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const roots: string[] = [];
+const daemonStates: string[] = [];
+const servers: Array<ReturnType<typeof Bun.serve>> = [];
+const executablePath = [
+    process.env.PARAX_TEST_BROWSER_EXECUTABLE,
+    chromium.executablePath(),
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
+
+function fixture(): {root: string; stateRoot: string; repo: string; slug: string} {
+    const root = mkdtempSync(join(tmpdir(), "parax-browser-daemon-"));
+    roots.push(root);
+    return {root, stateRoot: join(root, "state"), repo: join(root, "repo"), slug: "owner-repo"};
+}
+
+function authorized(body: unknown, path = "/command", token = "control-secret"): Request {
+    return new Request(`http://127.0.0.1${path}`, {
+        method: "POST",
+        headers: {"content-type": "application/json", "x-parax-browser-control": token},
+        body: JSON.stringify(body),
+    });
+}
+
+async function waitUntil(check: () => boolean, timeoutMs = 5000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+        if (Date.now() >= deadline) throw new Error("Timed out waiting for condition");
+        await Bun.sleep(20);
+    }
+}
+
+afterEach(async () => {
+    for (const server of servers.splice(0)) server.stop(true);
+    for (const statePath of daemonStates.splice(0)) {
+        const state = readBrowserState(statePath);
+        if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+            await stopBrowserDaemon(state, true).catch(() => undefined);
+            await waitUntil(() => !isProcessAlive(state.pid), 3000).catch(() => {
+                try { process.kill(state.pid, "SIGKILL"); } catch {}
+            });
+        }
+    }
+    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+});
+
+describe("browser daemon runtime", () => {
+    test("requires loopback origin and a control token for commands", async () => {
+        const calls: BrowserRequest[] = [];
+        const runtime = createBrowserDaemonRuntime({
+            runtimeVersion: "1.0.0",
+            controlToken: "control-secret",
+            execute: async (request) => { calls.push(request); return {ok: true}; },
+        });
+        expect((await runtime.fetch(new Request("http://attacker.test/health"))).status).toBe(403);
+        expect((await runtime.fetch(new Request("http://127.0.0.1/health", {headers: {origin: "http://attacker.test"}}))).status).toBe(403);
+        expect((await runtime.fetch(new Request("http://127.0.0.1/command", {method: "POST", body: "{}"}))).status).toBe(403);
+
+        const health = await runtime.fetch(new Request("http://127.0.0.1/health"));
+        expect(await health.json()).toMatchObject({ok: true, runtimeVersion: "1.0.0", active: false});
+        const response = await runtime.fetch(authorized({command: "tabs"}));
+        expect(response.status).toBe(200);
+        expect(calls).toEqual([{command: "tabs"}]);
+    });
+
+    test("rejects malformed, oversized, and schema-invalid request bodies", async () => {
+        const runtime = createBrowserDaemonRuntime({
+            runtimeVersion: "1.0.0",
+            controlToken: "control-secret",
+            bodyLimitBytes: 64,
+            execute: async () => ({ok: true}),
+        });
+        const headers = {"content-type": "application/json", "x-parax-browser-control": "control-secret"};
+        expect((await runtime.fetch(new Request("http://127.0.0.1/command", {method: "POST", headers, body: "{"}))).status).toBe(400);
+        expect((await runtime.fetch(authorized({command: "tabs", extra: true}))).status).toBe(400);
+        expect((await runtime.fetch(new Request("http://127.0.0.1/command", {
+            method: "POST",
+            headers: {...headers, "content-length": "65"},
+            body: "{}",
+        }))).status).toBe(413);
+        expect((await runtime.fetch(new Request("http://127.0.0.1/command", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({command: "js", script: "x".repeat(64)}),
+        }))).status).toBe(413);
+    });
+
+    test("validates stop bodies and refuses non-forced stop while work is active", async () => {
+        let active = true;
+        let shutdowns = 0;
+        const runtime = createBrowserDaemonRuntime({
+            runtimeVersion: "1.0.0",
+            controlToken: "control-secret",
+            execute: async () => ({ok: true}),
+            isActive: () => active,
+            onShutdown: () => { shutdowns++; },
+        });
+        expect((await runtime.fetch(authorized({}, "/stop"))).status).toBe(409);
+        expect((await runtime.fetch(authorized({force: "yes"}, "/stop"))).status).toBe(400);
+        expect((await runtime.fetch(authorized({force: true, extra: true}, "/stop"))).status).toBe(400);
+        expect(shutdowns).toBe(0);
+
+        active = false;
+        expect((await runtime.fetch(authorized({}, "/stop"))).status).toBe(200);
+        expect(shutdowns).toBe(1);
+        expect((await runtime.fetch(authorized({command: "tabs"}))).status).toBe(503);
+    });
+
+    test("waits for active work and shuts down only after the idle deadline", async () => {
+        let now = 0;
+        let active = false;
+        let shutdowns = 0;
+        const runtime = createBrowserDaemonRuntime({
+            runtimeVersion: "1.0.0",
+            controlToken: "control-secret",
+            idleMs: 100,
+            now: () => now,
+            execute: async () => ({ok: true}),
+            isActive: () => active,
+            onShutdown: () => { shutdowns++; },
+        });
+        now = 99;
+        expect(runtime.idleCheck()).toBe(false);
+        active = true;
+        now = 100;
+        expect(runtime.idleCheck()).toBe(false);
+        expect(shutdowns).toBe(0);
+        active = false;
+        expect(runtime.idleCheck()).toBe(true);
+        expect(shutdowns).toBe(1);
+        expect(runtime.idleCheck()).toBe(false);
+    });
+
+    test("preserves manager-authorized values in command results", async () => {
+        const runtime = createBrowserDaemonRuntime({
+            runtimeVersion: "1.0.0",
+            controlToken: "control-secret",
+            execute: async () => ({cookies: [{name: "sid", value: "authorized-secret"}]}),
+        });
+        const response = await runtime.fetch(authorized({command: "cookies", valueAccessAuthorized: true}));
+        expect(await response.json()).toEqual({
+            ok: true,
+            result: {cookies: [{name: "sid", value: "authorized-secret"}]},
+        });
+    });
+});
+
+describe("browser daemon process", () => {
+    test("publishes private state, executes commands, and waits for shutdown", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        let stopped = 0;
+        const daemon = startBrowserDaemon({
+            slug: fx.slug,
+            stateFile: paths.daemonFile,
+            runtimeVersion: "1.0.0",
+            manager: {
+                execute: async (request) => ({command: request.command}),
+                isActive: () => false,
+                stop: async () => { stopped++; },
+            },
+        });
+        const state = readBrowserState(paths.daemonFile)!;
+        expect(state.port).toBe(daemon.port);
+        expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
+        expect(await sendBrowserCommand(state, {command: "tabs"})).toEqual({command: "tabs"});
+        await stopBrowserDaemon(state);
+        expect(existsSync(paths.daemonFile)).toBe(false);
+        expect(stopped).toBe(1);
+    });
+
+    test.skipIf(!executablePath)("starts one real project daemon under concurrent callers and rejects runtime drift", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        daemonStates.push(paths.daemonFile);
+        const runtimeVersion = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {version: string}).version;
+        const options = {
+            stateRoot: fx.stateRoot,
+            slug: fx.slug,
+            runtimeVersion,
+            runtimeRoot: ROOT,
+            daemonEnv: {
+                PARAX_BROWSER_EXECUTABLE_PATH: executablePath!,
+                PARAX_BROWSER_REPO_ROOT: fx.repo,
+            },
+        };
+        const [first, second] = await Promise.all([
+            ensureBrowserDaemon(options),
+            ensureBrowserDaemon(options),
+        ]);
+        expect(second.pid).toBe(first.pid);
+        expect(second.port).toBe(first.port);
+        expect(await sendBrowserCommand(first, {command: "tabs"})).toMatchObject({tabs: expect.any(Array)});
+        expect(await browserDaemonStatus(options)).toMatchObject({running: true, pid: first.pid, runtimeVersion});
+        await expect(ensureBrowserDaemon({...options, runtimeVersion: "999.0.0"})).rejects.toThrow(/version/i);
+        await stopBrowserDaemon(first, true);
+        expect(existsSync(paths.daemonFile)).toBe(false);
+        expect(isProcessAlive(first.pid)).toBe(false);
+    }, 30_000);
+
+    test.skipIf(!executablePath)("reclaims a crashed daemon and reports ephemeral storage loss", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        daemonStates.push(paths.daemonFile);
+        const server = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => new Response("<!doctype html><title>Recovery</title>"),
+        });
+        servers.push(server);
+        const origin = `http://127.0.0.1:${server.port}`;
+        const runtimeVersion = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {version: string}).version;
+        const options = {
+            stateRoot: fx.stateRoot,
+            slug: fx.slug,
+            runtimeVersion,
+            runtimeRoot: ROOT,
+            daemonEnv: {
+                PARAX_BROWSER_EXECUTABLE_PATH: executablePath!,
+                PARAX_BROWSER_REPO_ROOT: fx.repo,
+            },
+        };
+
+        const first = await ensureBrowserDaemon(options);
+        await sendBrowserCommand(first, {command: "goto", url: origin});
+        await sendBrowserCommand(first, {command: "js", script: "localStorage.setItem('durable', 'kept')"});
+        await sendBrowserCommand(first, {command: "js", script: "sessionStorage.setItem('ephemeral', 'lost')"});
+        process.kill(first.pid, "SIGKILL");
+        await waitUntil(() => !isProcessAlive(first.pid));
+
+        const second = await ensureBrowserDaemon(options);
+        expect(second.pid).not.toBe(first.pid);
+        expect(await sendBrowserCommand(second, {command: "storage", area: "local", valueAccessAuthorized: true}))
+            .toMatchObject({entries: [expect.objectContaining({name: "durable", value: "kept"})]});
+        expect(await sendBrowserCommand(second, {command: "storage", area: "session", valueAccessAuthorized: true}))
+            .toMatchObject({entries: []});
+        expect(readBrowserSession(paths.sessionFile)?.ephemeralStorageLost).toBe(true);
+        await stopBrowserDaemon(second, true);
+    }, 30_000);
+});

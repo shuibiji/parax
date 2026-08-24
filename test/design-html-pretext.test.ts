@@ -1,0 +1,68 @@
+// Tier: gate · Cost: free · Method: production inliner with real vendored bytes and exact sentinel failures.
+import {afterEach, describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {
+    PRETEXT_HTML_SENTINEL,
+    inlinePretextHtml,
+    writeStandalonePretextHtml,
+} from "../lib/pretext-artifact.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const BUNDLE = join(ROOT, "assets", "pretext", "pretext.js");
+const roots: string[] = [];
+
+function template(sentinel = PRETEXT_HTML_SENTINEL): string {
+    return [
+        "<!doctype html>",
+        '<html><head><meta charset="utf-8"></head><body>',
+        '<p id="copy">A long piece of text that must wrap across multiple lines at narrow widths.</p>',
+        sentinel,
+        "<script>",
+        "const node = document.querySelector('#copy');",
+        "const prepared = Pretext.prepareWithSegments(node.textContent, getComputedStyle(node).font);",
+        "const result = Pretext.layoutWithLines(prepared, node.clientWidth, 24);",
+        "node.dataset.pretextLines = String(result.lineCount);",
+        "node.dataset.pretextHeight = String(result.height);",
+        "</script>",
+        "</body></html>",
+        "",
+    ].join("\n");
+}
+
+afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+});
+
+describe("standalone Pretext artifact", () => {
+    test("inlines the audited IIFE exactly once without a network fallback", () => {
+        const output = inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8"));
+        expect(output).not.toContain(PRETEXT_HTML_SENTINEL);
+        expect(output.match(/data-parax-pretext="0\.0\.8"/g)).toHaveLength(1);
+        expect(output).toContain("var Pretext=");
+        expect(output).toContain("Pretext.prepareWithSegments");
+        expect(output).toContain("Pretext.layoutWithLines");
+        expect(output).not.toMatch(/(?:esm\.sh|unpkg|jsdelivr|<script[^>]+src=)[^\n]*/i);
+    });
+
+    test("rejects missing, duplicate, or unverified bundle input", () => {
+        const bundle = readFileSync(BUNDLE, "utf8");
+        expect(() => inlinePretextHtml(template(""), bundle)).toThrow(/exactly one/i);
+        expect(() => inlinePretextHtml(template(`${PRETEXT_HTML_SENTINEL}\n${PRETEXT_HTML_SENTINEL}`), bundle))
+            .toThrow(/exactly one/i);
+        expect(() => inlinePretextHtml(template(), `${bundle}\n// changed`)).toThrow(/audited Pretext bundle/i);
+    });
+
+    test("writes the same production output atomically", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-pretext-html-"));
+        roots.push(root);
+        const source = join(root, "template.html");
+        const target = join(root, "standalone.html");
+        writeFileSync(source, template());
+        const result = writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE});
+        expect(result).toEqual({targetPath: target, pretextVersion: "0.0.8"});
+        expect(readFileSync(target, "utf8")).toBe(inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8")));
+    });
+});

@@ -45,6 +45,8 @@ inline + auto-decided.)
 
 {{PRIOR_LEARNINGS}}
 
+{{TODOS_POLICY:read}}
+
 ---
 
 ## The 6 Decision Principles
@@ -206,6 +208,9 @@ printf 'RESTORE_PUBLISHED=%s\n' "$restore_file"
        present its lanes/conflict output in this review's transcript; it writes nothing
        to plan.md and no downstream skill reads it. It remains an engineering-phase view;
        Phase 4.1 is the authoritative combined task list across all review phases.
+   - each review's shared TODO read/write policy — intake already read the backlog; retain only exact
+     findings whose phase decision was Add, with phase and finding identity, and do not write them until
+     the single Phase 4 aggregation below
    - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
      "## EXIT PLAN MODE GATE" standalone sections of every review — autoplan logs the ledger
      itself in 4.2 (via:"autoplan"); the report is written from the ledger by the
@@ -423,6 +428,10 @@ Options:
 On **A** or **B (after applying overrides)**:
 
 {{TASKS_SECTION_AGGREGATE}}
+
+Write only backlog deferrals that an inline phase already decided to Add. Use each phase and finding identity as the stable source key, write each item once, and report every returned item ID:
+
+{{TODOS_POLICY:add}}
 
 ### 4.2 Persist the review records (A or B only, after 4.1)
 

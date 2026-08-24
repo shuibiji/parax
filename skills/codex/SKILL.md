@@ -364,7 +364,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -1039,6 +1039,8 @@ missing work — do NOT call ExitPlanMode:
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
 plan body is not the report; only the structured table-bearing section in the valid generated
 section order satisfies the gate.
+
+<!-- END EXIT PLAN MODE GATE -->
 
 ## Rules
 

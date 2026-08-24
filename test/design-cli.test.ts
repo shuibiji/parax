@@ -66,20 +66,78 @@ function json(result: CommandResult): Record<string, unknown> {
     return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+function tasteEvidence(value: string): string {
+    return JSON.stringify({
+        fonts: {approved: [value], rejected: []},
+        colors: {approved: ["Emerald"], rejected: []},
+        layouts: {approved: ["Dense grid"], rejected: []},
+        aesthetics: {approved: ["Industrial"], rejected: []},
+    });
+}
+
+function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shotgun"): string {
+    const created = json(run(fx, ["run", "create"], {
+        DESIGN_SCREEN: `Taste ${runId}`,
+        DESIGN_BRANCH: "main",
+        DESIGN_KIND: kind,
+        DESIGN_INPUT_TYPE: "description",
+        DESIGN_INPUT_VALUE: `Direction ${runId}`,
+        DESIGN_RUN_ID: runId,
+    }));
+    const runDir = String(created["runDir"]);
+    json(run(fx, ["image", "import"], {
+        DESIGN_RUN_DIR: runDir,
+        DESIGN_LABEL: "A",
+        DESIGN_IMAGE_PATH: fx.image,
+        DESIGN_INSPECTION_STATUS: "pass",
+    }));
+    return runDir;
+}
+
 afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
 });
 
 describe("design artifact CLI", () => {
-    test("parses the run, image, board, and daemon command families", () => {
-        expect(parseDesignArgv(["run", "create"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["run", "approve"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["image", "import"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["board", "render"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["board", "publish"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["daemon", "status"])).toMatchObject({ok: true});
-        expect(parseDesignArgv(["run", "unknown"])).toMatchObject({ok: false});
-        expect(parseDesignArgv(["image", "unknown"])).toMatchObject({ok: false});
+    test("parses every Design command family and rejects unknown actions", () => {
+        for (const args of [
+            ["run", "create"],
+            ["run", "approve"],
+            ["run", "list"],
+            ["run", "show"],
+            ["image", "import"],
+            ["board", "render"],
+            ["board", "publish"],
+            ["board", "list"],
+            ["system", "check"],
+            ["system", "write"],
+            ["finalized", "write"],
+            ["finalized", "read"],
+            ["finalized", "dependencies"],
+            ["finalized", "list"],
+            ["audit", "create"],
+            ["audit", "add-screenshot"],
+            ["audit", "finalize"],
+            ["audit", "read"],
+            ["audit", "list"],
+            ["taste", "show"],
+            ["daemon", "status"],
+            ["daemon", "stop"],
+        ]) {
+            expect(parseDesignArgv(args)).toMatchObject({ok: true});
+        }
+        for (const args of [
+            ["run", "unknown"],
+            ["image", "unknown"],
+            ["board", "unknown"],
+            ["system", "unknown"],
+            ["finalized", "unknown"],
+            ["audit", "unknown"],
+            ["taste", "unknown"],
+            ["daemon", "unknown"],
+        ]) {
+            expect(parseDesignArgv(args)).toMatchObject({ok: false});
+        }
     });
 
     test("creates a plan-bound run, imports verified images, renders a board, and approves one variant", () => {
@@ -142,6 +200,7 @@ describe("design artifact CLI", () => {
         expect(JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8")))
             .toEqual(approved);
         expect(readDesignSession(runDir).status).toBe("approved");
+        expect(existsSync(join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json"))).toBe(false);
     });
 
     test("rejects invalid plan binding, inspection status, empty boards, and unknown approvals", () => {
@@ -187,5 +246,68 @@ describe("design artifact CLI", () => {
         });
         expect(unknownApproval.status).not.toBe(0);
         expect(unknownApproval.stderr).toContain("not part of this design run");
+    });
+
+    test("records consultation and shotgun taste only after approval", () => {
+        const fx = fixture();
+        expect(json(run(fx, ["taste", "show"], {}))).toMatchObject({
+            version: 1,
+            updatedAt: null,
+            history: [],
+        });
+        const consultation = createTasteRun(fx, "consultation-taste", "consultation");
+        json(run(fx, ["run", "approve"], {
+            DESIGN_RUN_DIR: consultation,
+            DESIGN_APPROVED_LABEL: "A",
+            DESIGN_DIRECTION: "Use the approved consultation direction",
+            DESIGN_APPROVED_AT: "2026-08-24T10:00:00.000Z",
+            DESIGN_TASTE_EVIDENCE: tasteEvidence("Geist"),
+        }));
+        const shotgun = createTasteRun(fx, "shotgun-taste", "shotgun");
+        json(run(fx, ["run", "approve"], {
+            DESIGN_RUN_DIR: shotgun,
+            DESIGN_APPROVED_LABEL: "A",
+            DESIGN_DIRECTION: "Use the approved shotgun direction",
+            DESIGN_APPROVED_AT: "2026-08-24T11:00:00.000Z",
+            DESIGN_TASTE_EVIDENCE: tasteEvidence("GEIST"),
+        }));
+
+        const shown = json(run(fx, ["taste", "show"], {}));
+        const history = shown["history"] as Array<Record<string, unknown>>;
+        expect(history.map((item) => [item["sourceRunId"], item["sourceKind"]])).toEqual([
+            ["consultation-taste", "consultation"],
+            ["shotgun-taste", "shotgun"],
+        ]);
+        const dimensions = shown["dimensions"] as Record<string, Record<string, Array<Record<string, unknown>>>>;
+        expect(dimensions["fonts"]?.["approved"]?.[0]).toMatchObject({
+            value: "Geist",
+            evidenceCount: 2,
+            baseConfidence: 2 / 3,
+        });
+    });
+
+    test("rejects missing or malformed taste evidence before approval", () => {
+        const fx = fixture();
+        const runDir = createTasteRun(fx, "missing-taste", "consultation");
+        const approval = join(runDir, "approved.json");
+        const missing = run(fx, ["run", "approve"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_APPROVED_LABEL: "A",
+            DESIGN_DIRECTION: "Missing evidence",
+        });
+        expect(missing.status).not.toBe(0);
+        expect(missing.stderr).toContain("DESIGN_TASTE_EVIDENCE is required");
+        expect(existsSync(approval)).toBe(false);
+
+        const malformed = run(fx, ["run", "approve"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_APPROVED_LABEL: "A",
+            DESIGN_DIRECTION: "Malformed evidence",
+            DESIGN_TASTE_EVIDENCE: "{broken",
+        });
+        expect(malformed.status).not.toBe(0);
+        expect(malformed.stderr).toContain("must be valid JSON");
+        expect(existsSync(approval)).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json"))).toBe(false);
     });
 });

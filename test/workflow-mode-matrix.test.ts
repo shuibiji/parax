@@ -104,7 +104,7 @@ describe("会话类型的处置在共享开场白里，只有一处真相", () =
         const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
             .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
             .map((rel) => rel.split("/")[1]!);
-        expect(consumers.length).toBe(14);
+        expect(consumers.length).toBe(18);
         expect(consumers).toContain("plan-design-review");
         for (const name of consumers) {
             const text = skill(name);

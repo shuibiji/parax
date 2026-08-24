@@ -3,6 +3,16 @@
 
 The requirement survived (or was reframed). Now design the approach and write the plan.
 
+Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
+```
+
+The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+
+Do not write, annotate, reorganize, or complete any item in this mode.
+
 ### 5.1 How to do it
 
 How this step runs depends on whether this work has genuine design alternatives — judge that
@@ -232,6 +242,8 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
+If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
+
 Agreement across blind and contextual review is a complementary signal, not a same-input vote and
 not permission to act — the user decides. If one voice is missing, report the degradation and do not
 claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.
@@ -241,6 +253,16 @@ to Edit a file that does not exist. Hold the independent cold read in the draft 
 one outside voice returned usable findings, include an `## Independent Review Evidence` section when
 Step 6.2 writes plan.md. Capture its steelman, key insight, challenged premise, and which tensions
 the user accepted or kept. If `source: unavailable`, do not write an empty section.
+
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
 
 ---
 

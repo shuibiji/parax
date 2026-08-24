@@ -38,6 +38,7 @@ import {
 import {RESOLVERS, type BuildContext} from "./resolvers/index.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 import {generateLlmsTxt} from "./gen-llms-txt.ts";
+import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
 
 /**
  * --dry-run:渲染到内存,与盘上的产物逐字节比,**一个文件都不写**;有差异 exit 1。
@@ -224,6 +225,7 @@ function main(): void {
     // llms.txt 是宿主中立的能力索引:始终从原始模板 frontmatter 生成，不能读取
     // Claude/Codex 各自变换后的产物，否则最后运行的宿主会改写这份共享文件。
     const llms = generateLlmsTxt({root: repoRoot, strict: true});
+    const todosFormat = genTodosFormat();
     // 动态技能发现:跳过隐藏目录与 node_modules/.git/dist,且只认真正含 SKILL.md.tmpl 的目录 —
     // 少了这两道,skills/ 下任何无 tmpl 的目录(或点开头目录)都会让 readFileSync 抛 ENOENT 而崩。
     const SKIP = new Set(["node_modules", ".git", "dist"]);
@@ -261,6 +263,7 @@ function main(): void {
         };
 
         emit({path: join(repoRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
+        emit({path: join(repoRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"});
 
         let built = 0;
         for (const d of dirs) {
@@ -303,12 +306,12 @@ function main(): void {
                 return;
             }
             console.log(
-                `dry-run: ${built} ${host.name} skills (${expectedFiles} files including llms.txt) 全部与模板一致`,
+                `dry-run: ${built} ${host.name} skills (${expectedFiles} files including llms.txt and TODOS format) all files match templates`,
             );
             return;
         }
 
-        console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/ + llms.txt`);
+        console.log(`built ${built} ${host.name} skills into ${host.hostSubdir}/skills/ + llms.txt + docs/TODOS-format.md`);
         return;
     }
 
@@ -320,6 +323,7 @@ function main(): void {
     /** 写盘,或在 --dry-run 下只比对。返回是否落盘。 */
     const emit = (path: string, content: string, rel: string): void => {
         if (!DRY_RUN) {
+            mkdirSync(dirname(path), {recursive: true});
             writeFileSync(path, content, "utf8");
             return;
         }
@@ -328,6 +332,7 @@ function main(): void {
     };
 
     emit(join(repoRoot, "llms.txt"), llms.content, "llms.txt");
+    emit(join(repoRoot, "docs", "TODOS-format.md"), todosFormat, "docs/TODOS-format.md");
 
     for (const d of dirs) {
         const tmplPath = join(SKILLS_DIR, d.name, "SKILL.md.tmpl");
@@ -357,15 +362,15 @@ function main(): void {
 
     if (DRY_RUN) {
         if (stale.length > 0) {
-            console.error(`stale (${stale.length}/${built + sections + 1}) — on-disk docs were not built from the current templates; run bun run build:`);
+            console.error(`stale (${stale.length}/${built + sections + 2}) — on-disk docs were not built from the current templates; run bun run build:`);
             for (const p of stale) { console.error(`  ${p}`); }
             process.exitCode = 1;
             return;
         }
-        console.log(`dry-run: ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt 全部与模板一致`);
+        console.log(`dry-run: ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt + docs/TODOS-format.md all files match templates`);
         return;
     }
-    console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt`);
+    console.log(`built ${built} SKILL.md${sections ? ` + ${sections} sections` : ""} + llms.txt + docs/TODOS-format.md`);
 }
 
 if (import.meta.main) {

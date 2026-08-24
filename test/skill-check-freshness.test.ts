@@ -7,7 +7,7 @@
  *
  * 全部在临时副本上跑：这个脚本会写产物，不能对着真实工作区执行。
  */
-import {afterAll, describe, expect, test} from "bun:test";
+import {afterAll, describe, expect, setDefaultTimeout, test} from "bun:test";
 import {
     cpSync,
     existsSync,
@@ -23,6 +23,8 @@ import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const sandboxes: string[] = [];
+
+setDefaultTimeout(30_000);
 
 afterAll(() => {
     for (const dir of sandboxes) { rmSync(dir, {recursive: true, force: true}); }

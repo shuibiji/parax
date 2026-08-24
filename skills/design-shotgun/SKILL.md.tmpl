@@ -1,0 +1,86 @@
+---
+name: design-shotgun
+description: |
+  Explores several materially distinct visual directions from one exact input, then
+  collects structured comparison feedback and records the approved direction and taste.
+  Runs standalone and never edits application code.
+  Use when asked to "show several design directions", "try broader visual options".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - show several design directions
+  - try broader visual options
+  - design shotgun
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Explore distinct directions for one exact visual input. This workflow is standalone. It does not
+require a Plan, edit application code, or write root `TODOS.md`.
+
+{{PRIOR_LEARNINGS}}
+
+{{DESIGN_SYSTEM_POLICY:consumer}}
+
+{{DESIGN_RUNTIME:shotgun}}
+
+{{SECTION_INDEX:design-shotgun}}
+
+---
+
+## Step 0 — Select and freeze the input
+
+{{SECTION:exploration}}
+
+---
+
+## Step 1 — Confirm direction briefs and spend
+
+Prepare the requested number of materially distinct directions. Each direction must differ in more
+than decoration: hierarchy, layout logic, typography, palette, density, interaction emphasis, or
+aesthetic model must be explicit. Keep product scope and required states constant so comparison is
+meaningful.
+
+Show every complete brief before image generation. Obtain explicit confirmation of the directions,
+variant count, and paid image-generation spend. A previous run or stored preference does not authorize
+new spend.
+
+---
+
+## Step 2 — Generate, inspect, and compare
+
+Generate variants sequentially in one `shotgun` run through the shared Design Runtime. Import only
+exact imagegen result paths. Inspect each variant before board publication. Failed variants are
+regenerated or removed; unchecked variants are labeled unchecked, never passed.
+
+Publish the board and wait for a submitted response. A regenerate or remix response advances the same
+run and returns to this step. Do not approve before the user confirms the final feedback summary.
+
+---
+
+## Step 3 — Approve and record taste
+
+{{SECTION:feedback-and-approval}}
+
+## Section self-check (before you finish)
+
+Confirm you Read both sections named by the Section index and completed exact-input exploration,
+feedback, approval, Taste, and any approved Plan writeback from those files. If any carved step was
+executed from memory, stop, Read the missing section, and redo that step.
+
+---
+
+## Next Steps
+
+Recommend `/design-html` to turn the accepted direction into one working page. Do not invoke it.
+
+{{CAPTURE_LEARNINGS}}

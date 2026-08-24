@@ -29,6 +29,8 @@
  * plan 系评审不带:计划还没实现,无"交付 vs 计划"可核。
  */
 
+import {genTodosPolicy} from "./gen-todos-policy.ts";
+
 export type CompletionAuditMode = "ship" | "review";
 
 /* ─────────────── 共用片段:两种模式逐字相同 ─────────────── */
@@ -292,13 +294,13 @@ Completion results augment the Scope Drift step (whichever source the items came
   findings, then offer: A) Stop and implement the missing items now,
   B) Continue anyway — record each as a P1 TODO in TODOS.md,
   C) These items were intentionally dropped — remove from scope.
-- **If B: actually write the deferral.** Append one line per item to \`TODOS.md\` in the
-  repo root (create the file if it doesn't exist). Cite the item's real origin — a fallback
-  item was never in a plan, so do not claim one:
-  - source \`plan\` → \`- [ ] P1: <item> — deferred from plan: <plan-file>\`
-  - source \`fallback\` → \`- [ ] P1: <item> — deferred from branch intent (commit/TODOS/PR)\`
+- **If B: actually write the deferral.** Handle each item separately through the shared
+  approved-write policy. Preserve its real origin in \`Context\` and in a stable source key:
+  a fallback item was never in a plan, so do not claim one.
 
-  A deferral that never lands in TODOS.md is a silent drop, not a deferral.
+${genTodosPolicy("add")}
+
+  A deferral whose shared command did not return an item ID is a silent drop, not a deferral.
 
 Update the scope drift output with the completion context. The \`Source\` line names where the
 intent came from — omit the \`Plan\` line entirely when there is no plan file:

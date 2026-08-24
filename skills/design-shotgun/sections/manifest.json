@@ -1,0 +1,20 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "design-shotgun",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "exploration",
+      "file": "exploration.md",
+      "title": "Exact input and distinct direction exploration",
+      "trigger": "selecting the exact source and drafting distinct direction briefs"
+    },
+    {
+      "id": "feedback-and-approval",
+      "file": "feedback-and-approval.md",
+      "title": "Board feedback, approval, taste, and optional Plan writeback",
+      "trigger": "processing final board feedback and publishing the approved direction"
+    }
+  ]
+}

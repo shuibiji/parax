@@ -73,6 +73,58 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-plan-design-semantics.test.ts": [
         "skills/plan-design-review/**", "test/helpers/current-route-judge.ts",
     ],
+    "test/skill-e2e-todos.test.ts": [
+        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
+        "skills/review/**", "skills/ship/**", "skills/implement/**",
+        "scripts/resolvers/gen-todos-policy.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
+        "docs/TODOS-format.md", "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/auq-capture.ts", "test/helpers/e2e-fixture.ts",
+    ],
+
+    "test/skill-e2e-design-review-lite.test.ts": [
+        "skills/ship/**", "scripts/resolvers/gen-design-review-lite.ts",
+        "scripts/resolvers/gen-design-review-policy.ts", "bin/parax-design.ts",
+        "bin/parax-review-log.ts", "lib/design-audit.ts",
+        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+    ],
+    "test/skill-e2e-design-artifact-consumers.test.ts": [
+        "skills/implement/**", "skills/review/**", "scripts/resolvers/gen-design-html-policy.ts",
+        "bin/parax-design.ts", "bin/parax-pretext-install.ts", "lib/design-artifact.ts",
+        "lib/design-finalized.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+    ],
+    "test/skill-e2e-design-auq.test.ts": [
+        "skills/design-consultation/**", "skills/design-shotgun/**",
+        "skills/design-html/**", "skills/design-review/**",
+        "scripts/resolvers/preamble/gen-ask-user-format.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+        "test/helpers/e2e-fixture.ts",
+    ],
+    "test/skill-e2e-design-consultation.test.ts": [
+        "skills/design-consultation/**", "scripts/resolvers/gen-design-runtime.ts",
+        "scripts/resolvers/gen-design-system-policy.ts", "bin/parax-design.ts",
+        "bin/parax-plan-artifact.ts", "lib/design-artifact.ts", "lib/design-system-artifact.ts",
+        "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+        "test/helpers/llm-judge.ts",
+    ],
+    "test/skill-e2e-design-shotgun.test.ts": [
+        "skills/design-shotgun/**", "scripts/resolvers/gen-design-runtime.ts",
+        "scripts/resolvers/gen-design-system-policy.ts", "bin/parax-design.ts",
+        "bin/parax-codex.ts", "bin/parax-plan-artifact.ts", "lib/design-artifact.ts", "lib/design-board.ts",
+        "lib/design-daemon*.ts", "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+    ],
+    "test/skill-e2e-design-html.test.ts": [
+        "skills/design-html/**", "scripts/resolvers/gen-design-html-policy.ts",
+        "bin/parax-design.ts", "bin/parax-design-html.ts", "bin/parax-browser.ts",
+        "lib/design-finalized.ts", "lib/pretext-artifact.ts", "lib/browser-*.ts",
+        "assets/pretext/**", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+        "test/helpers/llm-judge.ts",
+    ],
+    "test/skill-e2e-design-review.test.ts": [
+        "skills/design-review/**", "scripts/resolvers/gen-design-review-policy.ts",
+        "bin/parax-design.ts", "bin/parax-browser.ts", "bin/parax-review-log.ts",
+        "bin/parax-todos.ts", "lib/design-audit.ts", "lib/browser-*.ts", "lib/todos-artifact.ts",
+        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts", "test/helpers/llm-judge.ts",
+    ],
 
     // autoplan 无 UI 全链:固定 Phase 0..4，设计阶段跳过，两个适用评审到最终批准后才落账
     "test/skill-e2e-autoplan-chain.test.ts": [

@@ -28,6 +28,7 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {addTodo} from "../lib/todos-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] as const;
@@ -39,7 +40,7 @@ const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] 
  * `[a-z_]` 会把它们当成完整命令，跑出假的"语法错误"（第一版就是这么错的）。
  * 末尾那几个是散文里裸写的大写占位（`--type TYPE`）。
  */
-const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
+const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\$(?:TODO_INPUT|PLAN_FILE)\b|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
 
 /** 一个技能里的全部 bash 块。 */
 function bashBlocks(skill: string): string[] {
@@ -57,6 +58,16 @@ beforeAll(() => {
         GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"};
     Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo, env});
     Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "init"], {cwd: repo, env});
+    addTodo(join(repo, "TODOS.md"), {
+        component: "Tests",
+        title: "Exercise generated command prerequisites",
+        what: "Provide one canonical item while generic Bash blocks run.",
+        why: "The generated read command requires a canonical backlog fixture.",
+        context: "Free generated-prose command execution.",
+        effort: "S",
+        priority: "P3",
+        sourceKey: "test:skill-bash-executable",
+    });
 });
 
 afterAll(() => {

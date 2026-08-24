@@ -364,7 +364,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -580,6 +580,42 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
+Run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
+```
+
+The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+
+Do not write, annotate, reorganize, or complete any item in this mode.
+
+## Design System Artifact Policy
+
+Check the root artifact through the production parser:
+
+```bash
+DESIGN_SYSTEM_TARGET="<repository-root>/DESIGN.md" \
+bun ${PARAX_ROOT}/bin/parax-design.ts system check
+```
+
+When a Plan is selected, read its sources through the Plan artifact CLI instead of parsing Markdown
+by hand:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-read "$PLAN_FILE"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
+```
+
+The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
+`Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
+text follows the user's language. Root and Plan sources may match, differ, or be independently
+absent. A conflict requires an explicit source decision; never choose the newest file or silently
+overwrite either source. A root replacement requires the exact current SHA-256 digest reported by
+the shared writer.
+
+This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
+
 ## Standalone and Autoplan Modes
 
 **Standalone invocation:** run this skill's plan selection, UI-scope gate, artifact publication,
@@ -753,14 +789,14 @@ DESIGN_INSPECTION_ISSUES="<concrete-problems-or-empty>" \
 
 For every returned path, pass it to the shared design artifact runtime. Never choose an image by
 mtime, rename unrelated bytes to PNG, call an OpenAI HTTP API, read `OPENAI_API_KEY`, or name a
-provider image model. Generate variants sequentially for this inline review.
+provider image model. Generate variants sequentially within one run.
 
 Inspect each generated image with the current host model and record exactly one visual result:
 `pass | fail | unchecked`. A failed image carries concrete problems into regeneration. If this
 host cannot inspect images, use `unchecked`; never turn missing inspection into a pass.
 
-Publish the self-contained comparison board through the shared artifact runtime. First render it from the imported variants, then pass only that JSON
-result into the daemon publication command:
+Publish the self-contained comparison board through the shared artifact runtime. First render it
+from the imported variants, then pass only that JSON result into the daemon publication command:
 
 ```bash
 DESIGN_RUN_DIR="<run-dir>" DESIGN_TITLE="<comparison-title>" \
@@ -773,13 +809,13 @@ DESIGN_CAPABILITY_TOKEN="<capability-token-from-render>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts board publish
 ```
 
-The design daemon binds only to
-`127.0.0.1` on a random port. Its browser endpoints collect ratings, comments, regenerate/remix
-requests, and Submit feedback; browser input never executes commands. Every publish returns a board
-URL, capability token, and revision. Feedback from an older revision is rejected.
+The design daemon binds only to `127.0.0.1` on a random port. Its browser endpoints collect
+ratings, comments, regenerate/remix requests, and Submit feedback; browser input never executes
+commands. Every publish returns a board URL, capability token, and revision. Feedback from an older
+revision is rejected.
 
 After confirming the submitted feedback summary, persist the approved imported variant through the
-plan-bound runtime instead of writing `approved.json` by hand:
+shared runtime instead of writing `approved.json` by hand:
 
 ```bash
 DESIGN_RUN_DIR="<run-dir>" \
@@ -788,9 +824,9 @@ DESIGN_DIRECTION="<confirmed-feedback-summary>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts run approve
 ```
 
-If image generation is unavailable, set `visual_status:"unavailable"` and complete the seven
-text review passes. If inspection is unavailable, set `visual_status:"unchecked"`. Neither path
-creates a fake image approval.
+If image generation is unavailable, record `visual_status:"unavailable"` and complete every
+applicable text pass. If inspection is unavailable, record `visual_status:"unchecked"`. Neither
+path creates a fake image approval.
 
 ## Step 3 — Create a design run and variants
 
@@ -1053,15 +1089,19 @@ was bound to a plan:
   records whose `plan` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with `plan: "none"`, are excluded —
   the basename is what prevents cross-plan misattribution.)
-- `adversarial-review` / `outside-voice` — these carry NO `plan` field; they are
-  branch-scoped by nature. Take the most recent on this branch, unfiltered.
+- `design-review` — with a current Plan, keep only rows whose `plan` matches it; without a
+  current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
+  pointer in the displayed row.
+- `design-review-lite` / `adversarial-review` / `outside-voice` — these carry NO `plan`
+  field; they are branch-scoped by nature. Take the most recent per type on this branch.
 
 Then take the most recent record per type from the set you just scoped, and ignore
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
-The `plan-design-review` row is also informational planning evidence. Design Review does not grant
-ship clearance, replace `plan-eng-review`, or replace the plan-scoped code `review` row.
+The `plan-design-review`, `design-review`, and `design-review-lite` rows are separate,
+informational Design evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces
+the plan-scoped code `review` row.
 `codex-review` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -1083,6 +1123,8 @@ consensus data). They get no table row and no consumer gates on them.
 | plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
 | plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| design-review      |  1   | 2026-03-16 16:00    | issues    | rendered  |
+| design-review-lite |  1   | 2026-03-16 16:08    | clean     | static    |
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
@@ -1285,6 +1327,18 @@ Failing this gate and calling ExitPlanMode anyway is a contract violation. Revie
 plan body is not the report; only the structured table-bearing section in the valid generated
 section order satisfies the gate.
 
+<!-- END EXIT PLAN MODE GATE -->
+
+Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+
+After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
+
 ## Section self-check (before you finish)
 
 Confirm you Read the review section named by the Section index and ran all seven technical passes,
@@ -1305,3 +1359,7 @@ had known it? Below that bar it is filler — one real insight > ten generic not
 If this review changed interaction structure or approved mockups after an engineering review or CASE
 run, tell the user those downstream records no longer cover the current design run. Recommend
 `/autoplan` or `/plan-eng-review`, then `/plan-case`. This skill never runs `/plan-case` itself.
+
+When the user wants directions broader than the approved Plan scope, recommend `/design-shotgun`;
+do not invoke it. When the direction is accepted and a working-page prototype would reduce
+implementation ambiguity, recommend `/design-html`; do not invoke it.

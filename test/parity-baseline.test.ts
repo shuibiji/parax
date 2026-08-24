@@ -7,7 +7,7 @@
  *
  * ## 它补的洞
  *
- * parax 19 个技能 13308 行散文,此前**没有任何守卫盯着它被改坏**。现有的门各管一段:
+ * parax 的技能语料此前**没有任何守卫盯着它被改坏**。现有的门各管一段:
  * skill-check 管"产物与模板同步"、carve 守卫管"分段顺序"、resolver 矩阵管"占位符
  * 有消费者" —— 没有一个能发现"某次压缩把承重散文删没了"或"某次加料让骨架翻倍"。
  *
@@ -16,10 +16,10 @@
  * 参考实现的 MONOLITH_INVARIANTS 是**手写**的(每个技能列 mustContain: ['ceo','eng',
  * 'design'] 这种)。parax 不照抄这个形态,原因是实测出来的一条事实:
  *
- *   14 skills declare preamble-tier and their products all contain the shared preamble headings;
+ *   18 skills declare preamble-tier and their products all contain the shared preamble headings;
  *   the other 8 skills contain none of them. The correspondence has no exceptions.
  *
- * 因此通用结构判据从 frontmatter 推导即可,不必手写 22 份清单 —— 手写清单会随
+ * 因此通用结构判据从 frontmatter 推导即可,不必手写 26 份清单 —— 手写清单会随
  * 散文演进腐坏,而推导出来的判据跟着真实契约走。**每技能的专属承重短语**仍然手写
  * (见 SKILL_PHRASES),那部分推导不出来。
  *
@@ -64,7 +64,7 @@ const ROOT = join(import.meta.dir, "..");
 /*
  * 体积基线只负责限制散文预算，不定义当前 Autoplan 的阶段清单或台账归属。
  * 当前业务契约以 skills/autoplan/SKILL.md.tmpl 为准，并由工作流测试单独守卫；
- * 本文件的预算比较统一使用下面声明的 r6 基线。
+ * 本文件的预算比较统一使用下面声明的 r7 基线。
  */
 /*
  * 基线重拍 v0.1.0.0-r3 → v0.1.0.0-r4（2026-08-15）。
@@ -77,6 +77,11 @@ const ROOT = join(import.meta.dir, "..");
  * ×1.0291，其次 bdd ×1.0246、autoplan ×1.0204、implement ×1.0194，
  * 全部远低于每技能 ×1.10；新增两个技能后总量也远低于 ×1.25。
  * 旧基线 `parity-baseline-v0.1.0.0-r3.json` 继续留作审计轨迹。
+ */
+/*
+ * Current r7 scope includes four standalone Design Skills, their carved sections, and shared
+ * Design/TODO consumers. The measured corpus is 1,329,572 bytes across 26 Skills, 1.2079 times
+ * r6's 1,100,691 bytes and within the existing 1.25 total-corpus budget.
  */
 /**
  * 总语料上限比。**取 1.25,不抄上游的 1.50,也不用 parax 每技能那个 1.10。**
@@ -91,10 +96,10 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r6";
+const BASELINE_TAG = "v0.1.0.0-r7";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
-/** Every skill with preamble-tier must keep these headings. The current mapping is 14/14. */
+/** Every skill with preamble-tier must keep these headings. The current mapping is 18/18. */
 const PREAMBLE_HEADINGS: readonly string[] = [
     "## Preamble (run first)",
     "## Skill Invocation During Plan Mode",
@@ -111,6 +116,10 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     autoplan: ["plan-review", "plan-eng-review", "via\":\"autoplan"],
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
     "plan-design-review": ["UI scope gate", "DESIGN_REVIEW_RUN_ID", "Seven Technical Design Review Passes"],
+    "design-consultation": ["DESIGN_KIND=\"consultation\"", "design-proposal-replace", "taste show"],
+    "design-shotgun": ["DESIGN_KIND=\"shotgun\"", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
+    "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
+    "design-review": ["Running-page Review Policy", "audit finalize", "type\":\"design-review"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
     "plan-case": ["Given", "When", "Then"],
     implement: ["risk_accepted", "plan-eng-review"],
@@ -174,7 +183,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "7c0aee052f24e8616c2177919e68cd249ad481720a3ce5cd2cb46695e941a847";
+        const EXPECTED_HASH = "b86d823ab6943dad44a4be36af6f023077e4b067e4ec13667001a480f2a17864";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +
@@ -217,7 +226,7 @@ describe("散文黄金基线（免费，静态）", () => {
          * `:157` 验的是基线文件内部自洽（逐条之和 == 记录的总数）,
          * `:214` 验的是同一盘面连拍两次一致 —— 两条都不涉及"涨了没有"。
          *
-         * Per-skill limits cannot stop 22 skills from each growing just below their individual cap.
+         * Per-skill limits cannot stop 26 skills from each growing just below their individual cap.
          * 加起来就是整体 ×1.09,而常驻成本是按总量烧的。
          */
         const current = captureBaseline(ROOT, "current");
@@ -242,7 +251,7 @@ describe("散文黄金基线（免费，静态）", () => {
     test("★ 技能目录的常驻 token 不许失控", () => {
         // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
         // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
-        // descriptions for all 22 skills are loaded together in every session.
+        // descriptions for all 26 skills are loaded together in every session.
         // 但每一次对话都在多烧。
         //
         // 上限取自参照实现 `test/skill-size-budget.test.ts:213-233`
@@ -325,12 +334,10 @@ describe("退出计划模式闸：三份副本不得漂移（免费，静态）"
         const lines = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8").split("\n");
         const start = lines.findIndex((l) => l.trim() === GATE_HEADING);
         if (start < 0) { return []; }
-        let end = lines.length;
-        for (let i = start + 1; i < lines.length; i++) {
-            const l = lines[i] ?? "";
-            if (l.startsWith("## ") || l.startsWith("_Capture learnings_")) { end = i; break; }
-        }
-        return lines.slice(start, end);
+        const end = lines.findIndex((line, index) =>
+            index > start && line.trim() === "<!-- END EXIT PLAN MODE GATE -->"
+        );
+        return end > start ? lines.slice(start, end + 1) : [];
     }
 
     test("all four skills keep the shared gate", () => {

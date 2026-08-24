@@ -5,10 +5,14 @@ import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     checkPlanArtifactShape,
+    extractApprovedDesignDirection,
     extractCaseReport,
     extractDesignEvidence,
+    extractProposedDesign,
+    replaceApprovedDesignDirection,
     replaceApprovedMockups,
     replaceCaseReport,
+    replaceProposedDesign,
     replaceReviewReport,
     upsertApprovedMockups,
 } from "../lib/plan-artifact.ts";
@@ -73,7 +77,7 @@ function main(): number {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan-artifact.ts <check|case-read|design-read|case-replace|report-replace|mockups-render|mockups-replace|plan-replace> <plan.md> [body.md] [design-run-id]",
+            "usage: parax-plan-artifact.ts <check|case-read|design-read|design-proposal-read|design-direction-read|case-replace|report-replace|design-proposal-replace|design-direction-replace|mockups-render|mockups-replace|plan-replace> <plan.md> [body.md] [design-run-id]",
         );
     }
     if (command === "check" && process.argv.length === 4) {
@@ -98,6 +102,20 @@ function main(): number {
         process.stdout.write(`${JSON.stringify(extractDesignEvidence(plan))}\n`);
         return 0;
     }
+    if ((command === "design-proposal-read" || command === "design-direction-read")
+        && process.argv.length === 4) {
+        const plan = read(planPath, "PLAN");
+        assertPlanShape(plan);
+        const body = command === "design-proposal-read"
+            ? extractProposedDesign(plan)
+            : extractApprovedDesignDirection(plan);
+        if (body === null) {
+            process.stdout.write(command === "design-proposal-read" ? "NO_DESIGN_PROPOSAL\n" : "NO_DESIGN_DIRECTION\n");
+            return 3;
+        }
+        process.stdout.write(body);
+        return 0;
+    }
     const bodyPath = process.argv[4] ?? "";
     if (command === "mockups-render" || command === "mockups-replace") {
         const designRunId = process.argv[5] ?? "";
@@ -120,7 +138,7 @@ function main(): number {
     }
     if (bodyPath === "" || process.argv.length !== 5) {
         throw new Error(
-            "usage: parax-plan-artifact.ts <case-replace|report-replace|plan-replace> <plan.md> <body.md>",
+            "usage: parax-plan-artifact.ts <case-replace|report-replace|design-proposal-replace|design-direction-replace|plan-replace> <plan.md> <body.md>",
         );
     }
     if (command === "case-replace") {
@@ -134,6 +152,16 @@ function main(): number {
     if (command === "report-replace") {
         rewrite(planPath, bodyPath, replaceReviewReport);
         process.stdout.write("REVIEW_REPORT_REPLACED\n");
+        return 0;
+    }
+    if (command === "design-proposal-replace") {
+        rewrite(planPath, bodyPath, replaceProposedDesign);
+        process.stdout.write("DESIGN_PROPOSAL_REPLACED\n");
+        return 0;
+    }
+    if (command === "design-direction-replace") {
+        rewrite(planPath, bodyPath, replaceApprovedDesignDirection);
+        process.stdout.write("DESIGN_DIRECTION_REPLACED\n");
         return 0;
     }
     if (command === "plan-replace") {

@@ -148,19 +148,23 @@ describe("npm packaged installation selects Codex", () => {
 
     test("explicit setup creates the Codex runtime root and generated skill links", () => {
         const runtimeRoot = join(home, ".codex", "skills", "parax");
-        for (const asset of ["bin", "lib", "docs", "skills"]) {
+        for (const asset of ["assets", "bin", "lib", "docs", "skills"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);
             expect(realpathSync(target).startsWith(realpathSync(runtimeRoot))).toBe(true);
             expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
         }
+        expect(readFileSync(join(runtimeRoot, "assets", "pretext", "pretext.js")))
+            .toEqual(readFileSync(join(ROOT, "assets", "pretext", "pretext.js")));
+        expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
+            .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
 
         const skillsDir = join(home, ".codex", "skills");
         const skills = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
             .sort();
-        expect(skills).toHaveLength(18);
+        expect(skills).toHaveLength(22);
         expect(skills).toContain("parax-plan");
         expect(skills).toContain("parax-plan-design-review");
         expect(skills).toContain("parax-ship");

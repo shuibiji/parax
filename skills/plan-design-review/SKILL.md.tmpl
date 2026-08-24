@@ -31,6 +31,10 @@ modify application code or create a second design plan.
 
 {{PRIOR_LEARNINGS}}
 
+{{TODOS_POLICY:read}}
+
+{{DESIGN_SYSTEM_POLICY:plan-review}}
+
 {{PLAN_DESIGN_REVIEW:mode}}
 
 {{SECTION_INDEX:plan-design-review}}
@@ -227,6 +231,8 @@ standalone footer and performs its final ledger writes only after Phase 4 approv
 
 {{EXIT_PLAN_MODE_GATE}}
 
+{{TODOS_POLICY:add}}
+
 ## Section self-check (before you finish)
 
 Confirm you Read the review section named by the Section index and ran all seven technical passes,
@@ -240,3 +246,7 @@ any carved section was executed from memory, stop, Read it now, and redo that st
 If this review changed interaction structure or approved mockups after an engineering review or CASE
 run, tell the user those downstream records no longer cover the current design run. Recommend
 `/autoplan` or `/plan-eng-review`, then `/plan-case`. This skill never runs `/plan-case` itself.
+
+When the user wants directions broader than the approved Plan scope, recommend `/design-shotgun`;
+do not invoke it. When the direction is accepted and a working-page prototype would reduce
+implementation ambiguity, recommend `/design-html`; do not invoke it.

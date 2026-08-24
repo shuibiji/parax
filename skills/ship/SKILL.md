@@ -372,7 +372,7 @@ AUTO_DECIDE-eligible — the user's option set is sacred.
 `${PARAX_ROOT}/docs/askuserquestion-split.md` on demand when N>4.
 
 **Non-ASCII characters — write directly, never \u-escape.** When any string
-field contains Chinese (繁體/簡體), Japanese, Korean, or other non-ASCII text,
+field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
 UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
 `\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
@@ -595,7 +595,8 @@ printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
 # Ship: Fully Automated Ship Workflow
 
 You are running the `/ship` workflow. This is a **non-interactive, fully automated**
-workflow. Do NOT ask for confirmation at any step. The user said `/ship` which means
+workflow except for the shared backlog's explicit create or two-stage reorganization gates.
+Do not ask for confirmation anywhere else. The user said `/ship` which means
 DO IT. Run straight through and output the PR URL at the end.
 
 **Two modes, determined once before Step 1:**
@@ -683,8 +684,10 @@ sections. Read a section in full before doing its step; do not work from memory.
 | auditing test coverage of the diff (Step 7) | `sections/test-coverage.md` |
 | auditing plan completion, verification, and scope drift (Step 8) | `sections/plan-completion.md` |
 | the pre-landing review and checklist dispatch (Step 9) | `sections/pre-merge-review.md` |
+| running the frontend-only Design Review Lite pass (Step 10) | `sections/design-review-lite.md` |
 | the adversarial review and learnings capture (Step 11) | `sections/adversarial.md` |
 | writing the CHANGELOG entry (Step 13) | `sections/changelog.md` |
+| maintaining canonical TODO items before release commits (Step 14) | `sections/todos.md` |
 | creating or updating the PR/MR (Step 19) | `sections/pr-body.md` |
 
 ---
@@ -721,15 +724,19 @@ was bound to a plan:
   records whose `plan` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with `plan: "none"`, are excluded —
   the basename is what prevents cross-plan misattribution.)
-- `adversarial-review` / `outside-voice` — these carry NO `plan` field; they are
-  branch-scoped by nature. Take the most recent on this branch, unfiltered.
+- `design-review` — with a current Plan, keep only rows whose `plan` matches it; without a
+  current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
+  pointer in the displayed row.
+- `design-review-lite` / `adversarial-review` / `outside-voice` — these carry NO `plan`
+  field; they are branch-scoped by nature. Take the most recent per type on this branch.
 
 Then take the most recent record per type from the set you just scoped, and ignore
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
-The `plan-design-review` row is also informational planning evidence. Design Review does not grant
-ship clearance, replace `plan-eng-review`, or replace the plan-scoped code `review` row.
+The `plan-design-review`, `design-review`, and `design-review-lite` rows are separate,
+informational Design evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces
+the plan-scoped code `review` row.
 `codex-review` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -751,6 +758,8 @@ consensus data). They get no table row and no consumer gates on them.
 | plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
 | plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| design-review      |  1   | 2026-03-16 16:00    | issues    | rendered  |
+| design-review-lite |  1   | 2026-03-16 16:08    | clean     | static    |
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
@@ -898,6 +907,9 @@ show them.
 > **STOP.** Before the pre-landing review and checklist dispatch (Step 9), Read `${PARAX_ROOT}/skills/ship/sections/pre-merge-review.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
+> **STOP.** Before running the frontend-only Design Review Lite pass (Step 10), Read `${PARAX_ROOT}/skills/ship/sections/design-review-lite.md` and execute it
+> in full. Do not work from memory — that section is the source of truth for this step.
+
 > **STOP.** Before the adversarial review and learnings capture (Step 11), Read `${PARAX_ROOT}/skills/ship/sections/adversarial.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
@@ -976,6 +988,9 @@ stay agent judgment; the slot pick stays `parax-next-version`.
    exits 3 — re-run, and classify will report DRIFT_STALE_PKG for `repair` to fix.
 
 > **STOP.** Before writing the CHANGELOG entry (Step 13), Read `${PARAX_ROOT}/skills/ship/sections/changelog.md` and execute it
+> in full. Do not work from memory — that section is the source of truth for this step.
+
+> **STOP.** Before maintaining canonical TODO items before release commits (Step 14), Read `${PARAX_ROOT}/skills/ship/sections/todos.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Step 15: Commit (bisectable chunks)

@@ -348,6 +348,8 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
+If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
+
 Agreement across blind and contextual review is a complementary signal, not a same-input vote and
 not permission to act — the user decides. If one voice is missing, report the degradation and do not
 claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.
@@ -648,15 +650,19 @@ was bound to a plan:
   records whose `plan` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with `plan: "none"`, are excluded —
   the basename is what prevents cross-plan misattribution.)
-- `adversarial-review` / `outside-voice` — these carry NO `plan` field; they are
-  branch-scoped by nature. Take the most recent on this branch, unfiltered.
+- `design-review` — with a current Plan, keep only rows whose `plan` matches it; without a
+  current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
+  pointer in the displayed row.
+- `design-review-lite` / `adversarial-review` / `outside-voice` — these carry NO `plan`
+  field; they are branch-scoped by nature. Take the most recent per type on this branch.
 
 Then take the most recent record per type from the set you just scoped, and ignore
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
-The `plan-design-review` row is also informational planning evidence. Design Review does not grant
-ship clearance, replace `plan-eng-review`, or replace the plan-scoped code `review` row.
+The `plan-design-review`, `design-review`, and `design-review-lite` rows are separate,
+informational Design evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces
+the plan-scoped code `review` row.
 `codex-review` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
 Review row and CODEX line.
@@ -678,6 +684,8 @@ consensus data). They get no table row and no consumer gates on them.
 | plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
 | plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
 | plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
+| design-review      |  1   | 2026-03-16 16:00    | issues    | rendered  |
+| design-review-lite |  1   | 2026-03-16 16:08    | clean     | static    |
 | review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |

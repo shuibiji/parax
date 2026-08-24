@@ -23,6 +23,7 @@ let home = "";
 let npmCache = UNINITIALIZED_DIR;
 let npxResult: Result = {exitCode: -1, stdout: "", stderr: "npx did not run"};
 let runtimeProbe: Result = {exitCode: -1, stdout: "", stderr: "runtime probe did not run"};
+let browserProbe: Result = {exitCode: -1, stdout: "", stderr: "browser probe did not run"};
 let cachedPackages: string[] = [];
 let beforeHead = "";
 let afterHead = "";
@@ -103,6 +104,11 @@ beforeAll(() => {
         "get",
         "update_check",
     ], cwd);
+    browserProbe = run([
+        process.execPath,
+        join(home, ".parax", "runtime", "bin", "parax-browser.ts"),
+        "status",
+    ], cwd);
 
     afterHead = git("rev-parse", "HEAD");
     afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -133,9 +139,11 @@ describe("npx setup survives one-shot package cleanup", () => {
         }
     });
 
-    test("the copied runtime still executes after the _npx cache is deleted", () => {
+    test("the copied runtime and browser dependencies execute after the _npx cache is deleted", () => {
         expect(runtimeProbe.exitCode, `${runtimeProbe.stdout}\n${runtimeProbe.stderr}`).toBe(0);
         expect(runtimeProbe.stdout).toBe("true");
+        expect(browserProbe.exitCode, `${browserProbe.stdout}\n${browserProbe.stderr}`).toBe(0);
+        expect(JSON.parse(browserProbe.stdout)).toMatchObject({ok: true, running: false, slug: expect.any(String)});
     });
 
     test("Claude and Codex skill links still resolve inside durable runtime roots", () => {

@@ -25,6 +25,8 @@ import type {HostConfig} from "../scripts/host-config.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SKILLS_DIR = join(ROOT, "skills");
+const RUNTIME_DEPENDENCIES = ["@clack/prompts", "playwright", "playwright-core"] as const;
+const RUNTIME_FILES = ["assets/pretext/pretext.js", "assets/pretext/LICENSE"] as const;
 const HOOK_SOURCE = "parax-npm-setup";
 const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude");
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
@@ -205,6 +207,8 @@ function inspectRuntimeAssets(state: HostState): void {
         ...state.host.runtimeRoot.globalSymlinks,
         ...Object.entries(state.host.runtimeRoot.globalFiles ?? {})
             .flatMap(([dir, files]) => files.map((file) => join(dir, file))),
+        ...RUNTIME_FILES,
+        ...RUNTIME_DEPENDENCIES.map((name) => join("node_modules", name, "package.json")),
     ];
     let healthy = 0;
     for (const asset of assets) {

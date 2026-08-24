@@ -206,8 +206,8 @@ describe("npm upgrade repairs every installed host", () => {
         expect(bothSetup.exitCode, `${bothSetup.stdout}\n${bothSetup.stderr}`).toBe(0);
         const claudeSkills = installedSkills(join(bothHome, ".claude", "skills"));
         const codexSkills = installedSkills(join(bothHome, ".codex", "skills"));
-        expect(claudeSkills).toHaveLength(22);
-        expect(codexSkills).toHaveLength(18);
+        expect(claudeSkills).toHaveLength(26);
+        expect(codexSkills).toHaveLength(22);
         expect(claudeSkills).toContain("parax-plan-design-review");
         expect(codexSkills).toContain("parax-plan-design-review");
     });

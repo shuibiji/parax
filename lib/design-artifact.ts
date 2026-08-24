@@ -3,6 +3,7 @@ import {
     copyFileSync,
     existsSync,
     mkdirSync,
+    readdirSync,
     readFileSync,
     renameSync,
     rmSync,
@@ -24,6 +25,16 @@ export const DESIGN_RUN_STATUSES = [
 export type DesignRunStatus = (typeof DESIGN_RUN_STATUSES)[number];
 export type VisualInspectionStatus = "pass" | "fail" | "unchecked";
 
+export const DESIGN_RUN_KINDS = ["plan-review", "consultation", "shotgun", "html"] as const;
+export type DesignRunKind = (typeof DESIGN_RUN_KINDS)[number];
+export const DESIGN_INPUT_TYPES = ["plan", "approved-run", "image", "prototype", "description"] as const;
+export type DesignInputType = (typeof DESIGN_INPUT_TYPES)[number];
+
+export interface DesignInputDescriptor {
+    type: DesignInputType;
+    value: string;
+}
+
 export interface VisualInspection {
     status: VisualInspectionStatus;
     issues: string;
@@ -37,17 +48,25 @@ export interface DesignVariant {
 }
 
 export interface DesignSession {
-    version: 1;
+    version: 2;
     runId: string;
     slug: string;
     screen: string;
     branch: string;
     plan: string | null;
+    kind: DesignRunKind;
+    input: DesignInputDescriptor;
     status: DesignRunStatus;
     revision: number;
     variants: DesignVariant[];
     createdAt: string;
     updatedAt: string;
+}
+
+interface LegacyDesignSession extends Omit<DesignSession, "version" | "kind" | "input"> {
+    version: 1;
+    kind?: never;
+    input?: never;
 }
 
 export interface DesignFeedback {
@@ -62,6 +81,7 @@ export interface DesignFeedback {
 }
 
 export interface DesignApproval {
+    version?: 2;
     runId: string;
     revision: number;
     screen: string;
@@ -69,7 +89,15 @@ export interface DesignApproval {
     direction: string;
     branch: string;
     plan?: string | null;
+    kind?: DesignRunKind;
+    input?: DesignInputDescriptor;
     approvedAt: string;
+}
+
+export interface StoredDesignApproval extends Omit<DesignApproval, "version" | "kind" | "input"> {
+    version: 2;
+    kind: DesignRunKind;
+    input: DesignInputDescriptor;
 }
 
 export interface CreateDesignRunOptions {
@@ -78,8 +106,19 @@ export interface CreateDesignRunOptions {
     screen: string;
     branch: string;
     plan?: string | null;
+    kind?: DesignRunKind;
+    input?: DesignInputDescriptor;
     runId?: string;
     now?: Date;
+}
+
+export interface ListedDesignRun {
+    runDir: string;
+    session: DesignSession;
+}
+
+export interface ListedDesignApproval extends ListedDesignRun {
+    approval: StoredDesignApproval;
 }
 
 function safeSegment(value: string, fallback: string): string {
@@ -110,19 +149,109 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isSession(value: unknown): value is DesignSession {
+function validDate(value: unknown): value is string {
+    if (typeof value !== "string") {return false;}
+    try {
+        return new Date(value).toISOString() === value;
+    } catch {
+        return false;
+    }
+}
+
+function normalizeInput(input: DesignInputDescriptor): DesignInputDescriptor {
+    if (!DESIGN_INPUT_TYPES.includes(input.type) || typeof input.value !== "string") {
+        throw new Error("invalid design input descriptor");
+    }
+    const value = input.value.trim();
+    if (!value || value.includes("\0") || Buffer.byteLength(value) > 32_768) {
+        throw new Error("design input value is invalid");
+    }
+    if (input.type === "plan") {
+        const plan = planBasename(value);
+        if (!plan) {throw new Error("design plan input is required");}
+        return {type: input.type, value: plan};
+    }
+    if ((input.type === "approved-run" || input.type === "prototype")
+        && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) {
+        throw new Error(`invalid ${input.type} design input`);
+    }
+    return {type: input.type, value};
+}
+
+function normalizeKindAndInput(options: CreateDesignRunOptions): {
+    kind: DesignRunKind;
+    input: DesignInputDescriptor;
+    plan: string | null;
+} {
+    const suppliedPlan = planBasename(options.plan);
+    const kind = options.kind ?? (suppliedPlan ? "plan-review" : "consultation");
+    if (!DESIGN_RUN_KINDS.includes(kind)) {throw new Error("invalid design run kind");}
+    const input = normalizeInput(options.input ?? (suppliedPlan
+        ? {type: "plan", value: suppliedPlan}
+        : {type: "description", value: options.screen}));
+    if (kind === "plan-review" && input.type !== "plan") {
+        throw new Error("plan-review requires a plan input");
+    }
+    const plan = input.type === "plan" ? input.value : suppliedPlan;
+    if (suppliedPlan && input.type === "plan" && suppliedPlan !== input.value) {
+        throw new Error("design plan does not match the input descriptor");
+    }
+    return {kind, input, plan};
+}
+
+function validVariant(value: unknown): value is DesignVariant {
     if (!isRecord(value)) {return false;}
-    return value.version === 1
-        && typeof value.runId === "string"
+    const inspection = isRecord(value.inspection) ? value.inspection : null;
+    return typeof value.label === "string"
+        && typeof value.path === "string"
+        && ["image/png", "image/jpeg", "image/webp"].includes(value.mimeType as string)
+        && inspection !== null
+        && ["pass", "fail", "unchecked"].includes(inspection.status as string)
+        && typeof inspection.issues === "string";
+}
+
+function commonSession(value: Record<string, unknown>): boolean {
+    return typeof value.runId === "string"
         && typeof value.slug === "string"
         && typeof value.screen === "string"
         && typeof value.branch === "string"
         && (value.plan === undefined || value.plan === null || typeof value.plan === "string")
-        && (DESIGN_RUN_STATUSES as readonly unknown[]).includes(value.status)
-        && Number.isInteger(value.revision) && (value.revision as number) >= 0
+        && DESIGN_RUN_STATUSES.includes(value.status as DesignRunStatus)
+        && Number.isInteger(value.revision)
+        && (value.revision as number) >= 0
         && Array.isArray(value.variants)
-        && typeof value.createdAt === "string"
-        && typeof value.updatedAt === "string";
+        && value.variants.every(validVariant)
+        && validDate(value.createdAt)
+        && validDate(value.updatedAt);
+}
+
+function parseSession(value: unknown): DesignSession | null {
+    if (!isRecord(value) || !commonSession(value)) {return null;}
+    const plan = planBasename(value.plan as string | null | undefined);
+    if (value.version === 1) {
+        return {
+            ...(value as unknown as LegacyDesignSession),
+            version: 2,
+            plan,
+            kind: plan ? "plan-review" : "consultation",
+            input: plan
+                ? {type: "plan", value: plan}
+                : {type: "description", value: value.screen as string},
+        };
+    }
+    if (value.version !== 2 || !DESIGN_RUN_KINDS.includes(value.kind as DesignRunKind)
+        || !isRecord(value.input)) {
+        return null;
+    }
+    let input: DesignInputDescriptor;
+    try {
+        input = normalizeInput(value.input as unknown as DesignInputDescriptor);
+    } catch {
+        return null;
+    }
+    if (value.kind === "plan-review" && input.type !== "plan") {return null;}
+    if (input.type === "plan" && plan !== input.value) {return null;}
+    return {...value as unknown as DesignSession, plan, input};
 }
 
 export function createDesignRun(options: CreateDesignRunOptions): {
@@ -132,6 +261,7 @@ export function createDesignRun(options: CreateDesignRunOptions): {
     const now = options.now ?? new Date();
     const runId = safeSegment(options.runId ?? randomUUID(), "run");
     const screenKey = safeSegment(options.screen, "screen");
+    const normalized = normalizeKindAndInput(options);
     const runDir = join(
         options.stateRoot,
         "projects",
@@ -139,17 +269,17 @@ export function createDesignRun(options: CreateDesignRunOptions): {
         "designs",
         `${screenKey}-${timestamp(now)}-${runId}`,
     );
-    if (existsSync(runDir)) {
-        throw new Error(`design run already exists: ${runDir}`);
-    }
+    if (existsSync(runDir)) {throw new Error(`design run already exists: ${runDir}`);}
     mkdirSync(runDir, {recursive: true});
     const session: DesignSession = {
-        version: 1,
+        version: 2,
         runId,
         slug: safeSegment(options.slug, "unknown"),
         screen: options.screen,
         branch: options.branch,
-        plan: planBasename(options.plan),
+        plan: normalized.plan,
+        kind: normalized.kind,
+        input: normalized.input,
         status: "created",
         revision: 0,
         variants: [],
@@ -167,11 +297,9 @@ export function readDesignSession(runDir: string): DesignSession {
     } catch (error) {
         throw new Error(`cannot read design session in ${runDir}: ${(error as Error).message}`);
     }
-    if (!isSession(parsed)) {
-        throw new Error(`invalid design session in ${runDir}`);
-    }
-    if (parsed.plan === undefined) {parsed.plan = null;}
-    return parsed;
+    const session = parseSession(parsed);
+    if (!session) {throw new Error(`invalid design session in ${runDir}`);}
+    return session;
 }
 
 export function transitionDesignRun(
@@ -233,9 +361,7 @@ export function importGeneratedImage(options: {
     }
     const media = detectMedia(readFileSync(source));
     const label = options.label.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {
-        throw new Error(`invalid variant label: ${options.label}`);
-    }
+    if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {throw new Error(`invalid variant label: ${options.label}`);}
     if (!(["pass", "fail", "unchecked"] as const).includes(options.inspection.status)) {
         throw new Error(`invalid visual inspection status: ${options.inspection.status}`);
     }
@@ -269,28 +395,113 @@ export function writeDesignFeedback(runDir: string, feedback: DesignFeedback): v
     }
 }
 
+function parseApproval(value: unknown, session: DesignSession): StoredDesignApproval | null {
+    if (!isRecord(value)) {return null;}
+    const version = value.version === undefined ? 2 : value.version;
+    const kind = value.kind === undefined ? session.kind : value.kind;
+    const inputValue = value.input === undefined ? session.input : value.input;
+    if (version !== 2 || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {return null;}
+    let input: DesignInputDescriptor;
+    try {
+        input = normalizeInput(inputValue as unknown as DesignInputDescriptor);
+    } catch {
+        return null;
+    }
+    const plan = planBasename(value.plan as string | null | undefined);
+    if (value.runId !== session.runId || kind !== session.kind
+        || JSON.stringify(input) !== JSON.stringify(session.input)
+        || typeof value.revision !== "number" || !Number.isInteger(value.revision) || value.revision < 0
+        || typeof value.screen !== "string" || typeof value.imagePath !== "string" || !value.imagePath
+        || typeof value.direction !== "string" || !value.direction.trim()
+        || typeof value.branch !== "string" || !validDate(value.approvedAt)
+        || (session.plan !== null && plan !== session.plan)) {
+        return null;
+    }
+    return {
+        version: 2,
+        runId: value.runId,
+        revision: value.revision,
+        screen: value.screen,
+        imagePath: value.imagePath,
+        direction: value.direction,
+        branch: value.branch,
+        plan: plan ?? session.plan,
+        kind: kind as DesignRunKind,
+        input,
+        approvedAt: value.approvedAt,
+    };
+}
+
 export function writeDesignApproval(runDir: string, approval: DesignApproval): void {
-    if (basename(approval.imagePath).length === 0) {
-        throw new Error("approved image path is required");
+    if (basename(approval.imagePath).length === 0) {throw new Error("approved image path is required");}
+    const session = readDesignSession(runDir);
+    if (approval.runId !== session.runId) {throw new Error("approved design run does not match the session");}
+    const approvedVariant = session.variants.find((variant) => variant.path === approval.imagePath);
+    if (!approvedVariant || approvedVariant.inspection.status !== "pass"
+        || !existsSync(approvedVariant.path) || !statSync(approvedVariant.path).isFile()) {
+        throw new Error("approved image must be a passing imported variant from the design run");
     }
     const approvalPlan = planBasename(approval.plan);
-    let session: DesignSession | null = null;
-    if (existsSync(join(runDir, "session.json"))) {
-        session = readDesignSession(runDir);
-        if (session.plan !== null && approvalPlan !== null && session.plan !== approvalPlan) {
-            throw new Error("approved design plan does not match the run session");
-        }
-        if (session.plan === null && approvalPlan !== null) {
-            session.plan = approvalPlan;
-            session.updatedAt = new Date().toISOString();
-            writeJsonAtomic(join(runDir, "session.json"), session);
-        }
+    if (session.plan !== null && approvalPlan !== null && session.plan !== approvalPlan) {
+        throw new Error("approved design plan does not match the run session");
     }
-    writeJsonAtomic(join(runDir, "approved.json"), {
+    if (session.plan === null && approvalPlan !== null) {
+        session.plan = approvalPlan;
+        session.updatedAt = new Date().toISOString();
+        writeJsonAtomic(join(runDir, "session.json"), session);
+    }
+    const stored: StoredDesignApproval = {
         ...approval,
-        plan: approvalPlan ?? session?.plan ?? null,
-    });
-    if (session !== null) {
-        transitionDesignRun(runDir, "approved", {revision: approval.revision});
+        version: 2,
+        plan: approvalPlan ?? session.plan,
+        kind: session.kind,
+        input: session.input,
+    };
+    if (!parseApproval(stored, session)) {throw new Error("invalid design approval");}
+    writeJsonAtomic(join(runDir, "approved.json"), stored);
+    transitionDesignRun(runDir, "approved", {revision: approval.revision});
+}
+
+export function readDesignApproval(runDir: string): StoredDesignApproval {
+    const session = readDesignSession(runDir);
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8"));
+    } catch (error) {
+        throw new Error(`cannot read design approval in ${runDir}: ${(error as Error).message}`);
     }
+    const approval = parseApproval(parsed, session);
+    if (!approval) {throw new Error(`invalid design approval in ${runDir}`);}
+    return approval;
+}
+
+function designsRoot(stateRoot: string, slug: string): string {
+    return join(stateRoot, "projects", safeSegment(slug, "unknown"), "designs");
+}
+
+export function listDesignRuns(stateRoot: string, slug: string): ListedDesignRun[] {
+    const root = designsRoot(stateRoot, slug);
+    if (!existsSync(root)) {return [];}
+    const found: ListedDesignRun[] = [];
+    for (const entry of readdirSync(root, {withFileTypes: true})) {
+        if (!entry.isDirectory()) {continue;}
+        const runDir = join(root, entry.name);
+        try {
+            const session = readDesignSession(runDir);
+            if (session.slug === safeSegment(slug, "unknown")) {found.push({runDir, session});}
+        } catch {}
+    }
+    return found.sort((left, right) =>
+        left.session.createdAt.localeCompare(right.session.createdAt)
+        || left.session.runId.localeCompare(right.session.runId));
+}
+
+export function listDesignApprovals(stateRoot: string, slug: string): ListedDesignApproval[] {
+    const found: ListedDesignApproval[] = [];
+    for (const run of listDesignRuns(stateRoot, slug)) {
+        try {
+            found.push({...run, approval: readDesignApproval(run.runDir)});
+        } catch {}
+    }
+    return found;
 }

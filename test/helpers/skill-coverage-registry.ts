@@ -49,7 +49,7 @@ export interface SkillCoverage {
 }
 
 /**
- * 22 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
+ * 26 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
  * 两种模式走的是不同的路。
  */
 export const SKILL_COVERAGE: SkillCoverage[] = [
@@ -134,6 +134,31 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         skill: "plan-eng-review", mode: "pipeline", kind: "plan",
         reason: "分段化(1 段);同上",
         tier: "gate",
+    },
+
+    {
+        skill: "design-consultation", mode: "standalone", kind: "external",
+        reason: "The agent must consume an exact approved consultation and publish only the authorized root or Plan Design artifact.",
+        externalTest: "test/skill-e2e-design-consultation.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "design-shotgun", mode: "standalone", kind: "external",
+        reason: "The agent must preserve exact input identity through image generation, board feedback, approval, Taste, and optional Plan writeback.",
+        externalTest: "test/skill-e2e-design-shotgun.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "design-html", mode: "standalone", kind: "external",
+        reason: "The agent must turn one exact source into a real four-width browser-verified finalized artifact without editing application code.",
+        externalTest: "test/skill-e2e-design-html.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "design-review", mode: "standalone", kind: "external",
+        reason: "The agent must inspect a running page, register browser evidence, and publish an exact audit and ledger pointer.",
+        externalTest: "test/skill-e2e-design-review.test.ts",
+        tier: "periodic",
     },
 
     // ── 规则集:自己没有执行流,由消费方那边验它被真的用上了 ──
@@ -234,6 +259,75 @@ export interface CarveGuard {
  * 这里登记会改变行为的少量锚点，做法与 gstack 的 carve guard 相同。
  */
 export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze({
+    "design-consultation": {
+        skill: "design-consultation",
+        expectedSections: ["intake-and-system.md", "visual-and-publication.md"],
+        requiredReads: ["intake-and-system.md", "visual-and-publication.md"],
+        scenario: "Publish one explicitly approved Design System from exact project and preference evidence.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-design-consultation.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Select root or Plan mode"],
+            mustPrecedeStop: ["## Step 0 — Select root or Plan mode"],
+            mustMoveToSection: [
+                "## Product intake and system evidence",
+                "## Optional visual comparison and publication",
+            ],
+            gateAfterStop: "## Step 5 — Publish after final approval",
+        },
+    },
+    "design-shotgun": {
+        skill: "design-shotgun",
+        expectedSections: ["exploration.md", "feedback-and-approval.md"],
+        requiredReads: ["exploration.md", "feedback-and-approval.md"],
+        scenario: "Explore exact approved directions, then record one approved result and its Taste evidence.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-design-shotgun.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Select and freeze the input"],
+            mustPrecedeStop: ["## Step 0 — Select and freeze the input"],
+            mustMoveToSection: [
+                "## Exact input and direction exploration",
+                "## Feedback, approval, taste, and optional Plan writeback",
+            ],
+            gateAfterStop: "## Next Steps",
+        },
+    },
+    "design-html": {
+        skill: "design-html",
+        expectedSections: ["source-and-generation.md", "preview-and-finalize.md"],
+        requiredReads: ["source-and-generation.md", "preview-and-finalize.md"],
+        scenario: "Generate one exact standalone prototype, verify four browser widths, and finalize the run.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-design-html.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Select exact source and output"],
+            mustPrecedeStop: ["## Step 0 — Select exact source and output"],
+            mustMoveToSection: [
+                "## Exact source and generation constraints",
+                "## Preview, interaction, and finalization proof",
+            ],
+            gateAfterStop: "## Step 3 — Finalize the exact run",
+        },
+    },
+    "design-review": {
+        skill: "design-review",
+        expectedSections: ["intake-and-browser.md", "audit-and-fix.md", "report-and-followup.md"],
+        requiredReads: ["intake-and-browser.md", "audit-and-fix.md", "report-and-followup.md"],
+        scenario: "Audit an exact running page, register browser evidence, and publish the report and ledger pointer.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-design-review.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Freeze scope, mode, and evidence identity"],
+            mustPrecedeStop: ["## Step 0 — Freeze scope, mode, and evidence identity"],
+            mustMoveToSection: [
+                "## Running-page intake and browser setup",
+                "## Confirmed issue and fix loop",
+                "## Report, proposals, TODO decisions, and ledger handoff",
+            ],
+            gateAfterStop: "## Completion",
+        },
+    },
     plan: {
         skill: "plan",
         expectedSections: ["plan-writing.md"],
@@ -294,8 +388,10 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
             "test-coverage.md",
             "plan-completion.md",
             "pre-merge-review.md",
+            "design-review-lite.md",
             "adversarial.md",
             "changelog.md",
+            "todos.md",
             "pr-body.md",
         ],
         requiredReads: ["tests.md", "test-coverage.md"],
@@ -310,8 +406,10 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
                 "## Step 7: Test Coverage Audit",
                 "## Step 8: Plan Completion Audit",
                 "## Step 9: Pre-Landing Review",
+                "## Step 10: Design Review Lite (frontend diffs only)",
                 "## Step 11: Adversarial review (always-on)",
                 "## Step 13: CHANGELOG (auto-generate)",
+                "## Step 14: Maintain the shared backlog before commit",
                 "## Step 19: Create PR/MR",
             ],
             gateAfterStop: "## Step 20: Persist ship metrics",

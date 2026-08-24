@@ -1,0 +1,88 @@
+---
+name: design-html
+description: |
+  Turns one exact approved direction, Plan reference, image, prototype, or description
+  into a validated standalone HTML or framework prototype. Uses pinned offline Pretext,
+  previews in the local browser at four widths, and writes a finalized artifact handoff.
+  Use when asked to "make the design interactive", "build a design prototype".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - make the design interactive
+  - build a design prototype
+  - design html
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Build one working page from one exact design source. The output is a staged and finalized Design
+artifact, not an application-code change. This workflow never writes root `TODOS.md`.
+
+{{PRIOR_LEARNINGS}}
+
+{{DESIGN_SYSTEM_POLICY:consumer}}
+
+{{DESIGN_HTML_POLICY}}
+
+{{SECTION_INDEX:design-html}}
+
+---
+
+## Step 0 — Select exact source and output
+
+{{SECTION:source-and-generation}}
+
+---
+
+## Step 1 — Build one working page
+
+Preserve the source's product job, hierarchy, visual direction, key states, and primary interaction.
+Use real content shape rather than generic placeholders when the source provides it. The page must
+remain understandable and operable at every required width.
+
+For standalone output, put the exact Pretext sentinel in the template and let the production inliner
+insert the audited IIFE. For framework output, import the package in the staged component but do not
+install it into the business project. Do not hand-copy the bundle or use a network fallback.
+
+---
+
+## Step 2 — Preview, interact, and correct
+
+{{SECTION:preview-and-finalize}}
+
+---
+
+## Step 3 — Finalize the exact run
+
+Show the validated output, four-width evidence, source descriptor, output type, and remaining
+limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read
+`finalized.json` and framework dependencies when present. Report exact paths and run ID.
+
+A rerun with an exact prior run reads its metadata first and creates a new explicitly identified run;
+it does not overwrite or select the newest finalized artifact.
+
+## Section self-check (before you finish)
+
+Confirm you Read both sections named by the Section index and completed exact-source generation,
+browser preview, interaction, correction, and finalization from those files. If any carved step was
+executed from memory, stop, Read the missing section, and redo that step.
+
+---
+
+## Next Steps
+
+- Recommend `/implement` to integrate the exact finalized artifact into application code.
+- Recommend `/design-review` to compare it with a running real page.
+
+Do not invoke either workflow.
+
+{{CAPTURE_LEARNINGS}}

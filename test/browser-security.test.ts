@@ -1,0 +1,90 @@
+// Tier: gate · Cost: free · Method: malicious input partitions without real credentials.
+import {afterEach, describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {
+    parseBrowserRequest,
+    redactBrowserValue,
+    validateBrowserPath,
+    validateBrowserUrl,
+} from "../lib/browser-commands.ts";
+
+const roots: string[] = [];
+function fixture(name: string): string {
+    const root = mkdtempSync(join(tmpdir(), name));
+    roots.push(root);
+    return root;
+}
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+
+describe("browser security", () => {
+    test("allows local development URLs and rejects schemes and embedded credentials", () => {
+        expect(validateBrowserUrl("http://127.0.0.1:3000/design")).toBe("http://127.0.0.1:3000/design");
+        expect(validateBrowserUrl("localhost:4173")).toBe("http://localhost:4173/");
+        expect(validateBrowserUrl("https://example.com")).toBe("https://example.com/");
+        for (const url of [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "chrome://settings",
+            "data:text/html,secret",
+            "https://user:password@example.com",
+        ]) {
+            expect(() => validateBrowserUrl(url), url).toThrow(/scheme|credentials/i);
+        }
+    });
+
+    test("restricts existing and future file paths through symlink-aware roots", () => {
+        const root = fixture("parax-browser-path-");
+        const safe = join(root, "safe");
+        const outside = join(root, "outside");
+        mkdirSync(safe);
+        mkdirSync(outside);
+        const file = join(safe, "page.html");
+        writeFileSync(file, "<html></html>");
+        expect(validateBrowserPath(file, [safe], {mustExist: true})).toBe(file);
+        expect(() => validateBrowserPath(join(outside, "secret.txt"), [safe])).toThrow(/allowed/i);
+
+        const escape = join(safe, "escape");
+        symlinkSync(outside, escape);
+        expect(() => validateBrowserPath(join(escape, "future.png"), [safe])).toThrow(/allowed/i);
+    });
+
+    test("validates command-specific required fields, types, and unknown keys", () => {
+        expect(parseBrowserRequest({command: "goto", url: "https://example.test"}))
+            .toEqual({command: "goto", url: "https://example.test"});
+        for (const request of [
+            {command: "goto"},
+            {command: "fill", target: "@e1"},
+            {command: "viewport", width: 1024, height: "768"},
+            {command: "tabs", extra: true},
+            {command: "tabs", constructor: "polluted"},
+            {command: "load-html", path: "page.html", safeDirectories: ["/"]},
+            {command: "cookies", authorized: true},
+            {command: "storage", valueAccessAuthorized: "yes"},
+        ]) {
+            expect(() => parseBrowserRequest(request), JSON.stringify(request)).toThrow();
+        }
+    });
+
+    test("enforces script, selector, dimensions, and collection limits", () => {
+        expect(() => parseBrowserRequest({command: "js", script: "x".repeat(100_001)})).toThrow(/script.*limit/i);
+        expect(() => parseBrowserRequest({command: "click", target: "x".repeat(8_193)})).toThrow(/selector.*limit/i);
+        expect(() => parseBrowserRequest({command: "viewport", width: 100_000, height: 100_000})).toThrow(/pixel|viewport/i);
+        expect(() => parseBrowserRequest({command: "responsive", path: "audit", widths: Array(101).fill(375)})).toThrow(/width/i);
+    });
+
+    test("recursively redacts secrets without deleting safe metadata", () => {
+        const output = JSON.stringify(redactBrowserValue({
+            authorization: "Bearer secret",
+            cookie: "sid=secret",
+            nested: {password: "secret", sessionToken: "secret"},
+            safe: "visible",
+            count: 2,
+        }));
+        expect(output).not.toContain("secret");
+        expect(output).toContain("visible");
+        expect(output).toContain('"count":2');
+    });
+});

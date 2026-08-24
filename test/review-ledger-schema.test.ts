@@ -73,6 +73,8 @@ describe("台账写入点", () => {
             "outside-voice",
             "adversarial-review",
             "codex-review",
+            "design-review",
+            "design-review-lite",
             "review",
             "ship",
         ]));
@@ -105,6 +107,29 @@ describe("台账写入点", () => {
         }
         expect(matching.some((site) => site.payload.includes('"via":"autoplan"'))).toBe(true);
         expect(matching.some((site) => !site.keys.has("via"))).toBe(true);
+    });
+
+    test("full and lite Design reviews keep separate ownership and evidence fields", () => {
+        const full = forType("design-review");
+        expect(full.length).toBe(2);
+        expect(full.filter((site) => site.keys.has("plan"))).toHaveLength(1);
+        expect(full.filter((site) => !site.keys.has("plan"))).toHaveLength(1);
+        for (const site of full) {
+            expectFields(site, [
+                "mode", "audit_id", "report_path", "issues_found", "issues_fixed",
+                "unresolved", "commit", "ts",
+            ]);
+        }
+
+        const lite = forType("design-review-lite");
+        expect(lite).toHaveLength(1);
+        expectFields(lite[0]!, [
+            "frontend_files", "mechanical_issues", "unresolved_visual_recommendations",
+            "commit", "ts",
+        ]);
+        expect(lite[0]!.keys.has("plan")).toBe(false);
+        expect(lite[0]!.keys.has("audit_id")).toBe(false);
+        expect(lite[0]!.keys.has("report_path")).toBe(false);
     });
 
     test("plan-case has one direct plan-bound completion record", () => {

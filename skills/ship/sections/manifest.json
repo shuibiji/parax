@@ -28,6 +28,12 @@
       "trigger": "the pre-landing review and checklist dispatch (Step 9)"
     },
     {
+      "id": "design-review-lite",
+      "file": "design-review-lite.md",
+      "title": "Static Design review for frontend diffs",
+      "trigger": "running the frontend-only Design Review Lite pass (Step 10)"
+    },
+    {
       "id": "adversarial",
       "file": "adversarial.md",
       "title": "Adversarial review + learnings refresh",
@@ -38,6 +44,12 @@
       "file": "changelog.md",
       "title": "CHANGELOG entry (release-summary + itemized)",
       "trigger": "writing the CHANGELOG entry (Step 13)"
+    },
+    {
+      "id": "todos",
+      "file": "todos.md",
+      "title": "Shared backlog maintenance",
+      "trigger": "maintaining canonical TODO items before release commits (Step 14)"
     },
     {
       "id": "pr-body",

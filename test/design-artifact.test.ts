@@ -63,18 +63,47 @@ describe("design run artifacts", () => {
 
         expect(first.runDir).not.toBe(second.runDir);
         expect(basename(first.runDir)).toBe("account-settings-20260822-123456-run-a");
+        expect(basename(second.runDir)).toBe("account-settings-20260822-123456-run-b");
         expect(existsSync(join(first.runDir, "session.json"))).toBe(true);
-        expect(readDesignSession(first.runDir)).toMatchObject({
-            version: 1,
+        expect(readDesignSession(first.runDir)).toEqual({
+            version: 2,
             runId: "run-a",
             slug: "owner-repo",
             screen: "Account Settings",
             branch: "feature/design",
             plan: "tester-main-plan-20260822-000000.md",
+            kind: "plan-review",
+            input: {type: "plan", value: "tester-main-plan-20260822-000000.md"},
             status: "created",
             revision: 0,
             variants: [],
+            createdAt: "2026-08-22T12:34:56.000Z",
+            updatedAt: "2026-08-22T12:34:56.000Z",
         });
+        expect(readDesignSession(second.runDir)).toEqual({
+            version: 2,
+            runId: "run-b",
+            slug: "owner-repo",
+            screen: "Account Settings",
+            branch: "feature/design",
+            plan: null,
+            kind: "consultation",
+            input: {type: "description", value: "Account Settings"},
+            status: "created",
+            revision: 0,
+            variants: [],
+            createdAt: "2026-08-22T12:34:56.000Z",
+            updatedAt: "2026-08-22T12:34:56.000Z",
+        });
+        expect(() => createDesignRun({
+            stateRoot: root,
+            slug: "owner-repo",
+            screen: "Account Settings",
+            branch: "feature/design",
+            plan: "tester-main-plan-20260822-000000.md",
+            runId: "run-a",
+            now: new Date("2026-08-22T12:34:56.000Z"),
+        })).toThrow(/already exists|EEXIST/i);
     });
 
     test("imports only the exact saved path and preserves the verified media extension", () => {
@@ -140,6 +169,14 @@ describe("design run artifacts", () => {
             now: new Date("2026-08-22T12:34:56.000Z"),
         });
 
+        const approvedSource = join(root, "approved-B.png");
+        writeFileSync(approvedSource, TINY_PNG);
+        importGeneratedImage({
+            runDir,
+            label: "B",
+            savedPath: approvedSource,
+            inspection: {status: "pass", issues: ""},
+        });
         transitionDesignRun(runDir, "generating");
         transitionDesignRun(runDir, "board_ready", {revision: 1});
         writeDesignFeedbackPending(runDir, {
@@ -178,6 +215,13 @@ describe("design run artifacts", () => {
         for (const name of ["session.json", "feedback-pending.json", "feedback.json", "approved.json"]) {
             expect(() => JSON.parse(readFileSync(join(runDir, name), "utf8"))).not.toThrow();
         }
+        expect(readdirSync(runDir).sort()).toEqual([
+            "approved.json",
+            "feedback-pending.json",
+            "feedback.json",
+            "session.json",
+            "variant-B.png",
+        ]);
         expect(readdirSync(runDir).some((name) => name.includes(".tmp"))).toBe(false);
     });
 });

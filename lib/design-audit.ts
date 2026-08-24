@@ -1,0 +1,365 @@
+import {randomUUID} from "node:crypto";
+import {
+    chmodSync,
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    realpathSync,
+    renameSync,
+    rmSync,
+    statSync,
+} from "node:fs";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+
+import {MAX_SCREENSHOT_PIXELS, validateBrowserUrl} from "./browser-commands.ts";
+import {writeFileAtomic} from "./file-transaction.ts";
+
+export interface DesignAuditComparison {
+    plan?: string;
+    mockupRunId?: string;
+    finalizedRunId?: string;
+}
+
+export type DesignAuditScreenshotPhase = "evidence" | "before" | "after";
+
+export interface DesignAuditScreenshot {
+    phase: DesignAuditScreenshotPhase;
+    width: number;
+    height: number;
+    path: string;
+    addedAt: string;
+}
+
+export interface DesignAuditState {
+    version: 1;
+    auditId: string;
+    slug: string;
+    targetUrl: string;
+    compared: DesignAuditComparison;
+    status: "open" | "finalized";
+    screenshots: DesignAuditScreenshot[];
+    reportPath: string | null;
+    summary: string | null;
+    createdAt: string;
+    updatedAt: string;
+    finalizedAt: string | null;
+}
+
+export interface ListedDesignAudit {
+    auditDir: string;
+    audit: DesignAuditState;
+}
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validDate(value: unknown): value is string {
+    if (typeof value !== "string") {return false;}
+    try {
+        return new Date(value).toISOString() === value;
+    } catch {
+        return false;
+    }
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+    const actual = Object.keys(value).sort();
+    const expected = [...keys].sort();
+    return actual.length === expected.length && expected.every((key, index) => actual[index] === key);
+}
+
+function inside(parent: string, child: string): boolean {
+    const rel = relative(parent, child);
+    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function redactUrl(value: string): string {
+    const url = new URL(validateBrowserUrl(value));
+    for (const key of [...url.searchParams.keys()]) {
+        if (SENSITIVE_QUERY_KEY.test(key)) {url.searchParams.set(key, "[REDACTED]");}
+    }
+    const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
+    let changed = false;
+    for (const key of [...fragment.keys()]) {
+        if (!SENSITIVE_QUERY_KEY.test(key)) {continue;}
+        fragment.set(key, "[REDACTED]");
+        changed = true;
+    }
+    if (changed) {url.hash = fragment.toString();}
+    return url.href;
+}
+
+function normalizeCompared(value: DesignAuditComparison): DesignAuditComparison {
+    const result: DesignAuditComparison = {};
+    if (value.plan !== undefined) {
+        const plan = value.plan.trim();
+        if (!plan || basename(plan) !== plan) {throw new Error("compared Plan must be a basename");}
+        result.plan = plan;
+    }
+    for (const key of ["mockupRunId", "finalizedRunId"] as const) {
+        const item = value[key];
+        if (item !== undefined) {
+            if (!ID.test(item)) {throw new Error(`invalid compared ${key}`);}
+            result[key] = item;
+        }
+    }
+    return result;
+}
+
+function writeState(auditDir: string, audit: DesignAuditState): void {
+    mkdirSync(auditDir, {recursive: true, mode: 0o700});
+    chmodSync(auditDir, 0o700);
+    const target = join(auditDir, "audit.json");
+    writeFileAtomic(target, `${JSON.stringify(audit, null, 2)}\n`);
+    chmodSync(target, 0o600);
+}
+
+function copyFileAtomic(source: string, target: string): void {
+    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+        mkdirSync(dirname(target), {recursive: true, mode: 0o700});
+        copyFileSync(source, temp);
+        renameSync(temp, target);
+        chmodSync(target, 0o600);
+    } catch (error) {
+        rmSync(temp, {force: true});
+        throw error;
+    }
+}
+
+function validPng(path: string): boolean {
+    try {
+        return statSync(path).isFile() && readFileSync(path).subarray(0, PNG.length).equals(PNG);
+    } catch {
+        return false;
+    }
+}
+
+function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
+    if (!isRecord(value)
+        || !exactKeys(value, [
+            "version", "auditId", "slug", "targetUrl", "compared", "status", "screenshots",
+            "reportPath", "summary", "createdAt", "updatedAt", "finalizedAt",
+        ])
+        || value.version !== 1
+        || typeof value.auditId !== "string" || !ID.test(value.auditId) || value.auditId !== basename(auditDir)
+        || typeof value.slug !== "string" || !ID.test(value.slug)
+        || typeof value.targetUrl !== "string"
+        || !isRecord(value.compared)
+        || !["open", "finalized"].includes(value.status as string)
+        || !Array.isArray(value.screenshots)
+        || !validDate(value.createdAt)
+        || !validDate(value.updatedAt)
+        || !(value.finalizedAt === null || validDate(value.finalizedAt))) {
+        return null;
+    }
+    let compared: DesignAuditComparison;
+    try {
+        compared = normalizeCompared(value.compared as DesignAuditComparison);
+    } catch {
+        return null;
+    }
+    let targetUrl: string;
+    try {
+        targetUrl = redactUrl(value.targetUrl);
+    } catch {
+        return null;
+    }
+    if (targetUrl !== value.targetUrl) {return null;}
+
+    const screenshots: DesignAuditScreenshot[] = [];
+    const viewports = new Set<string>();
+    for (const item of value.screenshots) {
+        const hasLegacyKeys = isRecord(item) && exactKeys(item, ["width", "height", "path", "addedAt"]);
+        const hasPhaseKeys = isRecord(item) && exactKeys(item, ["phase", "width", "height", "path", "addedAt"]);
+        const phase = isRecord(item) && typeof item.phase === "string" ? item.phase : "evidence";
+        if (!isRecord(item)
+            || (!hasLegacyKeys && !hasPhaseKeys)
+            || !(["evidence", "before", "after"] as const).includes(phase as DesignAuditScreenshotPhase)
+            || !Number.isInteger(item.width) || (item.width as number) < 1
+            || !Number.isInteger(item.height) || (item.height as number) < 1
+            || (item.width as number) * (item.height as number) > MAX_SCREENSHOT_PIXELS
+            || typeof item.path !== "string" || !validDate(item.addedAt)) {
+            return null;
+        }
+        const key = `${phase}:${item.width}x${item.height}`;
+        if (viewports.has(key) || !existsSync(item.path) || !validPng(item.path)) {return null;}
+        try {
+            if (!inside(realpathSync(auditDir), realpathSync(item.path))) {return null;}
+        } catch {
+            return null;
+        }
+        viewports.add(key);
+        screenshots.push({
+            phase: phase as DesignAuditScreenshotPhase,
+            width: item.width as number,
+            height: item.height as number,
+            path: item.path,
+            addedAt: item.addedAt as string,
+        });
+    }
+
+    const status = value.status as DesignAuditState["status"];
+    if (status === "open") {
+        if (value.reportPath !== null || value.summary !== null || value.finalizedAt !== null) {return null;}
+    } else {
+        if (screenshots.length === 0 || typeof value.reportPath !== "string"
+            || typeof value.summary !== "string" || !value.summary.trim() || !validDate(value.finalizedAt)) {
+            return null;
+        }
+        try {
+            if (!existsSync(value.reportPath) || !statSync(value.reportPath).isFile()
+                || !inside(realpathSync(auditDir), realpathSync(value.reportPath))) {return null;}
+        } catch {
+            return null;
+        }
+    }
+    return {
+        version: 1,
+        auditId: value.auditId,
+        slug: value.slug,
+        targetUrl,
+        compared,
+        status,
+        screenshots,
+        reportPath: value.reportPath as string | null,
+        summary: value.summary as string | null,
+        createdAt: value.createdAt,
+        updatedAt: value.updatedAt,
+        finalizedAt: value.finalizedAt as string | null,
+    };
+}
+
+export function createDesignAudit(options: {
+    stateRoot: string;
+    slug: string;
+    auditId: string;
+    targetUrl: string;
+    compared: DesignAuditComparison;
+    now?: Date;
+}): {auditDir: string; audit: DesignAuditState} {
+    if (!ID.test(options.slug)) {throw new Error("invalid design audit project slug");}
+    if (!ID.test(options.auditId)) {throw new Error("invalid design audit ID");}
+    const auditDir = join(options.stateRoot, "projects", options.slug, "design-audits", options.auditId);
+    if (existsSync(auditDir)) {throw new Error(`design audit already exists: ${options.auditId}`);}
+    const now = options.now ?? new Date();
+    const audit: DesignAuditState = {
+        version: 1,
+        auditId: options.auditId,
+        slug: options.slug,
+        targetUrl: redactUrl(options.targetUrl),
+        compared: normalizeCompared(options.compared),
+        status: "open",
+        screenshots: [],
+        reportPath: null,
+        summary: null,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+        finalizedAt: null,
+    };
+    writeState(auditDir, audit);
+    return {auditDir, audit};
+}
+
+export function readDesignAudit(auditDir: string): DesignAuditState {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(readFileSync(join(auditDir, "audit.json"), "utf8"));
+    } catch (error) {
+        throw new Error(`cannot read design audit in ${auditDir}: ${(error as Error).message}`);
+    }
+    const audit = parseAudit(parsed, auditDir);
+    if (!audit) {throw new Error(`invalid design audit evidence in ${auditDir}`);}
+    return audit;
+}
+
+export function addDesignAuditScreenshot(auditDir: string, input: {
+    phase?: DesignAuditScreenshotPhase;
+    width: number;
+    height: number;
+    path: string;
+    addedAt?: string;
+}): {changed: boolean; audit: DesignAuditState} {
+    const audit = readDesignAudit(auditDir);
+    if (audit.status !== "open") {throw new Error("finalized design audit cannot accept screenshots");}
+    if (!Number.isInteger(input.width) || !Number.isInteger(input.height)
+        || input.width < 1 || input.height < 1 || input.width * input.height > MAX_SCREENSHOT_PIXELS) {
+        throw new Error("invalid design audit screenshot viewport");
+    }
+    if (!validPng(input.path)) {throw new Error("design audit screenshot must be a valid PNG");}
+    try {
+        if (!inside(realpathSync(auditDir), realpathSync(input.path))) {
+            throw new Error("design audit screenshot must be inside the audit directory");
+        }
+    } catch (error) {
+        throw new Error(`design audit screenshot must be inside the audit directory: ${(error as Error).message}`);
+    }
+    const phase = input.phase ?? "evidence";
+    if (!(["evidence", "before", "after"] as const).includes(phase)) {
+        throw new Error("invalid design audit screenshot phase");
+    }
+    const existing = audit.screenshots.find((item) =>
+        item.phase === phase && item.width === input.width && item.height === input.height
+    );
+    if (existing) {
+        if (resolve(existing.path) !== resolve(input.path)) {throw new Error("design audit phase and viewport already have different evidence");}
+        return {changed: false, audit};
+    }
+    const addedAt = input.addedAt ?? new Date().toISOString();
+    if (!validDate(addedAt)) {throw new Error("invalid screenshot timestamp");}
+    audit.screenshots.push({phase, width: input.width, height: input.height, path: input.path, addedAt});
+    audit.updatedAt = addedAt;
+    writeState(auditDir, audit);
+    return {changed: true, audit};
+}
+
+export function finalizeDesignAudit(auditDir: string, options: {
+    stagedReportPath: string;
+    summary: string;
+    finalizedAt?: string;
+}): DesignAuditState {
+    const audit = readDesignAudit(auditDir);
+    if (audit.status === "finalized") {return audit;}
+    if (audit.screenshots.length === 0) {throw new Error("design audit requires at least one registered screenshot");}
+    if (!existsSync(options.stagedReportPath) || !statSync(options.stagedReportPath).isFile()) {
+        throw new Error("design audit report is missing");
+    }
+    const report = readFileSync(options.stagedReportPath, "utf8");
+    if (!report.trim() || Buffer.byteLength(report) > 5 * 1024 * 1024) {throw new Error("design audit report is invalid");}
+    const summary = options.summary.trim();
+    if (!summary) {throw new Error("design audit summary is required");}
+    const finalizedAt = options.finalizedAt ?? new Date().toISOString();
+    if (!validDate(finalizedAt)) {throw new Error("invalid design audit finalization timestamp");}
+    const reportPath = join(auditDir, "report.md");
+    copyFileAtomic(options.stagedReportPath, reportPath);
+    audit.status = "finalized";
+    audit.reportPath = reportPath;
+    audit.summary = summary;
+    audit.finalizedAt = finalizedAt;
+    audit.updatedAt = finalizedAt;
+    writeState(auditDir, audit);
+    return audit;
+}
+
+export function listFinalizedDesignAudits(stateRoot: string, slug: string): ListedDesignAudit[] {
+    if (!ID.test(slug)) {throw new Error("invalid design audit project slug");}
+    const root = join(stateRoot, "projects", slug, "design-audits");
+    if (!existsSync(root)) {return [];}
+    const found: ListedDesignAudit[] = [];
+    for (const name of new Bun.Glob("*/audit.json").scanSync({cwd: root})) {
+        const auditDir = dirname(join(root, name));
+        try {
+            const audit = readDesignAudit(auditDir);
+            if (audit.status === "finalized") {found.push({auditDir, audit});}
+        } catch {}
+    }
+    return found.sort((left, right) =>
+        left.audit.finalizedAt!.localeCompare(right.audit.finalizedAt!)
+        || left.audit.auditId.localeCompare(right.audit.auditId));
+}

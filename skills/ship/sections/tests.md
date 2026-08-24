@@ -248,11 +248,27 @@ If **"Investigate and fix now"**:
 - Re-run the tests to confirm green, then continue with the workflow.
 
 If **"Add as P0 TODO"**:
-- If `TODOS.md` exists, append the entry; if it does not exist, create it
-  with a standard header first.
-- The entry must include: a title, the error output, which branch it was
-  noticed on, and priority P0.
-- Continue with the workflow — treat the pre-existing failure as non-blocking.
+
+Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Write one temporary JSON input with full context, then run the shared add command:
+
+```json
+{
+  "component": "Tests",
+  "title": "<specific unresolved failure>",
+  "what": "<observable failure>",
+  "why": "<user or release impact>",
+  "context": "<command, failing case, file, and evidence>",
+  "effort": "<S|M|L|XL>",
+  "priority": "P0",
+  "sourceKey": "<stable Skill, Plan or run, and failure identity>"
+}
+```
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+```
+
+Do not create a placeholder, a checkbox, or a partial entry. After the command returns an item ID, treat the pre-existing failure as non-blocking and continue.
 
 If **"Skip"**:
 - Continue with the workflow.

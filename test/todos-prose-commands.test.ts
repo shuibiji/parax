@@ -1,0 +1,90 @@
+// Tier: gate · Cost: free · Method: extract generated Bash and run the same data flow.
+import {afterEach, describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+
+const ROOT = join(import.meta.dir, "..");
+const CLI = join(ROOT, "bin", "parax-todos.ts");
+const CLAUDE_PLAN_SECTION = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
+const CODEX_PLAN = join(ROOT, ".agents", "skills", "parax-plan", "SKILL.md");
+const dirs: string[] = [];
+
+function fixture(): {root: string; repo: string; input: string; home: string} {
+    const root = mkdtempSync(join(tmpdir(), "parax-todos-prose-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    Bun.spawnSync(["mkdir", "-p", repo, home]);
+    const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
+    expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
+    return {root, repo, input: join(root, "todo.json"), home};
+}
+
+function command(text: string, action: "add" | "complete"): string {
+    const suffix = `parax-todos.ts ${action} < "$TODO_INPUT"`;
+    const matches = text.split("\n").map((line) => line.trim()).filter((line) => line.includes(suffix));
+    expect(matches, `expected one generated ${action} command`).toHaveLength(1);
+    return matches[0]!;
+}
+
+function runGenerated(fx: ReturnType<typeof fixture>, generated: string): ReturnType<typeof spawnSync> {
+    const localized = generated.replace(/^bun\s+.+?\/bin\/parax-todos\.ts/, `bun '${CLI}'`);
+    expect(localized).not.toBe(generated);
+    return spawnSync("zsh", ["-c", localized], {
+        cwd: fx.repo,
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {...process.env, HOME: fx.home, TODO_INPUT: fx.input},
+    });
+}
+
+afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
+});
+
+describe("generated TODOS prose commands", () => {
+    test("Claude and Codex plan products execute the generated add command", () => {
+        for (const product of [CLAUDE_PLAN_SECTION, CODEX_PLAN]) {
+            const text = readFileSync(product, "utf8");
+            const generated = command(text, "add");
+            const fx = fixture();
+            writeFileSync(fx.input, JSON.stringify({
+                component: "Plan",
+                title: "Record an approved deferred decision",
+                what: "Preserve the decision outside the selected plan scope.",
+                why: "The user chose Add rather than silently dropping the work.",
+                context: `Generated command product=${product.includes(".agents") ? "codex" : "claude"}.`,
+                effort: "S",
+                priority: "P2",
+                sourceKey: `plan:${product.includes(".agents") ? "codex" : "claude"}:D1`,
+            }));
+            const first = runGenerated(fx, generated);
+            expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
+            const before = readFileSync(join(fx.repo, "TODOS.md"), "utf8");
+            const second = runGenerated(fx, generated);
+            expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
+            expect(readFileSync(join(fx.repo, "TODOS.md"), "utf8")).toBe(before);
+        }
+    });
+
+    test("generated TODO-owning products contain no legacy checkbox writer", () => {
+        const products = [
+            join(ROOT, "skills", "implement", "SKILL.md"),
+            join(ROOT, "skills", "review", "SKILL.md"),
+            join(ROOT, "skills", "ship", "sections", "todos.md"),
+            join(ROOT, ".agents", "skills", "parax-implement", "SKILL.md"),
+            join(ROOT, ".agents", "skills", "parax-review", "SKILL.md"),
+            join(ROOT, ".agents", "skills", "parax-ship", "SKILL.md"),
+        ];
+        for (const product of products) {
+            const text = readFileSync(product, "utf8");
+            expect(text, product).not.toMatch(/- \[ \] P[0-4]:/);
+            expect(text, product).not.toContain("with a standard header first");
+            expect(text, product).toContain("parax-todos.ts");
+        }
+    });
+});
