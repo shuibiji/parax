@@ -107,6 +107,7 @@ async function signalVerifiedDaemon(state: DesignDaemonState): Promise<void> {
     if (await waitForExit(state.pid)) {return;}
     if (verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
         try { process.kill(state.pid, "SIGKILL"); } catch {}
+        await waitForExit(state.pid);
     }
 }
 
@@ -316,11 +317,22 @@ export async function stopDesignDaemon(options: {
         commandMarker: DESIGN_DAEMON_MARKER,
         controlToken: options.daemon.controlToken,
     };
+    if (!isProcessAlive(state.pid)) {
+        removeDesignDaemonState(options.daemon.stateFile);
+        return;
+    }
+    if (state.pid === process.pid
+        || !verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
+        throw new Error("design daemon process identity could not be verified");
+    }
     const response = await requestShutdown(state, options.force === true);
     if (response && !response.ok) {
         const text = await response.text();
         throw new Error(`stop design daemon failed with HTTP ${response.status}: ${text}`);
     }
     if (!await waitForExit(state.pid)) {await signalVerifiedDaemon(state);}
+    if (isProcessAlive(state.pid)) {
+        throw new Error("timed out waiting for design daemon to stop");
+    }
     removeDesignDaemonState(options.daemon.stateFile);
 }

@@ -13,11 +13,8 @@
  *
  * 真串起来才发现得了字段名对不上 —— 分别测两端时，两边各自用自己那套名字造数据，
  * 永远发现不了它们其实不是同一套。
- *
- * 同文件也从生成产物抽取 npm 身份闸的 bash 真跑，验证远端包身份不一致时拒绝升级。
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -41,23 +38,20 @@ function extractBlock(file: string, startsWith: string): string {
 
 let home = "";
 let repo = UNINITIALIZED_DIR;
-let npm: NpmStub;
 
 function sh(script: string): {out: string; code: number} {
     const p = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
-        // 身份闸用例必须离线运行，避免测试结果受 registry 和网络状态影响。
-        env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT,
+        env: {...process.env, HOME: home, PARAX_ROOT: ROOT,
             PLAN_FILE: join(home, "selected-plan.md"),
             GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
-            GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}),
+            GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"},
         stdout: "pipe", stderr: "pipe",
     });
     return {out: new TextDecoder().decode(p.stdout).trim(), code: p.exitCode ?? -1};
 }
 
 beforeEach(() => {
-    npm = npmStub(FOREIGN_NPM_PACKAGE.description);
     home = mkdtempSync(join(tmpdir(), "parax-tasks-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-tasks-repo-"));
     writeFileSync(join(home, "selected-plan.md"), "# Selected plan\n");
@@ -70,7 +64,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    npm.dispose();
     for (const d of [home, repo]) {
         rmSync(d, {recursive: true, force: true});
     }
@@ -222,27 +215,5 @@ describe("多条任务：写端重复调用，读端按优先级排", () => {
         // 但跨调用会。读端按"每阶段最新 run_id"筛,所以这里只断同一条命令内一致。
         const blk = extractBlock("skills/plan-eng-review/sections/review-sections.md", ': "${PLAN_FILE:?');
         expect(blk).toMatch(/RUN_ID="\$\(date -u \+%Y%m%dT%H%M%SZ\)-\$\$"/);
-    });
-});
-
-describe("npm 身份闸：生成的 bash 真跑得起来", () => {
-    test("远端 description 不一致时跑出 MISMATCH", () => {
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
-        const {out} = sh(blk);
-        expect(out).toBe("NPM_IDENTITY_MISMATCH");
-        const packageName = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
-        expect(npm.calls()).toContain(`view ${packageName} description`);
-    });
-
-    test("用 bun 取本地 package.json，不依赖 node", () => {
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
-        expect(blk).toContain("bun -e");
-        expect(blk).not.toContain("node -p");
-    });
-
-    test("本地 package.json 取不到时也判 MISMATCH", () => {
-        const blk = extractBlock("skills/parax-upgrade/SKILL.md", "_WANT_NAME=$(bun");
-        const {out} = sh(`PARAX_ROOT=/nonexistent\n${blk}`);
-        expect(out).toBe("NPM_IDENTITY_MISMATCH");
     });
 });

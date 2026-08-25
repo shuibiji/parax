@@ -185,12 +185,10 @@ describe("升级检测不许拿别人的同名包当新版本", () => {
         );
     });
 
-    test("升级技能在装之前也自己核一遍身份", () => {
-        // 检测那条路静默了,但手动跑 /parax-upgrade 仍会走到 npm install。
+    test("升级技能把身份校验交给生产升级器且失败就停止", () => {
         const text = readFileSync(join(ROOT, "skills/parax-upgrade/SKILL.md"), "utf8");
-        expect(text).toContain("NPM_IDENTITY_MISMATCH");
-        expect(text).toMatch(/Do NOT run npm install/);
-        // 自动升级只跳过"问",不跳过身份闸 —— 不问就装同名陌生包是最坏的一种。
-        expect(text).toMatch(/auto-upgrade skips the \*?question\*?, never the identity gate/);
+        expect(text).toContain("Every mode verifies package/source identity before changing anything");
+        expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-upgrade.ts");
+        expect(text).toMatch(/Exit non-zero → \*\*STOP\. Do not claim success/);
     });
 });

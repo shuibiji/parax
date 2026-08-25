@@ -22,6 +22,19 @@ import {
 } from "node:fs";
 import {basename, dirname, join, resolve, sep} from "node:path";
 import {homedir} from "node:os";
+import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
+import {
+    isProcessAlive as isBrowserProcessAlive,
+    readBrowserState,
+    removeBrowserState,
+    verifyBrowserProcessIdentity,
+} from "../lib/browser-state.ts";
+import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
+import {
+    isProcessAlive as isDesignProcessAlive,
+    readDesignDaemonState,
+    verifyDesignDaemonIdentity,
+} from "../lib/design-daemon-state.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     isOwnedRuntime,
@@ -45,7 +58,8 @@ if (ARGS.includes("--help") || ARGS.includes("-h")) {
     process.stdout.write(
         "Usage: parax uninstall [--force] [--keep-state]\n\n" +
         "  --force       delete without the confirmation preview\n" +
-        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences\n",
+        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences\n\n" +
+        "This command leaves the global npm package or Git source checkout in place.\n",
     );
     process.exit(0);
 }
@@ -69,6 +83,12 @@ interface HookEntry {
 interface ClaudeSettings {
     hooks?: Record<string, HookEntry[]>;
     [key: string]: unknown;
+}
+
+interface DaemonShutdown {
+    label: string;
+    stateFile: string;
+    stop(): Promise<void>;
 }
 
 function linkedSource(path: string): string | null {
@@ -215,6 +235,96 @@ function assertSafeStateRoot(): void {
     }
 }
 
+function regularFile(path: string): boolean {
+    try {
+        return lstatSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
+
+function collectDaemons(): DaemonShutdown[] {
+    if (!existsSync(STATE_DIR)) {
+        return [];
+    }
+    const projects = join(STATE_DIR, "projects");
+    if (!regularDirectory(projects)) {
+        return [];
+    }
+
+    const daemons: DaemonShutdown[] = [];
+    for (const entry of readdirSync(projects, {withFileTypes: true})) {
+        if (!entry.isDirectory()) {
+            continue;
+        }
+        const project = join(projects, entry.name);
+        const browserStateFile = join(project, "browser", "daemon.json");
+        if (regularFile(browserStateFile)) {
+            const state = readBrowserState(browserStateFile);
+            if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+                daemons.push({
+                    label: `Browser daemon for ${entry.name}`,
+                    stateFile: browserStateFile,
+                    async stop(): Promise<void> {
+                        await stopBrowserDaemon(state, true);
+                        removeBrowserState(browserStateFile);
+                    },
+                });
+            } else if (state && isBrowserProcessAlive(state.pid)) {
+                console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
+            }
+        }
+
+        const designStateFile = join(project, "design-daemon.json");
+        if (regularFile(designStateFile)) {
+            const state = readDesignDaemonState(designStateFile);
+            if (state && verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
+                daemons.push({
+                    label: `Design daemon for ${entry.name}`,
+                    stateFile: designStateFile,
+                    async stop(): Promise<void> {
+                        await stopDesignDaemon({
+                            daemon: {
+                                pid: state.pid,
+                                port: state.port,
+                                runtimeVersion: state.runtimeVersion,
+                                controlToken: state.controlToken,
+                                stateFile: designStateFile,
+                                spawned: false,
+                            },
+                            force: true,
+                        });
+                    },
+                });
+            } else if (state && isDesignProcessAlive(state.pid)) {
+                console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
+            }
+        }
+    }
+    return daemons;
+}
+
+function regularDirectory(path: string): boolean {
+    try {
+        return lstatSync(path).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> {
+    let failed = 0;
+    for (const daemon of daemons) {
+        try {
+            await daemon.stop();
+        } catch (error) {
+            failed++;
+            console.error(`  warning: could not stop ${daemon.label}: ${(error as Error).message}`);
+        }
+    }
+    return failed;
+}
+
 function collectTargets(): string[] {
     const targets = [
         ...ownedClaudeSkills(),
@@ -233,23 +343,28 @@ function collectTargets(): string[] {
     return [...new Set(targets)];
 }
 
-function main(): void {
+async function main(): Promise<void> {
     const configErrors = validateAllConfigs(ALL_HOST_CONFIGS);
     if (configErrors.length > 0) {
         for (const error of configErrors) {
             console.error(`host-config: ${error}`);
         }
-        process.exit(1);
+        process.exitCode = 1;
+        return;
     }
 
+    const daemons = collectDaemons();
     const targets = collectTargets();
     const hookCount = ownedHookCount();
-    if (targets.length === 0 && hookCount === 0) {
+    if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
         console.log("Nothing to remove — parax is not installed.");
         return;
     }
 
     console.log("This will remove parax from your system:");
+    for (const daemon of daemons) {
+        console.log(`  stop ${daemon.label} (${daemon.stateFile})`);
+    }
     for (const target of targets) {
         console.log(`  ${target}`);
     }
@@ -263,6 +378,15 @@ function main(): void {
             console.log("Aborted.");
             return;
         }
+    }
+
+    const daemonFailures = await stopDaemons(daemons);
+    if (daemonFailures > 0) {
+        console.error(
+            `No files were removed because ${daemonFailures} verified daemon(s) did not stop.`,
+        );
+        process.exitCode = 1;
+        return;
     }
 
     let removed = 0;
@@ -284,17 +408,22 @@ function main(): void {
     }
     if (failed > 0) {
         console.error(
-            `Removed: ${removed} owned entries. parax uninstall incomplete: ${failed} operation(s) failed.`,
+            `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ` +
+            `parax uninstall incomplete: ${failed} operation(s) failed.`,
         );
         process.exitCode = 1;
         return;
     }
-    console.log(`Removed: ${removed} owned entries. parax uninstalled.`);
+    console.log(
+        `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ` +
+        "parax runtime integration uninstalled.",
+    );
+    console.log("The npm package or Git source checkout was not removed.");
 }
 
 if (import.meta.main) {
     try {
-        main();
+        await main();
     } catch (error) {
         console.error(`parax uninstall failed: ${(error as Error).message}`);
         process.exit(1);

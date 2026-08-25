@@ -45,26 +45,42 @@ const DEFAULT_PROMPT_API: PromptApi = {
 
 export type SetupHostName = "claude" | "codex";
 export type SetupHostChoice = "both" | SetupHostName;
+export type SetupHostAvailability = Readonly<Record<SetupHostName, boolean>>;
+
+/**
+ * 生成宿主在 PATH 上的探测提示
+ * @param available 是否已探测到宿主
+ */
+function hostAvailabilityHint(available: boolean): string {
+    return available ? "detected on PATH" : "not detected on PATH";
+}
 
 export async function promptForHosts(
     initialValue: SetupHostChoice,
     api: PromptApi = DEFAULT_PROMPT_API,
+    availability?: SetupHostAvailability,
 ): Promise<SetupHostName[] | null> {
+    const claudeHint = availability ? hostAvailabilityHint(availability.claude) : undefined;
+    const codexHint = availability ? hostAvailabilityHint(availability.codex) : undefined;
     const selected = await api.select({
         message: "Where should we install parax?",
         options: [
             {
                 value: "both",
                 label: "Claude Code and Codex",
-                hint: "install every skill supported by each host",
+                hint: availability
+                    ? `Claude Code: ${claudeHint}; Codex: ${codexHint}`
+                    : "install every skill supported by each host",
             },
             {
                 value: "claude",
                 label: "Claude Code only",
+                hint: claudeHint,
             },
             {
                 value: "codex",
                 label: "Codex only",
+                hint: codexHint,
             },
         ],
         initialValue,

@@ -12,11 +12,18 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {chromium} from "playwright";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SETUP = join(ROOT, "setup.ts");
 const CLI = join(ROOT, "bin", "parax.ts");
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 
 type Result = {exitCode: number; stdout: string; stderr: string};
 type SelectOptions = {
@@ -47,12 +54,13 @@ function run(
         cwd: sandbox,
         env: {
             ...process.env,
-            HOME: home,
-            CLAUDE_CONFIG_DIR: join(home, ".claude"),
-            PARAX_STATE_ROOT: join(home, ".parax"),
-            XDG_CACHE_HOME: join(home, ".cache"),
-            XDG_CONFIG_HOME: join(home, ".config"),
-            ...overrides,
+            ...lifecycleEnvironment(sandbox, {
+                HOME: home,
+                CLAUDE_CONFIG_DIR: join(home, ".claude"),
+                PARAX_STATE_ROOT: join(home, ".parax"),
+                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                ...overrides,
+            }),
         },
         stdin: "ignore",
         stdout: "pipe",
@@ -111,9 +119,18 @@ describe("host-only setup prompt", () => {
             cancel: () => undefined,
         };
 
-        expect(await promptForHosts("both", api)).toEqual([...expected]);
+        const prompt = promptForHosts as unknown as (
+            initialValue: "both" | "claude" | "codex",
+            promptApi: FakePromptApi,
+            availability: {claude: boolean; codex: boolean},
+        ) => Promise<string[] | null>;
+        expect(await prompt("both", api, {claude: true, codex: false})).toEqual([...expected]);
         expect(seen[0]?.options.map((option) => option.value)).toEqual(["both", "claude", "codex"]);
         expect(seen[0]?.message).toContain("install parax");
+        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint)
+            .toContain("detected on PATH");
+        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint)
+            .toContain("not detected on PATH");
     });
 
     test("cancellation returns without selecting or installing a host", async () => {

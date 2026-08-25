@@ -225,7 +225,17 @@ function signalBrowserDaemon(state: BrowserDaemonState, signal: NodeJS.Signals):
 }
 
 export async function stopBrowserDaemon(state: BrowserDaemonState, force = false): Promise<void> {
-    await call(state, "/stop", {force});
+    if (!isProcessAlive(state.pid)) {return;}
+    if (state.pid === process.pid
+        || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+        throw new Error("Browser daemon process identity could not be verified");
+    }
+    try {
+        await call(state, "/stop", {force});
+    } catch (error) {
+        if (!force) {throw error;}
+        signalBrowserDaemon(state, "SIGTERM");
+    }
     const deadline = Date.now() + STOP_TIMEOUT_MS;
     let unhealthySince: number | null = null;
     let signaled = false;

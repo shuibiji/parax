@@ -12,7 +12,9 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 /**
  * Tier: gate. Cost: free. Method: real npm tarball + inert install + installed
@@ -20,6 +22,11 @@ import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
  */
 const ROOT = join(import.meta.dir, "..");
 const HOOK_SOURCE = "parax-npm-setup";
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = "";
@@ -75,24 +82,20 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}, i
 }
 
 function git(...args: string[]): string {
-    const result = run(["git", ...args], ROOT);
+    const result = run(["git", ...args], ROOT, isolatedEnv());
     if (result.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     }
     return result.stdout;
 }
 
-function isolatedEnv(targetHome = home, targetState = stateRoot): Record<string, string> {
-    return {
+function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvironment {
+    return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
-        XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
-        XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-        npm_config_cache: join(sandbox, "npm-cache"),
-        npm_config_userconfig: join(sandbox, "npmrc"),
-        npm_config_update_notifier: "false",
-    };
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    });
 }
 
 /** Everything a completed setup leaves on a host, in the form uninstall has to undo. */

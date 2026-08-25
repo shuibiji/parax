@@ -188,7 +188,7 @@ describe("browser daemon process", () => {
         expect(state.port).toBe(daemon.port);
         expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
         expect(await sendBrowserCommand(state, {command: "tabs"})).toEqual({command: "tabs"});
-        await stopBrowserDaemon(state);
+        await daemon.stop();
         expect(existsSync(paths.daemonFile)).toBe(false);
         expect(stopped).toBe(1);
     });

@@ -29,10 +29,17 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
+import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const OWNED_HOOK_SOURCE = "parax-npm-setup";
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 type HookEntry = {
@@ -52,6 +59,7 @@ let stateRoot = "";
 let installRoot = "";
 let installedPackage = "";
 let runtimeRoot = "";
+let env: LifecycleEnvironment;
 let claudeInvocationMarker = "";
 let packedFiles: string[] = [];
 let settingsAfterInstall = "";
@@ -93,15 +101,8 @@ function git(...args: string[]): string {
 
 function isolatedEnv(): Record<string, string> {
     return {
-        HOME: home,
-        CLAUDE_CONFIG_DIR: configDir,
-        PARAX_STATE_ROOT: stateRoot,
+        ...env,
         PATH: `${join(sandbox, "fake-bin")}:${process.env.PATH ?? ""}`,
-        XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
-        XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-        npm_config_cache: join(sandbox, "npm-cache"),
-        npm_config_userconfig: join(sandbox, "npmrc"),
-        npm_config_update_notifier: "false",
     };
 }
 
@@ -132,6 +133,13 @@ beforeAll(() => {
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
     const fakeBin = join(sandbox, "fake-bin");
+    env = lifecycleEnvironment(sandbox, {
+        HOME: home,
+        CLAUDE_CONFIG_DIR: configDir,
+        PARAX_STATE_ROOT: stateRoot,
+        npm_config_prefix: installRoot,
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    });
     for (const dir of [home, configDir, stateRoot, installRoot, packDir, installCwd, fakeBin]) {
         mkdirSync(dir, {recursive: true});
     }

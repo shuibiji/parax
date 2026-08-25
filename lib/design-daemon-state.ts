@@ -55,7 +55,7 @@ function isState(value: unknown): value is DesignDaemonState {
         && Number.isInteger(state.port) && state.port! > 0 && state.port! <= 65535
         && typeof state.startedAt === "string" && state.startedAt.length > 0
         && typeof state.runtimeVersion === "string" && state.runtimeVersion.length > 0
-        && typeof state.commandMarker === "string" && state.commandMarker.length > 0
+        && state.commandMarker === DESIGN_DAEMON_MARKER
         && typeof state.controlToken === "string" && state.controlToken.length >= 16;
 }
 
@@ -87,6 +87,12 @@ export function removeDesignDaemonState(stateFile: string): void {
 
 export function isProcessAlive(pid: number): boolean {
     if (!Number.isInteger(pid) || pid <= 0) {return false;}
+    if (process.platform === "linux") {
+        try {
+            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
+            if (state === "Z" || state === "X") {return false;}
+        } catch {}
+    }
     try {
         process.kill(pid, 0);
         return true;

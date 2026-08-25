@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
+import {chromium} from "playwright";
 
 import {
     type AgentSdkResult, resolveClaudeBinary, runAgentSdkTest,
@@ -24,10 +25,19 @@ import {
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {
+    assertLifecycleIsolation,
+    lifecycleEnvironment,
+} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const QUESTION_ID = "plan-premises-confirm";
 const QUESTION_MARKER = `<parax-qid:${QUESTION_ID}>`;
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 const QUESTION_INPUT = {
     questions: [{
         question: `Do you accept the plan premises? ${QUESTION_MARKER}`,
@@ -210,8 +220,9 @@ function combineResults(results: AgentSdkResult[]): AgentSdkResult {
 
 periodic("installed question tuning changes a later real question", () => {
     test("setup-installed hooks log an answer, plan-tune stores it, and the next question is auto-decided", async () => {
-        const sandbox = mkdtempSync(join(tmpdir(), "parax-e2e-plan-tune-installed-"));
-        const logDir = `${sandbox}-logs`;
+        const guardRoot = mkdtempSync(join(tmpdir(), "parax-e2e-plan-tune-installed-"));
+        const sandbox = join(guardRoot, "fixture");
+        const logDir = join(guardRoot, "logs");
         const home = join(sandbox, "home");
         const configDir = join(home, ".claude");
         const stateRoot = join(sandbox, "state");
@@ -223,16 +234,23 @@ periodic("installed question tuning changes a later real question", () => {
             mkdirSync(dir, {recursive: true});
         }
 
-        const env = {
+        const env = lifecycleEnvironment(guardRoot, {
             HOME: home,
             CLAUDE_CONFIG_DIR: configDir,
+            CODEX_HOME: join(home, ".codex"),
             PARAX_STATE_ROOT: stateRoot,
             XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
             XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
+            npm_config_prefix: installRoot,
             npm_config_cache: join(sandbox, "npm-cache"),
             npm_config_userconfig: join(sandbox, "npmrc"),
-            npm_config_update_notifier: "false",
-        };
+            PLAYWRIGHT_BROWSERS_PATH: join(sandbox, "playwright-browsers"),
+            BUN_INSTALL_CACHE_DIR: join(sandbox, "bun-cache"),
+            GIT_CONFIG_GLOBAL: join(sandbox, "gitconfig"),
+            TMPDIR: join(sandbox, "tmp"),
+            PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+        });
+        assertLifecycleIsolation(guardRoot, env, [sandbox, packDir, cwd, installCwd, logDir]);
         const checkoutBefore = checkoutStateSnapshot(ROOT);
         let fixtureBefore: ReturnType<typeof gitState> | null = null;
         const results: AgentSdkResult[] = [];

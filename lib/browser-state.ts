@@ -160,6 +160,12 @@ export function removeBrowserState(path: string): void {
 
 export function isProcessAlive(pid: number): boolean {
     if (!positiveInt(pid)) {return false;}
+    if (process.platform === "linux") {
+        try {
+            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
+            if (state === "Z" || state === "X") {return false;}
+        } catch {}
+    }
     try {
         process.kill(pid, 0);
         return true;

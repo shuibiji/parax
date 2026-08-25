@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "Error: Bun v1.0+ is required. Install it from https://bun.sh/" >&2
+  exit 1
+fi
+
+export PARAX_INSTALL_METHOD=git
+export PARAX_INSTALL_SOURCE="$ROOT"
+exec bun "$ROOT/setup.ts" "$@"

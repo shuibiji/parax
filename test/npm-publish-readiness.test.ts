@@ -11,6 +11,7 @@ import {
     parseNextVersionArgv,
     parseVersion,
 } from "../bin/parax-next-version.ts";
+import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -28,6 +29,10 @@ test("the package version matches VERSION and passes npm publish dry-run", () =>
     const home = join(sandbox, "home");
     const cache = join(sandbox, "npm-cache");
     mkdirSync(home, {recursive: true});
+    const env = lifecycleEnvironment(sandbox, {
+        HOME: home,
+        npm_config_cache: cache,
+    });
     try {
         const metadata = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
             name: string;
@@ -44,13 +49,7 @@ test("the package version matches VERSION and passes npm publish dry-run", () =>
                 cwd: ROOT,
                 encoding: "utf8",
                 timeout: 120_000,
-                env: {
-                    ...process.env,
-                    HOME: home,
-                    npm_config_cache: cache,
-                    npm_config_userconfig: join(sandbox, "npmrc"),
-                    npm_config_update_notifier: "false",
-                },
+                env: {...process.env, ...env},
             },
         );
         expect(result.status, result.stderr).toBe(0);

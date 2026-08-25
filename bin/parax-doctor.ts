@@ -490,6 +490,10 @@ function inspectUnownedHost(state: HostState): void {
 
 function main(): void {
     const args = process.argv.slice(2);
+    if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+        process.stdout.write("Usage: parax doctor\n");
+        return;
+    }
     if (args.length > 0) {
         console.error(`parax doctor: unknown argument '${args[0]}'`);
         process.exit(2);

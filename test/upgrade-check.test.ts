@@ -3,6 +3,11 @@ import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {
+  assertLifecycleIsolation,
+  lifecycleEnvironment,
+  type LifecycleEnvironment,
+} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-upgrade-check.ts");
@@ -14,6 +19,7 @@ let fixtureRoot = UNINITIALIZED_DIR;
 let binDir = "";
 let npmLog = "";
 let bunLog = "";
+let env: LifecycleEnvironment;
 
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), "parax-upgrade-check-"));
@@ -27,6 +33,11 @@ beforeEach(() => {
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
   mkdirSync(binDir, {recursive: true});
+  env = lifecycleEnvironment(sandbox, {
+    HOME: home,
+    PARAX_STATE_ROOT: stateRoot,
+    PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
+  });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
   // description 是身份校验的判据(bin/parax-upgrade-check.ts 的 remoteVersion):
   // npm 上叫 parax 的包是别人的,远端 description 不等于本地就不报升级。
@@ -58,19 +69,18 @@ function run(
   args: string[] = [],
   overrides: Record<string, string> = {},
 ): {exitCode: number; stdout: string; stderr: string} {
+  const childEnv = {
+    ...env,
+    FAKE_NPM_LOG: npmLog,
+    FAKE_BUN_LOG: bunLog,
+    FAKE_NPM_VERSION: "1.2.3",
+    FAKE_CONFIG_VALUE: "true",
+    ...overrides,
+  };
+  assertLifecycleIsolation(sandbox, childEnv, [fixtureRoot, npmLog, bunLog]);
   const p = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin", "parax-upgrade-check.ts"), ...args], {
     cwd: fixtureRoot,
-    env: {
-      ...process.env,
-      HOME: home,
-      PARAX_STATE_ROOT: stateRoot,
-      PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
-      FAKE_NPM_LOG: npmLog,
-      FAKE_BUN_LOG: bunLog,
-      FAKE_NPM_VERSION: "1.2.3",
-      FAKE_CONFIG_VALUE: "true",
-      ...overrides,
-    },
+    env: {...process.env, ...childEnv},
     stdout: "pipe",
     stderr: "pipe",
   });

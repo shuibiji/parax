@@ -45,6 +45,7 @@ import {
     readParaxPackageName,
     runtimeRoot,
     writeRuntimeOwnership,
+    type RuntimeInstallation,
 } from "./lib/runtime-ownership.ts";
 import type {HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
@@ -53,6 +54,7 @@ import {externalSkillName} from "./scripts/host-docs.ts";
 import {
     promptForHosts,
     promptForQuestionTuning,
+    type SetupHostAvailability,
     type SetupHostChoice,
 } from "./lib/interactive-prompts.ts";
 import {isConfigValueSet, setConfigValue} from "./bin/parax-config.ts";
@@ -71,6 +73,50 @@ const CLAUDE_SETTINGS = join(
 );
 const HOOK_SOURCE = "parax-npm-setup";
 const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
+const SETUP_USAGE = [
+    "Usage: parax setup [--host claude|codex|both|auto | --repair] [--quiet]",
+    "",
+    "  --host <host>  install Claude Code, Codex, both, or every detected host",
+    "  --repair       repair every existing parax-owned host installation",
+    "  --quiet        suppress setup progress",
+    "  -h, --help     show this help and exit",
+].join("\n");
+
+/**
+ * 读取并核验当前安装来源
+ */
+function runtimeInstallation(): RuntimeInstallation {
+    const method = process.env["PARAX_INSTALL_METHOD"];
+    if (method === undefined || method === "package" || method === "npm") {
+        const declaredMode = process.env["PARAX_INSTALL_MODE"];
+        if (method === "npm" && declaredMode !== "global" && declaredMode !== "npx") {
+            throw new Error("PARAX_INSTALL_MODE must be 'global' or 'npx' for an npm installation");
+        }
+        const cache = process.env["npm_config_cache"];
+        const relativeToNpx = cache
+            ? relative(join(resolve(cache), "_npx"), resolve(REPO_ROOT))
+            : "..";
+        const fromNpxCache = relativeToNpx !== ""
+            && relativeToNpx !== ".."
+            && !relativeToNpx.startsWith(`..${sep}`);
+        const mode = declaredMode === "npx"
+            || (declaredMode === undefined
+                && (fromNpxCache || process.env["npm_command"] === "exec"))
+            ? "npx"
+            : "global";
+        return {method: "npm", mode};
+    }
+    if (method !== "git") {
+        throw new Error(`unsupported PARAX_INSTALL_METHOD '${method}'`);
+    }
+    const declared = process.env["PARAX_INSTALL_SOURCE"];
+    if (!declared || resolve(declared) !== resolve(REPO_ROOT) || !existsSync(join(REPO_ROOT, ".git"))) {
+        throw new Error("Git installation source does not match the parax checkout");
+    }
+    return {method: "git", source: resolve(REPO_ROOT)};
+}
+
+const INSTALLATION = runtimeInstallation();
 
 interface HookCommand {
     type: string;
@@ -477,14 +523,14 @@ function installClaudeHooks(): void {
 function installClaude(host: HostConfig): void {
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
-        writeRuntimeOwnership(host, REPO_ROOT);
+        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
     const linked = installClaudeSkills();
     installClaudeHooks();
-    writeRuntimeOwnership(host, REPO_ROOT);
+    writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     log(`parax: linked ${linked} Claude skills into ${CLAUDE_SKILLS_DIR}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
@@ -503,7 +549,7 @@ function installCodex(host: HostConfig): void {
     }
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
-        writeRuntimeOwnership(host, REPO_ROOT);
+        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     }
 
     const runtimeRoot = join(homedir(), host.globalRoot);
@@ -544,7 +590,7 @@ function installCodex(host: HostConfig): void {
         }
     }
 
-    writeRuntimeOwnership(host, REPO_ROOT);
+    writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
     log(`  runtime root: ${runtimeRoot}`);
 }
@@ -632,6 +678,11 @@ async function installTargets(targets: readonly HostConfig[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
+    const argv = process.argv.slice(2);
+    if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+        process.stdout.write(`${SETUP_USAGE}\n`);
+        return;
+    }
     if (!existsSync(SKILLS_DIR)) {
         console.error(`skills/ not found at ${SKILLS_DIR} — reinstall the parax npm package`);
         process.exit(1);
@@ -648,7 +699,6 @@ async function main(): Promise<void> {
     let hostArg: string | null = null;
     let hostWasExplicit = false;
     let repair = false;
-    const argv = process.argv.slice(2);
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--host") {
@@ -688,12 +738,16 @@ async function main(): Promise<void> {
         const detected = ALL_HOST_CONFIGS.filter((config) =>
             [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
         );
+        const availability: SetupHostAvailability = {
+            claude: detected.some(({name}) => name === "claude"),
+            codex: detected.some(({name}) => name === "codex"),
+        };
         const initialValue: SetupHostChoice = detected.length > 1
             ? "both"
             : detected[0]?.name === "codex"
                 ? "codex"
                 : "claude";
-        const selected = await promptForHosts(initialValue);
+        const selected = await promptForHosts(initialValue, undefined, availability);
         if (selected === null) {
             return;
         }

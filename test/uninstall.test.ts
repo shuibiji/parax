@@ -10,6 +10,11 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
+import {
+    assertLifecycleIsolation,
+    lifecycleEnvironment,
+    type LifecycleEnvironment,
+} from "./helpers/lifecycle-isolation.ts";
 
 /**
  * Tier: gate. Cost: free. Method: synthetic owned/foreign symlink and settings
@@ -19,32 +24,38 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin", "parax-uninstall.ts");
 const HOOK_SOURCE = "parax-npm-setup";
 
+let guardRoot = "";
 let sandbox = "";
 let home = "";
 let configDir = "";
 let stateRoot = "";
+let env: LifecycleEnvironment;
 
 beforeEach(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
+    guardRoot = mkdtempSync(join(tmpdir(), "parax-uninstall-"));
+    sandbox = join(guardRoot, "case");
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "parax-state");
-    mkdirSync(home, {recursive: true});
+    mkdirSync(sandbox, {recursive: true});
+    env = lifecycleEnvironment(guardRoot, {
+        HOME: home,
+        CLAUDE_CONFIG_DIR: configDir,
+        PARAX_STATE_ROOT: stateRoot,
+    });
+    rmSync(stateRoot, {recursive: true, force: true});
 });
 
 afterEach(() => {
-    rmSync(sandbox, {recursive: true, force: true});
+    rmSync(guardRoot, {recursive: true, force: true});
 });
 
 function run(args: string[] = [], input?: string, targetStateRoot = stateRoot) {
+    const childEnv = {...env, PARAX_STATE_ROOT: targetStateRoot};
+    assertLifecycleIsolation(guardRoot, childEnv);
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
-        env: {
-            ...process.env,
-            HOME: home,
-            CLAUDE_CONFIG_DIR: configDir,
-            PARAX_STATE_ROOT: targetStateRoot,
-        },
+        env: {...process.env, ...childEnv},
         stdin: input === undefined ? undefined : Buffer.from(input),
         stdout: "pipe",
         stderr: "pipe",

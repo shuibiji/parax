@@ -22,16 +22,24 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const OWNED_HOOK_SOURCE = "parax-npm-setup";
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 type Result = {exitCode: number; stdout: string; stderr: string};
 type Fixture = {
     root: string;
     home: string;
     configDir: string;
     cwd: string;
+    env: LifecycleEnvironment;
 };
 type HookEntry = {_parax_source?: string; [key: string]: unknown};
 type Settings = {hooks?: Record<string, HookEntry[]>; [key: string]: unknown};
@@ -40,6 +48,7 @@ let sandbox = "";
 let installRoot = "";
 let installedCli = "";
 let packageVersion = "";
+let baseEnv: LifecycleEnvironment;
 let packResult: Result = {exitCode: -1, stdout: "", stderr: "pack did not run"};
 let installResult: Result = {exitCode: -1, stdout: "", stderr: "install did not run"};
 let inertInstallArtifacts: string[] = [];
@@ -68,7 +77,7 @@ function run(
 }
 
 function git(...args: string[]): string {
-    const result = run(["git", ...args], ROOT);
+    const result = run(["git", ...args], ROOT, baseEnv);
     if (result.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     }
@@ -76,27 +85,25 @@ function git(...args: string[]): string {
 }
 
 function fixture(name: string): Fixture {
-    const root = join(sandbox, "fixtures", name);
+    const root = join(sandbox, name);
     const home = join(root, "home");
     const configDir = join(home, ".claude");
     const cwd = join(root, "cwd");
     for (const dir of [home, configDir, cwd]) {
         mkdirSync(dir, {recursive: true});
     }
-    return {root, home, configDir, cwd};
+    const env = lifecycleEnvironment(root, {
+        HOME: home,
+        CLAUDE_CONFIG_DIR: configDir,
+        PARAX_STATE_ROOT: join(root, "parax-state"),
+        TMPDIR: join(root, "t"),
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    });
+    return {root, home, configDir, cwd, env};
 }
 
-function isolatedEnv(value: Fixture): Record<string, string> {
-    return {
-        HOME: value.home,
-        CLAUDE_CONFIG_DIR: value.configDir,
-        PARAX_STATE_ROOT: join(value.root, "parax-state"),
-        XDG_CACHE_HOME: join(value.root, "xdg-cache"),
-        XDG_CONFIG_HOME: join(value.root, "xdg-config"),
-        npm_config_cache: join(value.root, "npm-cache"),
-        npm_config_userconfig: join(value.root, "npmrc"),
-        npm_config_update_notifier: "false",
-    };
+function isolatedEnv(value: Fixture): LifecycleEnvironment {
+    return value.env;
 }
 
 function parax(value: Fixture, ...args: string[]): Result {
@@ -148,6 +155,12 @@ beforeAll(() => {
     installRoot = join(sandbox, "npm-prefix");
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
+    baseEnv = lifecycleEnvironment(sandbox, {
+        HOME: join(sandbox, "pack-home"),
+        PARAX_STATE_ROOT: join(sandbox, "pack-state"),
+        npm_config_prefix: installRoot,
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    });
     for (const dir of [installRoot, packDir, installCwd]) {
         mkdirSync(dir, {recursive: true});
     }
@@ -159,13 +172,7 @@ beforeAll(() => {
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = git("status", "--porcelain=v1");
 
-    const env = {
-        HOME: join(sandbox, "pack-home"),
-        npm_config_cache: join(sandbox, "pack-cache"),
-        npm_config_userconfig: join(sandbox, "npmrc"),
-        npm_config_update_notifier: "false",
-    };
-    mkdirSync(env.HOME, {recursive: true});
+    const env = baseEnv;
     packResult = run(
         ["npm", "pack", "--json", "--pack-destination", packDir],
         ROOT,
@@ -177,10 +184,14 @@ beforeAll(() => {
     const filename = (JSON.parse(packResult.stdout) as Array<{filename: string}>)[0]!.filename;
     installResult = run([
         "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
-        join(packDir, filename),
+        "--ignore-scripts", join(packDir, filename),
     ], installCwd, env);
-    inertInstallArtifacts = [".parax", ".claude", ".codex"]
-        .filter((entry) => existsSync(join(env.HOME, entry)));
+    inertInstallArtifacts = [
+        ".parax",
+        ".claude/settings.json",
+        ".claude/skills",
+        ".codex/skills",
+    ].filter((entry) => existsSync(join(env.HOME, entry)));
     if (installResult.exitCode === 0) {
         const installedMetadata = JSON.parse(readFileSync(
             join(installRoot, "node_modules", "parax-skills", "package.json"),

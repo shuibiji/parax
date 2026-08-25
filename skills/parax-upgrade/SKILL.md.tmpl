@@ -66,7 +66,7 @@ _AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || ec
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's npm-identity check still runs and still stops the install on `NPM_IDENTITY_MISMATCH` — auto-upgrade skips the *question*, never the identity gate. If the npm install or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
@@ -117,59 +117,28 @@ OLD_VERSION="{old}"
 
 ### Step 3: Upgrade
 
-**Confirm the npm package is actually this project before installing.** Read both the
-package name and description from the installed package instead of duplicating either value
-in this skill; the remote description must match before any install runs.
+Run the production upgrader. It reads the ownership markers written by Setup and preserves the
+original installation mode:
+
+- global npm installs use `npm install --global`, then repair the previously selected hosts;
+- one-shot npx installs use a fresh npx package only to refresh the durable Runtime copies;
+- Git source installs require a clean checkout, fetch their configured upstream, and advance by
+  fast-forward only.
+
+Every mode verifies package/source identity before changing anything. Runtime roots are backed up
+before repair and restored if repair fails.
 
 ```bash
-_WANT_NAME=$(bun -e "console.log(require('${PARAX_ROOT}/package.json').name)" 2>/dev/null || echo "")
-_WANT_DESC=$(bun -e "console.log(require('${PARAX_ROOT}/package.json').description)" 2>/dev/null || echo "")
-_GOT_DESC=""
-if [ -n "$_WANT_NAME" ]; then
-  _GOT_DESC=$(npm view "$_WANT_NAME" description 2>/dev/null) || _GOT_DESC=""
-fi
-if [ -z "$_WANT_NAME" ] || [ -z "$_WANT_DESC" ] || [ "$_WANT_DESC" != "$_GOT_DESC" ]; then
-  echo "NPM_IDENTITY_MISMATCH"
-else
-  echo "NPM_IDENTITY_OK"
-fi
+bun ${PARAX_ROOT}/bin/parax-upgrade.ts
 ```
 
-- `NPM_IDENTITY_MISMATCH` → **STOP. Do NOT run npm install.** Tell the user that the
-  registry package identity could not be confirmed, so no upgrade was attempted.
-- `NPM_IDENTITY_OK` → proceed:
+- Exit non-zero → **STOP. Do not claim success and do not run Step 4.** Report the exact failure
+  category shown by the command. The prior durable Runtime remains available when repair fails.
+- `PARAX_ALREADY_CURRENT <local> <remote>` → report that no upgrade was needed, then continue
+  with the skill the user originally invoked.
+- `PARAX_UPGRADE_OK <mode> <old> <new>` → use those versions and continue to Step 4.
 
-```bash
-if ! npm install -g "$_WANT_NAME@latest"; then
-  echo "PARAX_INSTALL_FAILED"
-  exit 1
-fi
-_NPM_ROOT=$(npm root -g 2>/dev/null || echo "")
-_NEW_SETUP="$_NPM_ROOT/$_WANT_NAME/setup.ts"
-if [ -z "$_NPM_ROOT" ] || [ ! -f "$_NEW_SETUP" ] || ! bun "$_NEW_SETUP" --repair --quiet; then
-  echo "PARAX_HOST_REPAIR_FAILED"
-  exit 1
-fi
-echo "PARAX_UPGRADE_OK"
-```
-
-- `PARAX_INSTALL_FAILED` → **STOP. Do not run Step 4.** Tell the user: "Upgrade failed.
-  Check your npm setup and network, then run `/parax-upgrade` manually."
-- `PARAX_HOST_REPAIR_FAILED` → the npm package was replaced, but the previously installed
-  host integrations were not refreshed. **STOP. Do not run Step 4.** Tell the user to run
-  `npx parax-skills setup --repair`, then retry `/parax-upgrade`.
-- `PARAX_UPGRADE_OK` → proceed to Step 4.
-
-### Step 4: Write marker + clear cache
-
-```bash
-mkdir -p ~/.parax
-echo "$OLD_VERSION" > ~/.parax/just-upgraded-from
-rm -f ~/.parax/last-update-check
-rm -f ~/.parax/update-snoozed
-```
-
-### Step 5: Show What's New
+### Step 4: Show What's New
 
 If the parax package ships a `CHANGELOG.md`, read it and summarize the changes between the old version and the new version as 5-7 bullets grouped by theme. Focus on user-facing changes. Skip internal refactors unless they're significant.
 
@@ -178,6 +147,6 @@ If no CHANGELOG is found, just report the version:
 parax upgraded to v{new}!
 ```
 
-### Step 6: Continue
+### Step 5: Continue
 
 After showing What's New, continue with whatever skill the user originally invoked. The upgrade is done — no further action needed.

@@ -8,6 +8,11 @@ import {dirname, join, resolve} from "node:path";
 import type {HostConfig} from "../scripts/host-config.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
+export type RuntimeInstallation =
+    | {method: "git"; source: string}
+    | {method: "npm"; mode: "global" | "npx"}
+    | {method: "package"};
+
 export function isParaxPackageName(value: unknown): value is string {
     return typeof value === "string" && ["parax", "parax-skills"].includes(value);
 }
@@ -58,12 +63,22 @@ export function isOwnedRuntime(host: HostConfig): boolean {
     }
 }
 
-export function writeRuntimeOwnership(host: HostConfig, sourceRoot: string): void {
+export function writeRuntimeOwnership(
+    host: HostConfig,
+    sourceRoot: string,
+    installation: RuntimeInstallation = {method: "npm", mode: "global"},
+): void {
     const root = runtimeRoot(host);
     const marker = join(root, ".parax-owned.json");
     const sourcePackage = JSON.parse(
         readFileSync(join(sourceRoot, "package.json"), "utf8"),
     ) as {name?: unknown; version?: unknown};
+    const normalizedInstallation: Exclude<RuntimeInstallation, {method: "package"}> =
+        installation.method === "git"
+            ? {method: "git", source: resolve(installation.source)}
+            : installation.method === "npm"
+                ? {method: "npm", mode: installation.mode}
+                : {method: "npm", mode: "global"};
     withFileLock(marker, "parax setup ownership", () => {
         writeFileAtomic(
             marker,
@@ -75,6 +90,7 @@ export function writeRuntimeOwnership(host: HostConfig, sourceRoot: string): voi
                     ? sourcePackage.version
                     : "unknown",
                 host: host.name,
+                installation: normalizedInstallation,
             }, null, 2) + "\n",
         );
     });

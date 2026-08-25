@@ -1,0 +1,116 @@
+/**
+ * @fileoverview 公共生命周期命令的帮助必须只读并以成功状态退出
+ *
+ * Tier: gate. Cost: free. Method: production CLI subprocesses in a guarded temporary HOME.
+ */
+import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {
+    existsSync,
+    lstatSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    readlinkSync,
+    rmSync,
+    statSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const CLI = join(ROOT, "bin", "parax.ts");
+const SETUP_TS = join(ROOT, "setup.ts");
+const SOURCE_SETUP = join(ROOT, "setup");
+
+type Result = {exitCode: number; stdout: string; stderr: string};
+let sandbox = UNINITIALIZED_DIR;
+let env: LifecycleEnvironment;
+let before: string[] = [];
+
+/**
+ * 记录隔离目录的文件形状与内容
+ * @param root 隔离根目录
+ */
+function snapshot(root: string): string[] {
+    const rows: string[] = [];
+    const visit = (path: string, relative: string): void => {
+        const stat = lstatSync(path);
+        if (stat.isSymbolicLink()) {
+            rows.push(`link ${relative} -> ${readlinkSync(path)}`);
+            return;
+        }
+        if (stat.isDirectory()) {
+            rows.push(`dir ${relative}`);
+            for (const entry of readdirSync(path).sort()) {
+                visit(join(path, entry), relative ? join(relative, entry) : entry);
+            }
+            return;
+        }
+        rows.push(`file ${relative}\n${readFileSync(path, "utf8")}`);
+    };
+    visit(root, "");
+    return rows;
+}
+
+/**
+ * 在隔离环境运行公共命令
+ * @param command 命令及参数
+ */
+function run(command: string[]): Result {
+    const result = Bun.spawnSync(command, {
+        cwd: sandbox,
+        env: {...process.env, ...env},
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
+}
+
+beforeAll(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-lifecycle-help-"));
+    env = lifecycleEnvironment(sandbox);
+    before = snapshot(sandbox);
+});
+
+afterAll(() => {
+    try {
+        expect(snapshot(sandbox)).toEqual(before);
+    } finally {
+        rmSync(sandbox, {recursive: true, force: true});
+    }
+});
+
+describe("public lifecycle help", () => {
+    test.each([
+        [[process.execPath, CLI, "--help"], "Usage: parax"],
+        [[process.execPath, CLI, "setup", "--help"], "Usage: parax setup"],
+        [[process.execPath, CLI, "doctor", "--help"], "Usage: parax doctor"],
+        [[process.execPath, CLI, "upgrade", "--help"], "Usage: parax upgrade"],
+        [[process.execPath, CLI, "uninstall", "--help"], "Usage: parax uninstall"],
+    ] as const)("%s exits successfully without writing lifecycle state", (command, expected) => {
+        const result = run([...command]);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain(expected);
+    });
+
+    test("the source installer wrapper is executable and delegates help to setup.ts", () => {
+        expect(existsSync(SOURCE_SETUP)).toBe(true);
+        expect(statSync(SOURCE_SETUP).mode & 0o111).not.toBe(0);
+        const result = run([SOURCE_SETUP, "--help"]);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain("Usage: parax setup");
+    });
+
+    test("unknown top-level commands and setup flags still fail", () => {
+        expect(run([process.execPath, CLI, "unknown"]).exitCode).toBe(2);
+        expect(run([process.execPath, SETUP_TS, "--unknown"]).exitCode).toBe(2);
+    });
+});

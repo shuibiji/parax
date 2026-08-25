@@ -13,12 +13,20 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
+import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
 const OLD = "UPGRADE_REPAIR_FIXTURE=old";
 const NEW = "UPGRADE_REPAIR_FIXTURE=new";
+const REMOTE_VERSION = "9.0.0";
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
 type Result = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = "";
@@ -49,37 +57,30 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}): 
 }
 
 function git(...args: string[]): string {
-    const result = run(["git", ...args], ROOT);
+    const result = run(["git", ...args], ROOT, lifecycleEnvironment(sandbox, {
+        HOME: home,
+        CLAUDE_CONFIG_DIR: configDir,
+        PARAX_STATE_ROOT: join(sandbox, "state"),
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    }));
     if (result.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     }
     return result.stdout;
 }
 
-function upgradeBash(): string {
-    const skill = readFileSync(join(ROOT, "skills", "parax-upgrade", "SKILL.md"), "utf8");
-    const step = /^### Step 3:.*$(\n[\s\S]*?)(?=^### Step 4:)/m.exec(skill)?.[1] ?? "";
-    const block = [...step.matchAll(/```bash\n([\s\S]*?)```/g)]
-        .map((match) => match[1]!)
-        .find((candidate) => candidate.includes("PARAX_UPGRADE_OK"));
-    if (!block) {
-        throw new Error("Step 3 has no executable install + host-repair bash block");
-    }
-    return block;
-}
-
-function env(fakeBin: string, targetHome = home): Record<string, string> {
-    return {
+function env(
+    fakeBin: string,
+    targetHome = home,
+    targetState = join(sandbox, "state"),
+): LifecycleEnvironment {
+    return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
-        PARAX_STATE_ROOT: join(sandbox, "state"),
+        PARAX_STATE_ROOT: targetState,
         PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
-        XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
-        XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-        npm_config_cache: join(sandbox, "npm-cache"),
-        npm_config_userconfig: join(sandbox, "npmrc"),
-        npm_config_update_notifier: "false",
-    };
+        PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+    });
 }
 
 beforeAll(() => {
@@ -118,12 +119,15 @@ beforeAll(() => {
     const sourceTemplate = join(packageRoot, "skills", "plan", "SKILL.md.tmpl");
     const newSkill = join(sandbox, "new-SKILL.md");
     const newTemplate = join(sandbox, "new-SKILL.md.tmpl");
+    const newManifest = join(sandbox, "new-package.json");
     const skillText = readFileSync(sourceSkill, "utf8");
     const templateText = readFileSync(sourceTemplate, "utf8");
+    const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as Record<string, unknown>;
     writeFileSync(sourceSkill, `${skillText}\n${OLD}\n`);
     writeFileSync(sourceTemplate, `${templateText}\n${OLD}\n`);
     writeFileSync(newSkill, `${skillText}\n${NEW}\n`);
     writeFileSync(newTemplate, `${templateText}\n${NEW}\n`);
+    writeFileSync(newManifest, JSON.stringify({...manifest, version: REMOTE_VERSION}, null, 2));
 
     const cli = join(prefix, "node_modules", ".bin", "parax");
     bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
@@ -158,18 +162,29 @@ beforeAll(() => {
     writeFileSync(npm, `#!/bin/sh
 printf '%s\\n' "$*" >> ${JSON.stringify(calls)}
 case "$1 $2" in
-  "install -g")
+  "view ${PACKAGE_NAME}")
+    case "$3" in
+      description) printf '%s\\n' ${JSON.stringify((JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {description: string}).description)} ;;
+      version) printf '%s\\n' ${JSON.stringify(REMOTE_VERSION)} ;;
+      *) exit 91 ;;
+    esac
+    ;;
+  "install --global")
     cp ${JSON.stringify(newSkill)} ${JSON.stringify(sourceSkill)}
     cp ${JSON.stringify(newTemplate)} ${JSON.stringify(sourceTemplate)}
+    cp ${JSON.stringify(newManifest)} ${JSON.stringify(join(packageRoot, "package.json"))}
     ;;
-  "root -g") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
+  "root --global") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
   *) exit 91 ;;
 esac
 `);
     chmodSync(npm, 0o755);
 
-    const script = `_WANT_NAME=${JSON.stringify(PACKAGE_NAME)}\n${upgradeBash()}`;
-    chain = run(["bash", "-c", script], cwd, env(fakeBin));
+    chain = run(
+        [process.execPath, join(packageRoot, "bin", "parax-upgrade.ts")],
+        cwd,
+        env(fakeBin),
+    );
 
     afterHead = git("rev-parse", "HEAD");
     afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -242,40 +257,69 @@ describe("npm upgrade repairs every installed host", () => {
         expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         const calls = readFileSync(join(sandbox, "npm-calls"), "utf8").trim().split("\n");
-        expect(calls).toEqual([`install -g ${PACKAGE_NAME}@latest`, "root -g"]);
+        expect(calls).toEqual([
+            `view ${PACKAGE_NAME} description`,
+            `view ${PACKAGE_NAME} version`,
+            `install --global ${PACKAGE_NAME}@latest`,
+            "root --global",
+        ]);
     });
 
     test("a host-repair failure exits without claiming upgrade success", () => {
         const failure = mkdtempSync(join(sandbox, "repair-failure-"));
         const failureHome = join(failure, "home");
+        const failureState = join(failure, "parax-state");
         const fakeBin = join(failure, "bin");
         const npmRoot = join(failure, "node_modules");
         const failedPackage = join(npmRoot, PACKAGE_NAME);
-        mkdirSync(join(failedPackage), {recursive: true});
+        const runtime = join(failureHome, ".parax", "runtime");
+        const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+            name: string;
+            version: string;
+            description: string;
+        };
+        mkdirSync(failedPackage, {recursive: true});
         mkdirSync(fakeBin, {recursive: true});
-        writeFileSync(join(failedPackage, "setup.ts"), "process.exit(1);\n");
+        mkdirSync(runtime, {recursive: true});
+        writeFileSync(join(runtime, "package.json"), JSON.stringify(manifest));
+        writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+            package: manifest.name,
+            version: manifest.version,
+            host: "claude",
+            installation: {method: "npm", mode: "global"},
+        }));
+        writeFileSync(join(runtime, "sentinel"), "old\n");
+        writeFileSync(join(failedPackage, "package.json"), JSON.stringify({
+            ...manifest,
+            version: REMOTE_VERSION,
+        }));
+        writeFileSync(join(failedPackage, "setup.ts"), [
+            'import {writeFileSync} from "node:fs";',
+            'import {join} from "node:path";',
+            'writeFileSync(join(process.env.HOME!, ".parax", "runtime", "sentinel"), "damaged\\n");',
+            "process.exit(1);",
+            "",
+        ].join("\n"));
         writeFileSync(join(fakeBin, "npm"), `#!/bin/sh
-case "$1 $2" in
-  "install -g") exit 0 ;;
-  "root -g") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
+case "$1 $2 $3" in
+  "view ${PACKAGE_NAME} description") printf '%s\\n' ${JSON.stringify(manifest.description)} ;;
+  "view ${PACKAGE_NAME} version") printf '%s\\n' ${JSON.stringify(REMOTE_VERSION)} ;;
+  "install --global ${PACKAGE_NAME}@latest") exit 0 ;;
+  "root --global ") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
   *) exit 91 ;;
 esac
 `);
         chmodSync(join(fakeBin, "npm"), 0o755);
 
         const result = run(
-            ["bash", "-c", `_WANT_NAME=${JSON.stringify(PACKAGE_NAME)}\n${upgradeBash()}`],
+            [process.execPath, join(ROOT, "bin", "parax-upgrade.ts")],
             failure,
-            {
-                ...env(fakeBin),
-                HOME: failureHome,
-                CLAUDE_CONFIG_DIR: join(failureHome, ".claude"),
-            },
+            env(fakeBin, failureHome, failureState),
         );
         expect(result.exitCode).not.toBe(0);
-        expect(result.stdout).toContain("PARAX_HOST_REPAIR_FAILED");
         expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
-        expect(existsSync(join(failureHome, ".parax", "just-upgraded-from"))).toBe(false);
+        expect(readFileSync(join(runtime, "sentinel"), "utf8")).toBe("old\n");
+        expect(existsSync(join(failureState, "just-upgraded-from"))).toBe(false);
     });
 
     test("successful setup leaves ownership markers for future repairs", () => {
