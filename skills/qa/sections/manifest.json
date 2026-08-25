@@ -1,0 +1,32 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "qa",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "intake",
+      "file": "intake.md",
+      "title": "Exact target, optional Plan, CASE, safety, and run identity",
+      "trigger": "freezing the requested behavior and selecting its real executable boundaries"
+    },
+    {
+      "id": "execute-and-evidence",
+      "file": "execute-and-evidence.md",
+      "title": "Typed execution and bounded evidence",
+      "trigger": "running every selected boundary and preserving deterministic results"
+    },
+    {
+      "id": "repair-and-regression",
+      "file": "repair-and-regression.md",
+      "title": "Reproduced-failure repair and regression proof",
+      "trigger": "handling an executable FAIL through RED, minimal fix, GREEN, and exact retest"
+    },
+    {
+      "id": "report-and-todos",
+      "file": "report-and-todos.md",
+      "title": "Final report, TODO disposition, and downstream handoff",
+      "trigger": "finalizing the machine artifact and reporting its exact consumers"
+    }
+  ]
+}

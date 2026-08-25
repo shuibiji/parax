@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -16,12 +17,6 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
-function png(width: number, height: number): Buffer {
-    const bytes = Buffer.from(TINY_PNG);
-    bytes.writeUInt32BE(width, 16);
-    bytes.writeUInt32BE(height, 20);
-    return bytes;
-}
 const roots: string[] = [];
 
 type Fixture = {
@@ -196,46 +191,80 @@ describe("generated Design prose commands", () => {
         });
     });
 
-    test("audit creation, screenshot registration, finalization, and listing execute as generated", () => {
+    test("audit creation, real Browser capture, screenshot registration, finalization, and listing execute as generated", async () => {
         const fx = fixture();
         const text = product("skills/design-review/SKILL.md");
-        const created = json(run(fx, substitute(block(text, "parax-design.ts audit create"), {
-            "<stable-audit-id>": "dashboard-audit",
-            "<exact-running-url>": "https://example.test/dashboard",
-            "<optional-plan-basename>": "fixture-plan.md",
-            "<one-approved-run-id-or-empty>": "",
-            "<optional-finalized-run-id>": "html-command-run",
-        })));
-        const auditDir = created.auditDir as string;
-        const screenshot = join(auditDir, "screenshots", "375x900.png");
-        mkdirSync(join(auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, png(375, 900));
-        json(run(fx, substitute(block(text, "parax-design.ts audit add-screenshot"), {
-            "<audit-dir>": auditDir,
-            "<evidence|before|after>": "evidence",
-            "<viewport-width>": "375",
-            "<viewport-height>": "900",
-            "<png-inside-audit-dir>": screenshot,
-        })));
-        const report = join(fx.root, "report.md");
-        writeFileSync(report, "# Design Audit\n\nNo blocking findings.\n");
-        json(run(fx, substitute(block(text, "parax-design.ts audit finalize"), {
-            "<audit-dir>": auditDir,
-            "<staged-report.md>": report,
-            "<nonempty-summary>": "No blocking findings",
-        })));
+        const portProbe = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response("probe")});
+        const port = portProbe.port;
+        portProbe.stop(true);
+        const server = Bun.spawn([
+            process.execPath,
+            "--eval",
+            `Bun.serve({hostname:"127.0.0.1",port:Number(process.env.PORT),fetch:()=>new Response("<!doctype html><title>Audit Fixture</title><main><button>Continue</button></main>",{headers:{"content-type":"text/html"}})});await new Promise(()=>undefined);`,
+        ], {
+            env: {...process.env, PORT: String(port)},
+            stdout: "ignore",
+            stderr: "pipe",
+        });
+        const targetUrl = `http://127.0.0.1:${port}`;
+        try {
+            let ready = false;
+            for (let attempt = 0; attempt < 100; attempt++) {
+                try {
+                    const response = await fetch(targetUrl);
+                    if (response.ok) {ready = true; break;}
+                } catch {}
+                await Bun.sleep(20);
+            }
+            expect(ready).toBe(true);
 
-        const reviewText = product("skills/review/SKILL.md");
-        const listCommand = reviewText.match(
-            /`(bun \$\{PARAX_ROOT\}\/bin\/parax-design\.ts audit list)`/,
-        )?.[1];
-        expect(listCommand).toBeDefined();
-        const listed = json(run(fx, listCommand!));
-        expect(listed).toMatchObject({audits: [
-            expect.objectContaining({
-                auditDir,
-                audit: expect.objectContaining({auditId: "dashboard-audit", status: "finalized"}),
-            }),
-        ]});
-    });
+            const created = json(run(fx, substitute(block(text, "parax-design.ts audit create"), {
+                "<stable-audit-id>": "dashboard-audit",
+                "<exact-running-url>": targetUrl,
+                "<optional-plan-basename>": "fixture-plan.md",
+                "<one-approved-run-id-or-empty>": "",
+                "<optional-finalized-run-id>": "html-command-run",
+            })));
+            const auditDir = created.auditDir as string;
+            const screenshots = join(auditDir, "screenshots");
+            const captured = run(fx, substitute(block(text, "parax-browser.ts responsive"), {
+                "<exact-running-url>": targetUrl,
+                "<audit-screenshot-directory>": screenshots,
+            }));
+            expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
+            const screenshot = join(screenshots, "375.png");
+            expect(existsSync(screenshot)).toBe(true);
+            json(run(fx, substitute(block(text, "parax-design.ts audit add-screenshot"), {
+                "<audit-dir>": auditDir,
+                "<evidence|before|after>": "evidence",
+                "<viewport-width>": "375",
+                "<viewport-height>": "900",
+                "<png-inside-audit-dir>": screenshot,
+            })));
+            const report = join(fx.root, "report.md");
+            writeFileSync(report, "# Design Audit\n\nNo blocking findings.\n");
+            json(run(fx, substitute(block(text, "parax-design.ts audit finalize"), {
+                "<audit-dir>": auditDir,
+                "<staged-report.md>": report,
+                "<nonempty-summary>": "No blocking findings",
+            })));
+
+            const reviewText = product("skills/review/SKILL.md");
+            const listCommand = reviewText.match(
+                /`(bun \$\{PARAX_ROOT\}\/bin\/parax-design\.ts audit list)`/,
+            )?.[1];
+            expect(listCommand).toBeDefined();
+            const listed = json(run(fx, listCommand!));
+            expect(listed).toMatchObject({audits: [
+                expect.objectContaining({
+                    auditDir,
+                    audit: expect.objectContaining({auditId: "dashboard-audit", status: "finalized"}),
+                }),
+            ]});
+        } finally {
+            run(fx, `bun \${PARAX_ROOT}/bin/parax-browser.ts stop --force`);
+            server.kill("SIGKILL");
+            await server.exited;
+        }
+    }, 60_000);
 });

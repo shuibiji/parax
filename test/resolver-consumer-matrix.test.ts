@@ -71,6 +71,7 @@ describe("resolver 注册表和模板双向对账", () => {
             "DESIGN_SYSTEM_POLICY",
             "PLAN_DESIGN_REVIEW",
             "PLAN_SELECTION_POLICY",
+            "QA_METHODOLOGY",
             "SECTION",
             "SECTION_INDEX",
             "SHIP_SUBAGENT_PROTOCOL",

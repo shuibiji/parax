@@ -168,6 +168,11 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-prior-learnings.ts", exports: ["genPriorLearnings"], guards: ["test/learnings-wiring.test.ts"], upstream: "compared"},
+    {
+        file: "scripts/resolvers/gen-qa-methodology.ts", exports: ["genQaMethodology"],
+        guards: ["test/qa-skill-contract.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-review-adversarial-step.ts", exports: ["genReviewAdversarialStep"], guards: ["test/adversarial-step-resolver.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-cross-dedup.ts", exports: ["genReviewCrossDedup"], guards: ["test/cross-dedup-contract.test.ts", "test/prose-guards-negative.test.ts"], upstream: "compared"},

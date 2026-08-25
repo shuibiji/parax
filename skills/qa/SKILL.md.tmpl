@@ -1,0 +1,77 @@
+---
+name: qa
+description: |
+  Executes real behavior at its observable boundary, records finalized QA evidence,
+  and may repair only reproduced failures through TDD, checklists, exact retest, and
+  decision-gated TODO handling. A Plan is optional.
+  Use when asked to "test and fix this", "run QA", or "verify and repair this behavior".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - run QA
+  - test and fix this
+  - verify and repair
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Execute real behavior before changing code. A missing Plan is valid. Browser is one executor, not the
+definition of QA. Only a reproduced FAIL may authorize repair.
+
+{{PRIOR_LEARNINGS}}
+
+{{PLAN_SELECTION_POLICY:standalone}}
+
+{{TODOS_POLICY:review}}
+
+{{QA_METHODOLOGY:baseline}}
+
+{{QA_METHODOLOGY:repair}}
+
+{{SECTION_INDEX:qa}}
+
+---
+
+## Step 0 — Freeze exact input and run identity
+
+{{SECTION:intake}}
+
+---
+
+## Step 1 — Execute and preserve evidence
+
+{{SECTION:execute-and-evidence}}
+
+---
+
+## Step 2 — Repair reproduced failures
+
+{{SECTION:repair-and-regression}}
+
+---
+
+## Step 3 — Finalize report and dispositions
+
+{{SECTION:report-and-todos}}
+
+## Section self-check (before you finish)
+
+Confirm that all four sections named by the Section index were read and executed from disk. If any carved
+step was recalled instead of read, stop, read that section, and redo the affected step.
+
+## Completion
+
+Report the exact run ID and directory, target identity with secrets redacted, Plan/CASE mode, selected
+boundaries, execution statuses, evidence paths, reproduced issues, RED/GREEN proof, fixes, commits, TODO
+dispositions, finalized report, and currentness result. Mark anything not run as not run.
+
+{{CAPTURE_LEARNINGS}}

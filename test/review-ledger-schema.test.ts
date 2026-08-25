@@ -76,6 +76,7 @@ describe("台账写入点", () => {
             "design-review",
             "design-review-lite",
             "review",
+            "qa",
             "ship",
         ]));
     });
@@ -130,6 +131,18 @@ describe("台账写入点", () => {
         expect(lite[0]!.keys.has("plan")).toBe(false);
         expect(lite[0]!.keys.has("audit_id")).toBe(false);
         expect(lite[0]!.keys.has("report_path")).toBe(false);
+    });
+
+    test("QA records preserve run authority and the optional Plan placeholder", () => {
+        const matching = forType("qa");
+        expect(matching).toHaveLength(2);
+        for (const site of matching) {
+            expectFields(site, ["owner", "run_id", "qa_result", "unverified", "current"]);
+        }
+        expect(matching.filter((site) => site.keys.has("plan"))).toHaveLength(2);
+        expect(matching.map((site) => site.payload.match(/"owner":"([^"]+)"/)?.[1]).sort())
+            .toEqual(["qa", "qa-only"]);
+        expect(matching.every((site) => site.payload.includes("selected-plan-basename-only-when-present"))).toBe(true);
     });
 
     test("plan-case has one direct plan-bound completion record", () => {

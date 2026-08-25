@@ -8,14 +8,11 @@ import {
     BROWSER_DAEMON_MARKER,
     acquireBrowserProfileLock,
     browserPaths,
-    readBrowserSession,
     readBrowserState,
     removeStaleBrowserState,
     verifyBrowserProcessIdentity,
-    writeBrowserSession,
     writeBrowserState,
     type BrowserDaemonState,
-    type BrowserSessionState,
 } from "../lib/browser-state.ts";
 
 const roots: string[] = [];
@@ -41,17 +38,6 @@ function daemonState(overrides: Partial<BrowserDaemonState> = {}): BrowserDaemon
     };
 }
 
-function sessionState(overrides: Partial<BrowserSessionState> = {}): BrowserSessionState {
-    return {
-        version: 1,
-        slug: "owner-repo",
-        activeTabId: "tab-1",
-        ephemeralStorageLost: false,
-        tabs: [{id: "tab-1", url: "https://example.test/path", title: "Example", order: 0}],
-        ...overrides,
-    };
-}
-
 afterEach(async () => {
     for (const child of children.splice(0)) {
         child.kill("SIGKILL");
@@ -61,25 +47,24 @@ afterEach(async () => {
 });
 
 describe("browser state", () => {
-    test("isolates private browser paths and rejects unsafe slugs", () => {
+    test("shares the default Profile while isolating private daemon paths and rejecting unsafe slugs", () => {
         const root = fixture();
-        expect(browserPaths(root, "owner-repo").profileDir).toBe(join(root, "projects", "owner-repo", "browser", "profile"));
-        expect(browserPaths(root, "other-repo").profileDir).not.toBe(browserPaths(root, "owner-repo").profileDir);
+        const first = browserPaths(root, "owner-repo");
+        const second = browserPaths(root, "other-repo");
+        expect(first.profileDir).toBe(join(root, "chromium-profile"));
+        expect(second.profileDir).toBe(first.profileDir);
+        expect(second.daemonFile).not.toBe(first.daemonFile);
         for (const slug of ["", "../escape", ".", "owner/repo", "x".repeat(129)]) {
             expect(() => browserPaths(root, slug), slug).toThrow(/slug/i);
         }
     });
 
-    test("atomically persists validated private daemon and session state", () => {
+    test("atomically persists validated private daemon state", () => {
         const paths = browserPaths(fixture(), "owner-repo");
         writeBrowserState(paths.daemonFile, daemonState());
-        writeBrowserSession(paths.sessionFile, sessionState());
         expect(readBrowserState(paths.daemonFile)).toEqual(daemonState());
-        expect(readBrowserSession(paths.sessionFile)).toEqual(sessionState());
-        expect(readFileSync(paths.sessionFile, "utf8")).not.toMatch(/cookie|localStorage|sessionStorage|secret-token-value/i);
         expect(statSync(paths.browserDir).mode & 0o077).toBe(0);
         expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
-        expect(statSync(paths.sessionFile).mode & 0o077).toBe(0);
     });
 
     test("rejects malformed daemon state instead of trusting caller-controlled identity", () => {
@@ -99,28 +84,6 @@ describe("browser state", () => {
             expect(readBrowserState(paths.daemonFile), JSON.stringify(value)).toBeNull();
         }
         expect(() => writeBrowserState(paths.daemonFile, daemonState({commandMarker: "unrelated-process"}))).toThrow(/state/i);
-    });
-
-    test("rejects inconsistent or credential-bearing session metadata", () => {
-        const paths = browserPaths(fixture(), "owner-repo");
-        mkdirSync(paths.browserDir, {recursive: true});
-        for (const value of [
-            sessionState({activeTabId: "missing"}),
-            sessionState({tabs: [
-                {id: "tab-1", url: "https://example.test", title: "One", order: 0},
-                {id: "tab-1", url: "https://example.test/two", title: "Two", order: 1},
-            ]}),
-            sessionState({tabs: [{id: "tab-1", url: "https://user:password@example.test", title: "One", order: 0}]}),
-            sessionState({tabs: [{id: "tab-1", url: "https://example.test/?token=secret", title: "One", order: 0}]}),
-            sessionState({tabs: [{id: "tab-1", url: "javascript:alert(1)", title: "One", order: 0}]}),
-        ]) {
-            writeFileSync(paths.sessionFile, JSON.stringify(value));
-            expect(readBrowserSession(paths.sessionFile), JSON.stringify(value)).toBeNull();
-            expect(() => writeBrowserSession(paths.sessionFile, value)).toThrow(/session/i);
-        }
-        expect(() => writeBrowserSession(paths.sessionFile, sessionState({
-            tabs: [{id: "tab-1", url: "https://example.test/?token=%5BREDACTED%5D", title: "One", order: 0}],
-        }))).not.toThrow();
     });
 
     test("verifies process identity and reclaims dead daemon state", async () => {

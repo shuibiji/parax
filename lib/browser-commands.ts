@@ -8,6 +8,7 @@ export const MAX_HTML_BYTES = 50 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_SCREENSHOT_PIXELS = 16_777_216;
+export const MAX_SCREENSHOT_DIMENSION = 2_000;
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
 export const MAX_RESPONSIVE_WIDTHS = 16;
 
@@ -18,6 +19,7 @@ export const BROWSER_REQUEST_COMMANDS = [
     "network", "cookies", "storage", "perf", "dialog", "viewport", "screenshot",
     "responsive", "tabs", "tab-new", "tab-select", "tab-close", "cookie", "cookie-import",
     "header", "useragent", "upload", "download", "dialog-accept", "dialog-dismiss",
+    "handoff", "resume", "state",
 ] as const;
 
 export type BrowserRequestCommand = (typeof BROWSER_REQUEST_COMMANDS)[number];
@@ -81,6 +83,9 @@ const SCHEMAS: Record<BrowserRequestCommand, CommandSchema> = {
     download: {required: {url: "string", path: "string"}},
     "dialog-accept": {optional: {value: "string"}},
     "dialog-dismiss": NONE,
+    handoff: {optional: {message: "string"}},
+    resume: NONE,
+    state: NONE,
 };
 
 function nonEmptyString(value: unknown, field: string): asserts value is string {
@@ -195,6 +200,41 @@ export function parseBrowserRequest(value: unknown): BrowserRequest {
     return request as BrowserRequest;
 }
 
+const BLOCKED_METADATA_HOSTS = new Set([
+    "169.254.169.254",
+    "100.100.100.200",
+    "fe80::1",
+    "::ffff:169.254.169.254",
+    "::ffff:a9fe:a9fe",
+    "::a9fe:a9fe",
+    "metadata.google.internal",
+    "metadata.azure.internal",
+]);
+const BLOCKED_IPV6_PREFIXES = ["fc", "fd", "fe8", "fe9", "fea", "feb"];
+
+function normalizedHostname(value: string): string {
+    let hostname = value.toLowerCase().replace(/^\[|\]$/g, "");
+    if (hostname.endsWith(".")) {hostname = hostname.slice(0, -1);}
+    return hostname;
+}
+
+function blockedIpv6(value: string): boolean {
+    const hostname = normalizedHostname(value);
+    return hostname.includes(":")
+        && BLOCKED_IPV6_PREFIXES.some((prefix) => hostname.startsWith(prefix));
+}
+
+function blockedMetadataHost(value: string): boolean {
+    const hostname = normalizedHostname(value);
+    if (BLOCKED_METADATA_HOSTS.has(hostname) || blockedIpv6(hostname)) {return true;}
+    try {
+        const normalized = normalizedHostname(new URL(`http://${hostname}`).hostname);
+        return BLOCKED_METADATA_HOSTS.has(normalized) || blockedIpv6(normalized);
+    } catch {
+        return false;
+    }
+}
+
 export function validateBrowserUrl(input: string): string {
     nonEmptyString(input, "url");
     const localWithoutScheme = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(input);
@@ -210,7 +250,32 @@ export function validateBrowserUrl(input: string): string {
         throw new Error(`URL scheme ${url.protocol} is not allowed`);
     }
     if (url.username || url.password) {throw new Error("Credentials in URLs are not allowed");}
+    if (blockedMetadataHost(url.hostname)) {
+        throw new Error(`Blocked cloud metadata endpoint: ${url.hostname}`);
+    }
     return url.href;
+}
+
+export async function validateBrowserNavigationUrl(input: string): Promise<string> {
+    const href = validateBrowserUrl(input);
+    const url = new URL(href);
+    const hostname = normalizedHostname(url.hostname);
+    const isLoopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+    const isPrivate = /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(hostname);
+    if (isLoopback || isPrivate) {return href;}
+    try {
+        const {resolve4, resolve6} = await import("node:dns/promises");
+        const [ipv4, ipv6] = await Promise.all([
+            resolve4(hostname).catch(() => []),
+            resolve6(hostname).catch(() => []),
+        ]);
+        if ([...ipv4, ...ipv6].some(blockedMetadataHost)) {
+            throw new Error(`Blocked cloud metadata endpoint resolved from: ${url.hostname}`);
+        }
+    } catch (error) {
+        if ((error as Error).message.startsWith("Blocked cloud metadata endpoint")) {throw error;}
+    }
+    return href;
 }
 
 function nearestExisting(path: string): {existing: string; suffix: string[]} {

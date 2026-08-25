@@ -79,9 +79,8 @@ const ROOT = join(import.meta.dir, "..");
  * 旧基线 `parity-baseline-v0.1.0.0-r3.json` 继续留作审计轨迹。
  */
 /*
- * Current r7 scope includes four standalone Design Skills, their carved sections, and shared
- * Design/TODO consumers. The measured corpus is 1,329,572 bytes across 26 Skills, 1.2079 times
- * r6's 1,100,691 bytes and within the existing 1.25 total-corpus budget.
+ * Current r8 scope adds direct QA and QA-only Skills, their carved sections, and shared QA
+ * methodology consumers. The snapshot must cover all 28 on-disk Skills.
  */
 /**
  * 总语料上限比。**取 1.25,不抄上游的 1.50,也不用 parax 每技能那个 1.10。**
@@ -96,7 +95,7 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r7";
+const BASELINE_TAG = "v0.1.0.0-r8";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
 /** Every skill with preamble-tier must keep these headings. The current mapping is 18/18. */
@@ -130,6 +129,8 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     codegraph: ["codegraph"],
     "plan-tune": ["AskUserQuestion"],
     "parax-upgrade": ["upgrade"],
+    qa: ["## Reproduced-failure Repair", "kind:\"supersede\"", "issue-owned commit"],
+    "qa-only": ["Freeze exact input and immutable checkout", "report-only", "parax-qa-run.ts finalize"],
     checklists: ["security", "testing"],
     bdd: ["Given", "When", "Then"],
     tdd: ["RED", "GREEN", "REFACTOR"],
@@ -183,7 +184,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "b86d823ab6943dad44a4be36af6f023077e4b067e4ec13667001a480f2a17864";
+        const EXPECTED_HASH = "662baf521c37465dd2b994694a90d21d5d5ca61d27a8c8687a1d37dd65770dea";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +

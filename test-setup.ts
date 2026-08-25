@@ -7,6 +7,15 @@
  * $PATH" 或 Bun.which 返回 null。集中在这里兜底,新测试就不必各自记着还原。
  */
 import {afterEach, beforeAll} from "bun:test";
+import {existsSync} from "node:fs";
+import {chromium} from "playwright";
+
+const browserExecutable = [
+    chromium.executablePath(),
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+].find((candidate) => existsSync(candidate));
+if (browserExecutable) {process.env.PARAX_BROWSER_EXECUTABLE_PATH ??= browserExecutable;}
 
 let snapshot: Record<string, string | undefined> = {};
 

@@ -65,6 +65,7 @@ const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-case": {readers: [], note: "Audit history only; downstream reads the selected plan itself"},
+    "qa": {readers: ["review"]},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
     "outside-voice": {readers: ["dashboard"], note: "无 plan 字段，仪表盘按分支取最近一条"},

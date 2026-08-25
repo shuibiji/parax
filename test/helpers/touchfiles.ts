@@ -129,6 +129,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts", "test/helpers/llm-judge.ts",
     ],
 
+    "test/skill-e2e-qa.test.ts": [
+        "skills/qa/**", "skills/qa-only/**", "scripts/resolvers/gen-qa-methodology.ts",
+        "scripts/resolvers/gen-todos-policy.ts", "bin/parax-qa-run.ts", "bin/parax-review-log.ts",
+        "lib/qa-artifact.ts", "lib/qa-execution.ts", "lib/plan-artifact.ts",
+        "lib/bdd-case-shape.ts", "lib/case-visual-target.ts",
+        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+        "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
+    ],
+
     // autoplan 无 UI 全链:固定 Phase 0..4，设计阶段跳过，两个适用评审到最终批准后才落账
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",

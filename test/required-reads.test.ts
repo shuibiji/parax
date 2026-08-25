@@ -105,6 +105,8 @@ describe("★ 登记表 ↔ 付费用例，对账", () => {
         "plan-review": "test/skill-e2e-main-workflows.test.ts",
         "plan-design-review": "test/skill-e2e-main-workflows.test.ts",
         "plan-eng-review": "test/skill-e2e-main-workflows.test.ts",
+        qa: "test/skill-e2e-qa.test.ts",
+        "qa-only": "test/skill-e2e-qa.test.ts",
         ship: "test/skill-e2e-ship-section-loading.test.ts",
     };
 

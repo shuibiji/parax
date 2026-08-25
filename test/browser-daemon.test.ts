@@ -16,7 +16,6 @@ import {createBrowserDaemonRuntime, startBrowserDaemon} from "../lib/browser-dae
 import {
     browserPaths,
     isProcessAlive,
-    readBrowserSession,
     readBrowserState,
     verifyBrowserProcessIdentity,
     type BrowserDaemonState,
@@ -223,7 +222,7 @@ describe("browser daemon process", () => {
         expect(isProcessAlive(first.pid)).toBe(false);
     }, 30_000);
 
-    test.skipIf(!executablePath)("reclaims a crashed daemon and reports ephemeral storage loss", async () => {
+    test.skipIf(!executablePath)("reclaims a crashed daemon and preserves native Profile state", async () => {
         const fx = fixture();
         const paths = browserPaths(fx.stateRoot, fx.slug);
         daemonStates.push(paths.daemonFile);
@@ -255,11 +254,12 @@ describe("browser daemon process", () => {
 
         const second = await ensureBrowserDaemon(options);
         expect(second.pid).not.toBe(first.pid);
+        await sendBrowserCommand(second, {command: "goto", url: origin});
         expect(await sendBrowserCommand(second, {command: "storage", area: "local", valueAccessAuthorized: true}))
             .toMatchObject({entries: [expect.objectContaining({name: "durable", value: "kept"})]});
         expect(await sendBrowserCommand(second, {command: "storage", area: "session", valueAccessAuthorized: true}))
             .toMatchObject({entries: []});
-        expect(readBrowserSession(paths.sessionFile)?.ephemeralStorageLost).toBe(true);
+        expect(existsSync(join(paths.browserDir, "session.json"))).toBe(false);
         await stopBrowserDaemon(second, true);
     }, 30_000);
 });

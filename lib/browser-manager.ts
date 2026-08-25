@@ -14,23 +14,35 @@ import {
     MAX_DOWNLOAD_BYTES,
     MAX_HTML_BYTES,
     MAX_SCREENSHOT_BYTES,
-    MAX_SCREENSHOT_PIXELS,
+    MAX_SCREENSHOT_DIMENSION,
     MAX_UPLOAD_BYTES,
     isSensitiveHeader,
     parseBrowserRequest,
     redactBrowserValue,
+    validateBrowserNavigationUrl,
     validateBrowserPath,
-    validateBrowserUrl,
     type BrowserRequest,
 } from "./browser-commands.ts";
 import {
+    cleanBrowserText,
+    cleanupHiddenBrowserElements,
+    datamarkBrowserContent,
+    markHiddenBrowserElements,
+    runBrowserContentFilters,
+    wrapUntrustedPageContent,
+} from "./browser-content-security.ts";
+import {appendBrowserLog} from "./browser-logs.ts";
+import {
     acquireBrowserProfileLock,
-    readBrowserSession,
-    writeBrowserSession,
+    cleanBrowserSingletonLocks,
     type BrowserPaths,
     type BrowserProfileLock,
-    type BrowserSessionState,
 } from "./browser-state.ts";
+import {
+    shouldSpawnBrowserXvfb,
+    spawnBrowserXvfb,
+    type BrowserXvfbHandle,
+} from "./browser-xvfb.ts";
 
 export interface BrowserManagerOptions {
     slug: string;
@@ -50,8 +62,26 @@ type ElementRef = {
 
 type DialogAction = {action: "accept" | "dismiss"; value?: string};
 type DialogRecord = {type: string; message: string; action: "accepted" | "dismissed" | "dismissed-default"};
+type HandoffPageState = {
+    url: string;
+    active: boolean;
+    localStorage: Record<string, string>;
+    sessionStorage: Record<string, string>;
+};
+type HandoffState = {
+    cookies: Awaited<ReturnType<BrowserContext["cookies"]>>;
+    pages: HandoffPageState[];
+};
+type ScreenshotSize = {
+    resized: boolean;
+    width: number;
+    height: number;
+    originalWidth: number;
+    originalHeight: number;
+};
 
 const MAX_BUFFER_ENTRIES = 500;
+const TRUSTED_SNAPSHOT_FIELDS = new Set(["ref"]);
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
 
 function redactText(value: string): string {
@@ -97,16 +127,18 @@ export class BrowserManager {
     private activeId: string | null = null;
     private nextTab = 1;
     private profileLock: BrowserProfileLock | null = null;
+    private xvfb: BrowserXvfbHandle | null = null;
     private recovering = false;
     private stopping = false;
     private shutdownTimeoutMs = 5_000;
-    private ephemeralStorageLost = false;
     private activeCommands = 0;
     private readonly consoleEntries: unknown[] = [];
     private readonly networkEntries: unknown[] = [];
     private headers: Record<string, string> = {};
     private nextDialogAction: DialogAction | null = null;
     private lastDialog: DialogRecord | null = null;
+    private handoffActive = false;
+    private headed = false;
 
     constructor(private readonly options: BrowserManagerOptions) {
         if (options.allowedDirectories.length === 0) {throw new Error("At least one allowed browser directory is required");}
@@ -118,10 +150,12 @@ export class BrowserManager {
         chmodSync(this.options.paths.profileDir, 0o700);
         this.profileLock = acquireBrowserProfileLock(this.options.paths.profileLockFile);
         if (!this.profileLock) {throw new Error("Browser profile is locked by another live process");}
-        const previous = readBrowserSession(this.options.paths.sessionFile);
         try {
-            await this.launch(previous !== null);
+            cleanBrowserSingletonLocks(this.options.paths.profileDir);
+            await this.launch();
         } catch (error) {
+            this.xvfb?.close();
+            this.xvfb = null;
             this.profileLock.release();
             this.profileLock = null;
             throw error;
@@ -136,15 +170,29 @@ export class BrowserManager {
         this.generations.clear();
         this.refs.clear();
         this.activeId = null;
-        this.ephemeralStorageLost = true;
+        this.headed = false;
+        this.xvfb?.close();
+        this.xvfb = null;
     }
 
-    private async launch(ephemeralStorageLost: boolean): Promise<void> {
+    private async launch(headless = this.options.headless !== false): Promise<void> {
         this.pages.clear();
         this.generations.clear();
         this.refs.clear();
         this.activeId = null;
-        this.ephemeralStorageLost = this.ephemeralStorageLost || ephemeralStorageLost;
+
+        let launchEnv: Record<string, string> | undefined;
+        if (!this.options.cdpEndpoint && shouldSpawnBrowserXvfb({
+            headed: !headless,
+            platform: process.platform,
+            env: process.env,
+        })) {
+            this.xvfb ??= await spawnBrowserXvfb();
+            launchEnv = Object.fromEntries(
+                Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+            );
+            launchEnv.DISPLAY = this.xvfb.display;
+        }
 
         if (this.options.cdpEndpoint) {
             this.connectedBrowser = await chromium.connectOverCDP(this.options.cdpEndpoint);
@@ -153,9 +201,10 @@ export class BrowserManager {
             this.ownsContext = false;
         } else {
             this.context = await chromium.launchPersistentContext(this.options.paths.profileDir, {
-                headless: this.options.headless !== false,
+                headless,
                 executablePath: this.options.executablePath,
                 viewport: this.options.viewport ?? {width: 1280, height: 720},
+                ...(launchEnv ? {env: launchEnv} : {}),
             });
             this.connectedBrowser = this.context.browser();
             this.connectedBrowser?.on("disconnected", () => this.markDisconnected());
@@ -163,32 +212,15 @@ export class BrowserManager {
             this.ownsContext = true;
         }
 
-        const saved = readBrowserSession(this.options.paths.sessionFile);
         const existing = this.context.pages();
-        if (saved?.tabs.length) {
-            for (let index = 0; index < saved.tabs.length; index++) {
-                const page = existing[index] ?? await this.context.newPage();
-                const tab = saved.tabs[index]!;
-                this.trackPage(page, tab.id);
-                if (tab.url && tab.url !== "about:blank" && page.url() !== tab.url) {
-                    await page.goto(tab.url, {waitUntil: "domcontentloaded"}).catch(() => undefined);
-                }
-            }
-            for (const page of existing.slice(saved.tabs.length)) {await page.close().catch(() => undefined);}
-            this.activeId = saved.activeTabId && this.pages.has(saved.activeTabId)
-                ? saved.activeTabId
-                : saved.tabs[0]!.id;
-        } else {
-            for (const page of existing) {this.trackPage(page);}
-            if (this.pages.size === 0) {this.trackPage(await this.context.newPage());}
-        }
+        for (const page of existing) {this.trackPage(page);}
+        if (this.pages.size === 0) {this.trackPage(await this.context.newPage());}
         this.context.on("page", (page) => {
             if (![...this.pages.values()].includes(page)) {
                 this.activeId = this.trackPage(page);
-                void this.persist();
             }
         });
-        await this.persist();
+        this.headed = !headless;
     }
 
     private trackPage(page: Page, requestedId?: string): string {
@@ -205,38 +237,37 @@ export class BrowserManager {
         page.on("framenavigated", (frame) => {
             if (frame === page.mainFrame()) {
                 this.invalidateRefs(id);
-                void this.persist();
             }
         });
         page.on("console", (message) => {
-            boundedPush(this.consoleEntries, {
+            const entry = {
                 type: message.type(),
                 text: redactText(message.text()),
-            });
+            };
+            boundedPush(this.consoleEntries, entry);
+            appendBrowserLog(this.options.paths.consoleLog, {timestamp: new Date().toISOString(), ...entry});
         });
         page.on("request", (request) => {
-            boundedPush(this.networkEntries, redactBrowserValue({
+            const entry = redactBrowserValue({
                 method: request.method(),
                 url: redactUrl(request.url()),
                 headers: request.headers(),
-            }));
+            });
+            boundedPush(this.networkEntries, entry);
+            appendBrowserLog(this.options.paths.networkLog, {timestamp: new Date().toISOString(), entry});
         });
         page.on("dialog", (dialog) => void this.handleDialog(dialog));
         return id;
     }
 
     private async pruneClosedPages(): Promise<void> {
-        let changed = false;
         for (const [id, page] of [...this.pages]) {
             if (!page.isClosed()) {continue;}
             this.removePage(id, page);
-            changed = true;
         }
         if (this.pages.size === 0 && this.context) {
             this.activeId = this.trackPage(await this.context.newPage());
-            changed = true;
         }
-        if (changed) {await this.persist();}
     }
 
     private removePage(id: string, page: Page): void {
@@ -267,12 +298,43 @@ export class BrowserManager {
         } catch {
             this.lastDialog = {...base, action: "dismissed-default"};
         }
+        appendBrowserLog(this.options.paths.dialogLog, {
+            timestamp: new Date().toISOString(),
+            ...this.lastDialog,
+        });
     }
 
     private page(): Page {
         const page = this.activeId ? this.pages.get(this.activeId) : null;
         if (!page || page.isClosed()) {throw new Error("No active browser tab");}
         return page;
+    }
+
+    private secureContent(content: string, command: string): string {
+        const filtered = runBrowserContentFilters(content, this.page().url(), command);
+        if (filtered.blocked) {throw new Error(filtered.message ?? "Browser content was blocked");}
+        const marked = command === "text" ? datamarkBrowserContent(content) : content;
+        return wrapUntrustedPageContent(marked, command, filtered.warnings);
+    }
+
+    private secureRecordValues(
+        value: Record<string, unknown>,
+        command: string,
+        trustedKeys: ReadonlySet<string> = new Set(),
+    ): Record<string, unknown> {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+            if (trustedKeys.has(key)) {return [key, item];}
+            if (typeof item === "string") {return [key, this.secureContent(item, command)];}
+            if (Array.isArray(item)) {
+                return [key, item.map((entry) => typeof entry === "object" && entry !== null
+                    ? this.secureRecordValues(entry as Record<string, unknown>, command, trustedKeys)
+                    : typeof entry === "string" ? this.secureContent(entry, command) : entry)];
+            }
+            if (typeof item === "object" && item !== null) {
+                return [key, this.secureRecordValues(item as Record<string, unknown>, command, trustedKeys)];
+            }
+            return [key, item];
+        }));
     }
 
     private invalidateRefs(pageId: string): void {
@@ -293,41 +355,121 @@ export class BrowserManager {
         return value.locator;
     }
 
-    private async persist(): Promise<void> {
-        const tabs = await Promise.all([...this.pages].map(async ([id, page], order) => ({
-            id,
-            url: redactUrl(page.url()),
-            title: redactText(await page.title().catch(() => "")),
-            order,
-        })));
-        const session: BrowserSessionState = {
-            version: 1,
-            slug: this.options.slug,
-            activeTabId: this.activeId,
-            ephemeralStorageLost: this.ephemeralStorageLost,
-            tabs,
-        };
-        writeBrowserSession(this.options.paths.sessionFile, session);
-    }
-
     private async ensureContext(): Promise<void> {
         if (this.context) {return;}
         if (this.recovering) {throw new Error("Browser recovery is already in progress");}
         this.recovering = true;
         try {
-            await this.launch(true);
+            await this.launch();
         } finally {
             this.recovering = false;
         }
     }
 
+    private async captureHandoffState(): Promise<HandoffState> {
+        const pages: HandoffPageState[] = [];
+        for (const [id, page] of this.pages) {
+            const storage = await page.evaluate(() => ({
+                localStorage: Object.fromEntries(Array.from({length: localStorage.length}, (_, index) => {
+                    const key = localStorage.key(index)!;
+                    return [key, localStorage.getItem(key) ?? ""];
+                })),
+                sessionStorage: Object.fromEntries(Array.from({length: sessionStorage.length}, (_, index) => {
+                    const key = sessionStorage.key(index)!;
+                    return [key, sessionStorage.getItem(key) ?? ""];
+                })),
+            })).catch(() => ({localStorage: {}, sessionStorage: {}}));
+            pages.push({
+                url: page.url(),
+                active: id === this.activeId,
+                ...storage,
+            });
+        }
+        return {cookies: await this.context!.cookies(), pages};
+    }
+
+    private async restoreHandoffState(state: HandoffState): Promise<void> {
+        await this.context!.addCookies(state.cookies);
+        for (const page of this.context!.pages()) {await page.close().catch(() => undefined);}
+        this.pages.clear();
+        this.generations.clear();
+        this.refs.clear();
+        this.activeId = null;
+        for (const saved of state.pages) {
+            const page = await this.context!.newPage();
+            const id = this.trackPage(page);
+            if (saved.url && saved.url !== "about:blank") {
+                await page.goto(await validateBrowserNavigationUrl(saved.url), {waitUntil: "domcontentloaded"});
+                await page.evaluate(({localValues, sessionValues}) => {
+                    for (const [key, value] of Object.entries(localValues)) {localStorage.setItem(key, value);}
+                    for (const [key, value] of Object.entries(sessionValues)) {sessionStorage.setItem(key, value);}
+                }, {localValues: saved.localStorage, sessionValues: saved.sessionStorage});
+            }
+            if (saved.active) {this.activeId = id;}
+        }
+        if (this.pages.size === 0) {this.activeId = this.trackPage(await this.context!.newPage());}
+        await this.page().bringToFront();
+    }
+
+    private async handoff(message?: string): Promise<Record<string, unknown>> {
+        if (this.options.cdpEndpoint) {throw new Error("Browser handoff is unavailable for an external CDP connection");}
+        if (this.handoffActive) {
+            return {status: "waiting", url: this.page().url(), ...(message ? {message} : {})};
+        }
+        const state = await this.captureHandoffState();
+        await this.context!.close();
+        this.context = null;
+        this.connectedBrowser = null;
+        cleanBrowserSingletonLocks(this.options.paths.profileDir);
+        try {
+            await this.launch(false);
+            await this.restoreHandoffState(state);
+        } catch (error) {
+            const failedContext = this.context as BrowserContext | null;
+            if (failedContext) {await failedContext.close().catch(() => undefined);}
+            this.context = null;
+            this.connectedBrowser = null;
+            this.xvfb?.close();
+            this.xvfb = null;
+            cleanBrowserSingletonLocks(this.options.paths.profileDir);
+            await this.launch(true);
+            await this.restoreHandoffState(state);
+            throw new Error(`Cannot open headed browser; headless Browser was restored: ${(error as Error).message}`);
+        }
+        this.handoffActive = true;
+        return {status: "waiting", url: this.page().url(), ...(message ? {message} : {})};
+    }
+
+    private async resume(): Promise<Record<string, unknown>> {
+        if (!this.handoffActive) {throw new Error("Browser handoff is not active");}
+        this.handoffActive = false;
+        return {status: "resumed", url: this.page().url(), snapshot: await this.snapshot()};
+    }
+
     async execute(raw: BrowserRequest): Promise<unknown> {
         const request = parseBrowserRequest(raw);
+        const startedAt = Date.now();
         this.activeCommands++;
         try {
             await this.ensureContext();
             await this.pruneClosedPages();
-            return await this.executeReady(request);
+            const result = await this.executeReady(request);
+            appendBrowserLog(this.options.paths.auditLog, {
+                timestamp: new Date().toISOString(),
+                command: request.command,
+                status: "ok",
+                durationMs: Date.now() - startedAt,
+            });
+            return result;
+        } catch (error) {
+            appendBrowserLog(this.options.paths.auditLog, {
+                timestamp: new Date().toISOString(),
+                command: request.command,
+                status: "error",
+                durationMs: Date.now() - startedAt,
+                error: redactText((error as Error).message),
+            });
+            throw error;
         } finally {
             this.activeCommands--;
         }
@@ -338,44 +480,54 @@ export class BrowserManager {
         switch (request.command) {
             case "open":
             case "goto": {
-                const url = validateBrowserUrl(request.url as string);
+                const url = await validateBrowserNavigationUrl(request.url as string);
                 await page.goto(url, {waitUntil: "domcontentloaded"});
-                await this.persist();
                 return {url: page.url()};
             }
             case "back":
                 await page.goBack({waitUntil: "domcontentloaded"});
-                await this.persist();
                 return {url: page.url()};
             case "forward":
                 await page.goForward({waitUntil: "domcontentloaded"});
-                await this.persist();
                 return {url: page.url()};
             case "reload":
                 await page.reload({waitUntil: "domcontentloaded"});
-                await this.persist();
                 return {url: page.url()};
             case "load-html": {
                 const path = validateBrowserPath(request.path as string, this.options.allowedDirectories, {mustExist: true});
                 if (statSync(path).size > MAX_HTML_BYTES) {throw new Error("HTML file exceeds the size limit");}
                 await page.goto(pathToFileURL(path).href, {waitUntil: "load"});
-                await this.persist();
                 return {url: page.url()};
             }
-            case "text":
-                return {text: await page.locator((request.target as string | undefined) ?? "body").textContent()};
-            case "html":
-                return {html: request.target ? await this.target(request.target).innerHTML() : await page.content()};
-            case "links":
-                return {links: await page.locator("a").evaluateAll((items) => items.map((item) => ({
+            case "text": {
+                await markHiddenBrowserElements(page);
+                try {
+                    const content = request.target
+                        ? await page.locator(request.target as string).textContent() ?? ""
+                        : await cleanBrowserText(page);
+                    return {text: this.secureContent(content, "text")};
+                } finally {
+                    await cleanupHiddenBrowserElements(page);
+                }
+            }
+            case "html": {
+                const content = request.target ? await this.target(request.target).innerHTML() : await page.content();
+                return {html: this.secureContent(content, "html")};
+            }
+            case "links": {
+                const links = await page.locator("a").evaluateAll((items) => items.map((item) => ({
                     text: item.textContent?.trim() ?? "",
                     href: (item as unknown as {href: string}).href,
-                })))};
-            case "forms":
-                return {forms: await page.locator("form").evaluateAll((items) => items.map((item) => ({
-                    action: (item as unknown as {action: string}).action,
-                    method: (item as unknown as {method: string}).method,
-                })))};
+                })));
+                return {links: links.map((link) => this.secureRecordValues(link, "links"))};
+            }
+            case "forms": {
+                const forms = await page.locator("form").evaluateAll((items) => items.map((item) => ({
+                    action: item.getAttribute("action") ?? "",
+                    method: item.getAttribute("method") ?? "get",
+                })));
+                return {forms: forms.map((form) => this.secureRecordValues(form, "forms"))};
+            }
             case "snapshot":
             case "accessibility":
                 return this.snapshot();
@@ -386,9 +538,11 @@ export class BrowserManager {
                     }).getComputedStyle(element).getPropertyValue(property),
                     request.property as string,
                 )};
-            case "attrs":
-                return {attributes: await this.target(request.target).evaluate((element) =>
-                    Object.fromEntries([...element.attributes].map((attribute) => [attribute.name, attribute.value])))};
+            case "attrs": {
+                const attributes = await this.target(request.target).evaluate((element) =>
+                    Object.fromEntries([...element.attributes].map((attribute) => [attribute.name, attribute.value])));
+                return {attributes: this.secureRecordValues(attributes, "attrs")};
+            }
             case "is": {
                 const target = this.target(request.target);
                 return {
@@ -425,12 +579,29 @@ export class BrowserManager {
                 await page.waitForTimeout((request.ms as number | undefined) ?? 1000);
                 return {waitedMs: request.ms ?? 1000};
             case "console": {
-                const entries = [...this.consoleEntries];
+                const entries = this.consoleEntries.map((entry) => {
+                    if (typeof entry !== "object" || entry === null) {return entry;}
+                    const record = entry as Record<string, unknown>;
+                    return {
+                        ...record,
+                        ...(typeof record.text === "string" ? {text: this.secureContent(record.text, "console")} : {}),
+                    };
+                });
                 if (request.clear === true) {this.consoleEntries.length = 0;}
                 return {entries};
             }
             case "network": {
-                const entries = [...this.networkEntries];
+                const entries = this.networkEntries.map((entry) => {
+                    if (typeof entry !== "object" || entry === null) {return entry;}
+                    const record = entry as Record<string, unknown>;
+                    return {
+                        ...record,
+                        ...(typeof record.url === "string" ? {url: this.secureContent(record.url, "network")} : {}),
+                        ...(typeof record.headers === "object" && record.headers !== null
+                            ? {headers: this.secureRecordValues(record.headers as Record<string, unknown>, "network")}
+                            : {}),
+                    };
+                });
                 if (request.clear === true) {this.networkEntries.length = 0;}
                 return {entries};
             }
@@ -467,7 +638,13 @@ export class BrowserManager {
                     return entries[0]?.toJSON() ?? {};
                 })};
             case "dialog":
-                return {pending: false, last: this.lastDialog};
+                return {
+                    pending: false,
+                    last: this.lastDialog ? {
+                        ...this.lastDialog,
+                        message: this.secureContent(this.lastDialog.message, "dialog"),
+                    } : null,
+                };
             case "viewport":
                 if (request.width !== undefined) {
                     await page.setViewportSize({width: request.width as number, height: request.height as number});
@@ -491,9 +668,10 @@ export class BrowserManager {
                 const created = await this.context!.newPage();
                 const id = this.trackPage(created);
                 this.activeId = id;
-                if (request.url) {await created.goto(validateBrowserUrl(request.url as string), {waitUntil: "domcontentloaded"});}
+                if (request.url) {
+                    await created.goto(await validateBrowserNavigationUrl(request.url as string), {waitUntil: "domcontentloaded"});
+                }
                 await created.bringToFront();
-                await this.persist();
                 return {id};
             }
             case "tab-select": {
@@ -502,7 +680,6 @@ export class BrowserManager {
                 if (!selected) {throw new Error("Unknown tab id");}
                 this.activeId = id;
                 await selected.bringToFront();
-                await this.persist();
                 return {id};
             }
             case "tab-close": {
@@ -512,7 +689,6 @@ export class BrowserManager {
                 await selected.close();
                 this.removePage(id, selected);
                 if (this.pages.size === 0) {this.activeId = this.trackPage(await this.context!.newPage());}
-                await this.persist();
                 return {closed: id};
             }
             case "cookie": {
@@ -556,51 +732,106 @@ export class BrowserManager {
             case "dialog-dismiss":
                 this.nextDialogAction = {action: "dismiss"};
                 return {armed: true, action: "dismiss"};
+            case "handoff":
+                return this.handoff(request.message as string | undefined);
+            case "resume":
+                return this.resume();
+            case "state":
+                return {
+                    headed: this.headed,
+                    handoffActive: this.handoffActive,
+                    activeTabId: this.activeId,
+                    url: page.url(),
+                    tabs: this.pages.size,
+                };
         }
     }
 
     private async snapshot(): Promise<{items: Array<Record<string, unknown>>}> {
         const page = this.page();
-        const pageId = this.activeId!;
-        const generation = this.generations.get(pageId) ?? 0;
-        const locator = page.locator("a,button,input,select,textarea,[role]");
-        const count = Math.min(await locator.count(), 500);
-        const items: Array<Record<string, unknown>> = [];
-        for (let index = 0; index < count; index++) {
-            const item = locator.nth(index);
-            const details = await item.evaluate((element) => ({
-                tag: element.tagName.toLowerCase(),
-                role: element.getAttribute("role"),
-                name: element.getAttribute("aria-label")
-                    ?? (element as unknown as {labels?: ArrayLike<{textContent: string | null}>}).labels?.[0]?.textContent?.trim()
-                    ?? element.textContent?.trim()
-                    ?? "",
-                type: element.getAttribute("type"),
-            }));
-            const ref = `@e${index + 1}`;
-            this.refs.set(ref, {generation, pageId, locator: item});
-            items.push({ref, ...details});
+        await markHiddenBrowserElements(page);
+        try {
+            const pageId = this.activeId!;
+            const generation = this.generations.get(pageId) ?? 0;
+            const locator = page.locator("a:not([data-parax-hidden]),button:not([data-parax-hidden]),input:not([data-parax-hidden]),select:not([data-parax-hidden]),textarea:not([data-parax-hidden]),[role]:not([data-parax-hidden])");
+            const count = Math.min(await locator.count(), 500);
+            const items: Array<Record<string, unknown>> = [];
+            for (let index = 0; index < count; index++) {
+                const item = locator.nth(index);
+                const details = await item.evaluate((element) => ({
+                    tag: element.tagName.toLowerCase(),
+                    role: element.getAttribute("role"),
+                    name: element.getAttribute("aria-label")
+                        ?? (element as unknown as {labels?: ArrayLike<{textContent: string | null}>}).labels?.[0]?.textContent?.trim()
+                        ?? element.textContent?.trim()
+                        ?? "",
+                    type: element.getAttribute("type"),
+                }));
+                const ref = `@e${index + 1}`;
+                this.refs.set(ref, {generation, pageId, locator: item});
+                items.push(this.secureRecordValues({ref, ...details}, "snapshot", TRUSTED_SNAPSHOT_FIELDS));
+            }
+            return {items};
+        } finally {
+            await cleanupHiddenBrowserElements(page);
         }
-        return {items};
     }
 
-    private async screenshot(page: Page, request: BrowserRequest): Promise<{path: string; bytes: number}> {
+    private async resizeScreenshot(
+        page: Page,
+        input: Buffer,
+    ): Promise<{buffer: Buffer; size: ScreenshotSize}> {
+        if (input.length < 24 || input.toString("ascii", 1, 4) !== "PNG") {
+            throw new Error("Browser screenshot is not a valid PNG");
+        }
+        const originalWidth = input.readUInt32BE(16);
+        const originalHeight = input.readUInt32BE(20);
+        const longest = Math.max(originalWidth, originalHeight);
+        if (longest <= MAX_SCREENSHOT_DIMENSION) {
+            return {
+                buffer: input,
+                size: {
+                    resized: false,
+                    width: originalWidth,
+                    height: originalHeight,
+                    originalWidth,
+                    originalHeight,
+                },
+            };
+        }
+        const scale = MAX_SCREENSHOT_DIMENSION / longest;
+        const width = Math.max(1, Math.round(originalWidth * scale));
+        const height = Math.max(1, Math.round(originalHeight * scale));
+        const encoded = await page.evaluate(async ({base64, width, height}) => {
+            const bytes = Uint8Array.from(atob(base64), (value) => value.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d");
+            if (!context) {throw new Error("Canvas 2D context is unavailable");}
+            context.drawImage(image, 0, 0, width, height);
+            image.close();
+            return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
+        }, {base64: input.toString("base64"), width, height});
+        return {
+            buffer: Buffer.from(encoded, "base64"),
+            size: {resized: true, width, height, originalWidth, originalHeight},
+        };
+    }
+
+    private async screenshot(
+        page: Page,
+        request: BrowserRequest,
+    ): Promise<{path: string; bytes: number} & ScreenshotSize> {
         const path = validateBrowserPath(request.path as string, this.options.allowedDirectories);
         const clip = request.clip as {x: number; y: number; width: number; height: number} | undefined;
-        if (!clip && request.fullPage === true) {
-            const dimensions = await page.evaluate(`({
-                width: Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0),
-                height: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
-            })`) as {width: number; height: number};
-            if (dimensions.width * dimensions.height > MAX_SCREENSHOT_PIXELS) {
-                throw new Error("Full-page screenshot exceeds the pixel limit");
-            }
-        }
-        const image = await page.screenshot({fullPage: request.fullPage === true, clip});
-        if (image.byteLength > MAX_SCREENSHOT_BYTES) {throw new Error("Screenshot exceeds the output size limit");}
+        const original = await page.screenshot({fullPage: request.fullPage === true, clip});
+        const {buffer, size} = await this.resizeScreenshot(page, original);
+        if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {throw new Error("Screenshot exceeds the output size limit");}
         mkdirSync(dirname(path), {recursive: true, mode: 0o700});
-        writeFileSync(path, image, {mode: 0o600});
-        return {path, bytes: image.byteLength};
+        writeFileSync(path, buffer, {mode: 0o600});
+        return {path, bytes: buffer.byteLength, ...size};
     }
 
     private async responsive(page: Page, request: BrowserRequest): Promise<{captures: Array<{width: number; path: string; bytes: number}>}> {
@@ -630,17 +861,39 @@ export class BrowserManager {
         if (statSync(path).size > MAX_UPLOAD_BYTES) {throw new Error("Cookie import exceeds the size limit");}
         const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
         if (!Array.isArray(parsed)) {throw new Error("Cookie import must be an array of cookies");}
+        const currentUrl = new URL(this.page().url());
+        if (!/^https?:$/.test(currentUrl.protocol)) {
+            throw new Error("Cookie import requires an HTTP or HTTPS page");
+        }
+        const targetDomain = currentUrl.hostname.toLowerCase();
         const cookies = parsed.map((value, index) => {
             if (typeof value !== "object" || value === null || Array.isArray(value)) {
                 throw new Error(`Cookie ${index} must be an object`);
             }
-            const cookie = value as Record<string, unknown>;
+            const cookie = {...value as Record<string, unknown>};
             if (typeof cookie.name !== "string" || !cookie.name || typeof cookie.value !== "string") {
                 throw new Error(`Cookie ${index} requires name and value strings`);
             }
-            if (typeof cookie.url !== "string" && typeof cookie.domain !== "string") {
-                throw new Error(`Cookie ${index} requires url or domain`);
+            if (cookie.domain !== undefined && cookie.url !== undefined) {
+                throw new Error(`Cookie ${index} must use either domain or url`);
             }
+            if (cookie.domain === undefined && cookie.url === undefined) {
+                cookie.domain = targetDomain;
+            }
+            let suppliedDomain = "";
+            if (typeof cookie.domain === "string") {
+                suppliedDomain = cookie.domain.replace(/^\./, "").toLowerCase();
+            } else if (typeof cookie.url === "string") {
+                const cookieUrl = new URL(cookie.url);
+                if (!/^https?:$/.test(cookieUrl.protocol)) {throw new Error(`Cookie ${index} URL must use HTTP or HTTPS`);}
+                suppliedDomain = cookieUrl.hostname.toLowerCase();
+                cookie.domain = suppliedDomain;
+                delete cookie.url;
+            }
+            if (suppliedDomain !== targetDomain && !targetDomain.endsWith(`.${suppliedDomain}`)) {
+                throw new Error(`Cookie domain "${suppliedDomain}" does not match current page domain "${targetDomain}"`);
+            }
+            cookie.path ??= "/";
             return cookie as Parameters<BrowserContext["addCookies"]>[0][number];
         });
         await this.context!.addCookies(cookies);
@@ -648,7 +901,7 @@ export class BrowserManager {
     }
 
     private async download(urlInput: string, pathInput: string): Promise<{path: string; bytes: number}> {
-        const url = validateBrowserUrl(urlInput);
+        const url = await validateBrowserNavigationUrl(urlInput);
         const path = validateBrowserPath(pathInput, this.options.allowedDirectories);
         const response = await this.context!.request.get(url);
         if (!response.ok()) {throw new Error(`Download failed with HTTP ${response.status()}`);}
@@ -683,12 +936,6 @@ export class BrowserManager {
         this.stopping = true;
         let stopped = false;
         try {
-            if (this.context) {
-                await this.waitForShutdown(
-                    this.persist().catch(() => undefined),
-                    "browser session persistence",
-                ).catch(() => undefined);
-            }
             if (this.ownsContext && this.context) {
                 try {
                     await this.waitForShutdown(this.context.close(), "browser context shutdown");
@@ -709,6 +956,10 @@ export class BrowserManager {
                 this.generations.clear();
                 this.refs.clear();
                 this.activeId = null;
+                this.headed = false;
+                cleanBrowserSingletonLocks(this.options.paths.profileDir);
+                this.xvfb?.close();
+                this.xvfb = null;
                 this.profileLock?.release();
                 this.profileLock = null;
             }

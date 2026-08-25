@@ -35,6 +35,11 @@ import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
+    ensureBrowserChromium,
+    installBrowserChromium,
+    probeBrowserChromium,
+} from "./lib/browser-setup.ts";
+import {
     isOwnedRuntime,
     pathEntryExists,
     readParaxPackageName,
@@ -601,11 +606,22 @@ async function offerQuestionTuning(): Promise<void> {
         : "  question tuning: off — enable later with parax config set question_tuning true");
 }
 
+function ensureChromiumAvailable(): void {
+    ensureBrowserChromium({
+        probe: () => probeBrowserChromium(REPO_ROOT),
+        install: () => {
+            log("parax: installing Playwright Chromium...");
+            return installBrowserChromium(REPO_ROOT, QUIET);
+        },
+    });
+}
+
 async function installTargets(targets: readonly HostConfig[]): Promise<void> {
     for (const host of targets) {
         assertRuntimeAvailable(host);
         assertSkillsAvailable(host);
     }
+    ensureChromiumAvailable();
     for (const host of targets) {
         installFor(host);
     }

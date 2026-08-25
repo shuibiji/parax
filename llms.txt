@@ -31,6 +31,8 @@ Conventions:
 - [/plan-eng-review](skills/plan-eng-review/SKILL.md): Technical sub-review that clarifies HOW to build a code-bearing plan, before any code.
 - [/plan-review](skills/plan-review/SKILL.md): Sub-review of a plan doc's direction/premises/scope/alternatives/ consistency/wording/completeness, before building.
 - [/plan-tune](skills/plan-tune/SKILL.md): Manage AskUserQuestion preferences.
+- [/qa](skills/qa/SKILL.md): Executes real behavior at its observable boundary, records finalized QA evidence, and may repair only reproduced failures through TDD, checklists, exact retest, and decision-gated TODO handling.
+- [/qa-only](skills/qa-only/SKILL.md): Executes real behavior at its observable boundary and publishes finalized QA evidence without changing business source, tests, TODOs, Git state, or commits.
 - [/review](skills/review/SKILL.md): Code-review phase — the shipping gate before /ship delivers.
 - [/ship](skills/ship/SKILL.md): Ship workflow, the pipeline's final phase: detect + merge base branch, run tests, pre-landing review, bump VERSION, update CHANGELOG, commit in bisectable chunks, push, create the PR.
 - [/tdd](skills/tdd/SKILL.md): Test-driven development discipline: RED (failing test first) → GREEN (minimal code) → REFACTOR.

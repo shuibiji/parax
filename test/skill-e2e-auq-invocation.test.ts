@@ -102,7 +102,7 @@ async function driveWithInterception(opts: {
  */
 const ROUTING_CASES: readonly string[] = [
     "autoplan", "codegraph", "codex", "implement", "plan-case",
-    "plan-eng-review", "plan-review", "plan-tune", "review", "ship",
+    "plan-eng-review", "plan-review", "plan-tune", "qa", "qa-only", "review", "ship",
 ];
 
 describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", () => {

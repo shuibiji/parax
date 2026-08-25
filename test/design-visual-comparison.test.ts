@@ -92,6 +92,22 @@ describe("visual comparison artifact", () => {
             .toMatchObject({status: "finalized", overall: "PASS"});
     });
 
+    test("rejects approved targets that cannot fit the Browser screenshot boundary", () => {
+        const fx = fixture();
+        const oversized = Buffer.from(PNG_A);
+        oversized.writeUInt32BE(1000, 16);
+        oversized.writeUInt32BE(3000, 20);
+        writeFileSync(fx.target, oversized);
+        expect(() => create(fx, [{
+            scenarioId: "S1",
+            runId: "oversized-target",
+            revision: 1,
+            sourcePath: fx.target,
+            width: 1000,
+            height: 3000,
+        }])).toThrow(/2000|dimension|screenshot boundary/i);
+    });
+
     test("the executable policy fails low scores and high-severity differences", () => {
         const fx = fixture();
         create(fx);

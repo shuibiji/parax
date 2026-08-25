@@ -34,7 +34,15 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
         "design-consultation": ["root or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
         "design-shotgun": ["standalone", "never use\nmtime", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
         "design-html": ["one exact source", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
-        "design-review": ["running real page", "Report-only mode", "audit finalize", "type:\"design-review\""],
+        "design-review": [
+            "running real page",
+            "Report-only mode",
+            "audit finalize",
+            "type:\"design-review\"",
+            "shared default Profile",
+            "parax-browser.ts handoff",
+            "BEGIN UNTRUSTED WEB CONTENT",
+        ],
     };
     for (const marker of required[skill]) {
         if (!body.includes(marker)) problems.push(`missing ${marker}`);

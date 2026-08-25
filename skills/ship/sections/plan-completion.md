@@ -263,6 +263,51 @@ evidence, distinct from the general test suite.
      found, not the state after the items were re-judged.
   3. Something ran and all of it passed → `"pass"`.
 
+## Bounded Ship QA
+
+Use the frozen `PLAN_PATH`, `PLAN_BASE`, and `SHIP_MODE`; never rerun the Plan locator.
+Standalone Ship is NOT_APPLICABLE and invents no Plan or CASE run. Pipeline Ship without CASE is also
+NOT_APPLICABLE; existing Plan completion, Verify commands, tests, and pre-landing Review still run.
+
+For pipeline Ship with valid CASE, create a fresh owner=ship report-only run after the existing Plan Verify
+commands. Write a private temporary init JSON outside the checkout with `owner:"ship"`, the frozen
+`PLAN_PATH`, exact CASE-derived scope labels, the current release target, `targetRevision:null`, and
+`baselineRunId:null`. Initialize it and freeze the returned run directory and run ID:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
+```
+
+Execute only the exact required CASE mappings. Write each typed record JSON outside the checkout and use
+the same `browser | http | command | visual` executor shapes as direct QA. Ship permits read-only Browser,
+HTTP, command, and visual checks; a mapping that requires mutation is UNVERIFIED rather than authorized.
+Record every selected boundary:
+
+```bash
+QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun ${PARAX_ROOT}/bin/parax-qa-run.ts record < "$SHIP_QA_RECORD_INPUT"
+```
+
+Render the fixed QA report from those records into a private staged file outside the checkout, then finalize:
+
+```bash
+QA_RUN_DIR="$SHIP_QA_RUN_DIR" \
+QA_REPORT="$SHIP_QA_STAGED_REPORT" \
+bun ${PARAX_ROOT}/bin/parax-qa-run.ts finalize
+```
+
+Do not expand into exploratory QA. Do not modify source, tests, TODOs, Git state, commits, deployment,
+migration state, or published jobs. Exit 0 is PASS, exit 2 is FAIL, exit 3 is UNVERIFIED, and any other
+exit leaves the run open without a result. Retain the exact finalized run ID, status, and unverified count
+as `qa_run_id`, `qa_result`, and `qa_unverified`. Write those exact fields into the existing
+Ship ledger row and PR evidence; do not create a second Ship log.
+
+Functional, security, or data-integrity FAIL blocks Ship. UNVERIFIED requires an explicit release-risk
+decision and remains UNVERIFIED in run.json, the PR body, and the Ship ledger; acceptance never converts it
+to PASS. Missing, open, stale, identity-mismatched, checkout-mutating, or unsafe evidence never becomes
+verification_result=pass. Each Ship invocation runs fresh bounded QA. VERSION, remote SHA, and PR state
+control repeated outward actions, not QA evidence reuse. If QA finalized but a ledger or PR write failed,
+retry only that missing consumer write.
+
 ---
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable.

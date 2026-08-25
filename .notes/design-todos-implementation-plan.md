@@ -1,6 +1,6 @@
 # Design and TODOS Implementation Plan
 
-> Status: verified implementation plan. The blind and contextual review findings are resolved in Section 13; production work proceeds red-to-green from Phase 0.
+> Status: completed historical Design/TODO implementation plan. Its original Phase 2 project-scoped Browser Profile and disk-session design was superseded by the verified gstack-aligned contract in `.notes/browser-design-alignment-audit.md`; the current Browser paths and recovery rules below have been updated to that final contract.
 >
 > Evidence sources: `.notes/design-mechanism-alignment-audit.md`, `.notes/design-browser-pretext-audit.md`, `.notes/design-workflow-proposal.md`, `.notes/todos-mechanism-alignment-audit.md`, the complete current ParaX source paths named below, and the complete gstack source/test ledgers recorded in those audits.
 >
@@ -19,7 +19,7 @@ The work is complete only when all of the following are true:
 6. Every Design artifact has a named producer and consumer. Metadata JSON is read by production code or a later Skill, not merely written.
 7. Design and future QA use one local browser chain:
    `Skill → ParaX browser CLI → local daemon → stable Playwright → Chromium`.
-8. The local browser preserves project Profile data, cookies, localStorage, IndexedDB, tabs, and command state through browser-native persistence; sessionStorage remains available across commands while the daemon lives and is never copied into ParaX JSON/log files.
+8. The local browser uses one shared default Profile with an explicit absolute override; Cookies, localStorage, and IndexedDB persist natively, project daemon/log state stays isolated, live tabs/sessionStorage survive commands and headed handoff in memory, and no Browser session sidecar stores them.
 9. Pretext `0.0.8` is pinned, built offline, licensed, inlined into standalone HTML, and tested in a real browser at 375/768/1024/1440 widths.
 10. Claude and Codex generated products, setup, npm pack, doctor/repair/uninstall, generated-product freshness, registries, touchfiles, size baselines, free tests, paid tests, and LLM judges all cover the new behavior.
 11. Tests prove file/process/browser side effects. A model saying it acted is not evidence.
@@ -176,41 +176,40 @@ Modify `package.json` and `bun.lock`:
 - add `@chenglou/pretext` pinned to `0.0.8` in Phase 7;
 - do not add a postinstall script.
 
-Use project-isolated browser state, rooted at `PARAX_STATE_ROOT` when explicitly set for tests and otherwise at the production `~/.parax` location:
+Use one shared default Profile plus project-isolated daemon/log state, rooted at `PARAX_STATE_ROOT` when explicitly set for tests and otherwise at the production `~/.parax` location:
 
 ```text
-~/.parax/projects/<slug>/browser/profile/
+~/.parax/chromium-profile/
+~/.parax/chromium-profile/.parax-profile.lock
 ~/.parax/projects/<slug>/browser/daemon.json
-~/.parax/projects/<slug>/browser/session.json
 ~/.parax/projects/<slug>/browser/browser.log
-~/.parax/projects/<slug>/browser/profile.lock
+~/.parax/projects/<slug>/browser/{console,network,dialog,audit}.jsonl
 ```
 
-Profile data is shared by the same project so login persists. The browser directory and Profile are owner-only and are never copied into reports, packages, or logs. Daemon/session state is validated against project slug, package runtime version, PID command identity, port, and control token. Different project slugs never share a Profile, state file, screenshots, cookies, or tabs.
+An explicit absolute `--profile`/`PARAX_CHROMIUM_PROFILE` selects another Profile. ParaX never copies or deletes a legacy project Profile automatically. Profile data can be reused across projects; daemon state, logs, screenshots, and Design audit evidence remain project-scoped. There is no Browser `session.json`.
 
 ### 5.2 Production files
 
 Create `lib/browser-state.ts`:
 
-- schema and atomic state/session writes;
+- validated project daemon-state writes;
+- shared-default/explicit Profile resolution;
 - PID and command-marker identity;
-- stale state cleanup;
-- profile-lock ownership and stale-lock recovery;
-- persisted tab URL/title/order/active identity;
-- paths derived from the production slug helper and explicit state root.
+- stale daemon-state cleanup;
+- Profile-path lock ownership, stale-lock recovery, and guarded Chromium singleton cleanup;
+- project daemon/log paths derived from the production slug helper and explicit state root.
 
 Create `lib/browser-manager.ts`:
 
-- launch one Playwright persistent Chromium context for the project Profile;
-- headed/headless modes;
+- launch one Playwright persistent Chromium context for the resolved shared-default or explicit Profile;
+- headed/headless modes and in-memory handoff/resume for user-completed browser steps;
 - optional explicit local Chrome executable/CDP endpoint only when requested;
-- restore persisted tabs after daemon restart;
-- update persisted tabs after navigation/open/close/select;
-- preserve cookies, localStorage, IndexedDB, history, and other Profile data through Chromium's persistent context;
-- keep sessionStorage across commands while the daemon lives, but never serialize cookie/storage values into `session.json`, logs, reports, or CLI output; after a full browser-process loss, report that ephemeral sessionStorage was lost instead of claiming recovery;
-- expose navigation/history/reload/load-HTML, text/HTML/links/forms/accessibility/CSS/attributes/state reads, JavaScript, click/fill/select/hover/type/press/scroll/wait, Console/network/performance/dialog inspection, cookie/storage/header/user-agent operations, upload/download, viewport, screenshot/responsive capture, tabs, and cookie import;
-- recover from browser disconnect once by relaunching the same Profile and restoring tabs;
-- never log cookie values, storage values, authorization headers, or form secrets.
+- rebuild live tabs from the context rather than a disk session sidecar;
+- preserve Cookies, localStorage, IndexedDB, history, and other Profile data through Chromium's persistent context;
+- keep sessionStorage across commands and handoff while the daemon lives, but never serialize Cookie/storage values into logs, reports, or CLI metadata;
+- expose navigation/history/reload/load-HTML, text/HTML/links/forms/accessibility/CSS/attributes/state reads, JavaScript, click/fill/select/hover/type/press/scroll/wait, Console/network/performance/dialog inspection, Cookie/storage/header/user-agent operations, upload/download, viewport, screenshot/responsive capture, tabs, Cookie import, and handoff/resume/state;
+- recover from browser disconnect once by relaunching the same resolved Profile;
+- envelope page-derived content as untrusted, bind Cookie import to the current target, and never log Cookie values, storage values, authorization headers, or form secrets.
 
 Create `lib/browser-commands.ts`:
 
@@ -289,6 +288,9 @@ upload
 download
 dialog-accept
 dialog-dismiss
+handoff
+resume
+state
 status
 restart
 stop
@@ -301,8 +303,8 @@ Every retained capability must have a current Design call site and acceptance te
 
 | Browser capability | Current Design consumer |
 |---|---|
-| daemon, Profile, cookies/storage, restart, stale state | authenticated `design-review` reruns and `design-html` iteration without losing the project login |
-| tabs and persisted tab URLs | multi-page design-review and prototype/reference comparison |
+| daemon, shared/explicit Profile, Cookies/storage, restart, stale state | authenticated `design-review` reruns and `design-html` iteration without losing the selected login |
+| live tabs and in-memory handoff state | multi-page Design review, prototype/reference comparison, and user-completed login/2FA/CAPTCHA |
 | goto/back/forward/reload/wait/load-html | prototype preview and page/flow navigation |
 | text/html/links/forms/accessibility/css/attrs/is/js | design system extraction, page audit, and rendered-content verification |
 | click/fill/select/hover/type/press/scroll | interaction-flow and responsive-state review |
@@ -342,8 +344,8 @@ The runtime stays in existing `bin/` and `lib/`, already included by `package.js
 
 Create:
 
-- `test/browser-state.test.ts`: schemas, atomicity, PID identity, stale state/lock, project isolation, tab persistence, and secret redaction.
-- `test/browser-manager.test.ts`: real isolated Chromium persistent context, cookies/storage/IndexedDB, tabs, disconnect/relaunch, headed flag parsing, viewport, Console/network, screenshot, and no cross-project leakage.
+- `test/browser-state.test.ts`: daemon schema/atomicity, PID identity, stale state/lock, shared Profile/project daemon paths, and no Browser session sidecar.
+- `test/browser-manager.test.ts`: real isolated Chromium context, global Profile contention/native Cookies/storage/IndexedDB, live tabs, disconnect/relaunch, headed handoff/resume/rollback, viewport, untrusted content, bounded Console/network/dialog/audit logs, screenshot downscale, and Design evidence paths.
 - `test/browser-daemon.test.ts`: real daemon startup/attach/race/version mismatch/stale PID/body limit/auth/idle/stop/crash recovery.
 - `test/browser-cli.test.ts`: every command through a real subprocess and structured output.
 - `test/browser-prose-commands.test.ts`: commands extracted from generated Design prose run against the real CLI.
@@ -462,8 +464,8 @@ Each test must perform real write/read round trips and assert exact consumer ide
 | Artifact | Producers | Required consumers |
 |---|---|---|
 | root `TODOS.md` | approved Plan/review/design/test deferrals; Ship maintenance | planning context, review, design-review, Ship, future QA/Retro |
-| browser Profile | Playwright persistent context | later browser daemon runs for the same project |
-| browser session/tab state | browser manager after state-changing commands | daemon restart and tab restoration |
+| browser Profile | Playwright persistent context | later browser daemon runs across projects using the same resolved Profile |
+| live browser tab/handoff state | BrowserManager memory | current daemon commands and headed handoff/resume; no disk session artifact |
 | root `DESIGN.md` | approved consultation or approved Plan proposal materialization | plan-design-review, shotgun, HTML, implement, full review, Ship lite |
 | Plan `Proposed DESIGN.md` / direction | consultation Plan mode | plan-design-review and implement |
 | variant images | imagegen plus media import | board, approval, HTML, implement/review when referenced |

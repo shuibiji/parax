@@ -26,11 +26,11 @@ afterEach(() => {
 });
 
 describe("skill behavior coverage", () => {
-    test("all 26 on-disk skills have real behavior coverage", () => {
+    test("all 28 on-disk skills have real behavior coverage", () => {
         // 一个 skill 可以有多条（同一流程的不同阶段各有自己的观察点），
         // 所以数的是**去重后的 skill 数**，不是条目总数。
         const covered = new Set(SKILL_BEHAVIOR_COVERAGE.map((entry) => entry.skill));
-        expect(covered.size).toBe(26);
+        expect(covered.size).toBe(28);
         expect(validateSkillBehaviorCoverage(ROOT)).toEqual([]);
     });
 

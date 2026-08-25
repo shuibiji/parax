@@ -102,6 +102,17 @@ describe("design audit artifact", () => {
             addedAt: "2026-08-24T10:01:00.000Z",
         })).toMatchObject({changed: false});
 
+        const downscaled = join(created.auditDir, "screenshots", "1000x3000-downscaled.png");
+        writeFileSync(downscaled, png(667, 2000));
+        expect(addDesignAuditScreenshot(created.auditDir, {
+            width: 1000,
+            height: 3000,
+            path: downscaled,
+        })).toMatchObject({changed: true});
+        expect(readDesignAudit(created.auditDir).screenshots).toContainEqual(
+            expect.objectContaining({width: 1000, height: 3000, path: downscaled}),
+        );
+
         const outside = join(fx.root, "outside.png");
         writeFileSync(outside, png(768, 900));
         expect(() => addDesignAuditScreenshot(created.auditDir, {

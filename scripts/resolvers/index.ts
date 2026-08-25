@@ -58,6 +58,7 @@ import {genDesignRuntime} from "./gen-design-runtime.ts";
 import {genDesignSystemPolicy} from "./gen-design-system-policy.ts";
 import {genDesignHtmlPolicy} from "./gen-design-html-policy.ts";
 import {genDesignReviewPolicy} from "./gen-design-review-policy.ts";
+import {genQaMethodology} from "./gen-qa-methodology.ts";
 import {genDesignReviewLite} from "./gen-design-review-lite.ts";
 
 /** 构建上下文:resolver 解析时可用的事实。字段只放当前用得上的。 */
@@ -165,6 +166,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     DESIGN_REVIEW_POLICY: () => genDesignReviewPolicy(),
     /** Static frontend Ship pass kept distinct from a full running-page review. */
     DESIGN_REVIEW_LITE: () => genDesignReviewLite(),
+    /** Shared QA scope, execution, repair, and bounded Ship fragments. */
+    QA_METHODOLOGY: (_ctx, arg) => genQaMethodology(arg),
     /** 单个评审阶段发任务:markdown 清单写入 plan 正文 + 每阶段 JSONL 落盘(阶段名走白名单)。 */
     TASKS_SECTION_EMIT: (_ctx, arg) => genTasksSectionEmit(arg),
     /** autoplan 跨阶段汇总 JSONL:metadata 选最新 run、精确去重并统一任务编号。 */

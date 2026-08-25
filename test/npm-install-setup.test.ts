@@ -269,11 +269,18 @@ describe("npm packaged installation configures Claude without the plugin system"
             "assets/pretext/pretext.js",
             "assets/pretext/LICENSE",
             "bin/parax-browser.ts",
+            "bin/parax-qa-run.ts",
             "lib/browser-commands.ts",
+            "lib/browser-content-security.ts",
             "lib/browser-daemon-client.ts",
             "lib/browser-daemon.ts",
+            "lib/browser-logs.ts",
             "lib/browser-manager.ts",
+            "lib/browser-setup.ts",
             "lib/browser-state.ts",
+            "lib/browser-xvfb.ts",
+            "lib/qa-artifact.ts",
+            "lib/qa-execution.ts",
         ]) {
             expect(packedFiles).toContain(path);
         }
@@ -316,8 +323,10 @@ describe("npm packaged installation configures Claude without the plugin system"
         const installed = readdirSync(skillsDir)
             .filter((entry) => entry.startsWith("parax-") && entry !== "parax-private")
             .sort();
-        expect(installed).toHaveLength(26);
+        expect(installed).toHaveLength(28);
         expect(installed).toContain("parax-plan");
+        expect(installed).toContain("parax-qa");
+        expect(installed).toContain("parax-qa-only");
         expect(installed).toContain("parax-plan-design-review");
         expect(installed).toContain("parax-review");
         expect(installed).toContain("parax-upgrade");
@@ -335,6 +344,10 @@ describe("npm packaged installation configures Claude without the plugin system"
         expect(existsSync(join(skillsDir, "parax-plan-eng-review", "sections", "review-sections.md")))
             .toBe(true);
         expect(existsSync(join(skillsDir, "parax-plan-design-review", "sections", "review-sections.md")))
+            .toBe(true);
+        expect(existsSync(join(skillsDir, "parax-qa", "sections", "repair-and-regression.md")))
+            .toBe(true);
+        expect(existsSync(join(skillsDir, "parax-qa-only", "sections", "execute-and-report.md")))
             .toBe(true);
     });
 

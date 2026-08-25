@@ -2,7 +2,7 @@
 
 > Status: one verified proposal after the full gstack QA/Browse/test audit and the current ParaX mechanism audit. It is not approved. It authorizes no QA production change.
 >
-> Evidence: `.notes/gstack-qa-complete-audit.md`, `.notes/parax-qa-interface-audit.md`, and `.notes/qa-gap-matrix.md`.
+> Evidence: `.notes/gstack-qa-complete-audit.md`, `.notes/parax-qa-interface-audit.md`, `.notes/qa-gap-matrix.md`, and `.notes/browser-design-alignment-audit.md`. Browser and Design prerequisites named in the earlier draft are now implemented and verified; this proposal still authorizes no QA production change.
 
 ## Plain-language decision
 
@@ -151,21 +151,28 @@ Do not build a separate runtime adapter for every technology. Record the busines
 - argv-based process/test execution with cwd, timeout, and environment allowlist;
 - visual comparison through `parax-visual-compare.ts`.
 
-It does not ask a model whether an arbitrary output “looks correct.” PASS comes from explicit assertions, project test results, HTTP checks, Browser state checks, or visual comparison exit 0. FAIL comes from an executed assertion. A required boundary that cannot run is UNVERIFIED.
+For Browser records, the QA executor copies only the exact redacted command result and referenced bounded console/network/dialog/audit slice into that run's `evidence/executions/<record-id>/`. Mutable project Browser logs are inputs, not finalized QA evidence, and the QA run never points at them as its durable proof.
+
+It does not ask a model whether an arbitrary output “looks correct.” PASS comes from explicit assertions, project test results, HTTP checks, Browser state checks, or visual comparison exit 0. FAIL comes from an executed assertion. A required boundary that cannot run is UNVERIFIED. Deterministic Browser assertions may compare the escaped envelope payload as data inside the executor, but the report/evidence keeps the untrusted envelope and never re-emits page content as instructions.
 
 Executor selection happens before any executor starts. Only applicable executors run. A backend-only target records Browser and visual scope as `NOT_APPLICABLE`, makes zero Browser/Chromium calls, and creates no Browser or visual evidence. `NOT_APPLICABLE` records do not prevent overall PASS; they only prove that the boundary was considered and excluded.
 
-## 5. Target safety and Browser prerequisites
+## 5. Target safety and verified Browser foundation
 
-Before exposing Browser as a general QA executor, fix the verified shared-runtime gaps:
+The shared Browser prerequisite is complete before QA production starts:
 
-1. extend `validateBrowserUrl` to block AWS/GCP/Azure metadata hosts and encoded metadata addresses while retaining localhost/private development targets;
-2. wrap Browser page output as untrusted data, escape forged markers, and detect hidden/ARIA instruction injection before returning content;
-3. bind imported Cookies to the explicitly selected target domain while retaining the existing default value redaction and path/size checks;
-4. add explicit headed handoff/resume for login, 2FA, CAPTCHA, and user intervention, preserving the same project profile/session;
-5. make explicit setup launch/close Chromium; when the executable is absent, run the installed Playwright CLI to install Chromium only, then launch-probe again;
-6. keep this in explicit setup/repair, never `postinstall`;
-7. retain project-isolated Profile/session/state/lock and existing redaction/path/size limits.
+1. Profile resolution is explicit absolute override, then `PARAX_CHROMIUM_PROFILE`, then one shared `<state-root>/chromium-profile`; daemon state and bounded logs remain project-local.
+2. The Profile lock and guarded Chromium singleton cleanup follow the resolved Profile. Browser has no `session.json`; native Profile data persists, while handoff transfers live tabs, Cookies, localStorage, and sessionStorage in memory.
+3. Metadata aliases, numeric forms, IPv4-mapped IPv6, ULA/link-local IPv6, and DNS results resolving to metadata addresses are blocked without blocking localhost/private development targets.
+4. Page-derived reads use escaped untrusted-content envelopes and hidden/ARIA injection stripping. Generated `@e*` handles remain separate trusted interaction identifiers.
+5. Cookie import is bound to the current HTTP(S) target domain; secret values remain redacted unless the current run explicitly authorizes access.
+6. `handoff`/`state`/`resume` support user-completed login, 2FA, CAPTCHA, and other browser-only intervention. Failed headed launch restores headless control; credentials never enter command arguments.
+7. Console, network, dialog, and command audit evidence is bounded, private, redacted, and project-local.
+8. Screenshots are downscaled to a 2000-pixel longest dimension. Design preserves declared viewport identity for valid downscaled audit evidence and rejects approved visual targets that cannot fit this executable boundary.
+9. Explicit selected-host setup launch-probes Chromium, installs Chromium only after a failed probe, and requires the second probe to pass. There is still no `postinstall`.
+10. Browser writes are bounded to the repository, project Browser state, and the exact project `design-audits` subtree. Existing legacy project Profiles are neither copied nor deleted; an absolute `--profile` override is the explicit compatibility path.
+
+QA reuses this runtime; it does not add a second Browser, Profile, daemon, setup branch, content wrapper, or screenshot policy.
 
 Direct target rules:
 
@@ -173,7 +180,7 @@ Direct target rules:
 - A user-named external target is allowed only within the named scope.
 - Production or uncertain targets default to non-mutating reads. Form submits, write APIs, queue publication, migrations, destructive commands, payment, or real-user effects require an explicit target-specific decision.
 - QA never performs load/DoS testing.
-- Credentials stay in the existing profile/cookie mechanism; credential bytes never enter Plan, CASE, report, run metadata, screenshots, or logs.
+- Credentials stay in the shared Profile, current-target Cookie import, or headed handoff UI; credential bytes never enter Plan, CASE, report, run metadata, screenshots, command arguments, or logs.
 
 ## 6. One machine artifact, one human report
 
@@ -284,6 +291,7 @@ For a valid selected Plan:
 - one scenario may require several scopes;
 - implementation-only constraints remain Review/Ship obligations and are not invented as runtime CASE checks;
 - each Approved Mockups run ID maps to the scenario carrying that exact visual target;
+- an approved target whose longest dimension exceeds 2000 pixels is UNVERIFIED at visual initialization; QA never resizes or substitutes the frozen target;
 - a missing scenario implementation is FAIL when the boundary executes and proves absence, or UNVERIFIED when it cannot be executed safely;
 - the run records complete scenario coverage; omitted scenarios cannot disappear from the result.
 
@@ -391,15 +399,15 @@ Do not accept `error_max_turns` as success. A controlled planted-bug fixture mus
 
 ## 15. Implementation order and verification gates
 
-1. Write failing artifact/currentness/recovery tests, then implement `lib/qa-artifact.ts` and `bin/parax-qa-run.ts`.
-2. Write failing executor/safety tests, then implement the four typed executor kinds.
-3. Harden Browser metadata/content/auth handoff and explicit Chromium setup; run the existing Browser/Design suite plus the new tests.
+1. Treat the verified Browser/Design foundation as fixed input; do not reopen its Profile, handoff, setup, content-security, evidence-path, or screenshot contracts inside QA.
+2. Write failing artifact/currentness/recovery tests, then implement `lib/qa-artifact.ts` and `bin/parax-qa-run.ts`.
+3. Write failing executor/safety tests, then implement the four typed executor kinds. Prove a backend-only target starts no Browser process.
 4. Write failing generated Skill tests, then add the shared resolver, QA-only, and direct QA baseline.
 5. Write failing Plan/CASE/visual tests, then wire exact inputs and QA-owned visual evidence.
 6. Write failing repair/TDD/checklist/TODO/commit tests, then add the full-QA repair fragment.
 7. Write failing Review/Ship consumer tests, then wire currentness and bounded Ship QA inside Plan completion.
 8. Add coverage/behavior/touchfile/context-recovery/package/setup registries and generated Claude/Codex products.
-9. Run the full free suite and repo-clean guard.
+9. Run the complete Browser/Design regression set, the full free suite, and the repo-clean guard.
 10. Run paid E2E one scenario at a time, with no concurrent edit to the real checkout.
 11. Review the complete diff, fix only verified findings, then report actual pass/fail counts and remaining concerns.
 

@@ -1,0 +1,61 @@
+---
+name: qa-only
+description: |
+  Executes real behavior at its observable boundary and publishes finalized QA evidence
+  without changing business source, tests, TODOs, Git state, or commits. A Plan is optional.
+  Use when asked to "run report-only QA", "verify without fixing", or "test this without changes".
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - AskUserQuestion
+triggers:
+  - run report-only QA
+  - verify without fixing
+  - test without changes
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+{{PREAMBLE}}
+
+Execute and report only. A missing Plan is valid. Reading source, config, and tests to locate the real
+boundary is allowed; changing the checkout is not.
+
+{{PRIOR_LEARNINGS}}
+
+{{PLAN_SELECTION_POLICY:standalone}}
+
+{{TODOS_POLICY:read}}
+
+{{QA_METHODOLOGY:baseline}}
+
+{{SECTION_INDEX:qa-only}}
+
+---
+
+## Step 0 — Freeze exact input and immutable checkout
+
+{{SECTION:intake}}
+
+---
+
+## Step 1 — Execute, report, and finalize
+
+{{SECTION:execute-and-report}}
+
+## Section self-check (before you finish)
+
+Confirm that both sections named by the Section index were read and executed from disk. If either carved
+step was recalled instead of read, stop, read it, and redo the affected step.
+
+## Completion
+
+Report the exact run ID and directory, target identity with secrets redacted, Plan/CASE mode, selected
+boundaries, execution statuses, evidence paths, checkout comparison, finalized report, and currentness
+result. Mark anything not run as not run.
+
+{{CAPTURE_LEARNINGS}}

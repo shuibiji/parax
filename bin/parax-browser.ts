@@ -21,6 +21,7 @@ import {
     BROWSER_DAEMON_MARKER,
     browserPaths,
     readBrowserState,
+    removeBrowserState,
 } from "../lib/browser-state.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -34,6 +35,7 @@ export type BrowserLaunchOptions = {
     headless?: boolean;
     executablePath?: string;
     cdpEndpoint?: string;
+    profileDir?: string;
 };
 
 export type ParsedBrowserArgv =
@@ -50,9 +52,9 @@ export type ParsedBrowserArgv =
 const COMMAND_SET = new Set<string>(BROWSER_COMMANDS);
 const BOOLEAN_FLAGS = new Set(["--force", "--headed", "--full-page", "--clear"]);
 const VALUE_FLAGS = new Set([
-    "--executable-path", "--cdp", "--marker", "--widths", "--height", "--area",
+    "--executable-path", "--cdp", "--profile", "--marker", "--widths", "--height", "--area",
 ]);
-const LAUNCH_FLAGS = new Set(["--headed", "--executable-path", "--cdp"]);
+const LAUNCH_FLAGS = new Set(["--headed", "--executable-path", "--cdp", "--profile"]);
 
 function parseInteger(value: string, field: string): number {
     if (!/^-?\d+$/.test(value)) {throw new Error(`${field} must be an integer`);}
@@ -118,6 +120,8 @@ function launchFrom(flags: Map<string, string | true>): BrowserLaunchOptions | u
     if (typeof executablePath === "string") {launch.executablePath = executablePath;}
     const cdpEndpoint = flags.get("--cdp");
     if (typeof cdpEndpoint === "string") {launch.cdpEndpoint = cdpEndpoint;}
+    const profileDir = flags.get("--profile");
+    if (typeof profileDir === "string") {launch.profileDir = profileDir;}
     return Object.keys(launch).length > 0 ? launch : undefined;
 }
 
@@ -261,6 +265,10 @@ function requestFrom(
             requireCount(command, positionals, 0, 1);
             if (positionals[0]) {request.value = positionals[0];}
             break;
+        case "handoff":
+            requireCount(command, positionals, 0, 1);
+            if (positionals[0]) {request.message = positionals[0];}
+            break;
         default:
             requireCount(command, positionals, 0);
     }
@@ -348,6 +356,7 @@ function daemonEnv(
         PARAX_BROWSER_HEADLESS: launch?.headless === false ? "0" : "1",
         ...(launch?.executablePath ? {PARAX_BROWSER_EXECUTABLE_PATH: launch.executablePath} : {}),
         ...(launch?.cdpEndpoint ? {PARAX_BROWSER_CDP_ENDPOINT: launch.cdpEndpoint} : {}),
+        ...(launch?.profileDir ? {PARAX_CHROMIUM_PROFILE: launch.profileDir} : {}),
     };
 }
 
@@ -372,15 +381,22 @@ async function main(argv: readonly string[]): Promise<void> {
             headless: process.env.PARAX_BROWSER_HEADLESS !== "0",
             executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
             cdpEndpoint: process.env.PARAX_BROWSER_CDP_ENDPOINT,
+            profileDir: process.env.PARAX_CHROMIUM_PROFILE,
         };
         const repoRoot = resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? context.repoRoot);
+        const daemonPaths = browserPaths(context.stateRoot, context.slug, launch.profileDir);
         const manager = new BrowserManager({
             slug: context.slug,
-            paths,
+            paths: daemonPaths,
             headless: launch.headless,
             executablePath: launch.executablePath,
             cdpEndpoint: launch.cdpEndpoint,
-            allowedDirectories: [repoRoot, paths.browserDir],
+            allowedDirectories: [
+                repoRoot,
+                paths.browserDir,
+                join(context.stateRoot, "projects", context.slug, "design-audits"),
+                join(context.stateRoot, "projects", context.slug, "qa-runs"),
+            ],
         });
         await manager.start();
         startBrowserDaemon({
@@ -400,6 +416,7 @@ async function main(argv: readonly string[]): Promise<void> {
             return;
         }
         await stopBrowserDaemon(state, parsed.force);
+        removeBrowserState(paths.daemonFile);
         console.log(JSON.stringify({ok: true, stopped: true}));
         return;
     }

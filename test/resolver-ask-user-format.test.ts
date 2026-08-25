@@ -6,7 +6,7 @@
  *
  * ## 为什么非要它不可
  *
- * This prose is the AskUserQuestion format source for 12 tier-2 skills and every prompt site follows it.
+ * This prose is the AskUserQuestion format source for 18 tier-2 skills and every prompt site follows it.
  * 此前 parax 对它**只有付费用例**（skill-e2e-auq-format / auq-invocation），
  * 那是真跑代理、要花钱、要等几分钟，而且默认关着。
  * 规则被误删一条，要等到下一次周期跑才可能发现 —— 参考实现的文件头写得直白：
@@ -252,12 +252,12 @@ describe("消费方由 preamble-tier 决定，不是手写清单", () => {
         expect(leaked, "这些不是 tier 2 却带了提问格式段").toEqual([]);
     });
 
-    test("the current mapping has 16 consumers and no exceptions", () => {
+    test("the current mapping has 18 consumers and no exceptions", () => {
         // The fixed count makes adding or removing an interactive skill an explicit contract change.
         const tier2 = allSkills.filter((s) => tierOf(s) === 2);
         expect(tier2.length,
             `tier 2 技能数变了（现在 ${tier2.length} 个：${tier2.join("、")}）。` +
-            `confirm that the addition or removal is intentional, then update this count and the generator file header.`).toBe(16);
-        expect(tier2.filter(hasSection)).toHaveLength(16);
+            `confirm that the addition or removal is intentional, then update this count and the generator file header.`).toBe(18);
+        expect(tier2.filter(hasSection)).toHaveLength(18);
     });
 });

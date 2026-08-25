@@ -11,7 +11,7 @@ import {
     unlinkSync,
     writeSync,
 } from "node:fs";
-import {dirname, join} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {writeFileAtomic} from "./file-transaction.ts";
 
@@ -21,8 +21,11 @@ export interface BrowserPaths {
     browserDir: string;
     profileDir: string;
     daemonFile: string;
-    sessionFile: string;
     logFile: string;
+    consoleLog: string;
+    networkLog: string;
+    dialogLog: string;
+    auditLog: string;
     profileLockFile: string;
 }
 
@@ -37,40 +40,51 @@ export interface BrowserDaemonState {
     controlToken: string;
 }
 
-export interface BrowserTabState {
-    id: string;
-    url: string;
-    title: string;
-    order: number;
-}
-
-export interface BrowserSessionState {
-    version: 1;
-    slug: string;
-    activeTabId: string | null;
-    ephemeralStorageLost: boolean;
-    tabs: BrowserTabState[];
-}
-
 const SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
-const TAB_ID = /^tab-[1-9]\d*$/;
-const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
 
 function validSlug(value: unknown): value is string {
     return typeof value === "string" && SLUG.test(value);
 }
 
-export function browserPaths(stateRoot: string, slug: string): BrowserPaths {
+export function resolveBrowserProfileDir(
+    stateRoot: string,
+    explicit?: string,
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+    const selected = explicit?.trim() || env.PARAX_CHROMIUM_PROFILE?.trim();
+    if (selected) {
+        if (!isAbsolute(selected)) {throw new Error("Browser Profile path must be absolute");}
+        return resolve(selected);
+    }
+    return join(resolve(stateRoot), "chromium-profile");
+}
+
+export function browserPaths(stateRoot: string, slug: string, profileDir?: string): BrowserPaths {
     if (!validSlug(slug)) {throw new Error("Invalid project slug");}
     const browserDir = join(stateRoot, "projects", slug, "browser");
+    const resolvedProfile = resolveBrowserProfileDir(stateRoot, profileDir);
     return {
         browserDir,
-        profileDir: join(browserDir, "profile"),
+        profileDir: resolvedProfile,
         daemonFile: join(browserDir, "daemon.json"),
-        sessionFile: join(browserDir, "session.json"),
         logFile: join(browserDir, "browser.log"),
-        profileLockFile: join(browserDir, "profile.lock"),
+        consoleLog: join(browserDir, "console.jsonl"),
+        networkLog: join(browserDir, "network.jsonl"),
+        dialogLog: join(browserDir, "dialog.jsonl"),
+        auditLog: join(browserDir, "audit.jsonl"),
+        profileLockFile: join(resolvedProfile, ".parax-profile.lock"),
     };
+}
+
+export function cleanBrowserSingletonLocks(profileDir: string): void {
+    if (!isAbsolute(profileDir)) {return;}
+    const resolvedProfile = resolve(profileDir);
+    const configured = process.env.PARAX_CHROMIUM_PROFILE;
+    const configuredProfile = configured && isAbsolute(configured) ? resolve(configured) : null;
+    if (basename(resolvedProfile) !== "chromium-profile" && resolvedProfile !== configuredProfile) {return;}
+    for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+        rmSync(join(resolvedProfile, name), {force: true});
+    }
 }
 
 function privateWrite(path: string, value: unknown): void {
@@ -142,72 +156,6 @@ export function writeBrowserState(path: string, state: BrowserDaemonState): void
 
 export function removeBrowserState(path: string): void {
     rmSync(path, {force: true});
-}
-
-function validSessionUrl(value: unknown): value is string {
-    if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value) > 32_768) {return false;}
-    if (value === "about:blank") {return true;}
-    try {
-        const url = new URL(value);
-        if (!["http:", "https:", "file:"].includes(url.protocol) || url.username || url.password) {return false;}
-        for (const [key, item] of url.searchParams) {
-            if (SENSITIVE_QUERY_KEY.test(key) && item !== "[REDACTED]") {return false;}
-        }
-        const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
-        for (const [key, item] of fragment) {
-            if (SENSITIVE_QUERY_KEY.test(key) && item !== "[REDACTED]") {return false;}
-        }
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function isSessionState(value: unknown): value is BrowserSessionState {
-    const session = object(value);
-    if (session === null
-        || !exactKeys(session, ["version", "slug", "activeTabId", "ephemeralStorageLost", "tabs"])
-        || session.version !== 1
-        || !validSlug(session.slug)
-        || !(session.activeTabId === null || typeof session.activeTabId === "string")
-        || typeof session.ephemeralStorageLost !== "boolean"
-        || !Array.isArray(session.tabs)
-        || session.tabs.length > 100) {
-        return false;
-    }
-    const ids = new Set<string>();
-    for (let index = 0; index < session.tabs.length; index++) {
-        const tab = object(session.tabs[index]);
-        if (tab === null
-            || !exactKeys(tab, ["id", "url", "title", "order"])
-            || typeof tab.id !== "string"
-            || !TAB_ID.test(tab.id)
-            || ids.has(tab.id)
-            || !validSessionUrl(tab.url)
-            || typeof tab.title !== "string"
-            || Buffer.byteLength(tab.title) > 4096
-            || tab.order !== index) {
-            return false;
-        }
-        ids.add(tab.id);
-    }
-    return session.activeTabId === null
-        ? session.tabs.length === 0
-        : ids.has(session.activeTabId);
-}
-
-export function readBrowserSession(path: string): BrowserSessionState | null {
-    try {
-        const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-        return isSessionState(parsed) ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-export function writeBrowserSession(path: string, session: BrowserSessionState): void {
-    if (!isSessionState(session)) {throw new Error("Invalid browser session state");}
-    privateWrite(path, session);
 }
 
 export function isProcessAlive(pid: number): boolean {

@@ -977,6 +977,26 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
   - Prior findings → read the ledger only for forensic/dedup/adaptive data; planning-review
     substance is inaccessible without a selected plan.
 
+### QA evidence
+
+Read `parax-review-log.ts read` and inspect `type:"qa"` rows. Use an exact run supplied by the user;
+otherwise in pipeline mode consider only rows whose `plan` equals `PLAN_BASE`, and in standalone mode
+consider only current-branch rows without `plan`. If several runs apply, require exact selection; never
+choose newest or mtime. For the selected run execute:
+
+```bash
+QA_RUN_DIR="<exact-qa-run-dir>" bun ${PARAX_ROOT}/bin/parax-qa-run.ts check-current
+```
+
+Preserve the JSON and exit. A current PASS is supporting evidence, not a replacement for code, tests,
+checklists, full-Plan, CASE, or Design gates. A current FAIL is a finding. Open, stale, identity-mismatched,
+checkout-mutating, or UNVERIFIED evidence grants no clearance. Absent QA does not block Review unless the
+selected Plan explicitly requires that QA boundary. Standalone QA grants no Plan-scoped clearance. QA visual
+evidence never satisfies the separate Design Review evidence gate.
+
+Freeze `QA_REVIEW_RUN_ID`, `QA_REVIEW_RESULT`, and `QA_REVIEW_CURRENT` for the final ledger row. When no run
+was selected, use `not_attached`, `NOT_APPLICABLE`, and `false`; do not invent a run ID.
+
 ---
 
 ## Scope Drift Detection
@@ -1319,6 +1339,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
 - [ ] 2.1 Requirement: every actionable plan obligation checked; when CASE exists, every scenario walked with one `cases` entry; standalone → skip plan/CASE checks
 - [ ] 2.1b Visual evidence: a Plan with Approved Mockups has current executable PASS evidence for the exact CASE, Design identity, and commit; no approved targets → skip
+- [ ] QA evidence checked through `parax-qa-run.ts check-current` when an exact run applies; absent QA is allowed unless the Plan explicitly requires it
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
@@ -2340,7 +2361,7 @@ downstream consumer reads.
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"qa_run_id":"<exact-run-id|not_attached>","qa_result":"<PASS|FAIL|UNVERIFIED|NOT_APPLICABLE>","qa_current":<true|false>,"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).
@@ -2354,6 +2375,9 @@ echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"c
   effective review target was unresolvable. Never emit `[]`: readable CASE means every block gets
   an entry, and without usable CASE evidence the field is absent. This field does not summarize
   full-plan compliance; the verdict and findings carry obligations outside CASE.
+- `qa_run_id`, `qa_result`, and `qa_current` come from the frozen QA evidence step. Use the explicit
+  `not_attached`, `NOT_APPLICABLE`, and `false` values when no run was selected; never omit a failed,
+  stale, or unavailable selected run.
 - `quality_score` is the PR quality score (0-10), computed from the checklist
   round's merged findings only; `10.0` when no checklist round ran. The floor is
   `0`, not `1` — the formula is `max(0, …)`, so e.g. 3 critical + 7 informational

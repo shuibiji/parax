@@ -641,7 +641,7 @@ the locator or select another plan:
 
 **Only stop for:**
 - On the base branch (abort)
-- `FETCH_FAILED` — the base branch could not be fetched (see Step 6). Tests run after
+- `FETCH_FAILED` — the base branch could not be fetched (see Step 3). Tests run after
   this point would grade code that never saw the base, so a green run means nothing.
 - Merge conflicts that can't be auto-resolved (stop, show conflicts)
 - In-branch test failures (pre-existing failures are triaged, not auto-blocking)
@@ -1111,7 +1111,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","visual_verification":"pass|fail_accepted|not_applicable","visual_audit_id":"<audit-id|none>","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","qa_run_id":"<exact-run-id|none>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_unverified":N,"visual_verification":"pass|fail_accepted|not_applicable","visual_audit_id":"<audit-id|none>","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Each completed invocation appends one audit row. A rerun may therefore produce another row with the
@@ -1131,6 +1131,9 @@ Never invent a number for these and never leave the literal `PLAN_TOTAL`/`PLAN_D
 JSON. A guessed count makes the ledger row read as if delivery was verified; a leftover
 placeholder makes the JSON invalid, and the row is then silently missing altogether.
 - **verification_result**: "pass", "fail", or "skipped" from Step 8.1
+- **qa_run_id / qa_result / qa_unverified**: exact bounded Ship QA values from Step 8. Use
+  `none`, `NOT_APPLICABLE`, and `0` only for standalone mode or a valid Plan without CASE. A release-risk
+  decision never changes `UNVERIFIED` to PASS.
 - **visual_verification**: `pass` for current executable PASS evidence, `fail_accepted` only after
   the user explicitly accepted the exact Step 10 FAIL, or `not_applicable` when no approved target
   gate applied. Missing, stale, or UNVERIFIED evidence never reaches this completed row.

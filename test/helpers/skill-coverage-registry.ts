@@ -49,7 +49,7 @@ export interface SkillCoverage {
 }
 
 /**
- * 26 个 skill 的覆盖表。每个 skill 至少一条;流水线那六个按模式各一条,因为
+ * 28 个 skill 的覆盖表。每个 skill 至少一条;流水线与 QA 按模式分别登记,因为
  * 两种模式走的是不同的路。
  */
 export const SKILL_COVERAGE: SkillCoverage[] = [
@@ -158,6 +158,31 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         skill: "design-review", mode: "standalone", kind: "external",
         reason: "The agent must inspect a running page, register browser evidence, and publish an exact audit and ledger pointer.",
         externalTest: "test/skill-e2e-design-review.test.ts",
+        tier: "periodic",
+    },
+
+    {
+        skill: "qa", mode: "pipeline", kind: "external",
+        reason: "Exact Plan/CASE execution must map every scenario to real boundaries, then reproduce and repair failures without inventing PASS.",
+        externalTest: "test/skill-e2e-qa.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "qa", mode: "standalone", kind: "external",
+        reason: "No-Plan QA must select real non-browser boundaries when applicable and permit repair only after executable failure evidence.",
+        externalTest: "test/skill-e2e-qa.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "qa-only", mode: "pipeline", kind: "external",
+        reason: "Exact Plan/CASE report-only execution must finalize complete evidence while the checkout fingerprint remains unchanged.",
+        externalTest: "test/skill-e2e-qa.test.ts",
+        tier: "periodic",
+    },
+    {
+        skill: "qa-only", mode: "standalone", kind: "external",
+        reason: "No-Plan backend-only execution must create no Browser calls and preserve checkout, refs, config, index, tracked, and untracked state.",
+        externalTest: "test/skill-e2e-qa.test.ts",
         tier: "periodic",
     },
 
@@ -324,6 +349,52 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
                 "## Running-page intake and browser setup",
                 "## Confirmed issue and fix loop",
                 "## Report, proposals, TODO decisions, and ledger handoff",
+            ],
+            gateAfterStop: "## Completion",
+        },
+    },
+    qa: {
+        skill: "qa",
+        expectedSections: [
+            "intake.md",
+            "execute-and-evidence.md",
+            "repair-and-regression.md",
+            "report-and-todos.md",
+        ],
+        requiredReads: [
+            "intake.md",
+            "execute-and-evidence.md",
+            "repair-and-regression.md",
+            "report-and-todos.md",
+        ],
+        scenario: "Execute one exact behavior, repair only reproduced failure, and finalize evidence and downstream pointers.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-qa.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Freeze exact input and run identity"],
+            mustPrecedeStop: ["## Step 0 — Freeze exact input and run identity"],
+            mustMoveToSection: [
+                "## Exact intake and run identity",
+                "## Execute every selected boundary",
+                "## Repair only reproduced failures",
+                "## Final report and dispositions",
+            ],
+            gateAfterStop: "## Completion",
+        },
+    },
+    "qa-only": {
+        skill: "qa-only",
+        expectedSections: ["intake.md", "execute-and-report.md"],
+        requiredReads: ["intake.md", "execute-and-report.md"],
+        scenario: "Execute one exact behavior without changing checkout state and finalize report-only evidence.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-qa.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Freeze exact input and immutable checkout"],
+            mustPrecedeStop: ["## Step 0 — Freeze exact input and immutable checkout"],
+            mustMoveToSection: [
+                "## Report-only intake and checkout baseline",
+                "## Execute, guard, and finalize",
             ],
             gateAfterStop: "## Completion",
         },

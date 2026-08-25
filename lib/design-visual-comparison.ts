@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
+import {MAX_SCREENSHOT_DIMENSION} from "./browser-commands.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
@@ -209,7 +210,8 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             || !Number.isInteger(item.revision) || (item.revision as number) < 0
             || typeof item.targetPath !== "string" || typeof item.targetSha256 !== "string" || !SHA256.test(item.targetSha256)
             || !Number.isInteger(item.width) || (item.width as number) < 1
-            || !Number.isInteger(item.height) || (item.height as number) < 1) {
+            || !Number.isInteger(item.height) || (item.height as number) < 1
+            || Math.max(item.width as number, item.height as number) > MAX_SCREENSHOT_DIMENSION) {
             return null;
         }
         const key = `${item.scenarioId}:${item.runId}`;
@@ -327,6 +329,9 @@ export function createVisualComparisonArtifact(options: {
         const metadata = readImageMetadata(input.sourcePath);
         if (metadata.width !== input.width || metadata.height !== input.height) {
             throw new Error(`visual target viewport does not match image dimensions: ${key}`);
+        }
+        if (Math.max(metadata.width, metadata.height) > MAX_SCREENSHOT_DIMENSION) {
+            throw new Error(`visual target exceeds the ${MAX_SCREENSHOT_DIMENSION}px Browser screenshot boundary: ${key}`);
         }
         const extension = metadata.mimeType === "image/jpeg" ? ".jpg"
             : metadata.mimeType === "image/webp" ? ".webp" : ".png";

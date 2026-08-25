@@ -8,7 +8,7 @@
  * - 第 1 档 = 底座:项目身份、计划模式规矩、写作口径、收尾协议、查证纪律、
  *   首跑引导、升级提示。learn 和 parax-upgrade 就要这档。
  * - 第 2 档 = 底座 + 交互协议:提问格式、提问调优、路由注入、完备度/困惑/详略
- *   这些约定。管线里那 10 个 skill 要这档。
+ *   这些约定。管线里那 18 个 skill 要这档。
  *
  * 有个顺序讲究:第 2 档里模型补丁必须排在提问格式**之后**。提问的节奏规则要
  * 先入为主,补丁是从属偏好;顺序反了模型会把补丁当成默认节奏,评审提问就退化了。
@@ -20,9 +20,10 @@
  * 模板里写 {{PREAMBLE}},构建时换成这个函数的返回值。tier 的合法性由注册表那边
  * 的 PREAMBLE 解析函数把关,这里只负责按档选段。
  *
- * 消费方(13 个,其余 5 个 skill 不带开场白):
+ * 消费方(20 个,其余 8 个 skill 不带开场白):
  * - plan
  * - plan-review
+ * - plan-design-review
  * - plan-eng-review
  * - plan-case
  * - autoplan
@@ -32,6 +33,12 @@
  * - codex
  * - codegraph
  * - plan-tune
+ * - qa
+ * - qa-only
+ * - design-consultation
+ * - design-html
+ * - design-review
+ * - design-shotgun
  * - learn
  * - parax-upgrade
  */

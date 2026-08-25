@@ -1,0 +1,432 @@
+// Tier: gate · Cost: free · Method: real QA CLI subprocesses over an isolated repository and state root.
+import {afterEach, describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {parseQaRunArgv} from "../bin/parax-qa-run.ts";
+import {
+    createDesignRun,
+    importGeneratedImage,
+    writeDesignApproval,
+} from "../lib/design-artifact.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
+    "base64",
+);
+function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
+    return [
+        "# QA Report",
+        "## Run Identity",
+        "## Requested Behavior and Scope",
+        "## Scenario Coverage",
+        "## Executions",
+        "## Findings",
+        "## Fixes and Regression",
+        "## Deferred Work",
+        "## Final Status",
+        status,
+        "",
+    ].join("\n");
+}
+const roots: string[] = [];
+function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
+    const container = mkdtempSync(join(tmpdir(), "parax-qa-cli-"));
+    roots.push(container);
+    const root = join(container, "repo");
+    Bun.spawnSync(["git", "init", "-q", root]);
+    writeFileSync(join(root, "tracked.txt"), "initial\n");
+    Bun.spawnSync(["git", "-C", root, "add", "tracked.txt"]);
+    Bun.spawnSync([
+        "git", "-C", root, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
+        "commit", "-qm", "initial",
+    ]);
+    const stateRoot = join(container, "state");
+    return {
+        root,
+        stateRoot,
+        env: {
+            ...process.env,
+            HOME: container,
+            PARAX_STATE_ROOT: stateRoot,
+            SLUG: "owner-repo",
+        } as Record<string, string>,
+    };
+}
+afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+});
+
+function cli(
+    fx: ReturnType<typeof fixture>,
+    args: string[],
+    input?: unknown,
+    env: Record<string, string> = {},
+): ReturnType<typeof Bun.spawnSync> {
+    return Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-qa-run.ts"), ...args], {
+        cwd: fx.root,
+        env: {...fx.env, ...env},
+        stdin: input === undefined ? undefined : Buffer.from(`${JSON.stringify(input)}\n`),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+}
+
+describe("QA run CLI", () => {
+    test("parses only the closed command surface", () => {
+        expect(parseQaRunArgv(["init"])).toEqual({ok: true, command: "init"});
+        expect(parseQaRunArgv(["record"])).toEqual({ok: true, command: "record"});
+        expect(parseQaRunArgv(["annotate"])).toEqual({ok: true, command: "annotate"});
+        expect(parseQaRunArgv(["finalize"])).toEqual({ok: true, command: "finalize"});
+        expect(parseQaRunArgv(["read"])).toEqual({ok: true, command: "read"});
+        expect(parseQaRunArgv(["list"])).toEqual({ok: true, command: "list"});
+        expect(parseQaRunArgv(["check-current"])).toEqual({ok: true, command: "check-current"});
+        expect(parseQaRunArgv(["discard"])).toEqual({ok: true, command: "discard"});
+        expect(parseQaRunArgv(["unknown"])).toMatchObject({ok: false});
+        expect(parseQaRunArgv(["init", "extra"])).toMatchObject({ok: false});
+    });
+
+    test("initializes, executes, finalizes, reads, and checks a standalone run", () => {
+        const fx = fixture();
+        const initialized = cli(fx, ["init"], {
+            owner: "qa-only",
+            requestedTarget: "CLI contract token=secret",
+            scopeLabels: ["cli"],
+            planPath: null,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        expect(created.runDir).toContain("/qa-runs/");
+        expect(readFileSync(join(created.runDir, "run.json"), "utf8")).not.toContain("secret");
+
+        const recorded = cli(fx, ["record"], {
+            type: "execute",
+            spec: {
+                id: "cli-contract",
+                kind: "command",
+                scope: "cli",
+                required: true,
+                argv: [process.execPath, "-e", "console.log('ready')"],
+                cwd: fx.root,
+                effect: "read",
+                expected: {exitCode: 0, stdoutIncludes: ["ready"]},
+            },
+        }, {QA_RUN_DIR: created.runDir});
+        expect(recorded.exitCode, recorded.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(recorded.stdout?.toString() ?? "")).toMatchObject({status: "PASS"});
+
+        const report = join(fx.stateRoot, "staged-report.md");
+        writeFileSync(report, qaReport("PASS"));
+        const finalized = cli(fx, ["finalize"], undefined, {
+            QA_RUN_DIR: created.runDir,
+            QA_REPORT: report,
+        });
+        expect(finalized.exitCode, finalized.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(finalized.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: "PASS"});
+
+        const read = cli(fx, ["read"], undefined, {QA_RUN_DIR: created.runDir});
+        expect(read.exitCode, read.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(read.stdout?.toString() ?? "")).toMatchObject({runId: expect.any(String), overall: "PASS"});
+        const current = cli(fx, ["check-current"], undefined, {QA_RUN_DIR: created.runDir});
+        expect(current.exitCode, current.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(current.stdout?.toString() ?? "")).toMatchObject({current: true, overall: "PASS"});
+    });
+
+    test("derives and validates exact Plan, CASE, and Design identities", () => {
+        const fx = fixture();
+        const plan = join(fx.root, "selected-plan.md");
+        writeFileSync(plan, [
+            "# Plan: API contract",
+            "",
+            "## Approved Mockups",
+            "",
+            "<!-- parax-design-review-run: design-run -->",
+            "",
+            "## PARAX CASE REPORT",
+            "",
+            "### S1: Health contract",
+            "Given the API is running",
+            "When the health endpoint is requested",
+            "Then status 200 is returned",
+            "",
+        ].join("\n"));
+        const initialized = cli(fx, ["init"], {
+            owner: "qa",
+            requestedTarget: "API contract",
+            scopeLabels: ["http"],
+            planPath: plan,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string; run: Record<string, unknown>};
+        expect(created.run).toMatchObject({
+            plan: {path: plan, basename: "selected-plan.md", sha256: expect.any(String)},
+            caseEvidence: {status: "VALID", sha256: expect.any(String)},
+            designEvidence: {sha256: expect.any(String), runIds: ["design-run"]},
+        });
+
+        writeFileSync(plan, "# Plan: broken\n\n## PARAX CASE REPORT\n\nnot a valid case\n");
+        const invalid = cli(fx, ["init"], {
+            owner: "qa",
+            requestedTarget: "API contract",
+            scopeLabels: ["http"],
+            planPath: plan,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        expect(invalid.exitCode).not.toBe(0);
+        expect(invalid.stderr?.toString() ?? "").toMatch(/CASE|Plan|invalid/i);
+    });
+
+    test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
+        const fx = fixture();
+        const plan = join(fx.root, "visual-plan.md");
+        const design = createDesignRun({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            screen: "Dashboard",
+            branch: "main",
+            plan: "visual-plan.md",
+            runId: "approved-dashboard",
+        });
+        const generated = join(fx.root, "approved.png");
+        writeFileSync(generated, PNG);
+        const variant = importGeneratedImage({
+            runDir: design.runDir,
+            label: "A",
+            savedPath: generated,
+            inspection: {status: "pass", issues: ""},
+        });
+        writeDesignApproval(design.runDir, {
+            runId: design.session.runId,
+            revision: 1,
+            screen: "Dashboard",
+            imagePath: variant.path,
+            direction: "Approved dashboard",
+            branch: "main",
+            plan: "visual-plan.md",
+            approvedAt: "2026-08-25T10:01:00.000Z",
+        });
+        writeFileSync(plan, `# Plan: Dashboard visual
+
+<!-- parax-design-review-run: design-review-1 -->
+
+## Approved Mockups
+
+| Screen/Section | Mockup Path | Run ID | Direction | Notes |
+|----------------|-------------|--------|-----------|-------|
+| Dashboard | ${variant.path} | approved-dashboard | Approved dashboard | Approved |
+
+## PARAX CASE REPORT
+
+### S1: Dashboard ready
+<!-- parax-visual-target: approved-dashboard -->
+Given the dashboard is open
+When data loads
+Then the approved dashboard is visible
+`);
+        const initialized = cli(fx, ["init"], {
+            owner: "qa-only",
+            requestedTarget: "dashboard visual",
+            scopeLabels: ["visual"],
+            planPath: plan,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        const screenshot = join(created.runDir, "evidence", "visual", "screenshots", "dashboard.png");
+        mkdirSync(join(created.runDir, "evidence", "visual", "screenshots"), {recursive: true});
+        writeFileSync(screenshot, PNG);
+
+        const recorded = cli(fx, ["record"], {
+            type: "execute",
+            spec: {
+                id: "dashboard-visual",
+                kind: "visual",
+                scope: "visual",
+                required: true,
+                comparisons: [{
+                    scenarioId: "S1",
+                    targetRunId: "approved-dashboard",
+                    screenshotPath: screenshot,
+                }],
+            },
+        }, {QA_RUN_DIR: created.runDir});
+        expect(recorded.exitCode, recorded.stderr?.toString() ?? "").toBe(0);
+        const record = JSON.parse(recorded.stdout?.toString() ?? "") as {
+            status: string;
+            evidence: Array<{kind: string; path: string}>;
+        };
+        expect(record.status).toBe("PASS");
+        expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
+        expect(record.evidence[1]!.path).toBe(join(
+            created.runDir, "evidence", "visual", "visual-comparisons.json",
+        ));
+        expect(JSON.parse(readFileSync(record.evidence[1]!.path, "utf8"))).toMatchObject({
+            owner: {type: "qa"},
+            status: "finalized",
+            overall: "PASS",
+        });
+
+        const report = join(fx.stateRoot, "visual-report.md");
+        writeFileSync(report, qaReport("PASS"));
+        const finalized = cli(fx, ["finalize"], undefined, {
+            QA_RUN_DIR: created.runDir,
+            QA_REPORT: report,
+        });
+        expect(finalized.exitCode, finalized.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(finalized.stdout?.toString() ?? "")).toMatchObject({overall: "PASS"});
+    });
+
+    test("resumes only an exact open Plan identity and gives a changed Plan a new run ID", () => {
+        const fx = fixture();
+        const plan = join(fx.root, "resume-plan.md");
+        const original = [
+            "# Plan: Resume contract",
+            "",
+            "## PARAX CASE REPORT",
+            "",
+            "### S1: Service result",
+            "Given the service is available",
+            "When the result is requested",
+            "Then the result is ready",
+            "",
+        ].join("\n");
+        writeFileSync(plan, original);
+        const initInput = {
+            owner: "qa-only",
+            requestedTarget: "resume contract",
+            scopeLabels: ["service"],
+            planPath: plan,
+            targetRevision: null,
+            baselineRunId: null,
+        };
+        const first = JSON.parse(cli(fx, ["init"], initInput).stdout?.toString() ?? "") as {
+            runDir: string;
+            run: {runId: string};
+        };
+        const recordInput = {
+            type: "execute",
+            spec: {
+                id: "service-contract",
+                kind: "command",
+                scope: "service",
+                required: true,
+                argv: [process.execPath, "-e", "console.log('ready')"],
+                cwd: fx.root,
+                effect: "read",
+                expected: {exitCode: 0, stdoutIncludes: ["ready"]},
+            },
+        };
+
+        writeFileSync(plan, original.replace("Then the result is ready", "Then the changed result is ready"));
+        const stale = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
+        expect(stale.exitCode).not.toBe(0);
+        expect(stale.stderr?.toString() ?? "").toMatch(/Plan|CASE|identity|current/i);
+
+        const restarted = JSON.parse(cli(fx, ["init"], initInput).stdout?.toString() ?? "") as {
+            run: {runId: string};
+        };
+        expect(restarted.run.runId).not.toBe(first.run.runId);
+
+        writeFileSync(plan, original);
+        const resumed = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
+        expect(resumed.exitCode, resumed.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(resumed.stdout?.toString() ?? "")).toMatchObject({status: "PASS"});
+
+        const report = join(fx.stateRoot, "resume-report.md");
+        writeFileSync(report, qaReport("PASS"));
+        writeFileSync(plan, original.replace("Then the result is ready", "Then the stale result is ready"));
+        const staleFinalize = cli(fx, ["finalize"], undefined, {
+            QA_RUN_DIR: first.runDir,
+            QA_REPORT: report,
+        });
+        expect(staleFinalize.exitCode).not.toBe(0);
+        expect(staleFinalize.stderr?.toString() ?? "").toMatch(/Plan|CASE|identity|current/i);
+
+        writeFileSync(plan, original);
+        const finalized = cli(fx, ["finalize"], undefined, {
+            QA_RUN_DIR: first.runDir,
+            QA_REPORT: report,
+        });
+        expect(finalized.exitCode, finalized.stderr?.toString() ?? "").toBe(0);
+    });
+
+    test("records typed repair annotations through the CLI", () => {
+        const fx = fixture();
+        const initialized = cli(fx, ["init"], {
+            owner: "qa",
+            requestedTarget: "repair annotations",
+            scopeLabels: ["service"],
+            planPath: null,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        const recorded = cli(fx, ["record"], {
+            type: "execute",
+            spec: {
+                id: "service-red",
+                kind: "command",
+                scope: "service",
+                required: true,
+                argv: [process.execPath, "-e", "process.exit(1)"],
+                cwd: fx.root,
+                effect: "read",
+                expected: {exitCode: 0},
+            },
+        }, {QA_RUN_DIR: created.runDir});
+        expect(recorded.exitCode, recorded.stderr?.toString() ?? "").toBe(0);
+
+        const annotations = [
+            {kind: "supersede", value: {executionId: "service-red"}},
+            {kind: "issue", value: {id: "wrong-result", executionId: "service-red", summary: "Wrong result", disposition: "fixed"}},
+            {kind: "fix", value: {issueId: "wrong-result", summary: "Correct result", files: ["src/service.ts"]}},
+            {kind: "regression", value: {issueId: "wrong-result", command: "bun test service", status: "RED", executionId: "service-red"}},
+            {kind: "todo", value: {issueId: "wrong-result", id: "todo-1", status: "pending-ship"}},
+            {kind: "commit", value: {issueId: "wrong-result", commit: "d".repeat(40)}},
+        ];
+        for (const annotation of annotations) {
+            const result = cli(fx, ["annotate"], annotation, {QA_RUN_DIR: created.runDir});
+            expect(result.exitCode, result.stderr?.toString() ?? "").toBe(0);
+        }
+        const unknown = cli(fx, ["annotate"], {kind: "unknown", value: {}}, {QA_RUN_DIR: created.runDir});
+        expect(unknown.exitCode).not.toBe(0);
+        expect(unknown.stderr?.toString() ?? "").toMatch(/annotation|unknown/i);
+        const run = JSON.parse(cli(fx, ["read"], undefined, {QA_RUN_DIR: created.runDir}).stdout?.toString() ?? "");
+        expect(run).toMatchObject({
+            executions: [{id: "service-red", terminal: false}],
+            issues: [{id: "wrong-result"}],
+            fixes: [{issueId: "wrong-result"}],
+            regressions: [{status: "RED"}],
+            todos: [{id: "todo-1"}],
+            commits: [{commit: "d".repeat(40)}],
+        });
+    });
+
+    test("lists open recovery candidates and discards only the exact open run", () => {
+        const fx = fixture();
+        const initialized = cli(fx, ["init"], {
+            owner: "qa-only",
+            requestedTarget: "recovery",
+            scopeLabels: ["service"],
+            planPath: null,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        const listed = cli(fx, ["list"]);
+        expect(listed.exitCode, listed.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(listed.stdout?.toString() ?? "").runs).toHaveLength(1);
+        const discarded = cli(fx, ["discard"], undefined, {QA_RUN_DIR: created.runDir});
+        expect(discarded.exitCode, discarded.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(discarded.stdout?.toString() ?? "")).toEqual({discarded: true});
+        expect(JSON.parse(cli(fx, ["list"]).stdout?.toString() ?? "").runs).toEqual([]);
+    });
+});

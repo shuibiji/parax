@@ -16,7 +16,7 @@ import {
 
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 10_000;
-const STOP_TIMEOUT_MS = 5_000;
+const STOP_TIMEOUT_MS = 15_000;
 const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 
 type BrowserHealth = {
@@ -214,14 +214,43 @@ export async function sendBrowserCommand(
     return (await call(state, "/command", request)).result;
 }
 
+function signalBrowserDaemon(state: BrowserDaemonState, signal: NodeJS.Signals): void {
+    if (state.pid === process.pid || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {return;}
+    try {
+        if (process.platform === "win32") {process.kill(state.pid, signal);}
+        else {process.kill(-state.pid, signal);}
+    } catch {
+        try { process.kill(state.pid, signal); } catch {}
+    }
+}
+
 export async function stopBrowserDaemon(state: BrowserDaemonState, force = false): Promise<void> {
     await call(state, "/stop", {force});
     const deadline = Date.now() + STOP_TIMEOUT_MS;
+    let unhealthySince: number | null = null;
+    let signaled = false;
     while (Date.now() < deadline) {
         const running = await health(state);
         const processStopped = state.pid === process.pid || !isProcessAlive(state.pid);
         if (!running && processStopped) {return;}
+        if (!running) {
+            unhealthySince ??= Date.now();
+            if (force && !signaled && Date.now() - unhealthySince >= 500) {
+                signalBrowserDaemon(state, "SIGTERM");
+                signaled = true;
+            }
+        } else {
+            unhealthySince = null;
+        }
         await sleep(POLL_MS);
+    }
+    if (force) {
+        signalBrowserDaemon(state, "SIGKILL");
+        const killDeadline = Date.now() + 2_000;
+        while (Date.now() < killDeadline) {
+            if (!isProcessAlive(state.pid)) {return;}
+            await sleep(POLL_MS);
+        }
     }
     throw new Error("Timed out waiting for browser daemon to stop");
 }

@@ -12,7 +12,11 @@ import {
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
-import {MAX_SCREENSHOT_PIXELS, validateBrowserUrl} from "./browser-commands.ts";
+import {
+    MAX_SCREENSHOT_DIMENSION,
+    MAX_SCREENSHOT_PIXELS,
+    validateBrowserUrl,
+} from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
@@ -137,7 +141,14 @@ function copyFileAtomic(source: string, target: string): void {
 function validPng(path: string, width: number, height: number): boolean {
     try {
         const metadata = readImageMetadata(path);
-        return metadata.mimeType === "image/png" && metadata.width === width && metadata.height === height;
+        if (metadata.mimeType !== "image/png") {return false;}
+        const longest = Math.max(width, height);
+        if (longest <= MAX_SCREENSHOT_DIMENSION) {
+            return metadata.width === width && metadata.height === height;
+        }
+        const scale = MAX_SCREENSHOT_DIMENSION / longest;
+        return metadata.width === Math.max(1, Math.round(width * scale))
+            && metadata.height === Math.max(1, Math.round(height * scale));
     } catch {
         return false;
     }

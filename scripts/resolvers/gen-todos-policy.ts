@@ -1,4 +1,4 @@
-export type TodosSkillAccess = "read-write" | "write" | "ignore";
+export type TodosSkillAccess = "read-write" | "read" | "write" | "ignore";
 export const TODOS_SKILL_ACCESS: Record<string, TodosSkillAccess> = {
     autoplan: "read-write",
     bdd: "ignore",
@@ -17,6 +17,8 @@ export const TODOS_SKILL_ACCESS: Record<string, TodosSkillAccess> = {
     learn: "ignore",
     "parax-upgrade": "ignore",
     plan: "read-write",
+    qa: "read-write",
+    "qa-only": "read",
     "plan-case": "ignore",
     "plan-design-review": "read-write",
     "plan-eng-review": "read-write",

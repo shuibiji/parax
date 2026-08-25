@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -35,6 +36,7 @@ const executablePath = [
 
 interface CliFixture {
     root: string;
+    repo: string;
     stateRoot: string;
     env: Record<string, string>;
 }
@@ -43,16 +45,19 @@ function fixture(): CliFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
     roots.push(root);
     const home = join(root, "home");
+    const repo = join(root, "repo");
     const stateRoot = join(root, "state");
+    mkdirSync(repo);
     return {
         root,
+        repo,
         stateRoot,
         env: {
             ...process.env,
             HOME: home,
             PARAX_STATE_ROOT: stateRoot,
             PARAX_PROJECT_SLUG: "owner-repo",
-            PARAX_BROWSER_REPO_ROOT: root,
+            PARAX_BROWSER_REPO_ROOT: repo,
             PARAX_BROWSER_VALUE_AUTHORIZED: "1",
         },
     };
@@ -60,7 +65,7 @@ function fixture(): CliFixture {
 
 async function run(fx: CliFixture, args: string[]): Promise<{status: number; stdout: string; stderr: string}> {
     const child = Bun.spawn([process.execPath, CLI, ...args], {
-        cwd: fx.root,
+        cwd: fx.repo,
         env: fx.env,
         stdout: "pipe",
         stderr: "pipe",
@@ -82,6 +87,13 @@ async function runJson(fx: CliFixture, args: string[]): Promise<Record<string, u
 
 function result(value: Record<string, unknown>): Record<string, unknown> {
     return value.result as Record<string, unknown>;
+}
+
+function expectUntrusted(value: unknown, content: string): void {
+    expect(typeof value).toBe("string");
+    expect(value as string).toContain("═══ BEGIN UNTRUSTED WEB CONTENT ═══");
+    expect(value as string).toContain(content);
+    expect(value as string).toEndWith("═══ END UNTRUSTED WEB CONTENT ═══");
 }
 
 afterEach(async () => {
@@ -143,8 +155,11 @@ const VALID: Record<(typeof BROWSER_COMMANDS)[number], string[]> = {
     download: ["https://example.test/export", "audit/export.zip"],
     "dialog-accept": ["confirmed"],
     "dialog-dismiss": [],
+    handoff: ["Complete sign-in, then return here"],
+    resume: [],
+    state: [],
     status: [],
-    restart: ["--headed", "--executable-path", "/usr/bin/google-chrome"],
+    restart: ["--headed", "--executable-path", "/usr/bin/google-chrome", "--profile", "/tmp/parax-browser-profile"],
     stop: ["--force"],
     "daemon-run": ["--marker", "parax-browser-daemon", "--headed", "--executable-path", "/usr/bin/google-chrome"],
 };
@@ -171,10 +186,14 @@ describe("browser CLI parser", () => {
             ok: true,
             request: {command: "responsive", path: "audit/out", widths: [375, 768]},
         });
-        expect(parseBrowserArgv(["restart", "--headed", "--executable-path", "/usr/bin/google-chrome"])).toMatchObject({
+        expect(parseBrowserArgv(["handoff", "Complete sign-in, then return here"])).toMatchObject({
+            ok: true,
+            request: {command: "handoff", message: "Complete sign-in, then return here"},
+        });
+        expect(parseBrowserArgv(["restart", "--headed", "--executable-path", "/usr/bin/google-chrome", "--profile", "/tmp/profile"])).toMatchObject({
             ok: true,
             command: "restart",
-            launch: {headless: false, executablePath: "/usr/bin/google-chrome"},
+            launch: {headless: false, executablePath: "/usr/bin/google-chrome", profileDir: "/tmp/profile"},
         });
     });
 
@@ -200,7 +219,7 @@ describe("browser CLI subprocess", () => {
     test("status is structured JSON and never starts a daemon", () => {
         const fx = fixture();
         const result = spawnSync(process.execPath, [CLI, "status"], {
-            cwd: fx.root,
+            cwd: fx.repo,
             encoding: "utf8",
             env: fx.env,
         });
@@ -245,12 +264,17 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         });
         servers.push(server);
         const origin = `http://127.0.0.1:${server.port}`;
-        const localHtml = join(fx.root, "prototype.html");
-        const upload = join(fx.root, "upload.txt");
-        const cookieFile = join(fx.root, "cookies.json");
-        const screenshot = join(fx.root, "audit", "page.png");
-        const responsive = join(fx.root, "audit", "responsive");
-        const download = join(fx.root, "audit", "download.txt");
+        const localHtml = join(fx.repo, "prototype.html");
+        const upload = join(fx.repo, "upload.txt");
+        const cookieFile = join(fx.repo, "cookies.json");
+        const screenshot = join(fx.stateRoot, "projects", "owner-repo", "design-audits", "audit-1", "screenshots", "page.png");
+        const responsive = join(fx.stateRoot, "projects", "owner-repo", "design-audits", "audit-1", "responsive");
+        const qaScreenshot = join(
+            fx.stateRoot,
+            "projects", "owner-repo", "qa-runs", "123e4567-e89b-42d3-a456-426614174000",
+            "evidence", "visual", "screenshots", "page.png",
+        );
+        const download = join(fx.repo, "audit", "download.txt");
         writeFileSync(localHtml, "<!doctype html><title>Local Prototype</title><main>Prototype body</main>");
         writeFileSync(upload, "upload-body");
         writeFileSync(cookieFile, JSON.stringify([{name: "imported", value: "imported-secret", url: origin}]));
@@ -265,23 +289,28 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         await invoke("goto", `${origin}/page`);
         expect(result(await invoke("snapshot"))).toMatchObject({items: expect.any(Array)});
         expect(result(await invoke("accessibility"))).toMatchObject({items: expect.any(Array)});
-        expect(result(await invoke("links"))).toMatchObject({links: [expect.objectContaining({text: "Second page"})]});
-        expect(result(await invoke("forms"))).toMatchObject({forms: [expect.objectContaining({method: "post"})]});
-        expect(result(await invoke("attrs", "#name"))).toMatchObject({attributes: expect.objectContaining({id: "name"})});
+        const links = result(await invoke("links")) as {links: Array<{text: string}>};
+        expectUntrusted(links.links[0]!.text, "Second page");
+        const forms = result(await invoke("forms")) as {forms: Array<{method: string}>};
+        expectUntrusted(forms.forms[0]!.method, "post");
+        const attrs = result(await invoke("attrs", "#name")) as {attributes: Record<string, string>};
+        expectUntrusted(attrs.attributes.id, "name");
         expect(result(await invoke("is", "#name"))).toMatchObject({visible: true, enabled: true});
         expect(result(await invoke("css", "#action", "display"))).toMatchObject({value: expect.any(String)});
         await invoke("fill", "#name", "Ada");
         await invoke("select", "#choice", "b");
         await invoke("hover", "#action");
         await invoke("click", "#action");
-        expect(result(await invoke("text", "#result"))).toEqual({text: "Ada:b"});
+        const text = result(await invoke("text", "#result"));
+        expectUntrusted(text.text, "Ada:b");
         await invoke("type", "#name", " Lovelace");
         await invoke("press", "Tab");
         await invoke("scroll", "0", "500");
         await invoke("wait", "25");
         await invoke("upload", "#upload", upload);
         expect(result(await invoke("js", "document.querySelector('#upload').files[0].name"))).toEqual({value: basename(upload)});
-        expect(result(await invoke("html", "#result"))).toEqual({html: "Ada:b"});
+        const html = result(await invoke("html", "#result"));
+        expectUntrusted(html.html, "Ada:b");
 
         const consoleOutput = JSON.stringify(result(await invoke("console", "--clear")));
         expect(consoleOutput).toContain("cli-console-entry");
@@ -313,6 +342,10 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
 
         expect(result(await invoke("viewport", "1024", "768"))).toEqual({viewport: {width: 1024, height: 768}});
         expect(result(await invoke("screenshot", screenshot, "--full-page"))).toMatchObject({path: screenshot, bytes: expect.any(Number)});
+        expect(result(await invoke("screenshot", qaScreenshot))).toMatchObject({
+            path: qaScreenshot,
+            bytes: expect.any(Number),
+        });
         const captures = result(await invoke("responsive", responsive, "--widths", "375,768,1024,1440"));
         expect(captures).toMatchObject({captures: expect.any(Array)});
         expect(readdirSync(responsive).filter((file) => file.endsWith(".png"))).toHaveLength(4);
@@ -331,6 +364,12 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         const created = result(await invoke("tab-new", `${origin}/second`)) as {id: string};
         await invoke("tab-select", existingTabs.tabs[0]!.id);
         await invoke("tab-close", created.id);
+        expect(result(await invoke("handoff", "Complete sign-in"))).toMatchObject({
+            status: "waiting",
+            message: "Complete sign-in",
+        });
+        expect(result(await invoke("state"))).toMatchObject({headed: true, handoffActive: true});
+        expect(result(await invoke("resume"))).toMatchObject({status: "resumed"});
         await invoke("stop", "--force");
         expect(await invoke("status")).toEqual({ok: true, running: false, slug: "owner-repo"});
 

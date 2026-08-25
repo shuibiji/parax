@@ -16,7 +16,7 @@ This means ParaX currently has strong pieces that a QA workflow could consume, b
 - Claude setup installs all generated Skills and links runtime `assets`, `bin`, `docs`, `hosts`, `lib`, `scripts`, `skills`, and `package.json` (`hosts/claude.ts:37`). Codex skips only `codex`, `careful`, `freeze`, and `unfreeze` (`hosts/codex.ts:41`). A future QA template would therefore be discovered/generated/installed without a QA-specific installer branch.
 - Setup is explicit and selected-host only. There is no `postinstall`.
 
-A verified Browser installation defect exists: `playwright` and `playwright-core` are copied into the durable runtime, but `setup.ts:1-714` contains no Chromium launch probe or `playwright install chromium`. The setup test invokes only `parax-browser status`, which never starts the daemon (`test/npm-install-setup.test.ts:235,298-305`). Therefore “setup succeeded” does not prove a usable Chromium binary.
+Setup now proves the Browser prerequisite before it mutates a selected host installation. `setup.ts:609-629` calls the production launch probe, installs only Playwright Chromium after a failed probe, and requires a successful second probe; the sequencing contract is exercised at `test/browser-setup.test.ts:16-29`, and the packed selected-host installation remains covered by `test/npm-install-setup.test.ts`. There is still no `postinstall`.
 
 ## 3. Exact Plan selection and direct modes
 
@@ -111,24 +111,21 @@ The schema already permits a QA owner, but no QA workflow creates or consumes QA
 
 ## 10. Browser runtime
 
-ParaX has a project-isolated persistent Playwright runtime:
+ParaX now has the aligned local Browser contract needed by Design and a later QA executor:
 
-- strict typed command schema and limits in `lib/browser-commands.ts`;
-- daemon/client/state/profile ownership under the project state directory;
-- persistent Chromium contexts/tabs/session state;
-- navigation, DOM/accessibility snapshot, refs, interaction, console/network, cookies/storage, performance, screenshots/responsive capture, upload/download, and dialogs (`lib/browser-commands.ts:14-20`);
-- loopback token authentication, private state files, stale-process reclamation, and secret redaction;
-- real Chromium tests for BrowserManager.
+- Profile resolution is explicit absolute path, then `PARAX_CHROMIUM_PROFILE`, then the shared default `<state-root>/chromium-profile`; project daemon state and bounded console/network/dialog/audit logs remain isolated under each project (`lib/browser-state.ts:20-72`).
+- Profile ownership and guarded Chromium singleton cleanup follow the resolved Profile path (`lib/browser-state.ts:75-83,215-251`). There is no Browser `session.json`; live tabs come from the active context, while Cookies, localStorage, and IndexedDB persist natively in the Profile.
+- The typed command surface includes navigation, DOM/accessibility reads, refs, interaction, console/network, Cookies/storage, performance, screenshots/responsive capture, upload/download, dialogs, tabs, and `handoff`/`resume`/`state` (`lib/browser-commands.ts:15-23`).
+- Navigation blocks metadata aliases, encoded forms, IPv4-mapped IPv6, ULA/link-local IPv6, and DNS results that resolve to blocked metadata addresses while retaining localhost/private development targets (`lib/browser-commands.ts:203-278`).
+- Page-derived read fields are untrusted-envelope wrapped; forged sentinels are escaped and hidden/ARIA injection content is removed (`lib/browser-content-security.ts:40-127`; `test/browser-manager.test.ts:199-237`).
+- Cookie import defaults to the current target domain and rejects cross-target domains (`lib/browser-manager.ts:859-897`; `test/browser-manager.test.ts:266-286`).
+- Headed handoff preserves live tabs, Cookies, localStorage, and sessionStorage in memory, and failed headed launch restores headless control (`lib/browser-manager.ts:414-450`; `test/browser-manager.test.ts:288-361`).
+- Console/network/dialog/audit evidence is persisted as bounded private JSONL (`lib/browser-manager.ts:239-277,451-476`; `test/browser-manager.test.ts:239-264`).
+- Screenshot output is downscaled to a 2000-pixel longest dimension (`lib/browser-commands.ts:11`; `lib/browser-manager.ts:773-841`). Design audit registration accepts the exact deterministic downscale while preserving the source viewport identity (`lib/design-audit.ts:141-155`).
+- Setup launch-probes Chromium, installs Chromium only when needed, and probes again (`lib/browser-setup.ts:8-39`; `setup.ts:609-629`).
+- Browser file writes remain bounded to the repository, project Browser state, and the exact project `design-audits` subtree (`bin/parax-browser.ts:387-397`). The generated Design command is executed end to end at `test/design-prose-commands.test.ts:194-274`.
 
-It is sufficient as an executor for browser-observable behavior, but it is not yet safe/complete enough to expose as general QA without hardening:
-
-1. `validateBrowserUrl` allows only HTTP/HTTPS and rejects embedded credentials (`lib/browser-commands.ts:198-213`), but it does not block AWS/GCP/Azure metadata endpoints or equivalent encoded metadata addresses.
-2. The Browser runtime has no page-content untrusted envelope, hidden/ARIA injection detector, canary, or content filter. Page text currently reaches the model as ordinary command output.
-3. It has no gstack-style mid-run headed handoff/resume command for user-completed 2FA/CAPTCHA.
-4. Console/network buffers are memory-only and capped at 500; no Browser audit JSONL is persisted. A QA artifact would need to retain the redacted evidence it actually consumes.
-5. Setup does not prove/install Chromium, as noted in Section 2.
-
-Browser is not a valid substitute for internal backend, worker, CLI, library, or migration behavior with no browser-observable boundary.
+Browser is therefore ready to be reused as one QA executor. It is still not a substitute for internal backend, worker, CLI, library, or migration behavior with no browser-observable boundary.
 
 ## 11. Existing test evidence
 
@@ -142,7 +139,7 @@ Current tests cover the reusable pieces with multiple methods:
 - TODO identity/idempotency/reorganization/Ship completion;
 - Review ledger validation/currentness and Review interruption/recovery;
 - Ship correlation, rerun, outward-state recovery, and complete pipeline/standalone fixtures;
-- Browser CLI/daemon/security/state and real Chromium manager flows.
+- Browser Profile contention/native persistence, CLI/daemon/security/state, metadata blocking, untrusted content, Cookie binding, bounded logs, handoff rollback, Xvfb, screenshot downscaling, setup probe/install/re-probe, package installation, and real generated Design Browser commands (`test/browser-alignment-contract.test.ts:32-120`; `test/browser-manager.test.ts:153-458`; `test/design-prose-commands.test.ts:194-274`).
 
 These tests prove reusable mechanisms. They do not prove a QA Skill, QA report/finalization/currentness, scope-aware CASE executor mapping, QA-only mutation safety, QA Review/Ship consumption, QA interruption/recovery, or QA setup installation, because those production paths do not exist.
 
@@ -157,4 +154,5 @@ These tests prove reusable mechanisms. They do not prove a QA Skill, QA report/f
 - No Review/Ship QA evidence consumer.
 - No QA interruption/resume/rerun/baseline behavior.
 - No QA free/mutation/paid/package/setup/pollution test registrations.
-- Browser setup, metadata-target blocking, untrusted-content handling, and human auth handoff are incomplete for general QA.
+
+The former shared Browser prerequisites are now closed and verified. The remaining gaps are QA business wiring and its own artifacts, executors, consumers, recovery, and tests; they are not Browser or Design gaps.

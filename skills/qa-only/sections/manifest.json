@@ -1,0 +1,20 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "qa-only",
+  "version": 1,
+  "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
+  "sections": [
+    {
+      "id": "intake",
+      "file": "intake.md",
+      "title": "Exact target, optional Plan, CASE, and checkout baseline",
+      "trigger": "freezing report-only scope and selecting its real executable boundaries"
+    },
+    {
+      "id": "execute-and-report",
+      "file": "execute-and-report.md",
+      "title": "Typed execution, mutation guard, and finalized report",
+      "trigger": "running selected boundaries and proving the checkout remained unchanged"
+    }
+  ]
+}

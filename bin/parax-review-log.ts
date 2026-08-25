@@ -41,10 +41,10 @@ function reviewPlanError(record: Record<string, unknown>): string {
     ) {
         return validPlan ? "" : "planning review record requires a valid plan basename";
     }
-    if (type === "design-review") {
+    if (type === "design-review" || type === "qa") {
         return !hasPlan || validPlan
             ? ""
-            : "plan-bound design-review record requires a valid plan basename";
+            : `plan-bound ${type} record requires a valid plan basename`;
     }
     if (type === "design-review-lite" && hasPlan) {
         return "design-review-lite record must not carry a plan";
@@ -128,6 +128,35 @@ function findingsShapeError(record: Record<string, unknown>): string {
     return "";
 }
 
+function qaShapeError(record: Record<string, unknown>): string {
+    if (record["type"] !== "qa") { return ""; }
+    if (!(["qa", "qa-only"] as const).includes(record["owner"] as "qa" | "qa-only")) {
+        return "QA record owner must be qa or qa-only";
+    }
+    if (typeof record["run_id"] !== "string"
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(record["run_id"])) {
+        return "QA record requires a lowercase UUID run_id";
+    }
+    const result = record["qa_result"] as "PASS" | "FAIL" | "UNVERIFIED";
+    if (!("PASS" === result || "FAIL" === result || "UNVERIFIED" === result)) {
+        return "QA record qa_result must be PASS, FAIL, or UNVERIFIED";
+    }
+    const expectedStatus = result === "PASS" ? "clean" : result === "FAIL" ? "issues" : "unverified";
+    if (record["status"] !== expectedStatus) {
+        return `QA record status must be ${expectedStatus} when qa_result is ${result}`;
+    }
+    if (!Number.isInteger(record["unverified"]) || (record["unverified"] as number) < 0) {
+        return "QA record unverified must be a non-negative integer";
+    }
+    if (typeof record["current"] !== "boolean") {
+        return "QA record current must be boolean";
+    }
+    if (typeof record["commit"] !== "string" || !/^[a-f0-9]{7,40}$/.test(record["commit"])) {
+        return "QA record requires a commit hash";
+    }
+    return "";
+}
+
 export type ReviewLogArgvParseResult =
     | {ok: true; value: {cmd: ReviewLogSubcommand}}
     | {ok: false; error: string};
@@ -184,6 +213,11 @@ function dispatch(argv: readonly string[]): number {
             return 1;
         }
         const object = record as Record<string, unknown>;
+        const qaError = qaShapeError(object);
+        if (qaError !== "") {
+            process.stderr.write(`review-log write: ${qaError}\n`);
+            return 1;
+        }
         const planError = reviewPlanError(object);
         if (planError !== "") {
             process.stderr.write(`review-log write: ${planError}\n`);
