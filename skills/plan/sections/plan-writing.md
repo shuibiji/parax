@@ -135,7 +135,8 @@ After filling, review the assumption-tagged sections. For each one, ask:
   - Yes → convert to ONE AskUserQuestion. Present two competing readings + a falsifier.
     "Your situation: A or B?" Max 5 such questions total. Usually 0-3.
 
-If no material assumptions remain, the plan draft is complete. Show it to the user for a glance.
+If no material assumptions remain, the plan draft is complete. Keep it as the complete input to
+Step 6; the publication decision happens once, after staged readback.
 
 ## Outside Voice — Independent Challenge
 
@@ -268,15 +269,13 @@ Report the returned item ID and whether the file changed. An identical rerun is 
 
 ## Step 6 — Confirm and Write
 
-### 6.1 Present the complete draft
+### 6.1 Prepare the complete draft
 
-Show the full plan.md draft to the user — this includes any gate outcome sections drafted
-in Step 4 plus the applicable template plan sections from Step 5. "Here is the plan. Does this
-look right? Anything missing, wrong, or out of scope?"
-
-- User confirms → 6.2 (write).
-- User points out an error → fix it, show the changed section, confirm again.
-- User is gone (no response) → delete draft, no trace.
+Assemble the full plan.md draft — this includes any gate outcome sections drafted in Step 4
+plus the applicable template plan sections from Step 5. Do not ask a separate approval question
+before staging. Step 6.2 writes only the staged file, and Step 6.3 performs readback before the one
+publication decision. If the user volunteers a correction while the draft is being shown, apply it
+before staging; otherwise continue to 6.2.
 
 ### 6.2 Write plan.md
 

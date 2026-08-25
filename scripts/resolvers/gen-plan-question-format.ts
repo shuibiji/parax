@@ -1,19 +1,18 @@
 /**
- * @fileoverview /plan 开头的三个必答题:为什么做、不做会怎样、这轮做到哪。
+ * @fileoverview /plan 需要落实的三个需求字段:为什么做、不做会怎样、这轮做到哪。
  *
- * 用户来一句"给我加个缓存",这是解决方案不是问题。这三问就是把话逼回到问题上,
- * 一次问一个,等答完再问下一个:
- * 1. 为什么 —— 解决的到底是什么问题?痛在哪?答"代码太乱"这种算没答,
+ * 用户来一句"给我加个缓存",这是解决方案不是问题。这三个字段把话拉回问题本身:
+ * 1. 为什么 —— 解决的到底是什么问题?痛在哪?答"代码太乱"这种不算完整,
  *    要能说出一件具体发生过的事。用户张口就是方案的,推回去问一次:
  *    "这听着像做法,那它解决的问题是什么?"
- * 2. 代价 —— 什么都不做会怎样?要能量化:费多少时间、出过什么错、影响谁。
+ * 2. 代价 —— 什么都不做会怎样?尽量量化:费多少时间、出过什么错、影响谁。
  * 3. 范围 —— 这轮做什么、明确不做什么、什么绝对不能碰。
  *
- * 三问都答清楚了才往下走(下一步是证伪闸)。答得含糊就追问一次,还含糊就记进
- * 计划的 Open Questions 段,不拦着,继续走。要是答下来发现根本没有真问题,
- * 就停下、记下为什么、收摊。
+ * 字段必须落实,问题数量不固定。先从用户原话中提取,只问缺失、含糊或互相冲突的
+ * 字段;已经答过的不得换个说法再问。含糊答案只追问一次,仍含糊就记进计划的
+ * Open Questions 段继续。要是整理下来发现根本没有真问题,就停下并说明原因。
  *
- * 这里只问"做什么/为什么",不问"怎么做"——技术问题各有各的去处:
+ * 这里只落实"做什么/为什么",不问"怎么做"——技术问题各有各的去处:
  * 追根因是 /plan 第一步代码调查的活,复现靠 implement 先写复现测试,
  * 怎么建、依赖怎么选、影响面多大、测试策略,全归 plan-eng-review。
  *
@@ -23,8 +22,11 @@
  * - plan
  */
 export function genPlanQuestionFormat(): string {
-    return `Step 2.3 asks three questions that clarify WHAT to build. They are mandatory.
-Ask one at a time via AskUserQuestion, waiting for each answer.
+    return `Resolve all three fields that clarify WHAT to build: Why, Cost, and Scope.
+The fields are mandatory; three questions are not. Extract answers from the user's existing
+request and earlier answers before asking anything. Do not ask for a field the user has already
+answered. Ask only for fields that are missing, vague, or contradictory, one at a time via
+AskUserQuestion, waiting for each answer.
 
 #### Q1: Why — What problem does this solve? What's the concrete pain?
 
@@ -36,7 +38,7 @@ A weak answer:
   "The code is messy." / "UX could be better." / "It feels like we should."
   Cannot name one concrete thing that happened.
 
-If the ask is a solution ("add a cache"), push once:
+If the ask is a solution ("add a cache") and the underlying problem is still missing, push once:
   "That sounds like an approach, not the problem. What's the real thing it solves?"
 
 #### Q2: Cost — What happens if we do nothing?
@@ -60,8 +62,8 @@ A weak answer:
 
 #### Common Exit
 
-- All three clear → Step 3 (falsification gate).
-- Answer is vague → push once for specifics. Still vague → record it for plan.md's
+- All three fields clear, whether supplied up front or answered here → Step 3 (falsification gate).
+- A required field is vague → push once for specifics. Still vague → record it for plan.md's
   Open Questions section (Step 5 writes it there), do not block, continue.
-- Answers reveal no real problem → stop, record why, clean up.`;
+- The resolved fields reveal no real problem → stop, record why, clean up.`;
 }

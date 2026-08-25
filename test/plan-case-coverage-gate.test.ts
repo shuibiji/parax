@@ -135,6 +135,7 @@ describe("覆盖检查：行为项一条都不许漏，实现约束不得伪装�
         expect(s, "约束那条没了").toMatch(/Every behavior-level constraint \(red line\) → at least one scenario asserts it holds/);
         expect(s, "失败模式那条没了").toMatch(/Every `## Failure Modes` row → at least one scenario exercises that failure/);
         expect(s, "任务 Verify 那条没了").toMatch(/Every `## Implementation Tasks` Verify field that states observable system behavior → maps\s*to at least one scenario/);
+        expect(s, "Approved Mockups 没有绑定到精确场景").toMatch(/Every `## Approved Mockups` run ID → maps to at least one scenario[\s\S]*matching `parax-visual-target` marker/);
         expect(s, "「有行为要求却没场景 = 缺口」那条没了").toMatch(/Any required behavior-level source item with NO scenario → gap, add one/);
         expect(s, "实现约束没有留给代码评审").toMatch(/implementation-only constraints remain plan requirements for code review/);
         expect(s, "构建类命令又被当成了行为场景").toMatch(/build\/lint\/typecheck commands remain plan verification for code review/);
@@ -237,7 +238,9 @@ describe("完成闸：四个勾一个都不许留空", () => {
         expect(s).toMatch(/- \[ \] Every Then makes a verifiable claim/);
         expect(s).toMatch(/- \[ \] Structure valid: every scenario block has Given \+ When \+ Then in order/);
         expect(s).toMatch(/- \[ \] Coverage walk-through done/);
-        expect(s).toMatch(/behavior-level accepted-risk mitigation trace to at least one scenario/);
+        expect(s.replace(/\s+/g, " ")).toContain(
+            "behavior-level accepted-risk mitigation, and every Approved Mockups run ID trace to at least one scenario",
+        );
         expect(s).toMatch(/implementation-only requirements remain in the primary plan for code review/);
         expect(s).toMatch(/- \[ \] Independent CASE review done/);
         expect(s).toMatch(/source\/consensus counts are retained for JSONL/);
@@ -260,6 +263,7 @@ describe("完成闸：四个勾一个都不许留空", () => {
             "Failure Modes row",
             "behavior-level Implementation Tasks Verify field",
             "behavior-level accepted-risk mitigation",
+            "every Approved Mockups run ID",
         ]) {
             expect(s).toContain(source);
         }

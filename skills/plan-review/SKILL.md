@@ -773,7 +773,9 @@ Premise Gate: confirmed N · revised N · rejected N
 
 If rejected > 0: this blocks the review. Use AskUserQuestion for each rejected
 premise. "Plan claims X, but counter-evidence shows Y. Revise the premise or
-keep it?" Options: Revise / Keep (user bears the risk).
+keep it?" Options: Revise / Keep (user bears the risk). When one premise has both
+credible support and credible counter-evidence, present both in that same question with
+the deciding condition and recommendation; never ask one question per side.
 
 If confirmed == 0 AND revised == 0 AND rejected == 0: the plan contains no
 testable claims — flag as a finding (Direction dimension, HIGH severity).

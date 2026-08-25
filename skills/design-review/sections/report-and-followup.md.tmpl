@@ -3,6 +3,8 @@
 Write a report with:
 
 - target, scope, mode, baseline/final commits, and exact comparison identities;
+- per-target CASE scenario, approved run/revision/hash, viewport, current screenshot, and executable
+  `PASS | FAIL | UNVERIFIED | not_applicable` result;
 - First Impression, Design System Extraction, Page-by-Page Visual Audit, Interaction Flow,
   Cross-Page Consistency, and Regression results;
 - per-finding severity, confidence, page/state/viewport, evidence paths, impact, and disposition;
@@ -18,8 +20,10 @@ For each new deferred finding, show one complete canonical TODO item and ask Add
 shared writer with a stable source key containing the Design audit ID and finding identity. Skip writes
 nothing. Never batch several findings into one approval.
 
-Register every screenshot, then finalize the report through `parax-design.ts audit finalize`. Re-read
-the finalized audit and fail closed if a screenshot or report is missing.
+Register every screenshot. When approved targets exist, finalize `visual-comparisons.json` first and
+retain its 0/2/3 exit as PASS/FAIL/UNVERIFIED; a non-PASS result remains evidence but cannot become a
+clean claim. Then finalize the report through `parax-design.ts audit finalize`. Re-read both finalized
+artifacts and fail closed if a required comparison, screenshot, or report is missing.
 
 Write a review-log row with `type:"design-review"`, optional exact Plan basename, audit ID, report
 path, status, issue/fix/unresolved counts, commit, and timestamp. This row is distinct from

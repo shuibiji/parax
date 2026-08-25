@@ -10,6 +10,12 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+function png(width: number, height: number): Buffer {
+    const bytes = Buffer.from(TINY_PNG);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+}
 const roots: string[] = [];
 
 function fixture() {
@@ -99,15 +105,14 @@ describe("design artifact CLI", () => {
             DESIGN_AUDIT_ID: "dashboard-review",
             DESIGN_AUDIT_URL: "https://example.test/dashboard",
             DESIGN_AUDIT_COMPARE_PLAN: "tester-main-plan.md",
-            DESIGN_AUDIT_COMPARE_MOCKUP: "approved-dashboard",
             DESIGN_AUDIT_COMPARE_FINALIZED: "dashboard-html",
         });
         const auditDir = created.auditDir as string;
         const screenshot = join(auditDir, "screenshots", "before-375x900.png");
         const afterScreenshot = join(auditDir, "screenshots", "after-375x900.png");
         mkdirSync(join(auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, TINY_PNG);
-        writeFileSync(afterScreenshot, TINY_PNG);
+        writeFileSync(screenshot, png(375, 900));
+        writeFileSync(afterScreenshot, png(375, 900));
         expect(command(fx, ["audit", "add-screenshot"], {
             DESIGN_AUDIT_DIR: auditDir,
             DESIGN_AUDIT_SCREENSHOT_PHASE: "before",

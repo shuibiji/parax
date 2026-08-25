@@ -113,7 +113,7 @@ const P3 = "## Phase 3 — plan-eng-review (inline + auto-decide)";
 const P4 = "## Phase 4 — Final Approval Gate (user decides)";
 /** 三类决策（机械/口味/挑战）在这里分类。 */
 const DEF = "## Decision Classification";
-/** 「两件事绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */
+/** 「绝不自动决定」的总纲在这里，既不在 Phase 里也不在上面那节。 */
 const MEANS = '## What "Auto-Decide" Means';
 /** 唯一检查「前提闸真的产出了东西」的地方。 */
 const PREGATE = "## Pre-Gate Verification";
@@ -149,15 +149,15 @@ describe("切片本身立得住 —— 越界的话下面每一条都在测别�
     });
 });
 
-describe("两条规矩的定义本身还在（它们不在任何 Phase 里）", () => {
-    // 最直接的破法就是把定义整段删掉。此前三个 Phase 的切片都够不着这里,
-    // 删掉之后 20 条判据全绿 —— 而这是这个 skill 契约的根。
-    test("★ 「两件事绝不自动决定」这段定义还在", () => {
+describe("never-auto-decide exceptions remain explicit", () => {
+    test("premises, external search, and user challenges remain human decisions", () => {
         const s = phase(MEANS);
-        expect(s, "「两件事绝不自动」的总纲没了").toMatch(/\*\*Two things are never auto-decided:\*\*/);
-        expect(s, "第一件(前提确认)没了")
+        expect(s, "never-auto-decide summary is missing").toMatch(/\*\*Three things are never auto-decided:\*\*/);
+        expect(s, "premise confirmation exception is missing")
             .toMatch(/\*\*Premise confirmation\*\* \(plan-review\) — which problem to solve needs human judgment/);
-        expect(s, "第二件(用户挑战)没了")
+        expect(s, "external-search permission exception is missing")
+            .toMatch(/\*\*External-search permission\*\*[\s\S]{0,320}never auto-decided/);
+        expect(s, "user challenge exception is missing")
             .toMatch(/\*\*User Challenges\*\* — when both voices agree the user's stated direction should change/);
     });
 

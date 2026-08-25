@@ -38,7 +38,7 @@ test("Design Review fix fixture is clean before the paid run starts", () => {
     expect(source).toContain('expect(commands).not.toMatch(/audit\\s+finalize|parax-review-log\\.ts/)');
     expect(source).toContain('git(fx.root, "branch", "--show-current")');
     const add = source.indexOf('git(fx.root, "add", "TODOS.md")');
-    const clean = source.indexOf('git(fx.root, "status", "--porcelain")');
+    const clean = source.indexOf('git(fx.root, "status", "--porcelain")', add);
     const run = source.indexOf("const result = await runSkill({", clean);
     expect(add).toBeGreaterThan(-1);
     expect(clean).toBeGreaterThan(add);

@@ -2,6 +2,7 @@
 /** 校验完整替换内容后，通过唯一临时文件一次性覆盖计划产物。 */
 import {readFileSync} from "node:fs";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
+import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     checkPlanArtifactShape,
@@ -25,10 +26,19 @@ function read(path: string, label: string): string {
     }
 }
 
-function caseProblems(body: string): string[] {
-    return checkCaseShape(body).map((problem) =>
+function caseProblems(body: string, plan?: string): string[] {
+    const shape = checkCaseShape(body).map((problem) =>
         `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
     );
+    const approvedRunIds = plan === undefined
+        ? undefined
+        : extractDesignEvidence(plan).approvedMockups.map((mockup) => mockup.runId);
+    return [
+        ...shape,
+        ...checkCaseVisualTargets(body, approvedRunIds).map((problem) =>
+            `INVALID_CASE_VISUAL_TARGET: ${problem}`
+        ),
+    ];
 }
 
 function assertPlanShape(text: string): void {
@@ -65,7 +75,7 @@ function replacePlan(planPath: string, bodyPath: string): void {
     assertPlanShape(revised);
     const caseBody = extractCaseReport(revised);
     if (caseBody !== null) {
-        const problems = caseProblems(caseBody);
+        const problems = caseProblems(caseBody, revised);
         if (problems.length > 0) { throw new Error(problems.join("\n")); }
     }
     assertPlanShape(read(planPath, "PLAN"));
@@ -143,9 +153,13 @@ function main(): number {
     }
     if (command === "case-replace") {
         const body = read(bodyPath, "CASE");
-        const problems = caseProblems(body);
+        const plan = read(planPath, "PLAN");
+        assertPlanShape(plan);
+        const problems = caseProblems(body, plan);
         if (problems.length > 0) { throw new Error(problems.join("\n")); }
-        rewrite(planPath, bodyPath, replaceCaseReport);
+        const next = replaceCaseReport(plan, body);
+        assertPlanShape(next);
+        writeFileAtomic(planPath, next);
         process.stdout.write("CASE_REPLACED\n");
         return 0;
     }

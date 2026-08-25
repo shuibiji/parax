@@ -42,6 +42,8 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 "the approach's maturity and precedent",
                 '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
                 "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
+                undefined,
+                true,
             );
         case "plan-eng-review":
             // 三条独立搜索,built-in 排头 —— 它是唯一能砍掉整个实现的那一问,
@@ -59,6 +61,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
       still how this is done, or is it dated?
    c. **footguns** — \`"<framework> <pattern> pitfalls"\` / \`"<library> known CVE / deprecated"\`.
       Known CVEs, deprecations, documented anti-patterns.`,
+                true,
             );
         case "plan-case":
             return counter(
@@ -93,8 +96,18 @@ export function genCounterEvidence(ctx: BuildContext): string {
  * @param budget 搜索预算。默认一搜(够用且省)。只有 plan-eng-review 例外,给三条独立搜索
  *   (built-in / best-practice / pitfalls):压成一条会让 built-in 那问被稀释,而它恰恰是
  *   唯一能砍掉整个实现的那一问。
+ * @param pairedDecision 规划评审把支持与反证放进同一个未决问题;其它消费方沿用原处置。
  */
-function counter(target: string, query: string, ask: string, budget = "One targeted search (native WebSearch), at most one:"): string {
+function counter(
+    target: string,
+    query: string,
+    ask: string,
+    budget = "One targeted search (native WebSearch), at most one:",
+    pairedDecision = false,
+): string {
+    const conflictPolicy = pairedDecision
+        ? `\n6. Record support and counter-evidence separately, including the conditions under which each\n   applies. If they point to the same outcome, resolve it without asking. A material unresolved\n   conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,\n   and a recommendation. Do not ask one question for support and another for counter-evidence.`
+        : "";
     return `**Counter-evidence — try to falsify ${target}**
 
 This is the falsification half of the pair: the preamble's Search Before Building governs
@@ -121,5 +134,5 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
    mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
    and let the user settle it. Never state that no precedent EXISTS.
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
-   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.`;
+   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.${conflictPolicy}`;
 }

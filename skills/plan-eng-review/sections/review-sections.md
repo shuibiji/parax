@@ -413,6 +413,13 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 
 ## Step 5 — Write findings to plan.md
 
+Apply every accepted simplification to the existing plan body before emitting engineering-owned
+sections. Update `Recommended Approach`, `Narrowest Wedge`, `Non-goals`, and `Dependencies` where
+the accepted decision changes them; then make `Implementation Tasks` and `Failure Modes` describe
+the same simpler design. Remove the rejected heavier mechanism from current tasks and dependencies,
+but retain a short rejection reason where the Plan records alternatives. Do not add a Simplicity Ladder
+section or a second report: the chosen design belongs in the existing Plan sections.
+
 ### 5.1 Clean up prior plan-eng-review sections
 
 **Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.

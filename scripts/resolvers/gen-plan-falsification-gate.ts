@@ -25,7 +25,14 @@ Every axis that was checked MUST produce a row:
 Rules:
 - "No evidence found" is NOT positive evidence. Falsification can use absence; survival CANNOT.
 - A SURVIVED claim needs: >=1 falsifier attempted and failed, AND >=1 positive source supporting it.
-- Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.`;
+- Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.
+- A material evidence tension is one issue, not two. If the positive source and the strongest
+  counter-interpretation support different decisions and repository evidence cannot resolve the
+  deciding condition, ask one AskUserQuestion. Present the conflict in this shape:
+  \`Support: ...\` · \`Counter-evidence: ...\` · \`Deciding condition: ...\` · \`Recommendation: ...\`.
+  Do not ask once for the supporting side and again for the counter side. If the deciding condition
+  is already answered by code, runtime evidence, or the user's prior words, resolve it without a
+  question and write the result into the applicable Plan sections.`;
 
 const CLAUDE_UNAVAILABLE = `If the falsification pass recorded \`source: unavailable\`: do NOT silently proceed.
 Present this to the user via AskUserQuestion: "The falsification pass could not run — neither the

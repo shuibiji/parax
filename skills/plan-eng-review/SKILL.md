@@ -779,10 +779,36 @@ first."
 
 ## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE, run it BEFORE the six dimensions
 
-Do this first, not last. If the framework already ships what the plan proposes to hand-roll,
+Do this first, not last. This gate reviews how to deliver the confirmed outcome; it must never
+re-open whether the user-requested product outcome should exist. Only challenge technical components
+introduced to deliver that outcome. If the framework already ships what the plan proposes to hand-roll,
 that finding must land while the design can still be CUT — reviewing six dimensions of an
 architecture that shouldn't be built is wasted work, and a scope-reduction finding that
 arrives after the review is written arrives too late to reduce anything.
+
+### Technical simplicity ladder
+
+Apply these checks in order to every helper, abstraction, service, library, infrastructure component,
+or architectural layer introduced by the Plan:
+
+1. **Need — is this technical component necessary?** Remove speculative components whose only
+   justification is a possible future need. This never removes the user-requested product outcome.
+2. **Repository — can existing code, helpers, types, or patterns solve it?** Read the relevant code
+   before proposing a parallel implementation.
+3. **Standard library — can the language or runtime solve it?** Prefer the standard facility when it
+   fully covers the current requirement.
+4. **Native platform — can the browser, operating system, database, or framework solve it?** Prefer
+   the native constraint or primitive over custom application code when it is sufficient.
+5. **Installed dependency — can a dependency already in the project solve it?** Reuse it when a few
+   direct calls cover the need; do not add another dependency for the same job.
+6. **Minimum code — can the remaining work be expressed directly in a few lines?** Prefer the direct
+   implementation over a new abstraction used only once.
+
+Stop at the first sufficient solution. Record the heavier Plan choice and the sufficient alternative as
+one scope-reduction finding. The six checks are not six user questions: ask once only when adopting the
+simpler path changes the Plan and requires a real user decision. A clean Plan produces no ladder question.
+Run the counter-evidence step below only for technical components that remain after this ladder; do not
+research a heavier component that has already been removed.
 
 **Counter-evidence — try to falsify the libraries / patterns / architecture chosen**
 
@@ -819,6 +845,10 @@ a 🟡 mark — this step never exits silently, so a skip is always auditable:
    and let the user settle it. Never state that no precedent EXISTS.
 5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
    degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
+6. Record support and counter-evidence separately, including the conditions under which each
+   applies. If they point to the same outcome, resolve it without asking. A material unresolved
+   conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,
+   and a recommendation. Do not ask one question for support and another for counter-evidence.
 
 Act on what you find, here, before Step 1:
 - **A built-in already does this** → STOP the review. Raise it as a **scope reduction** via

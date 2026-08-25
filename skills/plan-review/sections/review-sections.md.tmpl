@@ -45,18 +45,19 @@
   read from the plan body (the problem + the `## Recommended Approach (includes rejected alternatives)` section), not
   from a stored label.
 
-  **Work with real alternatives** (a new capability where the shape is open — several
-  defensible directions exist) — require ≥2 genuine alternatives. Are they real, or is
-  one a strawman? Did the plan consider: (a) doing nothing, (b) using an existing
-  library/tool, (c) a fundamentally different architecture? MUST name each
-  alternative considered and why it was rejected or deferred. If every alternative
-  looks like a weaker version of the chosen approach, the plan hasn't done real
-  tradeoff analysis — flag the missing category. For each: record accepted /
-  rejected (with reason) / deferred (with criteria for revisiting). Two should
-  anchor the extremes — one "minimal viable" (fewest files, smallest diff) and one
-  "ideal architecture" (best long-term trajectory), EQUAL weight. Flag it if the
-  plan defaulted to the smaller one just because it's smaller, with no case made on
-  the goal.
+  **Work with real alternatives** (a new capability where the product or requirement direction is
+  open — several defensible outcomes exist) — require ≥2 genuine alternatives. Are they real, or is
+  one a strawman? Compare product-level choices: (a) doing nothing, (b) a narrower user outcome,
+  and (c) a fundamentally different user-facing workflow or requirement direction. MUST name each
+  alternative considered and why it was rejected or deferred. If every alternative looks like a
+  weaker version of the chosen direction, the plan has not done real tradeoff analysis — flag the
+  missing category. For each: record accepted / rejected (with reason) / deferred (with criteria for
+  revisiting). Two should anchor the outcome range — one minimal viable result and one more complete
+  product result — with equal evidentiary weight. Flag it if the plan defaulted to the smaller one
+  just because it is smaller, with no case made on the goal.
+
+  Do not choose concrete libraries, helpers, platform primitives, or dependency mechanisms here;
+  those implementation choices belong to plan-eng-review after the product direction is settled.
 
   **Work with one sound path** (a bug has one root-cause fix; a refactor has one
   target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
@@ -84,9 +85,11 @@
   determine whether it was achieved? Verifiability is binary — a statement
   either names a measurable outcome or it doesn't.
 
-- [ ] **⑦ Completeness** — Does the plan account for the unhappy paths, or only the happy one?
-  A plan that handles only the success case is incomplete (IEEE 830: a spec must respond to all
-  realizable input classes, including invalid inputs). Walk the plan and check whether it addresses:
+- [ ] **⑦ Completeness** — Does the plan account for the user-visible requirement cases beyond
+  the happy path? This dimension owns missing product behavior; technical rescue and test mechanics
+  belong to plan-eng-review. A plan that handles only the success case is incomplete (IEEE 830: a
+  spec must respond to all realizable input classes, including invalid inputs). Walk the plan and
+  check whether it addresses:
   - **invalid / malformed input** — empty, out-of-range, wrong-type, missing fields
   - **failure paths** — the thing it depends on is down / errors / times out
   - **boundary cases** — zero items, one item, the maximum, concurrent access
@@ -128,10 +131,12 @@ Quote: "<exact plan.md sentence>"
 
 {{COUNTER_EVIDENCE}}
 
-Aim it at the claims the plan presents as industry fact ("the standard approach is X,"
-"everyone uses Y," "Z is the best practice") — those are the ones a single search can
-falsify. Grading a claim's evidence (Layer 1/2/3, citation form) is the preamble's
-Search Before Building; do NOT re-do it here. This step only hunts for the counter-case.
+Aim it at claims the plan presents as industry fact ("the standard approach is X,"
+"everyone uses Y," "Z is the best practice") — those are the ones a targeted search can test.
+Grading source strength (Layer 1/2/3, citation form) remains the preamble's Search Before Building;
+do not re-grade it here. For claims the Plan falsification gate already settled, reuse that result.
+For an uncovered, stale, or newly challenged claim, record the strongest support the search surfaces
+and the strongest counter-case before deciding whether the conclusion still follows.
 
 Fold what you find into the Direction, Premises, and Alternatives findings before writing
 the verdict:

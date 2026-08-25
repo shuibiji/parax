@@ -97,7 +97,7 @@ describe("Design skill contracts", () => {
             ["design-review", "audit finalize"],
         ] as const) {
             const source = read(`skills/${skill}/SKILL.md`);
-            const mutated = source.replace(marker, "removed-consumer");
+            const mutated = source.replaceAll(marker, "removed-consumer");
             expect(mutated, `${skill} mutation did not apply`).not.toBe(source);
             expect(contractProblems(skill, mutated)).toContain(`missing ${marker}`);
         }

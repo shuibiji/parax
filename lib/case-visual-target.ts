@@ -1,0 +1,90 @@
+export interface CaseVisualTarget {
+    scenarioId: string;
+    runId: string;
+}
+
+interface ParsedTargets {
+    targets: CaseVisualTarget[];
+    problems: string[];
+}
+
+const TARGET_MARKER = /^\s*<!--\s*parax-visual-target:\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s*-->\s*$/;
+
+function parseTargets(text: string): ParsedTargets {
+    const targets: CaseVisualTarget[] = [];
+    const problems: string[] = [];
+    const seenScenarios = new Set<string>();
+    let currentScenario: string | null = null;
+    let currentMarkers = 0;
+    let fence: {char: string; length: number} | null = null;
+
+    for (const line of text.split(/\r?\n/)) {
+        const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fenceLine) {
+            const marker = fenceLine[1]!;
+            if (fence === null) {
+                fence = {char: marker[0]!, length: marker.length};
+            } else if (marker[0] === fence.char && marker.length >= fence.length && fenceLine[2]!.trim() === "") {
+                fence = null;
+            }
+            continue;
+        }
+        if (fence !== null) {continue;}
+
+        const heading = /^ {0,3}###\s+(S[1-9]\d*)\s*:/i.exec(line);
+        if (heading) {
+            currentScenario = heading[1]!.toUpperCase();
+            currentMarkers = 0;
+            if (seenScenarios.has(currentScenario)) {
+                problems.push(`Duplicate CASE scenario ID: ${currentScenario}`);
+            }
+            seenScenarios.add(currentScenario);
+            continue;
+        }
+        if (/^ {0,3}#{1,3}(?:\s|$)/.test(line)) {
+            currentScenario = null;
+            currentMarkers = 0;
+        }
+
+        const marker = TARGET_MARKER.exec(line);
+        if (!marker) {continue;}
+        const runId = marker[1]!;
+        if (currentScenario === null) {
+            problems.push(`Visual target marker appears outside a CASE scenario: ${runId}`);
+            continue;
+        }
+        currentMarkers += 1;
+        if (currentMarkers > 1) {
+            if (currentMarkers === 2) {problems.push(`${currentScenario} contains more than one visual target marker`);}
+            continue;
+        }
+        targets.push({scenarioId: currentScenario, runId});
+    }
+    return {targets, problems};
+}
+
+export function extractCaseVisualTargets(text: string): CaseVisualTarget[] {
+    const parsed = parseTargets(text);
+    if (parsed.problems.length > 0) {throw new Error(parsed.problems.join("; "));}
+    return parsed.targets;
+}
+
+export function checkCaseVisualTargets(text: string, approvedRunIds?: readonly string[]): string[] {
+    const parsed = parseTargets(text);
+    if (approvedRunIds === undefined) {return parsed.problems;}
+
+    const approved = new Set(approvedRunIds);
+    const referenced = new Set<string>();
+    const problems = [...parsed.problems];
+    for (const target of parsed.targets) {
+        if (!approved.has(target.runId)) {
+            problems.push(`${target.scenarioId} references unknown visual target: ${target.runId}`);
+        } else {
+            referenced.add(target.runId);
+        }
+    }
+    for (const runId of approvedRunIds) {
+        if (!referenced.has(runId)) {problems.push(`Approved visual target has no CASE scenario: ${runId}`);}
+    }
+    return problems;
+}

@@ -121,8 +121,11 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-design-review.test.ts": [
         "skills/design-review/**", "scripts/resolvers/gen-design-review-policy.ts",
-        "bin/parax-design.ts", "bin/parax-browser.ts", "bin/parax-review-log.ts",
-        "bin/parax-todos.ts", "lib/design-audit.ts", "lib/browser-*.ts", "lib/todos-artifact.ts",
+        "bin/parax-design.ts", "bin/parax-browser.ts", "bin/parax-plan-artifact.ts",
+        "bin/parax-review-log.ts", "bin/parax-todos.ts", "bin/parax-visual-compare.ts",
+        "lib/design-artifact.ts", "lib/design-audit.ts", "lib/design-visual-comparison.ts",
+        "lib/image-metadata.ts", "lib/case-visual-target.ts", "lib/plan-artifact.ts",
+        "lib/browser-*.ts", "lib/todos-artifact.ts",
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts", "test/helpers/llm-judge.ts",
     ],
 
@@ -331,6 +334,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-plan-confirmation-effects.test.ts": [
         "skills/plan/**", "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+    ],
+    "test/skill-e2e-planning-question-contract.test.ts": [
+        "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
+        "scripts/resolvers/gen-plan-question-format.ts",
+        "scripts/resolvers/gen-plan-falsification-gate.ts",
+        "scripts/resolvers/gen-counter-evidence.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-plan-preference-effect.test.ts": [
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-question-log.ts",

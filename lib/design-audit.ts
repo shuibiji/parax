@@ -13,6 +13,8 @@ import {
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {MAX_SCREENSHOT_PIXELS, validateBrowserUrl} from "./browser-commands.ts";
+import {readImageMetadata} from "./image-metadata.ts";
+import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 
 export interface DesignAuditComparison {
@@ -53,7 +55,6 @@ export interface ListedDesignAudit {
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -133,9 +134,10 @@ function copyFileAtomic(source: string, target: string): void {
     }
 }
 
-function validPng(path: string): boolean {
+function validPng(path: string, width: number, height: number): boolean {
     try {
-        return statSync(path).isFile() && readFileSync(path).subarray(0, PNG.length).equals(PNG);
+        const metadata = readImageMetadata(path);
+        return metadata.mimeType === "image/png" && metadata.width === width && metadata.height === height;
     } catch {
         return false;
     }
@@ -189,7 +191,8 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
             return null;
         }
         const key = `${phase}:${item.width}x${item.height}`;
-        if (viewports.has(key) || !existsSync(item.path) || !validPng(item.path)) {return null;}
+        if (viewports.has(key) || !existsSync(item.path)
+            || !validPng(item.path, item.width as number, item.height as number)) {return null;}
         try {
             if (!inside(realpathSync(auditDir), realpathSync(item.path))) {return null;}
         } catch {
@@ -292,7 +295,9 @@ export function addDesignAuditScreenshot(auditDir: string, input: {
         || input.width < 1 || input.height < 1 || input.width * input.height > MAX_SCREENSHOT_PIXELS) {
         throw new Error("invalid design audit screenshot viewport");
     }
-    if (!validPng(input.path)) {throw new Error("design audit screenshot must be a valid PNG");}
+    if (!validPng(input.path, input.width, input.height)) {
+        throw new Error("design audit screenshot must be a valid PNG matching the declared viewport");
+    }
     try {
         if (!inside(realpathSync(auditDir), realpathSync(input.path))) {
             throw new Error("design audit screenshot must be inside the audit directory");
@@ -327,6 +332,18 @@ export function finalizeDesignAudit(auditDir: string, options: {
     const audit = readDesignAudit(auditDir);
     if (audit.status === "finalized") {return audit;}
     if (audit.screenshots.length === 0) {throw new Error("design audit requires at least one registered screenshot");}
+    if (audit.compared.mockupRunId !== undefined) {
+        let visual: ReturnType<typeof readVisualComparisonArtifact>;
+        try { visual = readVisualComparisonArtifact(auditDir); }
+        catch (error) {
+            throw new Error(`design audit requires visual comparison evidence: ${(error as Error).message}`);
+        }
+        if (visual.owner.type !== "design-review" || visual.owner.id !== audit.auditId
+            || visual.status !== "finalized"
+            || !visual.requirements.some((item) => item.runId === audit.compared.mockupRunId)) {
+            throw new Error("design audit visual comparison evidence does not match the audit target");
+        }
+    }
     if (!existsSync(options.stagedReportPath) || !statSync(options.stagedReportPath).isFile()) {
         throw new Error("design audit report is missing");
     }

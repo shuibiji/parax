@@ -14,6 +14,7 @@ import {basename, join} from "node:path";
 import {
     createDesignRun,
     importGeneratedImage,
+    readDesignApproval,
     readDesignSession,
     transitionDesignRun,
     writeDesignApproval,
@@ -209,9 +210,14 @@ describe("design run artifacts", () => {
         });
 
         expect(readDesignSession(runDir)).toMatchObject({status: "approved", revision: 2});
-        expect(JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8"))).toMatchObject({
+        const storedApproval = readDesignApproval(runDir);
+        expect(storedApproval).toMatchObject({
+            version: 3,
             plan: "tester-main-plan-20260822-000000.md",
+            imageSha256: "b259677d40e7345d4076ebdc413f4775472e9098f4fba0024aff5451d595c4e3",
+            viewport: {width: 1, height: 1},
         });
+        expect(JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8"))).toEqual(storedApproval);
         for (const name of ["session.json", "feedback-pending.json", "feedback.json", "approved.json"]) {
             expect(() => JSON.parse(readFileSync(join(runDir, name), "utf8"))).not.toThrow();
         }

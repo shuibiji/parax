@@ -12,6 +12,7 @@ import {
 import {basename, dirname, join} from "node:path";
 
 import {writeFileAtomic} from "./file-transaction.ts";
+import {readImageMetadata} from "./image-metadata.ts";
 
 export const DESIGN_RUN_STATUSES = [
     "created",
@@ -81,7 +82,7 @@ export interface DesignFeedback {
 }
 
 export interface DesignApproval {
-    version?: 2;
+    version?: 2 | 3;
     runId: string;
     revision: number;
     screen: string;
@@ -94,11 +95,22 @@ export interface DesignApproval {
     approvedAt: string;
 }
 
-export interface StoredDesignApproval extends Omit<DesignApproval, "version" | "kind" | "input"> {
-    version: 2;
+type StoredDesignApprovalBase = Omit<DesignApproval, "version" | "kind" | "input"> & {
     kind: DesignRunKind;
     input: DesignInputDescriptor;
-}
+};
+
+export type LegacyStoredDesignApproval = StoredDesignApprovalBase & {
+    version: 2;
+};
+
+export type VerifiableDesignApproval = StoredDesignApprovalBase & {
+    version: 3;
+    imageSha256: string;
+    viewport: {width: number; height: number};
+};
+
+export type StoredDesignApproval = LegacyStoredDesignApproval | VerifiableDesignApproval;
 
 export interface CreateDesignRunOptions {
     stateRoot: string;
@@ -400,7 +412,8 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
     const version = value.version === undefined ? 2 : value.version;
     const kind = value.kind === undefined ? session.kind : value.kind;
     const inputValue = value.input === undefined ? session.input : value.input;
-    if (version !== 2 || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {return null;}
+    if ((version !== 2 && version !== 3)
+        || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {return null;}
     let input: DesignInputDescriptor;
     try {
         input = normalizeInput(inputValue as unknown as DesignInputDescriptor);
@@ -417,8 +430,7 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
         || (session.plan !== null && plan !== session.plan)) {
         return null;
     }
-    return {
-        version: 2,
+    const common: StoredDesignApprovalBase = {
         runId: value.runId,
         revision: value.revision,
         screen: value.screen,
@@ -430,6 +442,34 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
         input,
         approvedAt: value.approvedAt,
     };
+    if (version === 2) {return {...common, version: 2};}
+    if (typeof value.imageSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.imageSha256)
+        || !isRecord(value.viewport)
+        || !Number.isInteger(value.viewport.width) || (value.viewport.width as number) < 1
+        || !Number.isInteger(value.viewport.height) || (value.viewport.height as number) < 1) {
+        return null;
+    }
+    try {
+        const metadata = readImageMetadata(value.imagePath);
+        if (metadata.sha256 !== value.imageSha256
+            || metadata.width !== value.viewport.width || metadata.height !== value.viewport.height) {
+            return null;
+        }
+    } catch {
+        return null;
+    }
+    return {
+        ...common,
+        version: 3,
+        imageSha256: value.imageSha256,
+        viewport: {width: value.viewport.width as number, height: value.viewport.height as number},
+    };
+}
+
+export function isVerifiableDesignApproval(
+    approval: StoredDesignApproval,
+): approval is VerifiableDesignApproval {
+    return approval.version === 3;
 }
 
 export function writeDesignApproval(runDir: string, approval: DesignApproval): void {
@@ -450,12 +490,15 @@ export function writeDesignApproval(runDir: string, approval: DesignApproval): v
         session.updatedAt = new Date().toISOString();
         writeJsonAtomic(join(runDir, "session.json"), session);
     }
-    const stored: StoredDesignApproval = {
+    const metadata = readImageMetadata(approvedVariant.path);
+    const stored: VerifiableDesignApproval = {
         ...approval,
-        version: 2,
+        version: 3,
         plan: approvalPlan ?? session.plan,
         kind: session.kind,
         input: session.input,
+        imageSha256: metadata.sha256,
+        viewport: {width: metadata.width, height: metadata.height},
     };
     if (!parseApproval(stored, session)) {throw new Error("invalid design approval");}
     writeJsonAtomic(join(runDir, "approved.json"), stored);

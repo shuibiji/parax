@@ -14,10 +14,11 @@ In fix mode, handle one confirmed issue at a time:
 2. trace the smallest source owner through codegraph and read its tests;
 3. make only the issue's source/test change;
 4. run the smallest relevant test, then the owning suite;
-5. reload the same browser tab and reproduce the same state and viewport;
-6. register an after screenshot and verify the issue is gone without neighboring regressions;
-7. revert this issue's source change if tests or browser proof fail;
-8. commit only this issue after both mechanical and rendered proof pass.
+5. reload the same browser tab and reproduce the same CASE state and target viewport;
+6. register an after screenshot, rerun the exact target comparison when the scenario carries one,
+   and verify the issue is gone without neighboring regressions;
+7. revert this issue's source change if tests, browser proof, or comparison evidence fail;
+8. commit only this issue after mechanical proof, rendered proof, and any required comparison pass.
 
 Do not commit screenshots, audit state, or temporary reports to the business repository unless that
 repository already tracks such evidence and the user explicitly chose it. The Design audit remains in

@@ -16,6 +16,12 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+function png(width: number, height: number): Buffer {
+    const bytes = Buffer.from(TINY_PNG);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+}
 const roots: string[] = [];
 
 type Fixture = {
@@ -197,13 +203,13 @@ describe("generated Design prose commands", () => {
             "<stable-audit-id>": "dashboard-audit",
             "<exact-running-url>": "https://example.test/dashboard",
             "<optional-plan-basename>": "fixture-plan.md",
-            "<optional-approved-run-id>": "approved-dashboard",
+            "<one-approved-run-id-or-empty>": "",
             "<optional-finalized-run-id>": "html-command-run",
         })));
         const auditDir = created.auditDir as string;
         const screenshot = join(auditDir, "screenshots", "375x900.png");
         mkdirSync(join(auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, TINY_PNG);
+        writeFileSync(screenshot, png(375, 900));
         json(run(fx, substitute(block(text, "parax-design.ts audit add-screenshot"), {
             "<audit-dir>": auditDir,
             "<evidence|before|after>": "evidence",

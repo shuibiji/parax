@@ -371,26 +371,27 @@ describe("★ Review report: validated replacement preserves terminal CASE order
     });
 });
 
-describe("★ Plan 三问：把方案推回问题", () => {
+describe("Plan motivation fields", () => {
     const f = flat(genPlanQuestionFormat());
 
-    test("★ 三问必答，一次问一个", () => {
-        expect(f).toContain("They are mandatory");
-        expect(f).toContain("Ask one at a time via AskUserQuestion, waiting for each answer");
+    test("requires all three fields without re-asking supplied answers", () => {
+        expect(f).toContain("The fields are mandatory; three questions are not");
+        expect(f).toContain("Do not ask for a field the user has already answered");
+        expect(f).toContain("Ask only for fields that are missing, vague, or contradictory");
+        expect(f).toContain("one at a time via AskUserQuestion");
     });
 
-    test("★ 用户张口就是方案时，推回去问一次", () => {
+    test("pushes a proposed solution back to the underlying problem once", () => {
         expect(f).toContain('That sounds like an approach, not the problem');
     });
 
-    test("★ 答得含糊：追问一次，仍含糊记进 Open Questions，不拦路", () => {
-        // 拦路会让一个说不清动机的需求彻底走不下去；记下来继续走才是这里的选择。
+    test("records a still-vague field without blocking", () => {
         expect(f).toContain("Still vague → record it for plan.md's Open Questions");
         expect(f).toContain("do not block, continue");
     });
 
-    test("★ 答下来发现没有真问题 → 停，记下为什么", () => {
-        expect(f).toContain("Answers reveal no real problem → stop, record why");
+    test("stops when the resolved fields reveal no real problem", () => {
+        expect(f).toContain("The resolved fields reveal no real problem → stop, record why");
     });
 });
 

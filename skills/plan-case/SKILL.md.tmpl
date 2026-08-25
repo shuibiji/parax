@@ -76,7 +76,10 @@ not replace the rest of the requirement.
    path and run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain its
    `designReviewRunId` and every `approvedMockups[].runId` through publication and the plan-case
    ledger write. A plan without a design run yields `null` and `[]`; record `none` and `[]` rather
-   than inventing design evidence.
+   than inventing design evidence. Every approved mockup is an exact expected visual state: bind it
+   to at least one scenario that reaches that state using
+   `<!-- parax-visual-target: <approved-run-id> -->`. If the plan does not establish which scenario
+   reaches a mockup state, ask one AskUserQuestion for that unresolved mapping instead of guessing.
 
 3. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
    `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` and read the raw JSON array. The command
@@ -170,6 +173,7 @@ to the same selected plan, otherwise remove that staged body and start again.
 
 ```markdown
 ### S1: <descriptive title in the user's language>
+<!-- parax-visual-target: <approved-run-id> -->
 Given <precondition in the user's language>
 When <action in the user's language>
 Then <verifiable outcome in the user's language>
@@ -184,6 +188,9 @@ Then <verifiable outcome in the user's language>
 - `### S<n>:`, `Given`, `When`, and `Then` are fixed English structure. Scenario titles and
   semantic content follow the user's language.
 - Every `### S<n>` block is one independent scenario with Given + When + Then in order.
+- A scenario that reaches an approved visual state carries exactly one
+  `<!-- parax-visual-target: <approved-run-id> -->` marker. Do not add that marker to scenarios
+  without an approved target, and never substitute a path, screen label, or guessed run ID.
 - Every Then MUST be verifiable ("returns HTTP 404", not "works correctly").
 - Do not share mutable state between scenarios.
 
@@ -216,6 +223,8 @@ Then <verifiable outcome in the user's language>
      to at least one scenario; build/lint/typecheck commands remain plan verification for code review
    - Every behavior-level mitigation retained from risk-accepted planning-review evidence → maps
      to at least one scenario; implementation-only mitigations remain requirements for code review
+   - Every `## Approved Mockups` run ID → maps to at least one scenario that reaches that exact
+     visual state, and that scenario carries the matching `parax-visual-target` marker
    - A scenario that maps to NO behavior-level premise, constraint, failure-mode row,
      OR task Verify field → only THEN is it unmapped; flag it, ask the user via AskUserQuestion
      before removing (don't auto-delete). A scenario covering a failure-mode row IS
@@ -264,9 +273,12 @@ Then <verifiable outcome in the user's language>
    bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE_TEMP"
    ```
 
-   `VALID_CASE` → continue. `INVALID_CASE` / `UNREADABLE_CASE` → repair the staged file and run
-   the same validator once more. A second failure → BLOCKED: report the path and validator
-   output, and do not enter the completion gate or write a clean ledger row.
+   `VALID_CASE` → continue. On a staged body, this validates scenario shape and marker syntax;
+   `case-replace` validates every marker against the selected Plan before its one atomic write, and
+   the final Plan validation repeats that exact mapping check. `INVALID_CASE`,
+   `INVALID_CASE_VISUAL_TARGET`, or `UNREADABLE_CASE` → repair the staged file and run the same
+   validator once more. A second failure → BLOCKED: report the path and validator output, and do not
+   enter the completion gate or write a clean ledger row.
 
 ---
 
@@ -285,7 +297,8 @@ CASE completion — <plan-file>
 - [ ] Structure valid: every scenario block has Given + When + Then in order
 - [ ] Coverage walk-through done: the plan's goal, every confirmed behavior premise,
   behavior-level constraint, Failure Modes row, behavior-level Implementation Tasks Verify
-  field, and behavior-level accepted-risk mitigation trace to at least one scenario;
+  field, behavior-level accepted-risk mitigation, and every Approved Mockups run ID trace to at
+  least one scenario; each visual scenario carries the exact `parax-visual-target` marker;
   implementation-only requirements remain in the primary plan for code review
 - [ ] Independent CASE review done; every scenario-level finding is resolved and the
   source/consensus counts are retained for JSONL; no independent-review evidence section was added

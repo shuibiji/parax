@@ -15,6 +15,7 @@ allowed-tools:
   - Read
   - Write
   - Edit
+  - WebSearch
   - Agent
   - AskUserQuestion
 triggers:
@@ -697,9 +698,13 @@ replace the ANALYSIS. Every section of the loaded review skill runs at the same
 depth as the interactive version. The only thing that changes is who answers the
 question: you do, using the six principles, instead of the user.
 
-**Two things are never auto-decided:**
+**Three things are never auto-decided:**
 1. **Premise confirmation** (plan-review) — which problem to solve needs human judgment.
-2. **User Challenges** — when both voices agree the user's stated direction should change.
+2. **External-search permission** — sending even generalized terms outside the repository is the
+   user's privacy decision. External-search permission is never auto-decided. Ask only when the first
+   applicable inline review needs WebSearch. Reuse that answer for every later inline planning review
+   in this run. Do not persist the permission beyond this Autoplan run.
+3. **User Challenges** — when both voices agree the user's stated direction should change.
 
 **You MUST still:** read the actual code/diff/files each section references; produce
 every output the section requires (tables, diagrams, registries); identify every
@@ -870,6 +875,10 @@ Call /codegraph (external adapter). It owns the availability probe; the caller d
        present its lanes/conflict output in this review's transcript; it writes nothing
        to plan.md and no downstream skill reads it. It remains an engineering-phase view;
        Phase 4.1 is the authoritative combined task list across all review phases.
+   - each review's counter-evidence privacy gate — on the first applicable WebSearch in this
+     Autoplan run, ask the generalized-terms permission and retain the answer in context. Every
+     later inline planning review must reuse it; do not ask the privacy question again. A decline
+     marks each applicable search as skipped for privacy; it does not block the review.
    - each review's shared TODO read/write policy — intake already read the backlog; retain only exact
      findings whose phase decision was Add, with phase and finding identity, and do not write them until
      the single Phase 4 aggregation below
@@ -1125,7 +1134,8 @@ tiebreakers: P5 + P3).
   snapshot; use `none` and `[]` only when the plan has no design run.
 - Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
   both voices agree the user's stated direction should change → USER CHALLENGE.
-- Scope: never reduce a sound plan (P2).
+- Scope: never reduce a sound plan's user-requested product outcome (P2). The technical simplicity
+  ladder may replace an unnecessarily heavy implementation mechanism when the same outcome remains complete.
 - Test gaps: identify the gap → decide add-or-defer (with rationale + principle) → log it.
   Auto-deciding a gap is NOT skipping the analysis.
 

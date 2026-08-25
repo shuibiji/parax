@@ -2,7 +2,8 @@
 /** 校验裸 CASE 正文，或计划产物中嵌入的 CASE 终章。 */
 import {readFileSync} from "node:fs";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
-import {checkPlanArtifactShape, extractCaseReport} from "../lib/plan-artifact.ts";
+import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
+import {checkPlanArtifactShape, extractCaseReport, extractDesignEvidence} from "../lib/plan-artifact.ts";
 
 function fail(message: string): never {
     process.stderr.write(`${message}\n`);
@@ -20,6 +21,7 @@ function main(): void {
         fail(`UNREADABLE_CASE: ${process.argv[2]}`);
     }
     let caseBody: string;
+    let approvedRunIds: string[] | undefined;
     try {
         const embedded = extractCaseReport(text);
         if (embedded === null) {
@@ -33,6 +35,7 @@ function main(): void {
                 process.exit(2);
             }
             caseBody = embedded;
+            approvedRunIds = extractDesignEvidence(text).approvedMockups.map((mockup) => mockup.runId);
         }
     } catch (error) {
         fail(`INVALID_PLAN_ARTIFACT: ${(error as Error).message}`);
@@ -43,6 +46,13 @@ function main(): void {
             process.stderr.write(
                 `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}\n`,
             );
+        }
+        process.exit(2);
+    }
+    const visualProblems = checkCaseVisualTargets(caseBody, approvedRunIds);
+    if (visualProblems.length > 0) {
+        for (const problem of visualProblems) {
+            process.stderr.write(`INVALID_CASE_VISUAL_TARGET: ${problem}\n`);
         }
         process.exit(2);
     }

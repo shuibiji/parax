@@ -661,16 +661,36 @@ Choose one explicit mode:
 Fix mode requires a clean worktree before source edits. Report-only mode never edits source. A mode
 choice never authorizes credentials, secret-bearing URLs, or destructive browser actions.
 
-Create one audit before browser work:
+Create one audit before browser work. When the selected Plan carries approved mockups, set
+`DESIGN_AUDIT_COMPARE_MOCKUP` to one exact approved run ID as the audit's comparison-required
+signal; the visual artifact created below carries the complete multi-target set. Without approved
+mockups, leave it empty and keep the existing browser review path:
 
 ```bash
 DESIGN_AUDIT_ID="<stable-audit-id>" \
 DESIGN_AUDIT_URL="<exact-running-url>" \
 DESIGN_AUDIT_COMPARE_PLAN="<optional-plan-basename>" \
-DESIGN_AUDIT_COMPARE_MOCKUP="<optional-approved-run-id>" \
+DESIGN_AUDIT_COMPARE_MOCKUP="<one-approved-run-id-or-empty>" \
 DESIGN_AUDIT_COMPARE_FINALIZED="<optional-finalized-run-id>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts audit create
 ```
+
+When approved mockups exist, the selected Plan's CASE must bind every target through exact
+`parax-visual-target` markers. Initialize the comparison artifact before capturing current-page
+screenshots. This command resolves each run against a verifiable approval, copies the approved target
+into the audit, and freezes Plan, CASE, Design, commit, and dirty-worktree identities:
+
+```bash
+VISUAL_COMPARISON_RUN_DIR="<audit-dir>" \
+VISUAL_COMPARISON_PLAN_FILE="<exact-plan-path>" \
+VISUAL_COMPARISON_OWNER_TYPE="design-review" \
+VISUAL_COMPARISON_OWNER_ID="<stable-audit-id>" \
+bun ${PARAX_ROOT}/bin/parax-visual-compare.ts init
+```
+
+A missing CASE mapping, legacy approval without image identity, ambiguous run, changed target bytes,
+or initialization failure is `UNVERIFIED`, never PASS. Stop a clean claim and ask the user to repair
+the named Plan/CASE/approval input; do not select another target or remove the comparison signal.
 
 Use the project browser runtime for the entire run so authenticated Profile, tab, Console, and network
 state survive iteration. Navigate and inspect with the production CLI, not ad-hoc Playwright scripts:
@@ -705,6 +725,28 @@ Use `evidence` for ordinary report-only captures. Fix mode registers the origina
 `before` and the verified corrected capture as `after`; phase plus viewport is the durable
 identity, so both proofs may use the same width and height without overwriting each other.
 
+For every CASE scenario carrying a visual target, execute its Given/When steps against the real page,
+read the frozen target viewport from `parax-visual-compare.ts read`, set that exact viewport, capture
+one current-state PNG inside the audit, register it, and run the comparison:
+
+```bash
+VISUAL_COMPARISON_RUN_DIR="<audit-dir>" bun ${PARAX_ROOT}/bin/parax-visual-compare.ts read
+bun ${PARAX_ROOT}/bin/parax-browser.ts viewport "<target-width>" "<target-height>"
+bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<audit-dir>/screenshots/<scenario-id>-<target-run-id>.png"
+VISUAL_COMPARE_EXIT=0
+VISUAL_COMPARISON_RUN_DIR="<audit-dir>" \
+VISUAL_COMPARISON_SCENARIO_ID="<scenario-id>" \
+VISUAL_COMPARISON_TARGET_RUN_ID="<approved-run-id>" \
+VISUAL_COMPARISON_SCREENSHOT="<exact-current-state-png>" \
+bun ${PARAX_ROOT}/bin/parax-visual-compare.ts compare || VISUAL_COMPARE_EXIT=$?
+printf 'VISUAL_COMPARE_EXIT=%s\n' "$VISUAL_COMPARE_EXIT"
+```
+
+Only exit 0 is PASS. Exit 2 is a completed FAIL. Exit 3, a missing result, invalid JSON, or any other
+exit is UNVERIFIED. The executable owns that classification; never rewrite it from visual judgment.
+A target scenario is complete only after its exact screenshot is registered in the Design audit and
+its comparison result is present in the visual artifact.
+
 In fix mode, confirm an issue from browser evidence before editing. Fix one issue, add or update the
 smallest regression test when behavior can regress mechanically, rerun affected tests, reload the
 real page, capture before/after proof at the same viewport, then commit only that issue. Roll back the
@@ -715,6 +757,20 @@ For existing canonical TODO items, annotate only exact proven IDs as fixed-pendi
 deferred finding, show the canonical item and ask Add or Skip separately; never write a batch from
 review judgment alone.
 
+When approved targets were initialized, finalize their artifact after every required scenario has a
+result. Finalization writes the durable overall status before returning 0/2/3, so retain the exit code
+and continue to the Design audit finalizer to preserve FAIL or UNVERIFIED evidence:
+
+```bash
+VISUAL_FINAL_EXIT=0
+VISUAL_COMPARISON_RUN_DIR="<audit-dir>" \
+bun ${PARAX_ROOT}/bin/parax-visual-compare.ts finalize || VISUAL_FINAL_EXIT=$?
+printf 'VISUAL_FINAL_EXIT=%s\n' "$VISUAL_FINAL_EXIT"
+```
+
+Exit 0 means PASS, 2 means FAIL, and 3 means UNVERIFIED. If finalization produced no readable
+artifact, stop: the Design audit cannot be finalized with a comparison-required target.
+
 Write the final report inside the audit directory, then finalize through the artifact runtime:
 
 ```bash
@@ -724,22 +780,26 @@ DESIGN_AUDIT_SUMMARY="<nonempty-summary>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts audit finalize
 ```
 
-The report must link exact screenshots, findings, fixes, remaining decisions, score, and regression
-results. After successful finalization, write exactly one full Design review ledger row. Use the
-Plan-bound form only when this run was bound to that exact Plan:
+The report must link exact screenshots, findings, fixes, remaining decisions, score, regression
+results, and the exact `PASS | FAIL | UNVERIFIED | not_applicable` visual-comparison status. It must
+name each target run, CASE scenario, viewport, target/screenshot path, and comparison result; an
+UNVERIFIED result must retain its executable reason and must not be summarized as visually clean.
+After successful finalization, write exactly one full Design review ledger row. Use the Plan-bound
+form only when this run was bound to that exact Plan:
 
 ```bash
-echo '{"type":"design-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Without a Plan, use the branch-scoped form and omit `plan` entirely. Do not write `plan:"none"`:
 
 ```bash
-echo '{"type":"design-review","ts":"<ISO-8601>","status":"<clean|issues_found>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review","ts":"<ISO-8601>","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every placeholder from the finalized audit and current repository state. `status` is
-`clean` only when no unresolved Design finding remains; fixed findings still count in
+`clean` only when no unresolved Design finding remains and visual status is PASS or not_applicable.
+A FAIL is `issues_found`; UNVERIFIED also cannot produce a clean row. Fixed findings still count in
 `issues_found` and `issues_fixed`. The finalized audit metadata plus this distinct review-log row
 are the dashboard handoff consumed by `/review` and `/ship`. Never relabel it as
 `plan-design-review` or `design-review-lite`.

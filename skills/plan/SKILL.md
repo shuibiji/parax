@@ -850,7 +850,10 @@ How deep you read depends on what THIS work touches — not on a pre-judged labe
 
 ## Step 2 — Confirm, Size, Motivation
 
-Goal: understand what the user wants BEFORE challenging it. Three sub-steps, all mandatory.
+Goal: understand what the user wants BEFORE challenging it. Confirm the requirement, size it,
+and resolve Why, Cost, and Scope. The three fields are mandatory, but asking three questions is not:
+reuse answers already present in the user's request and ask only for missing, vague, or contradictory
+fields.
 
 ### 2.1 Confirm understanding
 
@@ -878,8 +881,11 @@ When in doubt, judge it non-trivial.
 
 ### 2.3 Motivation questions
 
-Step 2.3 asks three questions that clarify WHAT to build. They are mandatory.
-Ask one at a time via AskUserQuestion, waiting for each answer.
+Resolve all three fields that clarify WHAT to build: Why, Cost, and Scope.
+The fields are mandatory; three questions are not. Extract answers from the user's existing
+request and earlier answers before asking anything. Do not ask for a field the user has already
+answered. Ask only for fields that are missing, vague, or contradictory, one at a time via
+AskUserQuestion, waiting for each answer.
 
 #### Q1: Why — What problem does this solve? What's the concrete pain?
 
@@ -891,7 +897,7 @@ A weak answer:
   "The code is messy." / "UX could be better." / "It feels like we should."
   Cannot name one concrete thing that happened.
 
-If the ask is a solution ("add a cache"), push once:
+If the ask is a solution ("add a cache") and the underlying problem is still missing, push once:
   "That sounds like an approach, not the problem. What's the real thing it solves?"
 
 #### Q2: Cost — What happens if we do nothing?
@@ -915,10 +921,10 @@ A weak answer:
 
 #### Common Exit
 
-- All three clear → Step 3 (falsification gate).
-- Answer is vague → push once for specifics. Still vague → record it for plan.md's
+- All three fields clear, whether supplied up front or answered here → Step 3 (falsification gate).
+- A required field is vague → push once for specifics. Still vague → record it for plan.md's
   Open Questions section (Step 5 writes it there), do not block, continue.
-- Answers reveal no real problem → stop, record why, clean up.
+- The resolved fields reveal no real problem → stop, record why, clean up.
 
 ---
 
@@ -1052,6 +1058,13 @@ Rules:
 - "No evidence found" is NOT positive evidence. Falsification can use absence; survival CANNOT.
 - A SURVIVED claim needs: >=1 falsifier attempted and failed, AND >=1 positive source supporting it.
 - Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.
+- A material evidence tension is one issue, not two. If the positive source and the strongest
+  counter-interpretation support different decisions and repository evidence cannot resolve the
+  deciding condition, ask one AskUserQuestion. Present the conflict in this shape:
+  `Support: ...` · `Counter-evidence: ...` · `Deciding condition: ...` · `Recommendation: ...`.
+  Do not ask once for the supporting side and again for the counter side. If the deciding condition
+  is already answered by code, runtime evidence, or the user's prior words, resolve it without a
+  question and write the result into the applicable Plan sections.
 - The plan-authoring context MUST NOT grade its own evidence. Only returned outside-voice
 findings count as independent evidence.
 

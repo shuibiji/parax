@@ -28,6 +28,7 @@ function products(): Products {
         "design-html",
         "design-review",
         "plan-design-review",
+        "plan-case",
         "implement",
         "review",
         "ship",
@@ -61,6 +62,12 @@ function matrixProblems(value: Products): string[] {
     require("design-review", "finalized read", "finalized comparison consumer");
 
     require("design-review", "audit finalize", "Design audit producer");
+    require("plan-case", "parax-visual-target", "CASE visual target producer");
+    for (const action of ["init", "compare", "finalize"]) {
+        require("design-review", `parax-visual-compare.ts ${action}`, "visual comparison producer");
+    }
+    require("review", "parax-visual-compare.ts check-current", "current visual review consumer");
+    require("ship", "parax-visual-compare.ts check-current", "current visual Ship consumer");
     require("review", "audit list", "Design audit review consumer");
     require("ship", "audit list", "Design audit Ship consumer");
 

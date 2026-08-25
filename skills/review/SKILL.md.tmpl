@@ -148,6 +148,17 @@ echo "BRANCH: $branch"
   review. In standalone mode, require an explicit audit choice when several candidates apply; do not
   select the newest. This static code review consumes existing browser evidence but must not claim it
   ran a browser, captured screenshots, or completed `/design-review` itself.
+  In pipeline mode, when the selected Plan has Approved Mockups, choose only a finalized audit bound
+  to that exact Plan and run:
+  ```bash
+  VISUAL_COMPARISON_RUN_DIR="<exact-audit-dir>" \
+  VISUAL_COMPARISON_PLAN_FILE="$PLAN_FILE" \
+  bun ${PARAX_ROOT}/bin/parax-visual-compare.ts check-current
+  ```
+  Exit 0 is current PASS evidence. FAIL, UNVERIFIED, missing comparison evidence, changed CASE/Design
+  identity, a different commit, or dirty evidence is a blocking review finding. Do not replace this
+  executable check with the report's prose. A Plan without Approved Mockups skips only this visual
+  evidence check; the ordinary code and CASE review still runs.
 - **Pipeline mode** (plan selected):
   - **Primary requirement**: read the complete selected plan. Review every actionable obligation,
     not only Wedge/Constraints and not only CASE.
@@ -205,6 +216,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] Read the FULL files the diff touches (not hunks/preview) — or the target was unresolvable, the CRITICAL `review-integrity` finding was recorded, and diff-dependent audit items are marked N/A for that BLOCKED run
 - [ ] Completion audit ran (its own block between Step 1 and this checklist) — or skipped, and you named why (standalone, and none of plan.md / commit messages / TODOS.md / the PR body yielded any intent to audit against)
 - [ ] 2.1 Requirement: every actionable plan obligation checked; when CASE exists, every scenario walked with one `cases` entry; standalone → skip plan/CASE checks
+- [ ] 2.1b Visual evidence: a Plan with Approved Mockups has current executable PASS evidence for the exact CASE, Design identity, and commit; no approved targets → skip
 - [ ] 2.2 Boundaries: checked against plan Wedge + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
@@ -405,6 +417,9 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 - [ ] ASK findings unresolved → verdict = **BLOCKED**
 - [ ] An unreadable-target `review-integrity` finding is non-waivable → verdict = **BLOCKED**;
       rerun after the complete target can be read, never APPROVE it through a user-accepted skip
+- [ ] Missing, stale, or UNVERIFIED required visual evidence is non-waivable → verdict = **BLOCKED**;
+      rerun `/design-review` against the current implementation. A completed FAIL is an ASK finding:
+      fix/rerun it or retain the user's explicit accepted visual deviation as a skipped finding.
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 If BLOCKED: list unresolved ASK findings. Code-level findings should already have been offered

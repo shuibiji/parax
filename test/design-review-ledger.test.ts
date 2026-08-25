@@ -82,6 +82,7 @@ describe("Design review ledger producers", () => {
                 .replace("<basename>", "fixture-plan.md")
                 .replace("<ISO-8601>", `2026-08-24T10:0${index}:00Z`)
                 .replace("<clean|issues_found>", "clean")
+                .replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")
                 .replace("<full|quick|deep|diff-aware|regression>", "full")
                 .replace("<stable-audit-id>", `audit-${index}`)
                 .replace("<exact-report-path>", `/audit/report-${index}.md`)

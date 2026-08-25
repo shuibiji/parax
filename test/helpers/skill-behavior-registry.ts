@@ -192,8 +192,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         mode: "direct",
         testFile: "test/skill-e2e-design-review.test.ts",
-        testName: "running-page report-only audit publishes screenshots, report, and ledger",
-        observable: "A real agent reads all three review sections, audits an exact running page, registers browser screenshots and report metadata, and writes one distinct full Design review ledger pointer without source edits.",
+        testName: "running-page audit executes an exact approved-mockup comparison and publishes evidence",
+        observable: "A real agent reads all three review sections, executes one exact CASE-bound approved-mockup comparison to a finalized PASS artifact, registers browser screenshots and report metadata, and writes one Plan-bound Design review ledger pointer without source edits.",
     },
     {
         skill: "design-review",

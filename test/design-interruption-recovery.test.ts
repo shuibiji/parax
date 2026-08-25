@@ -34,7 +34,16 @@ import {
 import {FINALIZED_PRETEXT_VERSION} from "../lib/design-finalized.ts";
 
 const roots: string[] = [];
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
+    "base64",
+);
+function png(width: number, height: number): Buffer {
+    const bytes = Buffer.from(PNG);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+}
 
 function root(): string {
     const value = mkdtempSync(join(tmpdir(), "parax-design-recovery-"));
@@ -171,7 +180,7 @@ describe("Design artifact interruption recovery", () => {
             now: new Date("2026-08-24T12:00:00.000Z"),
         });
         const screenshot = join(created.auditDir, "evidence-375.png");
-        writeFileSync(screenshot, PNG);
+        writeFileSync(screenshot, png(375, 800));
         addDesignAuditScreenshot(created.auditDir, {
             width: 375,
             height: 800,

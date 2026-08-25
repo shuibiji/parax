@@ -43,6 +43,22 @@ Show exact relevant `design-review` report pointers alongside the separate lite 
 Design evidence is informational unless it matches the shipped surface and commit; it does not replace
 the current static diff pass. The lite pass never replaces a full running-page Design review.
 
+In pipeline mode, when the selected Plan has Approved Mockups and this ship contains a user-visible
+frontend diff, select only a finalized audit bound to that exact Plan and verify its current evidence:
+
+```bash
+VISUAL_COMPARISON_RUN_DIR="<exact-audit-dir>" \
+VISUAL_COMPARISON_PLAN_FILE="$PLAN_PATH" \
+bun ${PARAX_ROOT}/bin/parax-visual-compare.ts check-current
+```
+
+Exit 0 is current PASS evidence. Missing, stale, or UNVERIFIED evidence blocks Ship and routes to
+`/design-review` against the current implementation; it cannot be overridden as if verification ran.
+Exit 2 is a completed visual FAIL: ask whether to stop and fix it or explicitly accept that exact
+visual deviation. Acceptance records the audit ID, target/result identities, reason, and mitigation in
+the Ship ledger/PR evidence; it never changes the comparison itself to PASS. A Plan without Approved
+Mockups and a standalone Ship skip this evidence gate and retain the normal static pass.
+
 If mechanical findings are fixed, rerun the affected tests and this section before continuing. Keep
 visual judgments as explicit `/design-review` recommendations. Feed only proven mechanical defects to
 Fix-First. Do not relabel `plan-design-review`, `design-review`, or `design-review-lite` rows as one

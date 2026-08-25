@@ -7,6 +7,7 @@ import {join} from "node:path";
 import {
     createDesignRun,
     importGeneratedImage,
+    isVerifiableDesignApproval,
     listDesignApprovals,
     listDesignRuns,
     readDesignApproval,
@@ -64,7 +65,7 @@ describe("design session v2", () => {
             approvedAt: "2026-08-24T10:05:00.000Z",
         });
         expect(readDesignApproval(created.runDir)).toMatchObject({
-            version: 2,
+            version: 3,
             kind: "shotgun",
             input: {type: "description", value: "Explore a compact dashboard"},
             runId: "shotgun-dashboard",
@@ -97,6 +98,23 @@ describe("design session v2", () => {
             input: {type: "plan", value: "tester-main-plan.md"},
         });
         expect(readFileSync(join(runDir, "session.json"), "utf8")).toBe(serialized);
+
+        writeFileSync(join(runDir, "approved.json"), `${JSON.stringify({
+            version: 2,
+            runId: "legacy-run",
+            revision: 2,
+            screen: "Checkout",
+            imagePath: join(runDir, "legacy-approved.png"),
+            direction: "Legacy approval",
+            branch: "main",
+            plan: "tester-main-plan.md",
+            kind: "plan-review",
+            input: {type: "plan", value: "tester-main-plan.md"},
+            approvedAt: "2026-08-23T10:10:00.000Z",
+        })}\n`);
+        const legacyApproval = readDesignApproval(runDir);
+        expect(legacyApproval.version).toBe(2);
+        expect(isVerifiableDesignApproval(legacyApproval)).toBe(false);
     });
 
     test("lists only validated runs and approvals by recorded creation time", () => {

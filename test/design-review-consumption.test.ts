@@ -26,6 +26,10 @@ function reviewProblems(review: string, codeReview: string, ship: string): strin
         "parax-design.ts audit create",
         "parax-design.ts audit add-screenshot",
         "parax-design.ts audit finalize",
+        "parax-visual-compare.ts init",
+        "parax-visual-compare.ts compare",
+        "parax-visual-compare.ts finalize",
+        "PASS | FAIL | UNVERIFIED",
         '"type":"design-review"',
         "parax-todos.ts annotate-fixed",
         "parax-todos.ts add",
@@ -34,7 +38,9 @@ function reviewProblems(review: string, codeReview: string, ship: string): strin
         if (!review.includes(marker)) problems.push(`design-review lacks ${marker}`);
     }
     if (!codeReview.includes("parax-design.ts audit list")) problems.push("review lacks finalized audit reader");
+    if (!codeReview.includes("parax-visual-compare.ts check-current")) problems.push("review lacks current visual evidence check");
     if (!ship.includes("parax-design.ts audit list")) problems.push("ship lacks finalized audit reader");
+    if (!ship.includes("parax-visual-compare.ts check-current")) problems.push("ship lacks current visual evidence check");
     return problems;
 }
 

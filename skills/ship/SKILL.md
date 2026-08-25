@@ -650,6 +650,8 @@ the locator or select another plan:
 - AI-assessed coverage below minimum threshold (hard gate with user override — see Step 7)
 - Plan items NOT DONE with no user override (see Step 8)
 - Plan verification failures (see Step 8.1)
+- Required visual evidence is missing, stale, or UNVERIFIED; a completed FAIL needs an explicit
+  fix-or-accept decision (see Step 10)
 
 **Never stop for:**
 - Uncommitted changes (always include them)
@@ -1109,7 +1111,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","visual_verification":"pass|fail_accepted|not_applicable","visual_audit_id":"<audit-id|none>","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Each completed invocation appends one audit row. A rerun may therefore produce another row with the
@@ -1129,6 +1131,12 @@ Never invent a number for these and never leave the literal `PLAN_TOTAL`/`PLAN_D
 JSON. A guessed count makes the ledger row read as if delivery was verified; a leftover
 placeholder makes the JSON invalid, and the row is then silently missing altogether.
 - **verification_result**: "pass", "fail", or "skipped" from Step 8.1
+- **visual_verification**: `pass` for current executable PASS evidence, `fail_accepted` only after
+  the user explicitly accepted the exact Step 10 FAIL, or `not_applicable` when no approved target
+  gate applied. Missing, stale, or UNVERIFIED evidence never reaches this completed row.
+- **visual_audit_id**: the exact accepted Design audit ID, or `none` when visual verification was
+  not applicable. A `fail_accepted` row must also retain the user's reason and mitigation in the PR
+  evidence; do not rewrite the underlying comparison result.
 - **VERSION**: from the VERSION file (or "none" if the repo has no version file)
 
 This step is automatic — never skip it, never ask for confirmation.

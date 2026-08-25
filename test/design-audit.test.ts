@@ -5,6 +5,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
+    createVisualComparisonArtifact,
+    finalizeVisualComparisonArtifact,
+    recordVisualComparison,
+} from "../lib/design-visual-comparison.ts";
+import {
     addDesignAuditScreenshot,
     createDesignAudit,
     finalizeDesignAudit,
@@ -16,6 +21,12 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+function png(width: number, height: number): Buffer {
+    const bytes = Buffer.from(TINY_PNG);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+}
 const roots: string[] = [];
 function fixture(): {root: string; stateRoot: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-audit-"));
@@ -77,7 +88,7 @@ describe("design audit artifact", () => {
         });
         const screenshot = join(created.auditDir, "screenshots", "375x900.png");
         mkdirSync(join(created.auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, TINY_PNG);
+        writeFileSync(screenshot, png(375, 900));
         expect(addDesignAuditScreenshot(created.auditDir, {
             width: 375,
             height: 900,
@@ -92,7 +103,7 @@ describe("design audit artifact", () => {
         })).toMatchObject({changed: false});
 
         const outside = join(fx.root, "outside.png");
-        writeFileSync(outside, TINY_PNG);
+        writeFileSync(outside, png(768, 900));
         expect(() => addDesignAuditScreenshot(created.auditDir, {
             width: 768,
             height: 900,
@@ -105,6 +116,13 @@ describe("design audit artifact", () => {
             height: 900,
             path: fake,
         })).toThrow(/PNG/i);
+        const wrongViewport = join(created.auditDir, "screenshots", "wrong-viewport.png");
+        writeFileSync(wrongViewport, TINY_PNG);
+        expect(() => addDesignAuditScreenshot(created.auditDir, {
+            width: 320,
+            height: 200,
+            path: wrongViewport,
+        })).toThrow(/viewport|matching/i);
     });
 
     test("registers before and after evidence at the same viewport as separate proof", () => {
@@ -120,8 +138,8 @@ describe("design audit artifact", () => {
         mkdirSync(screenshots, {recursive: true});
         const before = join(screenshots, "before-375x900.png");
         const after = join(screenshots, "after-375x900.png");
-        writeFileSync(before, TINY_PNG);
-        writeFileSync(after, TINY_PNG);
+        writeFileSync(before, png(375, 900));
+        writeFileSync(after, png(375, 900));
 
         expect(addDesignAuditScreenshot(created.auditDir, {
             phase: "before",
@@ -180,7 +198,7 @@ describe("design audit artifact", () => {
 
         const screenshot = join(created.auditDir, "screenshots", "1440x900.png");
         mkdirSync(join(created.auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, TINY_PNG);
+        writeFileSync(screenshot, png(1440, 900));
         addDesignAuditScreenshot(created.auditDir, {width: 1440, height: 900, path: screenshot});
         const finalized = finalizeDesignAudit(created.auditDir, {
             stagedReportPath: report,
@@ -192,6 +210,59 @@ describe("design audit artifact", () => {
         expect(readDesignAudit(created.auditDir)).toEqual(finalized);
         expect(listFinalizedDesignAudits(fx.stateRoot, "owner-repo").map((item) => item.audit.auditId))
             .toEqual(["final-review"]);
+    });
+
+    test("a mockup-bound audit cannot finalize without matching visual comparison evidence", () => {
+        const fx = fixture();
+        const created = createDesignAudit({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            auditId: "visual-review",
+            targetUrl: "https://example.test/dashboard",
+            compared: {plan: "tester-main-plan.md", mockupRunId: "approved-dashboard"},
+        });
+        const screenshot = join(created.auditDir, "screenshots", "actual.png");
+        mkdirSync(join(created.auditDir, "screenshots"), {recursive: true});
+        writeFileSync(screenshot, TINY_PNG);
+        addDesignAuditScreenshot(created.auditDir, {width: 1, height: 1, path: screenshot});
+        const report = join(fx.root, "visual-report.md");
+        writeFileSync(report, "# Design Audit\n\nVisual result recorded.\n");
+        expect(() => finalizeDesignAudit(created.auditDir, {
+            stagedReportPath: report,
+            summary: "Visual result recorded",
+        })).toThrow(/visual comparison/i);
+
+        const target = join(fx.root, "approved.png");
+        writeFileSync(target, TINY_PNG);
+        createVisualComparisonArtifact({
+            runDir: created.auditDir,
+            owner: {type: "design-review", id: "visual-review"},
+            context: {
+                plan: "tester-main-plan.md",
+                caseSha256: "a".repeat(64),
+                designSha256: "b".repeat(64),
+                commit: "c".repeat(40),
+                dirty: false,
+            },
+            requirements: [{
+                scenarioId: "S1",
+                runId: "approved-dashboard",
+                revision: 1,
+                sourcePath: target,
+                width: 1,
+                height: 1,
+            }],
+        });
+        recordVisualComparison(created.auditDir, {
+            scenarioId: "S1",
+            runId: "approved-dashboard",
+            screenshotPath: screenshot,
+        });
+        finalizeVisualComparisonArtifact(created.auditDir);
+        expect(finalizeDesignAudit(created.auditDir, {
+            stagedReportPath: report,
+            summary: "Visual result recorded",
+        })).toMatchObject({status: "finalized"});
     });
 
     test("rejects tampered finalized evidence instead of claiming completion", () => {
