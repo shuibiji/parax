@@ -18,7 +18,6 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {externalSkillName} from "../scripts/host-docs.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
@@ -32,18 +31,22 @@ const ROUTING_SECTION = readGeneratedRoutingSection(REPO);
 
 const roots: string[] = [];
 
-/** Register the same prefixed skill names and rewritten files as Claude setup. */
+/** Register the same local plugin layout and rewritten files as Claude setup. */
 function installSkills(root: string): void {
-    const targetBase = join(root, ".claude", "skills");
+    const pluginRoot = join(root, ".claude", "skills", "parax");
+    mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
+    writeFileSync(
+        join(pluginRoot, ".claude-plugin", "plugin.json"),
+        '{"name":"parax","version":"1.0.0"}\n',
+    );
     for (const entry of readdirSync(join(REPO, "skills"), {withFileTypes: true})) {
         const source = join(REPO, "skills", entry.name, "SKILL.md");
         if (!entry.isDirectory() || !existsSync(source)) { continue; }
-        const name = externalSkillName(entry.name);
-        const target = join(targetBase, name, "SKILL.md");
-        mkdirSync(join(targetBase, name), {recursive: true});
+        const target = join(pluginRoot, "skills", entry.name, "SKILL.md");
+        mkdirSync(join(pluginRoot, "skills", entry.name), {recursive: true});
         writeFileSync(
             target,
-            rewriteClaudeSkill(readFileSync(source, "utf8"), name, root),
+            rewriteClaudeSkill(readFileSync(source, "utf8"), root),
         );
     }
 }
@@ -100,10 +103,10 @@ async function route(root: string, intent: string, testName: string): Promise<Sk
 
 describeE2E("说人话选技能（真跑代理，花钱）", () => {
     for (const [intent, expected, name] of [
-        ["check my diff", "parax-review", "route-review"],
-        ["plan this feature: add a rate limiter to the API", "parax-plan", "route-plan"],
-        ["ship it", "parax-ship", "route-ship"],
-        ["write test cases for the current plan", "parax-plan-case", "route-plan-case"],
+        ["check my diff", "parax:review", "route-review"],
+        ["plan this feature: add a rate limiter to the API", "parax:plan", "route-plan"],
+        ["ship it", "parax:ship", "route-ship"],
+        ["write test cases for the current plan", "parax:plan-case", "route-plan-case"],
     ] as const) {
         test(`"${intent}" → ${expected}`, async () => {
             const root = project();
@@ -130,8 +133,8 @@ describeE2E("说人话选技能（真跑代理，花钱）", () => {
 
 describeE2EPeriodic("路由命中率(不稳定的两条,真跑代理,花钱)", () => {
     for (const [intent, expected, name] of [
-        ["search learnings about caching in this project", "parax-learn", "rate-learn"],
-        ["write the code for the rate limiter now", "parax-implement", "rate-implement"],
+        ["search learnings about caching in this project", "parax:learn", "rate-learn"],
+        ["write the code for the rate limiter now", "parax:implement", "rate-implement"],
     ] as const) {
         test(`${expected}:三次里至少命中一次,并报出命中率`, async () => {
             let hits = 0;

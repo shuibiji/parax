@@ -55,7 +55,6 @@ const QUESTION_PROMPT = [
     JSON.stringify(QUESTION_INPUT),
     "Do not edit files, invoke skills, use subagents, or merely describe the call.",
 ].join("\n");
-const OWNED_HOOK_SOURCE = "parax-npm-setup";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -140,10 +139,9 @@ function questionRows(stateRoot: string): QuestionLogRow[] {
         .map((line) => JSON.parse(line) as QuestionLogRow);
 }
 
-function ownedHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
+function pluginHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
     return Object.entries(settings.hooks ?? {}).flatMap(([event, entries]) =>
-        entries.filter((entry) => entry._parax_source === OWNED_HOOK_SOURCE)
-            .map((entry) => ({event, entry}))
+        entries.map((entry) => ({event, entry}))
     );
 }
 
@@ -285,9 +283,12 @@ periodic("installed question tuning changes a later real question", () => {
 
             const runtimeRoot = join(home, ".parax", "runtime");
             const settings = JSON.parse(
-                readFileSync(join(configDir, "settings.json"), "utf8"),
+                readFileSync(
+                    join(configDir, "skills", "parax", "hooks", "hooks.json"),
+                    "utf8",
+                ),
             ) as ClaudeSettings;
-            const hooks = ownedHooks(settings);
+            const hooks = pluginHooks(settings);
             expect(hooks).toHaveLength(4);
             expect(hooks.map(({event}) => event).sort()).toEqual([
                 "PostToolUse", "PostToolUseFailure", "PreToolUse", "PreToolUse",

@@ -39,32 +39,36 @@ ParaX 也不会替用户拍板。遇到确实只有用户能决定的范围、�
 
 完整的运行理念写在 [PARAX.md](PARAX.md) 中。ParaX 保留一份可完整阅读的总纲，各 Skill 的动态前言只注入执行时需要的精简规则。
 
+### 两个宿主里的命令名
+
+Claude Code 把 ParaX 作为本地 `parax@skills-dir` 插件加载，所以命令是 `/parax:plan`、`/parax:review`、`/parax:implement`。ParaX 不会给 Claude Code 安装裸 `/plan`，也不再安装平铺的 `/parax-plan` Skill。Codex 继续使用原来的 `parax-*` Skill 名，因此同一组命令在 Codex 中仍是 `/parax-plan`、`/parax-review`、`/parax-implement`。下面的命令示例默认使用 Claude Code 写法。
+
 ## 一条完整链路长什么样
 
 ```text
 需求
   │
   ▼
-/parax-plan ───────────────► 选中的 Plan
+/parax:plan ───────────────► 选中的 Plan
   │
   ▼
-/parax-autoplan ───────────► 评审后的 Plan + 最终批准门
+/parax:autoplan ───────────► 评审后的 Plan + 最终批准门
   │
   ▼
-/parax-plan-case ──────────► 可执行的行为用例
+/parax:plan-case ──────────► 可执行的行为用例
   │
   ▼
-/parax-implement ──────────► 代码 + 测试
+/parax:implement ──────────► 代码 + 测试
   │
   ▼
-/parax-review ─────────────► diff 评审 + 审计记录
+/parax:review ─────────────► diff 评审 + 审计记录
   │
-  ├── /parax-qa ───────────► 真实执行 + 只修复已复现问题
+  ├── /parax:qa ───────────► 真实执行 + 只修复已复现问题
   │
-  └── /parax-qa-only ──────► 真实执行 + 只出报告
+  └── /parax:qa-only ──────► 真实执行 + 只出报告
   │
   ▼
-/parax-ship ───────────────► 已核验的提交、推送和 PR/MR 状态
+/parax:ship ───────────────► 已核验的提交、推送和 PR/MR 状态
 ```
 
 这不是一套必须从头跑到尾的仪式。Plan 的几个子评审必须先有 Plan；Implement、Review、QA 和 Ship 既能接着 Plan 往下走，也能直接处理当前请求或已有分支 diff。
@@ -86,26 +90,26 @@ ParaX 也不会替用户拍板。遇到确实只有用户能决定的范围、�
 例如要做“团队邀请会自动过期”：
 
 ```text
-你：/parax-plan 增加会过期的团队邀请
+你：/parax:plan 增加会过期的团队邀请
     → 读取仓库，问清需求，把最终范围写进 Plan。
 
-你：/parax-autoplan
+你：/parax:autoplan
     → 依次检查方向、需要时的 UI/UX，以及工程实现约束。
     → 所有适用评审跑完以后，再进入最终批准。
 
-你：/parax-plan-case
+你：/parax:plan-case
     → 把 Given/When/Then 行为例子写进同一份 Plan。
 
-你：/parax-implement
+你：/parax:implement
     → 按 Plan、工程评审、CASE、TDD 和 checklist 写代码。
 
-你：/parax-review
+你：/parax:review
     → 对着真实 diff 检查测试、范围、完整性和风险。
 
-你：/parax-qa
+你：/parax:qa
     → 在真实边界把行为跑出来，只允许修复已经复现的问题。
 
-你：/parax-ship
+你：/parax:ship
     → 发布门通过后，才处理提交、推送和 PR/MR。
 ```
 
@@ -117,26 +121,26 @@ ParaX 也不会替用户拍板。遇到确实只有用户能决定的范围、�
 
 | 你现在要解决的问题 | 应该用 | 它不是什么 |
 |---|---|---|
-| 需求还不清楚，需要先形成一份 Plan | `/parax-plan` | 不是评审已有 Plan |
-| 已有 Plan，希望一次跑完所有适用评审 | `/parax-autoplan` | 不是某一个单项评审 |
-| 想检查方向、前提、范围和替代方案 | `/parax-plan-review` | 不负责锁定具体实现细节 |
-| 想确定怎么做、复用什么、怎么测、哪里会失败 | `/parax-plan-eng-review` | 不负责判断产品方向值不值得做 |
-| 写代码前检查 UI/UX 方案 | `/parax-plan-design-review` | 不操作已经运行起来的页面 |
-| 给已批准 Plan 补齐行为例子 | `/parax-plan-case` | 不是通用 BDD 教程；通用规则在 `/parax-bdd` |
+| 需求还不清楚，需要先形成一份 Plan | `/parax:plan` | 不是评审已有 Plan |
+| 已有 Plan，希望一次跑完所有适用评审 | `/parax:autoplan` | 不是某一个单项评审 |
+| 想检查方向、前提、范围和替代方案 | `/parax:plan-review` | 不负责锁定具体实现细节 |
+| 想确定怎么做、复用什么、怎么测、哪里会失败 | `/parax:plan-eng-review` | 不负责判断产品方向值不值得做 |
+| 写代码前检查 UI/UX 方案 | `/parax:plan-design-review` | 不操作已经运行起来的页面 |
+| 给已批准 Plan 补齐行为例子 | `/parax:plan-case` | 不是通用 BDD 教程；通用规则在 `/parax:bdd` |
 
-`/parax-plan-design-review` 看的是“准备怎么设计”；`/parax-design-review` 看的是“页面已经做出来以后，实际表现怎么样”。
+`/parax:plan-design-review` 看的是“准备怎么设计”；`/parax:design-review` 看的是“页面已经做出来以后，实际表现怎么样”。
 
 ### Review、QA、Ship 和 Upgrade
 
 | 你现在要做什么 | 应该用 | 它会不会改东西 |
 |---|---|---|
-| 检查代码 diff、测试、完整性和风险 | `/parax-review` | 按评审门处理修复或询问决定 |
-| 把真实行为跑一遍，并修复已复现失败 | `/parax-qa` | 只有问题已经跑出来，才允许改业务源码或测试 |
-| 把真实行为跑一遍，但绝不修复 | `/parax-qa-only` | 不改业务源码、测试、TODO、Git 状态或提交 |
-| 做仓库发布前的最后一段工作 | `/parax-ship` | 门禁通过后可改 VERSION/CHANGELOG、提交、推送、创建 PR/MR |
-| 更新 ParaX 自己 | `/parax-upgrade` | 保持原来的 npm、npx 或 Git 安装方式 |
+| 检查代码 diff、测试、完整性和风险 | `/parax:review` | 按评审门处理修复或询问决定 |
+| 把真实行为跑一遍，并修复已复现失败 | `/parax:qa` | 只有问题已经跑出来，才允许改业务源码或测试 |
+| 把真实行为跑一遍，但绝不修复 | `/parax:qa-only` | 不改业务源码、测试、TODO、Git 状态或提交 |
+| 做仓库发布前的最后一段工作 | `/parax:ship` | 门禁通过后可改 VERSION/CHANGELOG、提交、推送、创建 PR/MR |
+| 更新 ParaX 自己 | `/parax:parax-upgrade` | 保持原来的 npm、npx 或 Git 安装方式 |
 
-`/parax-ship` 管的是这个仓库的发布，不会替应用执行生产部署。`/parax-upgrade` 更新的是 ParaX，不是当前项目。
+`/parax:ship` 管的是这个仓库的发布，不会替应用执行生产部署。`/parax:parax-upgrade` 更新的是 ParaX，不是当前项目。
 
 ## 安装
 
@@ -171,7 +175,7 @@ npx --yes parax-skills@latest setup
 npx --yes parax-skills@1.0.0 setup
 ```
 
-npx 的下载缓存以后可能被 npm 清掉，所以 Setup 不会让已安装 Skill 依赖那份缓存。它会把 Runtime、依赖和 Skill 复制到宿主自己的长期目录。后续可以继续用 `npx --yes parax-skills@latest <command>`，也可以在会话里运行 `/parax-upgrade`。
+npx 的下载缓存以后可能被 npm 清掉，所以 Setup 不会让已安装 Skill 依赖那份缓存。它会把 Runtime、依赖和 Skill 复制到宿主自己的长期目录。后续可以继续用 `npx --yes parax-skills@latest <command>`，也可以在会话里运行 `/parax:parax-upgrade`。
 
 ### Git 源码
 
@@ -223,10 +227,21 @@ parax setup --host claude --custom --with none --quiet
 
 `both` 不是让两个模型同时工作，也不是安装两个 ParaX 版本。它只是把当前这一版 ParaX 接到两个宿主上。
 
+给 Claude Code 安装时，Setup 会在 `~/.parax/runtime/claude-plugin` 生成唯一的规范插件，再通过 `~/.claude/skills/parax` 暴露给 Claude Code。28 个 Skill 放在插件的 `skills/` 目录下，并保留各自原来的内部名字。生成的 `.claude-plugin/plugin.json` 只声明插件身份；唯一一套 Hook 放在同一个插件的 `hooks/hooks.json` 中，所以 Claude Code 会一起启用或关闭 Skills 和 Hooks。Setup 会删除 `~/.claude/settings.json` 中旧版 ParaX Hook 副本。它不调用 `claude plugin install`，不使用 Marketplace，也不要求每次启动传 `--plugin-dir`。Codex 继续使用 `~/.codex/skills/parax-*` 注册方式。
+
+插件是否启用只由 Claude Code 管理。需要暂时关闭或重新开启时，不必删除 ParaX Runtime：
+
+```bash
+claude plugin disable parax@skills-dir --scope user
+claude plugin enable parax@skills-dir --scope user
+```
+
+Setup 和 Repair 会保留 Claude Code 管理的启用状态；ParaX 不再增加第二套 Config 开关。
+
 | 宿主 | 安装数量 | 为什么数量不同 |
 |---|---:|---|
 | Claude Code | 28 个 Skill | 安装完整集合 |
-| Codex | 24 个 Skill | 不安装依赖 Claude 会话控制的 `/parax-codex`、`/parax-careful`、`/parax-freeze`、`/parax-unfreeze` |
+| Codex | 24 个 Skill | 不安装依赖 Claude 会话控制的 `/parax:codex`、`/parax:careful`、`/parax:freeze`、`/parax:unfreeze` |
 
 **默认安装**会安装全部已选宿主，并通过真实启动检查确保浏览器能力可用；Chromium 缺失时自动安装 Playwright Chromium，再重新检查。默认安装不改 Config，也不把默认值写进配置文件。只选择 Claude Code 时，可以另外勾选 Codex 双声和 Codegraph；选择 Codex 宿主后，Codex CLI 已是必需项，只剩 Codegraph 是额外能力。
 
@@ -257,88 +272,88 @@ ParaX 不提供逐个 Skill 勾选。每个选中的宿主都会安装它支持�
 完整的计划评审链：
 
 ```text
-/parax-plan → /parax-autoplan → /parax-plan-case → /parax-implement → /parax-review → /parax-ship
+/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:ship
 ```
 
 想自己逐项控制评审：
 
 ```text
-/parax-plan → /parax-plan-review → /parax-plan-eng-review → /parax-plan-case → /parax-implement → /parax-review → /parax-ship
+/parax:plan → /parax:plan-review → /parax:plan-eng-review → /parax:plan-case → /parax:implement → /parax:review → /parax:ship
 ```
 
-需要运行时验收时，在 Review 和 Ship 之间加入 `/parax-qa` 或 `/parax-qa-only`。
+需要运行时验收时，在 Review 和 Ship 之间加入 `/parax:qa` 或 `/parax:qa-only`。
 
 ### 哪些可以单独运行
 
-- `/parax-plan` 随时可以直接运行。
-- `/parax-autoplan`、三个 Plan 子评审和 `/parax-plan-case` 都需要已有 Plan。找不到时会提议先跑 `/parax-plan`，不会凭空造一份评审记录。
-- `/parax-implement`、`/parax-review`、`/parax-ship` 有无 Plan 都能运行。有 Plan 时按 Plan 和现有评审继续；没有 Plan 时按当前请求或分支 diff 工作，并且不会冒充已经获得 Plan 范围放行。
-- 走 Plan 的实现必须满足当前工程评审门，只有 `/parax-plan-review` 不够。
-- `/parax-qa` 和 `/parax-qa-only` 可以单独运行，会按实际需求选择 Browser、HTTP、命令或测试。
+- `/parax:plan` 随时可以直接运行。
+- `/parax:autoplan`、三个 Plan 子评审和 `/parax:plan-case` 都需要已有 Plan。找不到时会提议先跑 `/parax:plan`，不会凭空造一份评审记录。
+- `/parax:implement`、`/parax:review`、`/parax:ship` 有无 Plan 都能运行。有 Plan 时按 Plan 和现有评审继续；没有 Plan 时按当前请求或分支 diff 工作，并且不会冒充已经获得 Plan 范围放行。
+- 走 Plan 的实现必须满足当前工程评审门，只有 `/parax:plan-review` 不够。
+- `/parax:qa` 和 `/parax:qa-only` 可以单独运行，会按实际需求选择 Browser、HTTP、命令或测试。
 - Design 系列既能接受独立输入，也能在合适时读取选中的 Plan。
 
 ## 全部 28 个 Skill
 
-下面列的是安装后会在宿主 `/skills` 中看到的名字。源码目录内部用短名，Setup 安装时统一加 `parax-` 前缀，避免和其他 Skill 包撞名。
+下表使用 Claude Code 命令名。本地插件提供 `parax:` 命名空间，插件里的每个 Skill 保留原来的内部名字。Codex 则继续使用带 `parax-` 前缀的目录名和命令名。
 
 <!-- skills:zh:start -->
 ### Plan 与规格
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-plan` | 把模糊要求整理成有证据、有范围、有验证方法的 Plan |
-| `/parax-autoplan` | 串行跑完适用的 Plan 评审，再进入最终批准 |
-| `/parax-plan-review` | 检查方向、前提、范围、替代方案和完整性 |
-| `/parax-plan-eng-review` | 明确实现合同、复用、依赖、失败模式、测试和复杂度 |
-| `/parax-plan-design-review` | 写代码前评审 Plan 里的 UI/UX 决策 |
-| `/parax-plan-case` | 在选中的 Plan 末尾写入当前 BDD/CASE 行为合同 |
+| `/parax:plan` | 把模糊要求整理成有证据、有范围、有验证方法的 Plan |
+| `/parax:autoplan` | 串行跑完适用的 Plan 评审，再进入最终批准 |
+| `/parax:plan-review` | 检查方向、前提、范围、替代方案和完整性 |
+| `/parax:plan-eng-review` | 明确实现合同、复用、依赖、失败模式、测试和复杂度 |
+| `/parax:plan-design-review` | 写代码前评审 Plan 里的 UI/UX 决策 |
+| `/parax:plan-case` | 在选中的 Plan 末尾写入当前 BDD/CASE 行为合同 |
 
 ### 实现、验证与发布
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-implement` | 按 Plan 或直接请求，在 TDD 和 checklist 约束下实现 |
-| `/parax-review` | 检查真实分支 diff、测试、完整性和风险 |
-| `/parax-qa` | 执行真实行为，只修复已经复现的问题 |
-| `/parax-qa-only` | 执行同样的真实行为，只出最终报告，不修复 |
-| `/parax-ship` | 运行发布门，维护发布文件，提交、推送并创建 PR/MR |
+| `/parax:implement` | 按 Plan 或直接请求，在 TDD 和 checklist 约束下实现 |
+| `/parax:review` | 检查真实分支 diff、测试、完整性和风险 |
+| `/parax:qa` | 执行真实行为，只修复已经复现的问题 |
+| `/parax:qa-only` | 执行同样的真实行为，只出最终报告，不修复 |
+| `/parax:ship` | 运行发布门，维护发布文件，提交、推送并创建 PR/MR |
 
 ### Design
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-design-consultation` | 建立或更新项目设计系统 |
-| `/parax-design-shotgun` | 摆出实质不同的视觉方向，比较后记录批准结果 |
-| `/parax-design-html` | 把批准方向、Plan、图片或原型做成验证过的 HTML/框架产物 |
-| `/parax-design-review` | 在真实页面上做响应式检查，并可修复已经证明的问题 |
+| `/parax:design-consultation` | 建立或更新项目设计系统 |
+| `/parax:design-shotgun` | 摆出实质不同的视觉方向，比较后记录批准结果 |
+| `/parax:design-html` | 把批准方向、Plan、图片或原型做成验证过的 HTML/框架产物 |
+| `/parax:design-review` | 在真实页面上做响应式检查，并可修复已经证明的问题 |
 
 ### 工程方法与辅助证据
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-bdd` | 提供 Given/When/Then 场景写作规则 |
-| `/parax-tdd` | 执行 RED → GREEN → REFACTOR |
-| `/parax-checklists` | 让实现和评审使用同一套领域标准 |
-| `/parax-codegraph` | 查询代码结构和影响；codegraph 不可用时降级但不中断 |
-| `/parax-codex` | 请求 Codex 做代码评审、对抗挑战或开放咨询 |
+| `/parax:bdd` | 提供 Given/When/Then 场景写作规则 |
+| `/parax:tdd` | 执行 RED → GREEN → REFACTOR |
+| `/parax:checklists` | 让实现和评审使用同一套领域标准 |
+| `/parax:codegraph` | 查询代码结构和影响；codegraph 不可用时降级但不中断 |
+| `/parax:codex` | 请求 Codex 做代码评审、对抗挑战或开放咨询 |
 
 ### 上下文与偏好
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-context-save` | 保存一份精简的项目工作进度 |
-| `/parax-context-restore` | 恢复已保存的进度、决定和下一步 |
-| `/parax-learn` | 搜索、汇总、导出或整理项目经验 |
-| `/parax-plan-tune` | 管理 AskUserQuestion 的已保存偏好和统计 |
+| `/parax:context-save` | 保存一份精简的项目工作进度 |
+| `/parax:context-restore` | 恢复已保存的进度、决定和下一步 |
+| `/parax:learn` | 搜索、汇总、导出或整理项目经验 |
+| `/parax:plan-tune` | 管理 AskUserQuestion 的已保存偏好和统计 |
 
 ### 安全与生命周期
 
 | Skill | 一句话说明 |
 |---|---|
-| `/parax-careful` | 运行破坏性 Bash 前要求确认 |
-| `/parax-freeze` | 把 Write/Edit 限制在一个目录内 |
-| `/parax-unfreeze` | 解除当前目录写入限制 |
-| `/parax-upgrade` | 保持原安装方式升级 ParaX |
+| `/parax:careful` | 运行破坏性 Bash 前要求确认 |
+| `/parax:freeze` | 把 Write/Edit 限制在一个目录内 |
+| `/parax:unfreeze` | 解除当前目录写入限制 |
+| `/parax:parax-upgrade` | 保持原安装方式升级 ParaX |
 <!-- skills:zh:end -->
 
 ## 哪些文件才算数
@@ -481,7 +496,7 @@ ParaX 的测试和生命周期命令默认把真实 HOME、仓库、凭据和缓
 
 **在 `/skills` 里找不到 ParaX**
 
-先运行 `parax doctor`，确认归属后再运行 `parax setup --repair`。安装后的名字都有 `parax-` 前缀，所以要找 `/parax-plan`，不是 `/plan`。
+先运行 `parax doctor`，确认归属后再运行 `parax setup --repair`。Claude Code 里要找 `/parax:plan`，Codex 里要找 `/parax-plan`；ParaX 不会安装裸 `/plan`。
 
 **Setup 没检测到 Claude Code 或 Codex**
 

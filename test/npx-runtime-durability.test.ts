@@ -155,10 +155,12 @@ describe("npx setup survives one-shot package cleanup", () => {
         expect(JSON.parse(browserProbe.stdout)).toMatchObject({ok: true, running: false, slug: expect.any(String)});
     });
 
-    test("Claude and Codex skill links still resolve inside durable runtime roots", () => {
-        const claudeSkill = join(home, ".claude", "skills", "parax-plan", "SKILL.md");
+    test("Claude plugin and Codex skill links still resolve inside durable runtime roots", () => {
+        const claudeSkill = join(home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md");
+        const claudeManifest = join(home, ".claude", "skills", "parax", ".claude-plugin", "plugin.json");
         const codexSkill = join(home, ".codex", "skills", "parax-plan", "SKILL.md");
         expect(existsSync(claudeSkill)).toBe(true);
+        expect(existsSync(claudeManifest)).toBe(true);
         expect(existsSync(codexSkill)).toBe(true);
         expect(realpathSync(claudeSkill).startsWith(realpathSync(home))).toBe(true);
         expect(realpathSync(codexSkill).startsWith(realpathSync(home))).toBe(true);

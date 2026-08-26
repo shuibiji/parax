@@ -199,7 +199,7 @@ citing a document that does not settle the question in order to reach for a high
 No assumptions, no conclusions before asking. One question at a time.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax-plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax-plan` to start planning, or `/parax-review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax-review`." `dirty_default` → "Uncommitted changes — `/parax-review` before committing." `clean_default` → "Pick one: `/parax-plan`, `/parax-review`, or `/parax-learn`." Then run (best-effort):
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -209,7 +209,7 @@ If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
 
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax-plan` to shape it, `/parax-autoplan` to lock it, `/parax-plan-case` to turn it into development scenarios, then `/parax-implement`, `/parax-review`, and `/parax-ship` to deliver.
+> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, `/parax:autoplan` to lock it, `/parax:plan-case` to turn it into development scenarios, then `/parax:implement`, `/parax:review`, and `/parax:ship` to deliver.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -247,11 +247,11 @@ Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interact
 
 <!-- /PREAMBLE -->
 
-# /parax-upgrade
+# /parax:parax-upgrade
 
 Upgrade parax to the latest version and show what's new.
 
-## Standalone invocation (user typed `/parax-upgrade` directly)
+## Standalone invocation (user typed `/parax:parax-upgrade` directly)
 
 The flow below assumes the preamble printed `UPGRADE_AVAILABLE <old> <new>` — Step 1
 substitutes `{old}`/`{new}` from it. On a direct invocation that line is often absent:
@@ -265,7 +265,7 @@ bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --force
 ```
 
 `--force` deletes the cache and the snooze file, and overrides `update_check: false` —
-typing `/parax-upgrade` is an explicit request, so a "stop nagging me" preference does not
+typing `/parax:parax-upgrade` is an explicit request, so a "stop nagging me" preference does not
 suppress it. (Automatic checks from the preamble omit `--force` and stay fully governed by
 that config.)
 
@@ -296,7 +296,7 @@ _AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || ec
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax:parax-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"

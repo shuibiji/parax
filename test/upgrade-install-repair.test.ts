@@ -198,7 +198,10 @@ afterAll(() => {
 });
 
 function claudePlan(): string {
-    return readFileSync(join(home, ".parax", "runtime", "claude-skills", "parax-plan", "SKILL.md"), "utf8");
+    return readFileSync(
+        join(home, ".parax", "runtime", "claude-plugin", "skills", "plan", "SKILL.md"),
+        "utf8",
+    );
 }
 
 function codexPlan(): string {
@@ -219,13 +222,15 @@ function codexSkill(name: string): string {
 describe("npm upgrade repairs every installed host", () => {
     test("an explicit both choice installs each host's complete supported skill set", () => {
         expect(bothSetup.exitCode, `${bothSetup.stdout}\n${bothSetup.stderr}`).toBe(0);
-        const claudeSkills = installedSkills(join(bothHome, ".claude", "skills"));
+        const claudeSkills = readdirSync(
+            join(bothHome, ".claude", "skills", "parax", "skills"),
+        ).sort();
         const codexSkills = installedSkills(join(bothHome, ".codex", "skills"));
         expect(claudeSkills).toHaveLength(28);
         expect(codexSkills).toHaveLength(24);
-        expect(claudeSkills).toContain("parax-qa");
+        expect(claudeSkills).toContain("qa");
         expect(codexSkills).toContain("parax-qa-only");
-        expect(claudeSkills).toContain("parax-plan-design-review");
+        expect(claudeSkills).toContain("plan-design-review");
         expect(codexSkills).toContain("parax-plan-design-review");
     });
 

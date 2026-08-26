@@ -13,6 +13,7 @@ import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts"
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     externalSkillName,
+    rewriteClaudeSkillInvocations,
     extractNameAndDescription,
     transformFrontmatter,
     extractHookSafetyProse,
@@ -116,6 +117,26 @@ Body text here.
         const rewritten = applyPathRewrites("run ${PARAX_ROOT}/bin/x.ts now", codex);
         expect(rewritten).not.toContain("${PARAX_ROOT}/bin/x.ts");
         expect(rewritten).toContain("PARAX_ROOT:-$HOME/.codex/skills/parax");
+    });
+
+    test("Claude invocation rewriting namespaces skills without changing script paths", () => {
+        const content = [
+            "/parax-plan",
+            "/parax-plan-review",
+            "/parax-upgrade",
+            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-codex.ts",
+        ].join("\n");
+        expect(rewriteClaudeSkillInvocations(
+            content,
+            ["plan", "plan-review", "parax-upgrade"],
+        )).toBe([
+            "/parax:plan",
+            "/parax:plan-review",
+            "/parax:parax-upgrade",
+            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-codex.ts",
+        ].join("\n"));
     });
 
     test("extractNameAndDescription 容忍多行 description 块", () => {

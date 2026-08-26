@@ -17,6 +17,28 @@ export function externalSkillName(skillDir: string): string {
 }
 
 /**
+ * 将 Claude Skill 调用改写为本地插件命名空间
+ * @param content 待改写文档
+ * @param skillNames 内部 Skill 名称
+ * @returns 使用 parax 命名空间的文档
+ */
+export function rewriteClaudeSkillInvocations(
+    content: string,
+    skillNames: readonly string[],
+): string {
+    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
+    for (const skillName of ordered) {
+        const current = `/${externalSkillName(skillName)}`;
+        const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        content = content.replace(
+            new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
+            `/parax:${skillName}`,
+        );
+    }
+    return content;
+}
+
+/**
  * 从文档 frontmatter 提取名称和说明
  * @param content Skill 文档内容
  * @returns 名称和说明

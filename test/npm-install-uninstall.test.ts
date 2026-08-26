@@ -41,6 +41,8 @@ let previewResult: RunResult = {exitCode: -1, stdout: "", stderr: "preview did n
 let uninstallResult: RunResult = {exitCode: -1, stdout: "", stderr: "uninstall did not run"};
 let foreignSetupResult: RunResult = {exitCode: -1, stdout: "", stderr: "foreign runtime setup did not run"};
 let foreignClaudeSkillResult: RunResult = {exitCode: -1, stdout: "", stderr: "foreign Claude skill setup did not run"};
+let foreignPluginSetup: RunResult = {exitCode: -1, stdout: "", stderr: "foreign plugin setup did not run"};
+let foreignPluginUninstall: RunResult = {exitCode: -1, stdout: "", stderr: "foreign plugin uninstall did not run"};
 let foreignCodexSkillResult: RunResult = {exitCode: -1, stdout: "", stderr: "foreign Codex skill setup did not run"};
 let failedSettingsUninstall: RunResult = {exitCode: -1, stdout: "", stderr: "invalid settings uninstall did not run"};
 let failedRemovalUninstall: RunResult = {exitCode: -1, stdout: "", stderr: "target failure uninstall did not run"};
@@ -51,6 +53,7 @@ let roundTripUninstall: RunResult = {exitCode: -1, stdout: "", stderr: "round-tr
 let roundTripReinstall: RunResult = {exitCode: -1, stdout: "", stderr: "round-trip reinstall did not run"};
 let foreignHome = "";
 let foreignClaudeSkillHome = "";
+let foreignPluginHome = "";
 let foreignCodexSkillHome = "";
 let failedSettingsHome = "";
 let failedRemovalHome = "";
@@ -59,6 +62,7 @@ let roundTripHome = "";
 let roundTripState = "";
 let previewPreservedRuntime = false;
 let ownedHooksAfterRepeat = -1;
+let pluginHooksAfterRepeat = -1;
 let beforeHead = "";
 let afterHead = "";
 let beforeRefs = "";
@@ -124,11 +128,13 @@ let afterFullUninstall = UNMEASURED;
 let afterReinstall = UNMEASURED;
 
 /** Registered skill names under a host's skills directory; the bare runtime directory is not one. */
-function registeredSkills(skillsDir: string): string[] {
+function registeredSkills(skillsDir: string, includeClaudePlugin = false): string[] {
     if (!existsSync(skillsDir)) {
         return [];
     }
-    return readdirSync(skillsDir).filter((name) => name.startsWith("parax-")).sort();
+    return readdirSync(skillsDir)
+        .filter((name) => name.startsWith("parax-") || (includeClaudePlugin && name === "parax"))
+        .sort();
 }
 
 function ownedHookCount(settingsPath: string): number {
@@ -146,7 +152,7 @@ function readInstallState(targetHome: string, targetState: string): InstallState
     return {
         claudeRuntime: existsSync(join(targetHome, ".parax", "runtime")),
         codexRuntime: existsSync(join(targetHome, ".codex", "skills", "parax")),
-        claudeSkills: registeredSkills(join(targetHome, ".claude", "skills")),
+        claudeSkills: registeredSkills(join(targetHome, ".claude", "skills"), true),
         codexSkills: registeredSkills(join(targetHome, ".codex", "skills")),
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
         state: existsSync(targetState),
@@ -158,6 +164,7 @@ beforeAll(() => {
     home = join(sandbox, "home");
     foreignHome = join(sandbox, "foreign-home");
     foreignClaudeSkillHome = join(sandbox, "foreign-claude-skill-home");
+    foreignPluginHome = join(sandbox, "foreign-plugin-home");
     foreignCodexSkillHome = join(sandbox, "foreign-codex-skill-home");
     failedSettingsHome = join(sandbox, "failed-settings-home");
     failedRemovalHome = join(sandbox, "failed-removal-home");
@@ -172,7 +179,7 @@ beforeAll(() => {
     const packDir = join(sandbox, "pack");
     const cwd = join(sandbox, "cwd");
     for (const dir of [
-        home, foreignHome, foreignClaudeSkillHome, foreignCodexSkillHome,
+        home, foreignHome, foreignClaudeSkillHome, foreignPluginHome, foreignCodexSkillHome,
         failedSettingsHome, failedRemovalHome, bothHome, roundTripHome,
         configDir, stateRoot, roundTripState, installRoot, packDir, cwd,
     ]) {
@@ -236,6 +243,28 @@ beforeAll(() => {
                 cwd,
                 isolatedEnv(foreignClaudeSkillHome),
             );
+            foreignPluginSetup = run(
+                [cli, "setup", "--host", "claude", "--quiet"],
+                cwd,
+                isolatedEnv(foreignPluginHome),
+            );
+            if (foreignPluginSetup.exitCode === 0) {
+                const pluginRoot = join(foreignPluginHome, ".claude", "skills", "parax");
+                rmSync(pluginRoot, {recursive: true, force: true});
+                mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
+                writeFileSync(join(pluginRoot, "foreign-sentinel"), "foreign\n");
+                writeFileSync(
+                    join(pluginRoot, ".claude-plugin", "plugin.json"),
+                    '{"name":"foreign"}\n',
+                );
+                foreignPluginUninstall = run(
+                    [cli, "uninstall", "--force", "--keep-state"],
+                    cwd,
+                    isolatedEnv(foreignPluginHome),
+                );
+            } else {
+                foreignPluginUninstall = foreignPluginSetup;
+            }
             foreignCodexSkillResult = run(
                 [cli, "setup", "--host", "codex", "--quiet"],
                 cwd,
@@ -324,6 +353,11 @@ beforeAll(() => {
             };
             ownedHooksAfterRepeat = Object.values(settings.hooks ?? {}).flat()
                 .filter((entry) => entry._parax_source === HOOK_SOURCE).length;
+            const pluginHooks = JSON.parse(readFileSync(
+                join(configDir, "skills", "parax", "hooks", "hooks.json"),
+                "utf8",
+            )) as {hooks?: Record<string, unknown[]>};
+            pluginHooksAfterRepeat = Object.values(pluginHooks.hooks ?? {}).flat().length;
             previewResult = run([cli, "uninstall", "--keep-state"], cwd, isolatedEnv(), "n\n");
             previewPreservedRuntime = existsSync(join(home, ".parax", "runtime"));
             uninstallResult = run([cli, "uninstall", "--force", "--keep-state"], cwd, isolatedEnv());
@@ -356,17 +390,18 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(existsSync(join(installedPackage, "package.json"))).toBe(true);
     });
 
-    test("repeated setup replaces its hook set instead of duplicating it", () => {
+    test("repeated setup keeps one plugin-native hook set and no settings copy", () => {
         const desired = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as {
             hooks: Record<string, unknown[]>;
         };
         const desiredCount = Object.values(desired.hooks).reduce((sum, entries) => sum + entries.length, 0);
-        expect(ownedHooksAfterRepeat).toBe(desiredCount);
+        expect(pluginHooksAfterRepeat).toBe(desiredCount);
+        expect(ownedHooksAfterRepeat).toBe(0);
     });
 
     test("uninstall removes runtime, owned skills, and owned hooks", () => {
         expect(existsSync(join(home, ".parax", "runtime"))).toBe(false);
-        expect(existsSync(join(configDir, "skills", "parax-plan"))).toBe(false);
+        expect(existsSync(join(configDir, "skills", "parax"))).toBe(false);
         const settings = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as {
             theme?: string;
             hooks?: Record<string, Array<{_parax_source?: string}>>;
@@ -404,12 +439,25 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
 
     test("setup refuses an exact-name foreign Claude skill before creating a runtime", () => {
         expect(foreignClaudeSkillResult.exitCode).not.toBe(0);
-        expect(foreignClaudeSkillResult.stderr).toContain("foreign Claude skill");
+        expect(foreignClaudeSkillResult.stderr).toContain("foreign legacy Claude skill");
         expect(readFileSync(
             join(foreignClaudeSkillHome, ".claude", "skills", "parax-plan", "SKILL.md"),
             "utf8",
         )).toBe("foreign exact-name skill\n");
         expect(existsSync(join(foreignClaudeSkillHome, ".parax", "runtime"))).toBe(false);
+    });
+
+    test("uninstall preserves a foreign plugin that replaced the owned registration", () => {
+        expect(foreignPluginSetup.exitCode, `${foreignPluginSetup.stdout}\n${foreignPluginSetup.stderr}`).toBe(0);
+        expect(
+            foreignPluginUninstall.exitCode,
+            `${foreignPluginUninstall.stdout}\n${foreignPluginUninstall.stderr}`,
+        ).toBe(0);
+        expect(readFileSync(
+            join(foreignPluginHome, ".claude", "skills", "parax", "foreign-sentinel"),
+            "utf8",
+        )).toBe("foreign\n");
+        expect(existsSync(join(foreignPluginHome, ".parax", "runtime"))).toBe(false);
     });
 
     test("setup refuses an exact-name foreign Codex skill before creating a runtime", () => {
@@ -440,7 +488,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
             .toContain("incomplete");
         expect(failedRemovalUninstall.stdout).not.toContain("parax uninstalled");
         expect(lstatSync(
-            join(failedRemovalHome, ".claude", "skills", "parax-plan"),
+            join(failedRemovalHome, ".claude", "skills", "parax"),
         ).isSymbolicLink()).toBe(true);
         expect(existsSync(join(failedRemovalHome, ".parax", "runtime"))).toBe(false);
     });
@@ -465,9 +513,9 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         // Guards the comparison below: equal-to-equal passes vacuously if setup installed nothing.
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
-        expect(afterFirstSetup.claudeSkills.length).toBeGreaterThan(15);
+        expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
         expect(afterFirstSetup.codexSkills.length).toBeGreaterThan(15);
-        expect(afterFirstSetup.ownedHooks).toBeGreaterThan(0);
+        expect(afterFirstSetup.ownedHooks).toBe(0);
 
         expect(afterFullUninstall.claudeRuntime).toBe(false);
         expect(afterFullUninstall.codexRuntime).toBe(false);

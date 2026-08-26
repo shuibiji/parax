@@ -25,4 +25,4 @@ echo '{"type":"qa","plan":"<selected-plan-basename-only-when-present>","ts":"<IS
 Substitute every field from executable output. Map PASS to `status:"clean"`, FAIL to `status:"issues"`,
 and UNVERIFIED to `status:"unverified"`. Remove the whole `plan` pair in standalone mode; never write
 `plan:"none"`. Read the ledger back and confirm that exact run ID is present. A ledger failure does not erase
-the finalized run; retry only the missing ledger write. Recommend `/parax-review` for code clearance.
+the finalized run; retry only the missing ledger write. Recommend `/parax:review` for code clearance.

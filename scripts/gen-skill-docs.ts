@@ -9,6 +9,7 @@ import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
     rewriteCrossSkillPaths,
+    rewriteClaudeSkillInvocations,
     extractHookSafetyProse,
     externalSkillName,
     extractNameAndDescription,
@@ -234,6 +235,9 @@ function main(): void {
     const SKIP = new Set(["node_modules", ".git", "dist"]);
     const dirs = readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !SKIP.has(d.name));
+    const skillNames = dirs
+        .filter((directory) => existsSync(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl")))
+        .map((directory) => directory.name);
 
     // 将非 Claude 宿主产物写入独立目录，避免覆盖正式技能镜像。
     if (host.name !== "claude") {
@@ -357,7 +361,10 @@ function main(): void {
         if (!existsSync(tmplPath)) {
             continue;
         }
-        const rendered = renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host);
+        const rendered = rewriteClaudeSkillInvocations(
+            renderTemplate(readFileSync(tmplPath, "utf8"), d.name, host),
+            skillNames,
+        );
         const out = addGeneratedHeader(rendered, `${d.name}/SKILL.md.tmpl`, host.name);
         emit(join(SKILLS_DIR, d.name, "SKILL.md"), out, `skills/${d.name}/SKILL.md`);
         built++;
@@ -368,7 +375,10 @@ function main(): void {
                 if (!f.endsWith(".md.tmpl")) {
                     continue;
                 }
-                const rendered = renderTemplate(readFileSync(join(sectionsDir, f), "utf8"), d.name, host);
+                const rendered = rewriteClaudeSkillInvocations(
+                    renderTemplate(readFileSync(join(sectionsDir, f), "utf8"), d.name, host),
+                    skillNames,
+                );
                 const header = `<!-- AUTO-GENERATED from ${d.name}/sections/${f} — do not edit directly -->\n`;
                 const name = f.slice(0, -".tmpl".length);
                 emit(join(sectionsDir, name), header + rendered, `skills/${d.name}/sections/${name}`);

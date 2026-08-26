@@ -84,6 +84,8 @@ const CLAUDE_SKILLS_DIR = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "skills",
 );
+const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
+const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
 const CLAUDE_SETTINGS = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "settings.json",
@@ -298,18 +300,15 @@ function assertRuntimeAvailable(host: HostConfig): void {
 
 /**
  * 列出可安装到 Claude Code 的生成技能
- * @returns 内部名称和外部名称列表
+ * @returns 内部 Skill 名称列表
  */
-function installableClaudeSkills(): Array<{name: string; externalName: string}> {
+function installableClaudeSkills(): string[] {
     return readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((entry) =>
             entry.isDirectory()
             && existsSync(join(SKILLS_DIR, entry.name, "SKILL.md")),
         )
-        .map((entry) => ({
-            name: entry.name,
-            externalName: externalSkillName(entry.name),
-        }));
+        .map((entry) => entry.name);
 }
 
 /**
@@ -365,52 +364,67 @@ function isLegacyParaxSkill(skillDir: string): boolean {
 }
 
 /**
- * 判断 Claude 技能链接是否属于当前 ParaX 运行时
- * @param skillDir 技能目录
+ * 判断 Claude 插件链接是否属于当前 ParaX 运行时
+ * @param pluginRoot 插件链接路径
  * @returns 是否属于当前运行时
  */
-function isCurrentParaxSkill(skillDir: string): boolean {
+function isCurrentClaudePlugin(pluginRoot: string): boolean {
     try {
-        if (!lstatSync(skillDir).isSymbolicLink()) {
+        if (!lstatSync(pluginRoot).isSymbolicLink()) {
             return false;
         }
-        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
-        const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
-        return isOwnedRuntime(CLAUDE_HOST)
-            && (source === canonical || source.startsWith(`${canonical}/`));
+        const source = resolve(dirname(pluginRoot), readlinkSync(pluginRoot));
+        return isOwnedRuntime(CLAUDE_HOST) && source === CLAUDE_CANONICAL_PLUGIN_ROOT;
     } catch {
         return false;
     }
 }
 
 /**
- * 删除不在预期集合中的自有 Claude 技能
- * @param expected 应保留的外部技能名称
+ * 判断旧平铺 Claude 技能是否属于当前 ParaX 运行时
+ * @param skillDir 技能链接路径
+ * @returns 是否属于当前运行时
  */
-function removeOwnedClaudeSkills(expected = new Set<string>()): void {
+function isCurrentFlatClaudeSkill(skillDir: string): boolean {
+    try {
+        if (!lstatSync(skillDir).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
+        const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
+        return isOwnedRuntime(CLAUDE_HOST) && source.startsWith(`${canonical}/`);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * 删除能够证明归属 ParaX 的旧平铺 Claude 技能
+ */
+function removeOwnedClaudeSkills(): void {
     if (!existsSync(CLAUDE_SKILLS_DIR)) {
         return;
     }
     for (const entry of readdirSync(CLAUDE_SKILLS_DIR)) {
-        if (!(entry === "parax" || entry.startsWith("parax-")) || expected.has(entry)) {
+        if (!entry.startsWith("parax-")) {
             continue;
         }
         const target = join(CLAUDE_SKILLS_DIR, entry);
-        if (isCurrentParaxSkill(target) || isLegacyParaxSkill(target)) {
+        if (isCurrentFlatClaudeSkill(target) || isLegacyParaxSkill(target)) {
             rmSync(target, {recursive: true, force: true});
         }
     }
 }
 
 /**
- * 在目标缺失或确属 ParaX 时建立技能链接
- * @param src 技能源路径
- * @param dst 技能目标路径
+ * 在目标缺失或确属 ParaX 时建立插件链接
+ * @param src 插件源路径
+ * @param dst 插件目标路径
  */
-function linkOwnedSkill(src: string, dst: string): void {
-    if (pathEntryExists(dst) && !isCurrentParaxSkill(dst) && !isLegacyParaxSkill(dst)) {
+function linkOwnedPlugin(src: string, dst: string): void {
+    if (pathEntryExists(dst) && !isCurrentClaudePlugin(dst) && !isLegacyParaxSkill(dst)) {
         throw new Error(
-            `refusing to replace foreign Claude skill at ${dst}; move it or choose a different install location`,
+            `refusing to replace foreign Claude plugin at ${dst}; move it before setup`,
         );
     }
     linkForce(src, dst);
@@ -479,15 +493,24 @@ function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
  */
 function assertSkillsAvailable(host: HostConfig): void {
     if (host.name === "claude") {
-        for (const {externalName} of installableClaudeSkills()) {
-            const target = join(CLAUDE_SKILLS_DIR, externalName);
+        if (
+            pathEntryExists(CLAUDE_PLUGIN_ROOT)
+            && !isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)
+        ) {
+            throw new Error(
+                `refusing to replace foreign Claude plugin at ${CLAUDE_PLUGIN_ROOT}; move it before setup`,
+            );
+        }
+        for (const name of installableClaudeSkills()) {
+            const legacyName = externalSkillName(name);
+            const target = join(CLAUDE_SKILLS_DIR, legacyName);
             if (
                 pathEntryExists(target)
-                && !isCurrentParaxSkill(target)
+                && !isCurrentFlatClaudeSkill(target)
                 && !isLegacyParaxSkill(target)
             ) {
                 throw new Error(
-                    `refusing to replace foreign Claude skill at ${target}; move it before setup`,
+                    `foreign legacy Claude skill blocks migration at ${target}; move it before setup`,
                 );
             }
         }
@@ -510,41 +533,61 @@ function assertSkillsAvailable(host: HostConfig): void {
 }
 
 /**
- * 将 Claude 技能内容改写为持久运行时路径和外部名称
+ * 将 Claude 技能中的运行时占位符改写为持久路径
  * @param source 原始技能内容
- * @param externalName 安装后的技能名称
  * @param runtimeRoot 持久运行时根目录
- * @returns 改写后的技能内容
+ * @returns 保留原始 Skill 名称的安装内容
  */
 export function rewriteClaudeSkill(
     source: string,
-    externalName: string,
     runtimeRoot = CLAUDE_RUNTIME_ROOT,
 ): string {
-    let content = source.split("${PARAX_ROOT}").join(runtimeRoot);
-    content = content.replace(/^name:\s*[^\n]+$/m, `name: ${externalName}`);
-    return content;
+    return source.split("${PARAX_ROOT}").join(runtimeRoot);
 }
 
 /**
- * 安装全部 Claude 技能并清理过期链接
- * @returns 已建立的技能链接数量
+ * 写入 Claude 本地插件清单
+ * @param pluginRoot 规范插件根目录
+ */
+function writeClaudePluginManifest(pluginRoot: string): void {
+    const metadata = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
+        version?: unknown;
+    };
+    if (typeof metadata.version !== "string" || !/^\d+\.\d+\.\d+$/.test(metadata.version)) {
+        throw new Error("package.json must contain an npm-compatible version");
+    }
+    const manifestDir = join(pluginRoot, ".claude-plugin");
+    mkdirSync(manifestDir, {recursive: true});
+    writeFileSync(
+        join(manifestDir, "plugin.json"),
+        JSON.stringify({
+            name: "parax",
+            description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
+            version: metadata.version,
+        }, null, 2) + "\n",
+        "utf8",
+    );
+}
+
+/**
+ * 安装全部 Claude 技能并迁移旧平铺链接
+ * @returns 插件包含的技能数量
  */
 function installClaudeSkills(): number {
-    const canonicalRoot = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
-    mkdirSync(canonicalRoot, {recursive: true});
+    rmSync(CLAUDE_CANONICAL_PLUGIN_ROOT, {recursive: true, force: true});
+    const canonicalSkills = join(CLAUDE_CANONICAL_PLUGIN_ROOT, "skills");
+    mkdirSync(canonicalSkills, {recursive: true});
     mkdirSync(CLAUDE_SKILLS_DIR, {recursive: true});
+    writeClaudePluginManifest(CLAUDE_CANONICAL_PLUGIN_ROOT);
+    writeClaudePluginHooks(CLAUDE_CANONICAL_PLUGIN_ROOT);
 
-    const expected = new Set<string>();
-    let linked = 0;
-    for (const {name, externalName} of installableClaudeSkills()) {
-        expected.add(externalName);
-        const canonical = join(canonicalRoot, externalName);
-        rmSync(canonical, {recursive: true, force: true});
+    let installed = 0;
+    for (const name of installableClaudeSkills()) {
+        const canonical = join(canonicalSkills, name);
         mkdirSync(canonical, {recursive: true});
         writeFileSync(
             join(canonical, "SKILL.md"),
-            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8"), externalName),
+            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8")),
             "utf8",
         );
         const sections = join(SKILLS_DIR, name, "sections");
@@ -557,21 +600,18 @@ function installClaudeSkills(): number {
                 mkdirSync(dirname(target), {recursive: true});
                 writeFileSync(
                     target,
-                    rewriteClaudeSkill(readFileSync(join(sections, file), "utf8"), externalName),
+                    rewriteClaudeSkill(readFileSync(join(sections, file), "utf8")),
                     "utf8",
                 );
             }
         }
-        linkOwnedSkill(canonical, join(CLAUDE_SKILLS_DIR, externalName));
-        linked++;
+        installed++;
     }
-    for (const entry of readdirSync(canonicalRoot)) {
-        if (!expected.has(entry)) {
-            rmSync(join(canonicalRoot, entry), {recursive: true, force: true});
-        }
-    }
-    removeOwnedClaudeSkills(expected);
-    return linked;
+
+    rmSync(join(CLAUDE_RUNTIME_ROOT, "claude-skills"), {recursive: true, force: true});
+    linkOwnedPlugin(CLAUDE_CANONICAL_PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT);
+    removeOwnedClaudeSkills();
+    return installed;
 }
 
 /**
@@ -602,45 +642,48 @@ function writeSettings(settings: ClaudeSettings): void {
 }
 
 /**
- * 生成指向持久运行时的 Claude Hook 配置
- * @returns 按事件分组的 Hook 条目
+ * 写入指向持久运行时的 Claude 插件 Hook
+ * @param pluginRoot 插件根目录
  */
-function desiredClaudeHooks(): Record<string, HookEntry[]> {
-    const source = JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8")) as {
-        hooks: Record<string, HookEntry[]>;
-    };
-    const result: Record<string, HookEntry[]> = {};
-    for (const [event, entries] of Object.entries(source.hooks)) {
-        result[event] = entries.map((entry) => ({
-            ...entry,
-            _parax_source: HOOK_SOURCE,
-            hooks: (entry.hooks ?? []).map((hook) => ({
-                ...hook,
-                command: hook.command.split("${PARAX_ROOT}").join(CLAUDE_RUNTIME_ROOT),
-            })),
-        }));
-    }
-    return result;
+function writeClaudePluginHooks(pluginRoot: string): void {
+    const target = join(pluginRoot, "hooks", "hooks.json");
+    mkdirSync(dirname(target), {recursive: true});
+    writeFileSync(
+        target,
+        readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8")
+            .split("${PARAX_ROOT}")
+            .join(CLAUDE_RUNTIME_ROOT),
+        "utf8",
+    );
 }
 
 /**
- * 在文件锁内替换 ParaX 自有的 Claude Hook
+ * 删除旧版 settings 中的 ParaX Hook
  */
-function installClaudeHooks(): void {
+function removeLegacyClaudeHooks(): void {
     withFileLock(CLAUDE_SETTINGS, "parax setup", () => {
         const settings = readSettings();
         const hooks = settings.hooks ?? {};
+        let changed = false;
         for (const event of Object.keys(hooks)) {
-            hooks[event] = (hooks[event] ?? []).filter((entry) => entry._parax_source !== HOOK_SOURCE);
+            const entries = hooks[event] ?? [];
+            hooks[event] = entries.filter((entry) => {
+                const owned = entry._parax_source === HOOK_SOURCE
+                    || (entry.hooks ?? []).some((hook) =>
+                        hook.command.includes(CLAUDE_RUNTIME_ROOT)
+                        && hook.command.includes("/hosts/claude/hooks/"),
+                    );
+                changed ||= owned;
+                return !owned;
+            });
             if (hooks[event]!.length === 0) {
                 delete hooks[event];
             }
         }
-        for (const [event, entries] of Object.entries(desiredClaudeHooks())) {
-            hooks[event] = [...(hooks[event] ?? []), ...entries];
+        if (changed) {
+            settings.hooks = hooks;
+            writeSettings(settings);
         }
-        settings.hooks = hooks;
-        writeSettings(settings);
     });
 }
 
@@ -656,10 +699,10 @@ function installClaude(host: HostConfig): void {
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
-    const linked = installClaudeSkills();
-    installClaudeHooks();
+    const installed = installClaudeSkills();
+    removeLegacyClaudeHooks();
     writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
-    log(`parax: linked ${linked} Claude skills into ${CLAUDE_SKILLS_DIR}`);
+    log(`parax: installed ${installed} Claude skills at ${CLAUDE_PLUGIN_ROOT}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
 

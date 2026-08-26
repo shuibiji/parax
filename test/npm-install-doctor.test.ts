@@ -243,8 +243,11 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Installed hosts: claude");
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 15/15");
+        expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
+        expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 28/28");
-        expect(result.stdout).toContain("hooks 4/4");
+        expect(result.stdout).toContain("plugin hooks 4/4");
+        expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
     });
 
@@ -294,8 +297,12 @@ describe("npm packaged parax doctor", () => {
         rmSync(join(claudeRuntime, "package.json"), {force: true});
         rmSync(join(claudeRuntime, "node_modules", "playwright-core"), {recursive: true, force: true});
         rmSync(
-            join(claudeRuntime, "claude-skills", "parax-plan", "SKILL.md"),
+            join(claudeRuntime, "claude-plugin", "skills", "plan", "SKILL.md"),
             {force: true},
+        );
+        writeFileSync(
+            join(claudeRuntime, "claude-plugin", ".claude-plugin", "plugin.json"),
+            '{"name":"parax","hooks":{}}\n',
         );
         rmSync(
             join(codexRuntime, "codex-skills", "parax-review", "agents", "openai.yaml"),
@@ -305,16 +312,32 @@ describe("npm packaged parax doctor", () => {
         unlinkSync(codexPlan);
         symlinkSync(join(value.root, "missing-canonical-plan"), codexPlan);
 
+        symlinkSync(
+            join(claudeRuntime, "claude-skills", "parax-plan"),
+            join(value.configDir, "skills", "parax-plan"),
+        );
+
+        const pluginHooksPath = join(
+            claudeRuntime,
+            "claude-plugin",
+            "hooks",
+            "hooks.json",
+        );
+        const pluginHooks = JSON.parse(readFileSync(pluginHooksPath, "utf8")) as {
+            hooks: Record<string, HookEntry[]>;
+        };
+        pluginHooks.hooks.PreToolUse?.shift();
+        writeFileSync(pluginHooksPath, JSON.stringify(pluginHooks, null, 2) + "\n");
+
         const settingsPath = join(value.configDir, "settings.json");
-        const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Settings;
-        for (const event of Object.keys(settings.hooks ?? {})) {
-            const entries = settings.hooks?.[event] ?? [];
-            const index = entries.findIndex((entry) => entry._parax_source === OWNED_HOOK_SOURCE);
-            if (index >= 0) {
-                entries.splice(index, 1);
-                break;
-            }
-        }
+        const settings = existsSync(settingsPath)
+            ? JSON.parse(readFileSync(settingsPath, "utf8")) as Settings
+            : {};
+        settings.hooks = settings.hooks ?? {};
+        settings.hooks.PreToolUse = [
+            ...(settings.hooks.PreToolUse ?? []),
+            {_parax_source: OWNED_HOOK_SOURCE},
+        ];
         writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
 
         const result = doctorWithoutWrites(value);
@@ -326,10 +349,13 @@ describe("npm packaged parax doctor", () => {
         expect(text).toContain("runtime asset missing: assets/pretext/pretext.js");
         expect(text).toContain("runtime asset missing: package.json");
         expect(text).toContain("runtime asset missing: node_modules/playwright-core/package.json");
-        expect(text).toContain("canonical skill missing: parax-plan/SKILL.md");
+        expect(text).toContain("canonical skill missing: plan/SKILL.md");
+        expect(text).toContain("plugin manifest is missing, stale, or declares duplicate hooks");
+        expect(text).toContain("legacy flat skill registration remains: parax-plan");
         expect(text).toContain("generated artifact missing: parax-review/agents/openai.yaml");
         expect(text).toContain("skill link broken: parax-plan");
-        expect(text).toContain("Claude hook missing");
+        expect(text).toContain("plugin hook missing or stale");
+        expect(text).toContain("settings contain 1 legacy ParaX hooks");
         expect(text).toContain("Repair: parax setup --repair");
         expect(text).toContain("UNHEALTHY");
     });
@@ -377,7 +403,6 @@ describe("npm packaged parax doctor", () => {
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("partial Claude Code installation");
-        expect(output(result)).toContain("owned hooks remain without an owned runtime");
         expect(output(result)).toContain("skill links remain without an owned runtime");
     });
 
@@ -391,7 +416,7 @@ describe("npm packaged parax doctor", () => {
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("Claude settings are invalid JSON");
-        expect(output(result)).not.toContain("hooks 4/4");
+        expect(output(result)).toContain("plugin hooks 4/4");
     });
 
     test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {

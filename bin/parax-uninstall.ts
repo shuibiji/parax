@@ -89,6 +89,7 @@ const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
  */
 interface HookEntry {
     _parax_source?: string;
+    hooks?: Array<{command?: unknown}>;
     [key: string]: unknown;
 }
 
@@ -138,10 +139,15 @@ function linkedSource(path: string): string | null {
  */
 function isCurrentClaudeSkill(path: string): boolean {
     const source = linkedSource(path);
-    const canonical = join(CLAUDE_RUNTIME, "claude-skills");
+    const plugin = join(CLAUDE_RUNTIME, "claude-plugin");
+    const legacySkills = join(CLAUDE_RUNTIME, "claude-skills");
     return source !== null
         && isOwnedRuntime(CLAUDE_HOST)
-        && (source === canonical || source.startsWith(`${canonical}/`));
+        && (
+            source === plugin
+            || source === legacySkills
+            || source.startsWith(`${legacySkills}/`)
+        );
 }
 
 /**
@@ -226,7 +232,14 @@ function ownedHookCount(): number {
         const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as ClaudeSettings;
         return Object.values(settings.hooks ?? {})
             .flat()
-            .filter((entry) => entry?._parax_source === HOOK_SOURCE)
+            .filter((entry) =>
+                entry?._parax_source === HOOK_SOURCE
+                || (entry?.hooks ?? []).some((hook) =>
+                    typeof hook.command === "string"
+                    && hook.command.includes(CLAUDE_RUNTIME)
+                    && hook.command.includes("/hosts/claude/hooks/"),
+                ),
+            )
             .length;
     } catch {
         return 0;
@@ -255,7 +268,15 @@ function removeOwnedHooks(): number {
         let removed = 0;
         for (const event of Object.keys(hooks)) {
             const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
-            const kept = entries.filter((entry) => entry?._parax_source !== HOOK_SOURCE);
+            const kept = entries.filter((entry) => {
+                const owned = entry?._parax_source === HOOK_SOURCE
+                    || (entry?.hooks ?? []).some((hook) =>
+                        typeof hook.command === "string"
+                        && hook.command.includes(CLAUDE_RUNTIME)
+                    && hook.command.includes("/hosts/claude/hooks/"),
+                    );
+                return !owned;
+            });
             removed += entries.length - kept.length;
             if (kept.length > 0) {
                 hooks[event] = kept;

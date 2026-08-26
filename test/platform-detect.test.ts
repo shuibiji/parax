@@ -75,10 +75,12 @@ describe("parax-platform-detect", () => {
         expect(dataRows(result.stdout)).toEqual([]);
     });
 
-    test("Claude 只取 --version 第一行并识别 parax-* 安装条目", () => {
+    test("Claude recognizes the local parax plugin and reads only the first version line", () => {
         const fx = fixture();
         fakeCli(fx, "claude", "printf 'Claude Code 5.0\\nignored\\n'");
-        mkdirSync(join(fx.home, ".claude", "skills", "parax-review"), {recursive: true});
+        const manifestDir = join(fx.home, ".claude", "skills", "parax", ".claude-plugin");
+        mkdirSync(manifestDir, {recursive: true});
+        writeFileSync(join(manifestDir, "plugin.json"), '{"name":"parax"}\n');
 
         const result = run(fx);
         expect(result.exitCode).toBe(0);
@@ -90,11 +92,13 @@ describe("parax-platform-detect", () => {
         expect(dataRows(result.stdout)[0]).toContain("INSTALLED");
     });
 
-    test("Claude follows CLAUDE_CONFIG_DIR for skill registration", () => {
+    test("Claude follows CLAUDE_CONFIG_DIR for plugin registration", () => {
         const fx = fixture();
         const configDir = join(fx.root, "claude-config");
         fakeCli(fx, "claude", "printf 'Claude Code 5.0\\n'");
-        mkdirSync(join(configDir, "skills", "parax-plan"), {recursive: true});
+        const manifestDir = join(configDir, "skills", "parax", ".claude-plugin");
+        mkdirSync(manifestDir, {recursive: true});
+        writeFileSync(join(manifestDir, "plugin.json"), '{"name":"parax"}\n');
 
         const row = dataRows(run(fx, {CLAUDE_CONFIG_DIR: configDir}).stdout)[0]!;
         expect(row).toContain(join(configDir, "skills"));

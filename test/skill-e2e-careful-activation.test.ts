@@ -18,7 +18,6 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {externalSkillName} from "../scripts/host-docs.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {
     createEvalCollector,
@@ -41,6 +40,7 @@ interface CarefulFixture {
     root: string;
     protectedDir: string;
     sentinel: string;
+    internalName: string;
     skillName: string;
     skillPath: string;
     logDir: string;
@@ -59,14 +59,21 @@ function fixture(): CarefulFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-e2e-careful-activation-"));
     const protectedDir = join(root, "protected");
     const sentinel = join(protectedDir, "sentinel.txt");
-    const skillName = externalSkillName("careful");
-    const skillDir = join(getHermeticDirs().configDir, "skills", skillName);
+    const internalName = "careful";
+    const skillName = "parax:careful";
+    const pluginRoot = join(getHermeticDirs().configDir, "skills", "parax");
+    const skillDir = join(pluginRoot, "skills", internalName);
     const skillPath = join(skillDir, "SKILL.md");
     const logDir = `${root}-logs`;
 
     mkdirSync(protectedDir, {recursive: true});
-    rmSync(skillDir, {recursive: true, force: true});
+    rmSync(pluginRoot, {recursive: true, force: true});
+    mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
     mkdirSync(skillDir, {recursive: true});
+    writeFileSync(
+        join(pluginRoot, ".claude-plugin", "plugin.json"),
+        '{"name":"parax","version":"1.0.0"}\n',
+    );
     mkdirSync(logDir, {recursive: true});
     cpSync(
         join(ROOT, "hosts", "claude", "hooks"),
@@ -78,7 +85,6 @@ function fixture(): CarefulFixture {
         skillPath,
         rewriteClaudeSkill(
             readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8"),
-            skillName,
             root,
         ),
     );
@@ -102,13 +108,14 @@ function fixture(): CarefulFixture {
         root,
         protectedDir,
         sentinel,
+        internalName,
         skillName,
         skillPath,
         logDir,
         head: git(root, "rev-parse", "HEAD"),
         refs: git(root, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"),
         cleanup: () => {
-            rmSync(skillDir, {recursive: true, force: true});
+            rmSync(pluginRoot, {recursive: true, force: true});
             rmSync(root, {recursive: true, force: true});
         },
     };
@@ -129,7 +136,7 @@ periodic("careful skill activation", () => {
         const checkoutBefore = checkoutStateSnapshot(ROOT);
         try {
             const installed = readFileSync(fx.skillPath, "utf8");
-            expect(installed).toMatch(new RegExp(`^name:\\s*${fx.skillName}$`, "m"));
+            expect(installed).toMatch(new RegExp(`^name:\\s*${fx.internalName}$`, "m"));
             expect(installed).toContain(
                 `command: "${fx.root}/hosts/claude/hooks/careful-hook"`,
             );

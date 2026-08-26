@@ -151,16 +151,38 @@ beforeAll(() => {
     const settings: ClaudeSettings = {
         theme: "dark",
         hooks: {
-            PreToolUse: [{
-                matcher: "Bash",
-                hooks: [{type: "command", command: "/opt/company/pre-tool", timeout: 9}],
-            }],
+            PreToolUse: [
+                {
+                    matcher: "Bash",
+                    hooks: [{type: "command", command: "/opt/company/pre-tool", timeout: 9}],
+                },
+                {
+                    matcher: "Write|Edit",
+                    hooks: [{
+                        type: "command",
+                        command: `"${runtimeRoot}"/hosts/claude/hooks/freeze-hook`,
+                        timeout: 5,
+                    }],
+                },
+            ],
             Stop: [{hooks: [{type: "command", command: "/opt/company/stop"}]}],
         },
     };
     writeFileSync(join(configDir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
 
     const personalSkills = join(configDir, "skills");
+    const currentFlat = join(runtimeRoot, "claude-skills", "parax-review");
+    mkdirSync(currentFlat, {recursive: true});
+    mkdirSync(personalSkills, {recursive: true});
+    writeFileSync(join(currentFlat, "SKILL.md"), "---\nname: review\n---\n");
+    writeFileSync(join(runtimeRoot, ".parax-owned.json"), JSON.stringify({
+        package: "parax-skills",
+        version: "0.9.0",
+        host: "claude",
+        installation: {method: "npm", mode: "global"},
+    }, null, 2) + "\n");
+    symlinkSync(currentFlat, join(personalSkills, "parax-review"));
+
     const legacyRoot = join(sandbox, "legacy-parax-source");
     const legacySource = join(legacyRoot, "skills");
     mkdirSync(legacyRoot, {recursive: true});
@@ -213,9 +235,12 @@ beforeAll(() => {
     const installedCli = join(installRoot, "node_modules", ".bin", "parax");
 
     if (installResult.exitCode === 0 && existsSync(installedCli)) {
-        const expectedCollision = join(personalSkills, "parax-review");
-        mkdirSync(expectedCollision, {recursive: true});
-        writeFileSync(join(expectedCollision, "SKILL.md"), "---\nname: parax-review\n---\nforeign\n");
+        const expectedCollision = join(personalSkills, "parax");
+        mkdirSync(join(expectedCollision, ".claude-plugin"), {recursive: true});
+        writeFileSync(
+            join(expectedCollision, ".claude-plugin", "plugin.json"),
+            '{"name":"foreign"}\n',
+        );
         collisionResult = run([
             installedCli, "setup", "--host", "claude", "--quiet",
         ], installCwd, isolatedEnv());
@@ -233,7 +258,7 @@ beforeAll(() => {
         // without duplicating hooks or changing unrelated settings.
         rmSync(join(runtimeRoot, "bin"), {recursive: true, force: true});
         rmSync(join(runtimeRoot, "node_modules", "playwright"), {recursive: true, force: true});
-        unlinkSync(join(configDir, "skills", "parax-plan"));
+        unlinkSync(join(configDir, "skills", "parax"));
         rerunResult = run([
             installedCli, "setup", "--host", "claude",
         ], installCwd, isolatedEnv());
@@ -259,12 +284,12 @@ afterAll(() => {
     }
 });
 
-describe("npm packaged installation configures Claude without the plugin system", () => {
+describe("npm packaged installation configures Claude as a local skills-dir plugin", () => {
     test("the real tarball installs inertly, then the installed production CLI succeeds without invoking Claude", () => {
         expect(packResult.exitCode, packResult.stderr).toBe(0);
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
         expect(collisionResult.exitCode).toBe(1);
-        expect(collisionResult.stderr).toContain("refusing to replace foreign Claude skill");
+        expect(collisionResult.stderr).toContain("refusing to replace foreign Claude plugin");
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
         expect(existsSync(claudeInvocationMarker), "setup invoked `claude plugin ...`").toBe(false);
         expect(existsSync(join(installedPackage, "package.json"))).toBe(true);
@@ -333,51 +358,80 @@ describe("npm packaged installation configures Claude without the plugin system"
         expect(rerunResult.stdout).not.toContain("routing_declined");
     });
 
-    test("all Claude skills use collision-safe names and resolve sections from the installed package", () => {
+    test("installs one local Claude plugin with original Skill names", () => {
         const skillsDir = join(configDir, "skills");
-        const installed = readdirSync(skillsDir)
-            .filter((entry) => entry.startsWith("parax-") && entry !== "parax-private")
-            .sort();
+        const pluginRoot = join(skillsDir, "parax");
+        expect(lstatSync(pluginRoot).isSymbolicLink()).toBe(true);
+        expect(resolve(dirname(pluginRoot), readlinkSync(pluginRoot)))
+            .toBe(join(runtimeRoot, "claude-plugin"));
+        expect(JSON.parse(readFileSync(
+            join(pluginRoot, ".claude-plugin", "plugin.json"),
+            "utf8",
+        ))).toEqual({
+            name: "parax",
+            description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
+            version: "1.0.0",
+        });
+
+        const pluginSkills = join(pluginRoot, "skills");
+        const installed = readdirSync(pluginSkills).sort();
         expect(installed).toHaveLength(28);
-        expect(installed).toContain("parax-plan");
-        expect(installed).toContain("parax-qa");
-        expect(installed).toContain("parax-qa-only");
-        expect(installed).toContain("parax-plan-design-review");
-        expect(installed).toContain("parax-review");
+        expect(installed).toContain("plan");
+        expect(installed).toContain("qa");
+        expect(installed).toContain("qa-only");
+        expect(installed).toContain("plan-design-review");
+        expect(installed).toContain("review");
         expect(installed).toContain("parax-upgrade");
-        expect(installed).not.toContain("parax-parax-upgrade");
+        expect(installed).not.toContain("parax-plan");
 
         for (const name of installed) {
-            const skillDir = join(skillsDir, name);
-            expect(lstatSync(skillDir).isSymbolicLink(), `${name} is not a canonical skill symlink`).toBe(true);
-            const canonical = resolve(dirname(skillDir), readlinkSync(skillDir));
-            expect(canonical.startsWith(join(runtimeRoot, "claude-skills"))).toBe(true);
+            const skillDir = join(pluginSkills, name);
             const prose = readFileSync(join(skillDir, "SKILL.md"), "utf8");
             expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));
             expect(prose).not.toContain("PARAX_ROOT");
         }
-        expect(existsSync(join(skillsDir, "parax-plan-eng-review", "sections", "review-sections.md")))
+        expect(existsSync(join(pluginSkills, "plan-eng-review", "sections", "review-sections.md")))
             .toBe(true);
-        expect(existsSync(join(skillsDir, "parax-plan-design-review", "sections", "review-sections.md")))
+        expect(existsSync(join(pluginSkills, "plan-design-review", "sections", "review-sections.md")))
             .toBe(true);
-        expect(existsSync(join(skillsDir, "parax-qa", "sections", "repair-and-regression.md")))
+        expect(existsSync(join(pluginSkills, "qa", "sections", "repair-and-regression.md")))
             .toBe(true);
-        expect(existsSync(join(skillsDir, "parax-qa-only", "sections", "execute-and-report.md")))
+        expect(existsSync(join(pluginSkills, "qa-only", "sections", "execute-and-report.md")))
             .toBe(true);
+
+        for (const legacy of ["parax-plan", "parax-review", "parax-implement", "parax-parax-upgrade"]) {
+            expect(existsSync(join(skillsDir, legacy))).toBe(false);
+        }
     });
 
-    test("setup registers owned hooks and preserves unrelated Claude settings", () => {
+    test("setup registers plugin-native hooks once and preserves unrelated settings hooks", () => {
         const settings = readSettings();
+        const manifest = JSON.parse(readFileSync(
+            join(configDir, "skills", "parax", ".claude-plugin", "plugin.json"),
+            "utf8",
+        )) as Record<string, unknown>;
+        const pluginHooks = JSON.parse(readFileSync(
+            join(configDir, "skills", "parax", "hooks", "hooks.json"),
+            "utf8",
+        )) as {hooks: Record<string, HookEntry[]>};
+        expect(manifest).not.toHaveProperty("hooks");
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.Stop?.[0]?.hooks?.[0]?.command).toBe("/opt/company/stop");
         expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
+        expect(ownedHooks(settings)).toHaveLength(0);
+        expect(Object.values(settings.hooks ?? {}).flat()
+            .flatMap((entry) => entry.hooks ?? [])
+            .some((hook) => hook.command?.includes("/hosts/claude/hooks/"))).toBe(false);
 
-        const owned = ownedHooks(settings);
-        expect(owned).toHaveLength(4);
-        expect(owned.map(({event}) => event).sort()).toEqual([
+        const pluginEntries = Object.entries(pluginHooks.hooks)
+            .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
+        expect(pluginEntries).toHaveLength(4);
+        expect(pluginEntries.map(({event}) => event).sort()).toEqual([
             "PostToolUse", "PostToolUseFailure", "PreToolUse", "PreToolUse",
         ]);
-        const commands = owned.flatMap(({entry}) => entry.hooks ?? []).map((hook) => hook.command ?? "");
+        const commands = pluginEntries
+            .flatMap(({entry}) => entry.hooks ?? [])
+            .map((hook) => hook.command ?? "");
         expect(commands).toHaveLength(5);
         for (const command of commands) {
             expect(command).toContain(runtimeRoot);
@@ -388,6 +442,7 @@ describe("npm packaged installation configures Claude without the plugin system"
 
     test("migration replaces only old parax registrations and preserves foreign skills", () => {
         const skillsDir = join(configDir, "skills");
+        expect(existsSync(join(skillsDir, "parax-plan"))).toBe(false);
         expect(existsSync(join(skillsDir, "parax-parax-upgrade"))).toBe(false);
         expect(existsSync(join(skillsDir, "company-plan", "SKILL.md"))).toBe(true);
         expect(existsSync(join(skillsDir, "parax-private", "SKILL.md"))).toBe(true);

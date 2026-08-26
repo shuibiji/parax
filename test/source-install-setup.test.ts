@@ -146,7 +146,9 @@ describe("Git source installation", () => {
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "PARAX.md"))).toBe(true);
-        expect(existsSync(join(env.CLAUDE_CONFIG_DIR, "skills", "parax-plan", "SKILL.md"))).toBe(true);
+        expect(existsSync(
+            join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "skills", "plan", "SKILL.md"),
+        )).toBe(true);
         expect(existsSync(join(env.CODEX_HOME, "skills", "parax-plan", "SKILL.md"))).toBe(true);
     });
 

@@ -149,8 +149,9 @@ describe("non-interactive Setup profiles", () => {
         expect(child.exitCode).toBe(1);
         expect(child.stdout.toString(), child.stderr.toString())
             .toContain("integration installed; host CLI not detected");
-        expect(existsSync(join(fx.home, ".claude", "skills", "parax-plan", "SKILL.md")))
-            .toBe(true);
+        expect(existsSync(
+            join(fx.home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md"),
+        )).toBe(true);
     });
 
     test("preserves explicit Config values during Default installation", () => {

@@ -7,8 +7,6 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 
-import {externalSkillName} from "../scripts/host-docs.ts";
-
 const ROOT = join(import.meta.dir, "..");
 const ENGLISH = readFileSync(join(ROOT, "README.md"), "utf8");
 const CHINESE = readFileSync(join(ROOT, "README.zh-CN.md"), "utf8");
@@ -32,7 +30,7 @@ function metadataSkills(): string[] {
         if (!name) {
             throw new Error(`missing Skill name in ${path}`);
         }
-        names.push(externalSkillName(name));
+        names.push(`parax:${name}`);
     }
     return names.sort();
 }
@@ -82,25 +80,42 @@ describe("split bilingual README contract", () => {
         expect(expected).toHaveLength(28);
         expect(tableSkills(english)).toEqual(expected);
         expect(tableSkills(chinese)).toEqual(expected);
-        expect(expected).toContain("parax-plan");
+        expect(expected).toContain("parax:plan");
         expect(expected).not.toContain("plan");
+    });
+
+    test("both documents distinguish Claude plugin namespaces from Codex prefixes", () => {
+        for (const text of DOCUMENTS) {
+            expect(text).toContain("parax@skills-dir");
+            expect(text).toContain("/parax:plan");
+            expect(text).toContain("/parax-plan");
+            expect(text).toContain("~/.parax/runtime/claude-plugin");
+            expect(text).toContain("~/.claude/skills/parax");
+            expect(text).toContain("hooks/hooks.json");
+            expect(text).toContain("~/.claude/settings.json");
+            expect(text).toContain("~/.codex/skills/parax-*");
+            expect(text).toContain("claude plugin install");
+            expect(text).toContain("claude plugin disable parax@skills-dir --scope user");
+            expect(text).toContain("claude plugin enable parax@skills-dir --scope user");
+            expect(text).toContain("--plugin-dir");
+        }
     });
 
     test("both documents explain the problem, handoffs, command selection, authority, and safety", () => {
         for (const text of DOCUMENTS) {
             for (const marker of [
                 "run.json",
-                "/parax-plan",
-                "/parax-autoplan",
-                "/parax-plan-review",
-                "/parax-plan-eng-review",
-                "/parax-plan-design-review",
-                "/parax-design-review",
-                "/parax-review",
-                "/parax-qa",
-                "/parax-qa-only",
-                "/parax-ship",
-                "/parax-upgrade",
+                "/parax:plan",
+                "/parax:autoplan",
+                "/parax:plan-review",
+                "/parax:plan-eng-review",
+                "/parax:plan-design-review",
+                "/parax:design-review",
+                "/parax:review",
+                "/parax:qa",
+                "/parax:qa-only",
+                "/parax:ship",
+                "/parax:parax-upgrade",
             ]) {
                 expect(text, marker).toContain(marker);
             }
@@ -137,7 +152,7 @@ describe("split bilingual README contract", () => {
                 expect(text, command).toContain(command);
             }
             expect(text).toContain(
-                "/parax-plan → /parax-autoplan → /parax-plan-case → /parax-implement → /parax-review → /parax-ship",
+                "/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:ship",
             );
             expect(text).toContain("question_tuning");
             expect(text).toContain("workspace_root");
@@ -179,12 +194,12 @@ describe("split bilingual README contract", () => {
     });
 
     test("known command pairs are distinguished instead of sharing vague descriptions", () => {
-        expect(ENGLISH).toContain("/parax-ship` is a repository release workflow. It does not deploy");
-        expect(ENGLISH).toContain("/parax-upgrade` updates ParaX");
-        expect(ENGLISH).toContain("/parax-design-review`, which audits a running page");
-        expect(CHINESE).toContain("`/parax-ship` 管的是这个仓库的发布，不会替应用执行生产部署");
-        expect(CHINESE).toContain("`/parax-upgrade` 更新的是 ParaX");
-        expect(CHINESE).toContain("`/parax-design-review` 看的是“页面已经做出来以后，实际表现怎么样”");
+        expect(ENGLISH).toContain("/parax:ship` is a repository release workflow. It does not deploy");
+        expect(ENGLISH).toContain("/parax:parax-upgrade` updates ParaX");
+        expect(ENGLISH).toContain("/parax:design-review`, which audits a running page");
+        expect(CHINESE).toContain("`/parax:ship` 管的是这个仓库的发布，不会替应用执行生产部署");
+        expect(CHINESE).toContain("`/parax:parax-upgrade` 更新的是 ParaX");
+        expect(CHINESE).toContain("`/parax:design-review` 看的是“页面已经做出来以后，实际表现怎么样”");
     });
 
     test("platform claims match the verified support boundary in both languages", () => {

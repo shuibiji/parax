@@ -38,6 +38,8 @@ const HOOK_SOURCE = "parax-npm-setup";
 const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude");
 // Claude Code 技能安装目录
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
+// ParaX 本地插件目录
+const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
 // Claude Code 设置文件
 const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
 
@@ -194,7 +196,9 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
         })
         .map((entry) => ({
             name: entry.name,
-            externalName: externalSkillName(entry.name),
+            externalName: host.name === "claude"
+                ? entry.name
+                : externalSkillName(entry.name),
         }))
         .sort((a, b) => a.externalName.localeCompare(b.externalName));
 }
@@ -223,10 +227,9 @@ function linkedSource(path: string): string | null {
  * @returns 规范技能根目录
  */
 function canonicalRoot(state: HostState): string {
-    return join(
-        state.root,
-        state.host.name === "claude" ? "claude-skills" : "codex-skills",
-    );
+    return state.host.name === "claude"
+        ? join(state.root, "claude-plugin", "skills")
+        : join(state.root, "codex-skills");
 }
 
 /**
@@ -237,7 +240,7 @@ function canonicalRoot(state: HostState): string {
  */
 function hostSkillsRoot(state: HostState): string {
     return state.host.name === "claude"
-        ? CLAUDE_SKILLS_DIR
+        ? join(CLAUDE_PLUGIN_ROOT, "skills")
         : resolve(state.root, "..");
 }
 
@@ -347,6 +350,39 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
 }
 
 /**
+ * 检查 Claude 本地插件链接和清单
+ * @param state Claude 宿主状态
+ * @returns 插件根目录是否有效
+ */
+function inspectClaudePlugin(state: HostState): boolean {
+    const canonical = join(state.root, "claude-plugin");
+    if (linkedSource(CLAUDE_PLUGIN_ROOT) !== canonical) {
+        fail("Claude Code plugin link broken: parax", true);
+        return false;
+    }
+    try {
+        const manifest = JSON.parse(readFileSync(
+            join(CLAUDE_PLUGIN_ROOT, ".claude-plugin", "plugin.json"),
+            "utf8",
+        )) as Record<string, unknown>;
+        if (
+            manifest.name !== "parax"
+            || manifest.version !== packageVersion
+            || manifest.description !== "PRD-driven, gated, traceable agent workflows for Claude Code."
+            || Object.hasOwn(manifest, "hooks")
+        ) {
+            fail("Claude Code plugin manifest is missing, stale, or declares duplicate hooks", true);
+            return false;
+        }
+    } catch {
+        fail("Claude Code plugin manifest is missing or invalid", true);
+        return false;
+    }
+    pass("Claude Code plugin parax@skills-dir");
+    return true;
+}
+
+/**
  * 检查宿主技能、链接与生成产物
  *
  * @param state 宿主状态
@@ -356,6 +392,8 @@ function inspectSkills(state: HostState): void {
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
+    const claudePluginHealthy = state.host.name !== "claude"
+        || inspectClaudePlugin(state);
 
     for (const skill of state.expectedSkills) {
         const canonical = expectedCanonical(state, skill);
@@ -381,11 +419,34 @@ function inspectSkills(state: HostState): void {
             }
         }
 
-        const link = join(hostSkillsRoot(state), skill.externalName);
-        const source = linkedSource(link);
-        if (source !== canonical) {
-            fail(`${state.host.displayName} skill link broken: ${skill.externalName}`, true);
-            canonicalHealthy = false;
+        if (state.host.name === "claude") {
+            if (!claudePluginHealthy) {
+                canonicalHealthy = false;
+            }
+            const exposed = join(hostSkillsRoot(state), skill.externalName);
+            if (!existsSync(join(exposed, "SKILL.md"))) {
+                fail(
+                    `${state.host.displayName} exposed skill missing: ${skill.externalName}/SKILL.md`,
+                    true,
+                );
+                canonicalHealthy = false;
+            }
+            for (const relative of expectedClaudeSectionFiles(skill)) {
+                if (!existsSync(join(exposed, relative))) {
+                    fail(
+                        `${state.host.displayName} exposed skill missing: ${skill.externalName}/${relative}`,
+                        true,
+                    );
+                    canonicalHealthy = false;
+                }
+            }
+        } else {
+            const link = join(hostSkillsRoot(state), skill.externalName);
+            const source = linkedSource(link);
+            if (source !== canonical) {
+                fail(`${state.host.displayName} skill link broken: ${skill.externalName}`, true);
+                canonicalHealthy = false;
+            }
         }
 
         if (canonicalHealthy) {
@@ -401,6 +462,19 @@ function inspectSkills(state: HostState): void {
                     `${state.host.displayName} generated artifact missing: ${skill.externalName}/${relative}`,
                     true,
                 );
+            }
+        }
+    }
+
+    if (state.host.name === "claude") {
+        const legacyRegistrations = state.expectedSkills
+            .map((skill) => externalSkillName(skill.name))
+            .filter((name) => pathEntryExists(join(CLAUDE_SKILLS_DIR, name)));
+        if (legacyRegistrations.length === 0) {
+            pass("Claude Code legacy flat skill registrations absent");
+        } else {
+            for (const name of legacyRegistrations) {
+                fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
             }
         }
     }
@@ -435,24 +509,11 @@ function inspectSkills(state: HostState): void {
  * @param runtime Claude 宿主运行时根目录
  * @returns 按事件分组的预期钩子
  */
-function desiredClaudeHooks(runtime: string): Record<string, HookEntry[]> {
-    const source = JSON.parse(
-        readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"),
-    ) as {hooks: Record<string, HookEntry[]>};
-    const desired: Record<string, HookEntry[]> = {};
-    for (const [event, entries] of Object.entries(source.hooks)) {
-        desired[event] = entries.map((entry) => ({
-            ...entry,
-            _parax_source: HOOK_SOURCE,
-            hooks: (entry.hooks ?? []).map((hook) => ({
-                ...hook,
-                command: typeof hook.command === "string"
-                    ? hook.command.split("${PARAX_ROOT}").join(runtime)
-                    : hook.command,
-            })),
-        }));
-    }
-    return desired;
+function desiredClaudePluginHooks(runtime: string): Record<string, HookEntry[]> {
+    const source = readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")
+        .split("${PARAX_ROOT}")
+        .join(runtime);
+    return (JSON.parse(source) as {hooks: Record<string, HookEntry[]>}).hooks;
 }
 
 /**
@@ -498,16 +559,28 @@ function readClaudeSettings(): {settings?: ClaudeSettings; invalid: boolean} {
  * 收集设置中由 ParaX 管理的钩子条目
  *
  * @param settings Claude Code 设置
+ * @param runtime Claude 持久运行时根目录
  * @returns 带事件名的 ParaX 钩子条目
  */
-function ownedHookRows(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
+function ownedHookRows(
+    settings: ClaudeSettings,
+    runtime: string,
+): Array<{event: string; entry: HookEntry}> {
     const rows: Array<{event: string; entry: HookEntry}> = [];
     for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
         if (!Array.isArray(entries)) {
             continue;
         }
         for (const entry of entries) {
-            if (entry && entry._parax_source === HOOK_SOURCE) {
+            const owned = entry && (
+                entry._parax_source === HOOK_SOURCE
+                || (entry.hooks ?? []).some((hook) =>
+                    typeof hook.command === "string"
+                    && hook.command.includes(runtime)
+                    && hook.command.includes("/hosts/claude/hooks/"),
+                )
+            );
+            if (owned) {
                 rows.push({event, entry});
             }
         }
@@ -521,13 +594,19 @@ function ownedHookRows(settings: ClaudeSettings): Array<{event: string; entry: H
  * @param state Claude 宿主状态
  */
 function inspectClaudeHooks(state: HostState): void {
-    const read = readClaudeSettings();
-    if (read.invalid) {
-        fail("Claude settings are invalid JSON");
+    let actualHooks: Record<string, HookEntry[]>;
+    try {
+        actualHooks = (JSON.parse(readFileSync(
+            join(CLAUDE_PLUGIN_ROOT, "hooks", "hooks.json"),
+            "utf8",
+        )) as {hooks: Record<string, HookEntry[]>}).hooks;
+    } catch {
+        fail("Claude Code plugin hooks are missing or invalid", true);
         return;
     }
-    const actual = ownedHookRows(read.settings ?? {});
-    const desired = Object.entries(desiredClaudeHooks(state.root))
+    const actual = Object.entries(actualHooks)
+        .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
+    const desired = Object.entries(desiredClaudePluginHooks(state.root))
         .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
     const actualSet = new Map<string, number>();
     for (const row of actual) {
@@ -544,10 +623,22 @@ function inspectClaudeHooks(state: HostState): void {
         }
     }
     if (matched === desired.length && actual.length === desired.length) {
-        pass(`Claude Code hooks ${matched}/${desired.length}`);
+        pass(`Claude Code plugin hooks ${matched}/${desired.length}`);
+    } else {
+        fail(`Claude Code plugin hook missing or stale (${matched}/${desired.length} matched)`, true);
+    }
+
+    const read = readClaudeSettings();
+    if (read.invalid) {
+        fail("Claude settings are invalid JSON");
         return;
     }
-    fail(`Claude hook missing or stale (${matched}/${desired.length} matched)`, true);
+    const legacy = ownedHookRows(read.settings ?? {}, state.root);
+    if (legacy.length === 0) {
+        pass("Claude Code settings hook copy absent");
+    } else {
+        fail(`Claude settings contain ${legacy.length} legacy ParaX hooks`, true);
+    }
 }
 
 /**
@@ -591,18 +682,45 @@ function inspectUnownedHost(state: HostState): void {
 
     let remnants = 0;
     let conflicts = 0;
-    for (const skill of state.expectedSkills) {
-        const target = join(hostSkillsRoot(state), skill.externalName);
-        if (!pathEntryExists(target)) {
-            continue;
+    if (state.host.name === "claude") {
+        if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
+            const source = linkedSource(CLAUDE_PLUGIN_ROOT);
+            if (source === join(state.root, "claude-plugin")) {
+                remnants++;
+            } else {
+                conflicts++;
+                fail("Claude Code foreign plugin conflict: parax");
+            }
         }
-        const source = linkedSource(target);
-        const canonical = expectedCanonical(state, skill);
-        if (source === canonical || source?.startsWith(`${canonicalRoot(state)}/`)) {
-            remnants++;
-        } else {
-            conflicts++;
-            fail(`${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
+        const legacyRoot = join(state.root, "claude-skills");
+        for (const skill of state.expectedSkills) {
+            const name = externalSkillName(skill.name);
+            const target = join(CLAUDE_SKILLS_DIR, name);
+            if (!pathEntryExists(target)) {
+                continue;
+            }
+            const source = linkedSource(target);
+            if (source === legacyRoot || source?.startsWith(`${legacyRoot}/`)) {
+                remnants++;
+            } else {
+                conflicts++;
+                fail(`${state.host.displayName} foreign skill conflict: ${name}`);
+            }
+        }
+    } else {
+        for (const skill of state.expectedSkills) {
+            const target = join(hostSkillsRoot(state), skill.externalName);
+            if (!pathEntryExists(target)) {
+                continue;
+            }
+            const source = linkedSource(target);
+            const canonical = expectedCanonical(state, skill);
+            if (source === canonical || source?.startsWith(`${canonicalRoot(state)}/`)) {
+                remnants++;
+            } else {
+                conflicts++;
+                fail(`${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
+            }
         }
     }
 
@@ -610,7 +728,7 @@ function inspectUnownedHost(state: HostState): void {
     if (state.host.name === "claude") {
         const settings = readClaudeSettings();
         if (!settings.invalid) {
-            hookRemnants = ownedHookRows(settings.settings ?? {}).length;
+            hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
         }
     }
 

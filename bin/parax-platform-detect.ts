@@ -49,7 +49,10 @@ function paraxInstalled(host: HostConfig): boolean {
     if (!existsSync(parent)) {
         return false;
     }
-    return readdirSync(parent).some((entry) => entry === "parax" || entry.startsWith("parax-"));
+    if (host.name === "claude") {
+        return existsSync(join(parent, "parax", ".claude-plugin", "plugin.json"));
+    }
+    return readdirSync(parent).some((entry) => entry.startsWith("parax-"));
 }
 
 /**

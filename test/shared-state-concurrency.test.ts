@@ -280,11 +280,21 @@ describe("question log deduplication", () => {
 });
 
 describe("Claude settings", () => {
-  test("setup waits for the settings transaction and preserves unrelated settings", async () => {
+  test("legacy Hook migration waits for the settings transaction and preserves unrelated settings", async () => {
     const settingsFile = join(configDir, "settings.json");
+    const runtime = join(home, ".parax", "runtime");
     const original = {
       theme: "dark",
-      hooks: {Stop: [{matcher: "company", hooks: [{type: "command", command: "/opt/company/stop"}]}]},
+      hooks: {
+        Stop: [{matcher: "company", hooks: [{type: "command", command: "/opt/company/stop"}]}],
+        PreToolUse: [{
+          matcher: "Write|Edit",
+          hooks: [{
+            type: "command",
+            command: `"${runtime}"/hosts/claude/hooks/freeze-hook`,
+          }],
+        }],
+      },
     };
     writeFileSync(settingsFile, `${JSON.stringify(original, null, 2)}\n`);
     const inodeBefore = statSync(settingsFile).ino;
@@ -297,9 +307,10 @@ describe("Claude settings", () => {
     const expectedSkills = readdirSync(join(ROOT, "skills"))
       .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md"))).length;
 
+    const pluginSkills = join(configDir, "skills", "parax", "skills");
     await waitFor(() => isDone() || (
-      existsSync(join(configDir, "skills"))
-      && readdirSync(join(configDir, "skills")).filter((name) => name.startsWith("parax-")).length === expectedSkills
+      existsSync(pluginSkills)
+      && readdirSync(pluginSkills).length === expectedSkills
     ));
     await Bun.sleep(150);
     const finishedWhileLocked = isDone();
@@ -315,6 +326,7 @@ describe("Claude settings", () => {
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as typeof original;
     expect(settings.theme).toBe("dark");
     expect(settings.hooks.Stop[0]?.hooks?.[0]?.command).toBe("/opt/company/stop");
+    expect(settings.hooks.PreToolUse).toBeUndefined();
   });
 
   test("uninstall uses the same settings transaction and preserves foreign hooks", async () => {

@@ -38,32 +38,36 @@ ParaX is not an autonomous replacement for engineering judgment. It makes the st
 
 The complete operating principles are in [PARAX.md](PARAX.md). ParaX keeps that document readable as one whole while generated Skill preambles carry only the short rules needed during execution.
 
+### Command names by host
+
+Claude Code loads ParaX as the local `parax@skills-dir` plugin. Its commands use the plugin namespace, such as `/parax:plan`, `/parax:review`, and `/parax:implement`; ParaX does not install bare `/plan` commands or flat `/parax-plan` Claude Skills. Codex keeps the existing `parax-*` Skill names, so the same commands are `/parax-plan`, `/parax-review`, and `/parax-implement` there. Command examples below use the Claude Code form.
+
 ## The delivery loop
 
 ```text
 Intent
   │
   ▼
-/parax-plan ───────────────► selected Plan
+/parax:plan ───────────────► selected Plan
   │
   ▼
-/parax-autoplan ───────────► reviewed Plan + final approval gate
+/parax:autoplan ───────────► reviewed Plan + final approval gate
   │
   ▼
-/parax-plan-case ──────────► executable behavior contract
+/parax:plan-case ──────────► executable behavior contract
   │
   ▼
-/parax-implement ──────────► code + tests
+/parax:implement ──────────► code + tests
   │
   ▼
-/parax-review ─────────────► diff review + audit evidence
+/parax:review ─────────────► diff review + audit evidence
   │
-  ├── /parax-qa ───────────► executed evidence + bounded repair
+  ├── /parax:qa ───────────► executed evidence + bounded repair
   │
-  └── /parax-qa-only ──────► executed evidence, no repair
+  └── /parax:qa-only ──────► executed evidence, no repair
   │
   ▼
-/parax-ship ───────────────► verified commit, push, and PR/MR state
+/parax:ship ───────────────► verified commit, push, and PR/MR state
 ```
 
 The loop is composable, not mandatory ceremony. Planning sub-reviews require an existing Plan. Implementation, code review, QA, and Ship also have standalone modes for direct requests or an existing branch diff.
@@ -85,26 +89,26 @@ The loop is composable, not mandatory ceremony. Planning sub-reviews require an 
 A typical feature loop looks like this inside Claude Code or Codex:
 
 ```text
-You: /parax-plan Add expiring team invitations.
+You: /parax:plan Add expiring team invitations.
      → ParaX reads the repository, resolves requirement decisions, and writes a Plan.
 
-You: /parax-autoplan
+You: /parax:autoplan
      → Direction, applicable UI/UX, and engineering constraints are reviewed serially.
      → You receive the final approval decision after the applicable reviews finish.
 
-You: /parax-plan-case
+You: /parax:plan-case
      → Given/When/Then examples are added to the selected Plan as the behavior contract.
 
-You: /parax-implement
+You: /parax:implement
      → The implementation follows the Plan, technical review, CASE, TDD, and checklists.
 
-You: /parax-review
+You: /parax:review
      → The actual diff, tests, scope, completeness, and risks are checked.
 
-You: /parax-qa
+You: /parax:qa
      → The behavior is executed at its real boundary. Only reproduced failures may be repaired.
 
-You: /parax-ship
+You: /parax:ship
      → Release gates run before commits, push, and PR/MR state are reported.
 ```
 
@@ -116,24 +120,24 @@ At every step, the next phase reads the artifact produced by the previous phase.
 
 | Need | Use | Do not confuse it with |
 |---|---|---|
-| Turn an unclear request into a Plan | `/parax-plan` | `/parax-autoplan`, which reviews an existing Plan |
-| Run all applicable Plan reviews in order | `/parax-autoplan` | One focused sub-review |
-| Challenge direction, premises, scope, and alternatives | `/parax-plan-review` | Engineering implementation detail |
-| Lock implementation contract, reuse, dependencies, failures, tests, and complexity | `/parax-plan-eng-review` | Product-direction review |
-| Review planned UI and UX decisions before code | `/parax-plan-design-review` | `/parax-design-review`, which audits a running page |
-| Turn an approved Plan into behavior examples | `/parax-plan-case` | General BDD guidance in `/parax-bdd` |
+| Turn an unclear request into a Plan | `/parax:plan` | `/parax:autoplan`, which reviews an existing Plan |
+| Run all applicable Plan reviews in order | `/parax:autoplan` | One focused sub-review |
+| Challenge direction, premises, scope, and alternatives | `/parax:plan-review` | Engineering implementation detail |
+| Lock implementation contract, reuse, dependencies, failures, tests, and complexity | `/parax:plan-eng-review` | Product-direction review |
+| Review planned UI and UX decisions before code | `/parax:plan-design-review` | `/parax:design-review`, which audits a running page |
+| Turn an approved Plan into behavior examples | `/parax:plan-case` | General BDD guidance in `/parax:bdd` |
 
 ### Review, QA, Ship, and Upgrade
 
 | Need | Use | Mutation boundary |
 |---|---|---|
-| Inspect a branch diff, test state, completeness, and code risk | `/parax-review` | May apply reviewed fixes or ask for decisions according to its gates |
-| Execute behavior and repair only a reproduced failure | `/parax-qa` | Business source/tests may change only after execution reproduces the failure |
-| Execute the same observable behavior without fixing it | `/parax-qa-only` | Does not change business source, tests, TODOs, Git state, or commits |
-| Prepare and publish repository release work | `/parax-ship` | May update VERSION/CHANGELOG, commit, push, and create a PR/MR after gates |
-| Upgrade the ParaX installation itself | `/parax-upgrade` | Preserves global npm, npx, or Git installation mode; does not ship your app |
+| Inspect a branch diff, test state, completeness, and code risk | `/parax:review` | May apply reviewed fixes or ask for decisions according to its gates |
+| Execute behavior and repair only a reproduced failure | `/parax:qa` | Business source/tests may change only after execution reproduces the failure |
+| Execute the same observable behavior without fixing it | `/parax:qa-only` | Does not change business source, tests, TODOs, Git state, or commits |
+| Prepare and publish repository release work | `/parax:ship` | May update VERSION/CHANGELOG, commit, push, and create a PR/MR after gates |
+| Upgrade the ParaX installation itself | `/parax:parax-upgrade` | Preserves global npm, npx, or Git installation mode; does not ship your app |
 
-`/parax-ship` is a repository release workflow. It does not deploy an application to a production platform. `/parax-upgrade` updates ParaX, not the project being built.
+`/parax:ship` is a repository release workflow. It does not deploy an application to a production platform. `/parax:parax-upgrade` updates ParaX, not the project being built.
 
 ## Installation
 
@@ -168,7 +172,7 @@ npx --yes parax-skills@latest setup
 npx --yes parax-skills@1.0.0 setup
 ```
 
-Setup copies Runtime code, dependencies, and Skills into durable host roots. Deleting the npx cache therefore does not break already installed Skills. Run later lifecycle commands as `npx --yes parax-skills@latest <command>`, or use `/parax-upgrade` inside a host session.
+Setup copies Runtime code, dependencies, and Skills into durable host roots. Deleting the npx cache therefore does not break already installed Skills. Run later lifecycle commands as `npx --yes parax-skills@latest <command>`, or use `/parax:parax-upgrade` inside a host session.
 
 ### Git source
 
@@ -220,10 +224,21 @@ parax setup --host claude --custom --with none --quiet
 
 `both` does not run two models together and does not install two ParaX versions. It installs the current ParaX release into both host locations.
 
+For Claude Code, Setup builds one canonical plugin at `~/.parax/runtime/claude-plugin`, exposes it through `~/.claude/skills/parax`, and stores the 28 Skills under the plugin's `skills/` directory with their original internal names. The generated `.claude-plugin/plugin.json` contains plugin identity only; the single Hook set lives at `hooks/hooks.json` inside the same plugin, so Claude enables or disables Skills and Hooks together. Setup removes legacy ParaX Hook copies from `~/.claude/settings.json`. It does not call `claude plugin install`, use the Marketplace, or require `--plugin-dir`. Codex keeps its existing `~/.codex/skills/parax-*` registrations.
+
+Claude Code remains the only authority for whether the local plugin is enabled. Disable or re-enable it without deleting the ParaX Runtime:
+
+```bash
+claude plugin disable parax@skills-dir --scope user
+claude plugin enable parax@skills-dir --scope user
+```
+
+Setup and Repair preserve that Claude-owned enabled state; ParaX does not add a second Config switch.
+
 | Host | Installed set | Deliberate omissions |
 |---|---:|---|
 | Claude Code | 28 Skills | None |
-| Codex | 24 Skills | `/parax-codex`, `/parax-careful`, `/parax-freeze`, `/parax-unfreeze`, which require Claude-specific controls |
+| Codex | 24 Skills | `/parax:codex`, `/parax:careful`, `/parax:freeze`, `/parax:unfreeze`, which require Claude-specific controls |
 
 **Default installation** installs every selected host and ensures Browser automation by probing a real Chromium launch, installing Playwright Chromium when needed, and probing again. It does not change Config or write implicit defaults. Claude-only installs may optionally add Codex second voice and Codegraph. When the Codex host is selected, the Codex CLI is already required, so only Codegraph remains an add-on.
 
@@ -254,86 +269,86 @@ Setup installs the complete supported Skill set for each selected host; it does 
 Full Plan review:
 
 ```text
-/parax-plan → /parax-autoplan → /parax-plan-case → /parax-implement → /parax-review → /parax-ship
+/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:ship
 ```
 
 Manual focused reviews:
 
 ```text
-/parax-plan → /parax-plan-review → /parax-plan-eng-review → /parax-plan-case → /parax-implement → /parax-review → /parax-ship
+/parax:plan → /parax:plan-review → /parax:plan-eng-review → /parax:plan-case → /parax:implement → /parax:review → /parax:ship
 ```
 
-Insert `/parax-qa` or `/parax-qa-only` after Review and before Ship when runtime acceptance is part of the delivery.
+Insert `/parax:qa` or `/parax:qa-only` after Review and before Ship when runtime acceptance is part of the delivery.
 
-- `/parax-plan` always runs standalone.
-- `/parax-autoplan`, `/parax-plan-review`, `/parax-plan-eng-review`, `/parax-plan-design-review`, and `/parax-plan-case` require an existing Plan. They offer `/parax-plan` when one cannot be selected; they do not fabricate review evidence.
-- `/parax-implement`, `/parax-review`, and `/parax-ship` run with or without a Plan. With a Plan, they consume its current review state. Without one, they operate on the direct request or branch diff and clearly omit Plan-scoped clearance.
+- `/parax:plan` always runs standalone.
+- `/parax:autoplan`, `/parax:plan-review`, `/parax:plan-eng-review`, `/parax:plan-design-review`, and `/parax:plan-case` require an existing Plan. They offer `/parax:plan` when one cannot be selected; they do not fabricate review evidence.
+- `/parax:implement`, `/parax:review`, and `/parax:ship` run with or without a Plan. With a Plan, they consume its current review state. Without one, they operate on the direct request or branch diff and clearly omit Plan-scoped clearance.
 - A planned implementation needs the current engineering-review gate. A direction review alone is not a substitute.
-- `/parax-qa` and `/parax-qa-only` run standalone and select Browser, HTTP, command, or test execution from the observable boundary.
+- `/parax:qa` and `/parax:qa-only` run standalone and select Browser, HTTP, command, or test execution from the observable boundary.
 - Design Skills run independently with their documented input, or consume a selected Plan when appropriate.
 
 ## All 28 Skills
 
-The command names below are the installed, namespaced names shown by host Skill discovery. Internal source directories omit the `parax-` prefix; Setup adds it to prevent collisions with other Skill packs.
+The table uses Claude Code command names. The local plugin contributes the `parax:` namespace while each nested Skill keeps its original internal name. Codex installs the same supported Skills with `parax-` directory and command names.
 
 <!-- skills:en:start -->
 ### Plan and specification
 
 | Skill | Use it for |
 |---|---|
-| `/parax-plan` | Turn an unclear requirement into an evidence-backed Plan |
-| `/parax-autoplan` | Run the applicable Plan reviews serially and reach final approval |
-| `/parax-plan-review` | Challenge direction, premises, scope, alternatives, consistency, and completeness |
-| `/parax-plan-eng-review` | Define implementation contract, reuse, dependencies, failure modes, tests, and complexity |
-| `/parax-plan-design-review` | Review UI/UX decisions in a Plan and write approved constraints back |
-| `/parax-plan-case` | Add one current BDD/CASE behavior contract to the selected Plan |
+| `/parax:plan` | Turn an unclear requirement into an evidence-backed Plan |
+| `/parax:autoplan` | Run the applicable Plan reviews serially and reach final approval |
+| `/parax:plan-review` | Challenge direction, premises, scope, alternatives, consistency, and completeness |
+| `/parax:plan-eng-review` | Define implementation contract, reuse, dependencies, failure modes, tests, and complexity |
+| `/parax:plan-design-review` | Review UI/UX decisions in a Plan and write approved constraints back |
+| `/parax:plan-case` | Add one current BDD/CASE behavior contract to the selected Plan |
 
 ### Build, verify, and release
 
 | Skill | Use it for |
 |---|---|
-| `/parax-implement` | Build from a Plan or direct request under TDD and checklist gates |
-| `/parax-review` | Review the real branch diff, tests, completeness, and risks |
-| `/parax-qa` | Execute observable behavior and repair only reproduced failures |
-| `/parax-qa-only` | Execute observable behavior and finalize evidence without repair |
-| `/parax-ship` | Run release gates, maintain release files, commit, push, and create a PR/MR |
+| `/parax:implement` | Build from a Plan or direct request under TDD and checklist gates |
+| `/parax:review` | Review the real branch diff, tests, completeness, and risks |
+| `/parax:qa` | Execute observable behavior and repair only reproduced failures |
+| `/parax:qa-only` | Execute observable behavior and finalize evidence without repair |
+| `/parax:ship` | Run release gates, maintain release files, commit, push, and create a PR/MR |
 
 ### Design
 
 | Skill | Use it for |
 |---|---|
-| `/parax-design-consultation` | Establish or update the project design system |
-| `/parax-design-shotgun` | Compare materially different visual directions and record approval |
-| `/parax-design-html` | Turn an approved direction or reference into validated HTML/framework output |
-| `/parax-design-review` | Audit a running page with responsive Browser evidence and optional proven fixes |
+| `/parax:design-consultation` | Establish or update the project design system |
+| `/parax:design-shotgun` | Compare materially different visual directions and record approval |
+| `/parax:design-html` | Turn an approved direction or reference into validated HTML/framework output |
+| `/parax:design-review` | Audit a running page with responsive Browser evidence and optional proven fixes |
 
 ### Engineering methods and evidence
 
 | Skill | Use it for |
 |---|---|
-| `/parax-bdd` | Apply Given/When/Then scenario-writing rules |
-| `/parax-tdd` | Apply RED → GREEN → REFACTOR discipline |
-| `/parax-checklists` | Use the same domain standards during implementation and review |
-| `/parax-codegraph` | Query code structure and impact through codegraph, with a non-blocking fallback |
-| `/parax-codex` | Request a Codex review, adversarial challenge, or consultation |
+| `/parax:bdd` | Apply Given/When/Then scenario-writing rules |
+| `/parax:tdd` | Apply RED → GREEN → REFACTOR discipline |
+| `/parax:checklists` | Use the same domain standards during implementation and review |
+| `/parax:codegraph` | Query code structure and impact through codegraph, with a non-blocking fallback |
+| `/parax:codex` | Request a Codex review, adversarial challenge, or consultation |
 
 ### Context and preferences
 
 | Skill | Use it for |
 |---|---|
-| `/parax-context-save` | Save a compact project checkpoint |
-| `/parax-context-restore` | Restore a checkpoint, decisions, and next steps |
-| `/parax-learn` | Search, summarize, export, or prune project learnings |
-| `/parax-plan-tune` | Manage saved AskUserQuestion preferences and statistics |
+| `/parax:context-save` | Save a compact project checkpoint |
+| `/parax:context-restore` | Restore a checkpoint, decisions, and next steps |
+| `/parax:learn` | Search, summarize, export, or prune project learnings |
+| `/parax:plan-tune` | Manage saved AskUserQuestion preferences and statistics |
 
 ### Safety and lifecycle
 
 | Skill | Use it for |
 |---|---|
-| `/parax-careful` | Require confirmation before destructive Bash operations |
-| `/parax-freeze` | Restrict Write/Edit operations to one directory |
-| `/parax-unfreeze` | Remove the active directory write boundary |
-| `/parax-upgrade` | Upgrade ParaX while preserving its recorded installation mode |
+| `/parax:careful` | Require confirmation before destructive Bash operations |
+| `/parax:freeze` | Restrict Write/Edit operations to one directory |
+| `/parax:unfreeze` | Remove the active directory write boundary |
+| `/parax:parax-upgrade` | Upgrade ParaX while preserving its recorded installation mode |
 <!-- skills:en:end -->
 
 ## Artifacts, state, and authority
@@ -476,7 +491,7 @@ The package is not published as of 2026-08-26. Do not rewrite registry settings 
 
 **A Skill is missing from `/skills`**
 
-Run `parax doctor`. After ownership is confirmed, run `parax setup --repair`. Installed Skill names are prefixed with `parax-`, so search for `/parax-plan`, not `/plan`.
+Run `parax doctor`. After ownership is confirmed, run `parax setup --repair`. In Claude Code, search for `/parax:plan`; in Codex, search for `/parax-plan`. ParaX does not install a bare `/plan` command.
 
 **Setup cannot detect a host**
 
